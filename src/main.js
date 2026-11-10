@@ -10,6 +10,7 @@ import { Scanner } from './scan.js';
 import { Net } from './net.js';
 import { extractHeldItems, createRemoteKit } from './heldItems.js';
 import { LootView, LOOT_LABELS, ATTRIBUTE_LABELS, inShip } from './loot.js';
+import { MonsterView } from './monster.js';
 
 // --- Renderer / scene -------------------------------------------------------
 const renderer = new THREE.WebGPURenderer({ antialias: true });
@@ -55,6 +56,13 @@ scene.add(gridMinor, gridMajor);
 createProps(scene);
 const scanner = new Scanner(camera);
 const loot = new LootView(scene, scanner);
+const monster = new MonsterView(scene);
+{
+  const box = new THREE.Box3();
+  scanner.addTarget(monster.root, 'Créature', 'monster:0', () =>
+    monster.root.visible ? box.setFromCenterAndSize(monster.root.position.clone().setY(0.95), new THREE.Vector3(0.7, 1.9, 0.7)) : box.makeEmpty()
+  );
+}
 propMeshes.forEach((m, i) => scanner.addTarget(m, m.userData.label, `prop:${i}`));
 
 // --- Character asset --------------------------------------------------------
@@ -209,13 +217,20 @@ new GLTFLoader().load('/models/coolalien.glb', async (gltf) => {
         hud.role.textContent = `SCANNER : ${ATTRIBUTE_LABELS[msg.role] ?? msg.role}`;
       },
       onLoot: (msg) => {
-        Object.assign(round, { number: msg.round, quota: msg.quota, endsAt: performance.now() + msg.endsIn });
+        Object.assign(round, { number: msg.round, quota: msg.quota, endsAt: performance.now() + msg.endsIn, seconds: msg.roundMs / 1000 });
         loot.sync(msg.items);
         viewmodel?.setCarrying(loot.carried() !== null);
       },
       onScanResult: (msg) => scanner.applyResult(msg.target, { attr: ATTRIBUTE_LABELS[msg.attr], lo: msg.lo, hi: msg.hi }),
       onSold: (msg) => showSold(msg),
       onQuota: (msg) => showQuota(msg),
+      onMonster: (state) => monster.apply(state),
+      onCaught: (msg) => {
+        if (msg.t === 'caught') {
+          player.position.fromArray(msg.spawn);
+          banner('<b>La créature t’a attrapé !</b><br>Tu te réveilles dans le vaisseau. Ton objet est resté sur place.', 5);
+        } else banner(`<b>${msg.name} s’est fait attraper</b>`, 4);
+      },
     }
   );
 });
@@ -377,11 +392,10 @@ window.addEventListener('keydown', (e) => {
 });
 
 // --- Round clock ---------------------------------------------------------------
-const ROUND_SECONDS = 6 * 60; // must match server/loot.js ROUND_MS
-const round = { number: 0, quota: 0, endsAt: 0 };
+const round = { number: 0, quota: 0, endsAt: 0, seconds: 360 };
 function updateRound() {
   const left = Math.max(0, (round.endsAt - performance.now()) / 1000);
-  const elapsed = round.endsAt ? 1 - left / ROUND_SECONDS : 0;
+  const elapsed = round.endsAt ? 1 - left / round.seconds : 0;
   applyLighting(forceNight ? 1 : THREE.MathUtils.smoothstep(elapsed, 0.45, 0.85));
   if (!round.endsAt) return;
   const text = `MANCHE ${round.number} · ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')} · QUOTA ${round.quota} ¢`;
@@ -435,6 +449,7 @@ renderer.setAnimationLoop((t) => {
   updatePlayer(dt);
   for (const npc of npcs) npc.mixer.update(dt);
   scanner.update(dt);
+  monster.update(dt);
   updateHint();
   updateRound();
   net?.update(dt, () => ({

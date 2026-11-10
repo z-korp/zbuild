@@ -214,6 +214,7 @@ export class Net {
       this.remove(msg.id);
     } else if (msg.t === 'snap') {
       for (const p of msg.players) if (p.id !== this.id) this.upsert(p);
+      this.events.onMonster?.(msg.monster);
     } else if (msg.t === 'scan') {
       if (msg.from !== this.id) this.events.onScan?.(msg.target);
       return;
@@ -225,6 +226,9 @@ export class Net {
       return;
     } else if (msg.t === 'sold') {
       this.events.onSold?.(msg);
+      return;
+    } else if (msg.t === 'caught' || msg.t === 'caughtNews') {
+      this.events.onCaught?.(msg);
       return;
     } else if (msg.t === 'quota') {
       this.events.onQuota?.(msg);

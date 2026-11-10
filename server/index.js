@@ -1,7 +1,8 @@
 // zfusion multiplayer relay: rooms in memory, clients send their own state, the server
 // broadcasts snapshots of everyone at a fixed rate. No persistence, no physics authority.
 import { WebSocketServer } from 'ws';
-import { Loot, ATTRIBUTES, SHIP } from './loot.js';
+import { Loot, ATTRIBUTES, SHIP, ROUND_MS } from './loot.js';
+import { Monster } from './monster.js';
 
 const PORT = Number(process.env.PORT ?? 8790);
 const HOST = process.env.HOST ?? '127.0.0.1';
@@ -12,7 +13,7 @@ const MAX_MESSAGES_PER_SECOND = 60;
 const ITEMS = new Set(['flashlight', 'scanner']);
 const ANIMS = new Set(['idle', 'walk', 'run', 'strafeLeftWalk', 'strafeRightWalk', 'strafeLeft', 'strafeRight']);
 
-/** @type {Map<string, { players: Map<number, Player>, loot: Loot }>} */
+/** @type {Map<string, { players: Map<number, Player>, loot: Loot, monster: Monster }>} */
 const rooms = new Map();
 let nextId = 1;
 
@@ -56,6 +57,7 @@ const lootMessage = (room) => ({
   round: room.loot.round,
   quota: room.loot.quota,
   endsIn: room.loot.endsAt - Date.now(), // relative: client clocks aren't synced
+  roundMs: ROUND_MS,
   items: room.loot.public(),
 });
 
@@ -84,7 +86,7 @@ const wss = new WebSocketServer({ host: HOST, port: PORT, maxPayload: MAX_MESSAG
 
 wss.on('connection', (ws, req) => {
   const name = roomName(req.url ?? '/');
-  if (!rooms.has(name)) rooms.set(name, { players: new Map(), loot: new Loot() });
+  if (!rooms.has(name)) rooms.set(name, { players: new Map(), loot: new Loot(), monster: new Monster(SHIP) });
   const room = rooms.get(name);
   if (room.players.size >= MAX_PLAYERS_PER_ROOM) {
     send(ws, { t: 'full' });
@@ -138,7 +140,7 @@ wss.on('connection', (ws, req) => {
       if (typeof msg.back === 'boolean') pl.back = msg.back;
     } else if (msg?.t === 'scan') {
       // Everyone sees the effect; only the scanning player learns the range (its own attribute)
-      if (typeof msg.target === 'string' && /^(prop|npc|player|item):\d{1,5}$/.test(msg.target)) {
+      if (typeof msg.target === 'string' && /^(prop|npc|player|item|monster):\d{1,5}$/.test(msg.target)) {
         broadcast(room, { t: 'scan', from: pl.id, target: msg.target }, pl.id);
         const [kind, id] = msg.target.split(':');
         const result = kind === 'item' ? room.loot.scan(Number(id), pl.role) : null;
@@ -173,8 +175,21 @@ wss.on('connection', (ws, req) => {
 setInterval(() => {
   for (const room of rooms.values()) {
     if (Date.now() >= room.loot.endsAt) endRound(room, 'la nuit');
+    const progress = 1 - (room.loot.endsAt - Date.now()) / ROUND_MS;
+    const now = Date.now();
+    const prey = [...room.players.values()].filter((pl) => !(pl.safeUntil > now)); // just respawned: grace period
+    const caught = room.monster.update(1 / TICK_HZ, progress, prey);
+    if (caught) {
+      caught.safeUntil = now + 4000;
+      // Drop what they carried where they stood, send them back to the ship
+      room.loot.release(caught);
+      caught.p = shipSpawn();
+      send(caught.ws, { t: 'caught', spawn: caught.p });
+      broadcast(room, { t: 'caughtNews', name: caught.name }, caught.id);
+      broadcast(room, lootMessage(room));
+    }
     const players = [...room.players.values()].map(publicState);
-    broadcast(room, { t: 'snap', players });
+    broadcast(room, { t: 'snap', players, monster: room.monster.public() });
     for (const pl of room.players.values()) pl.budget = Math.min(pl.budget + MAX_MESSAGES_PER_SECOND / TICK_HZ, MAX_MESSAGES_PER_SECOND);
   }
 }, 1000 / TICK_HZ);

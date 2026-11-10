@@ -38,7 +38,7 @@ const SPAWNS = [
   [-18, 0, 12],
 ];
 const ITEMS_PER_ROUND = 10;
-export const ROUND_MS = 6 * 60 * 1000;
+export const ROUND_MS = Number(process.env.ROUND_SECONDS ?? 360) * 1000;
 const QUOTA_SHARE = 0.4; // quota = 40% of what the round's loot is worth
 const GRAB_RANGE = 3;
 
