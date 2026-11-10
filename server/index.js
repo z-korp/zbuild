@@ -64,7 +64,7 @@ const lootMessage = (room) => ({
 /** Somewhere inside the ship, so everyone starts (and respawns) at the cargo zone. */
 const shipSpawn = () => [
   +(SHIP.minX + 1 + Math.random() * (SHIP.maxX - SHIP.minX - 2)).toFixed(2),
-  0,
+  0.25, // hold floor
   +(SHIP.minZ + 1 + Math.random() * (SHIP.maxZ - SHIP.minZ - 2)).toFixed(2),
 ];
 

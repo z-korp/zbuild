@@ -1,0 +1,55 @@
+{
+  "triangles": 6182,
+  "mesh_objects": 22,
+  "images": [],
+  "floor_height": 0.25,
+  "cargo_clear_dimensions": [
+    4,
+    4
+  ],
+  "door_width": 2.4,
+  "door_clear_height": 2.25,
+  "ramp_slope_degrees": 9.462322208025617,
+  "cargo_floor_failed_samples": [],
+  "cargo_headroom_obstructions": [],
+  "entry_path_obstructions": [],
+  "collider_obstructions": [],
+  "no_animations": true,
+  "no_skins": true,
+  "node_transforms": [],
+  "bounds_blender": [
+    [
+      -3.000000238418579,
+      -4.539999961853027,
+      0.0
+    ],
+    [
+      3.0,
+      3.075000047683716,
+      3.5
+    ]
+  ],
+  "ramp_failed_samples": [],
+  "tested_cargo_grid_samples": 289,
+  "tested_ramp_samples": 205,
+  "tested_entrance_rays": 25,
+  "source": "../ship_tripo.glb",
+  "geometry_note": "Hull, cargo bay, ramp and landing pads rebuilt to fit the requested walkable volume, following the supplied Tripo/reference design. The original rounded shell could not enclose a clear 4 m x 4 m bay at a 0.25 m deck height without visible intersections.",
+  "materials_note": "Clean PBR materials replace the original Tripo 2K texture. Off-white upper shell, anthracite lower shell, dark windshield, emissive cyan strips. No external textures.",
+  "hull_dimensions_m": [
+    6,
+    3.5,
+    6
+  ],
+  "overall_dimensions_yup_m": [
+    6,
+    3.5,
+    7.615
+  ],
+  "origin": "Center of landing footprint at ground Y=0; rear ramp points +Z.",
+  "game_integration": "boxes are wall obstacles only. floor and walkable supply flat deck height. ramp supplies a linear height from 0.25 m at Z=3.04 to ground at Z=4.54; use that height or raycast the Boarding_Ramp mesh.",
+  "ramp_height_formula": "0.25 * (4.54 - z) / 1.5, for -1.2 <= x <= 1.2 and 3.04 <= z <= 4.54",
+  "validation_scope": "Automated geometry, exported GLB reimport, 289 cargo floor/headroom positions, 205 approach/ramp height positions, 25 entry rays; not tested inside the Three.js game.",
+  "qa_accepted_warnings": "glTF UV/normal seam vertex splits; two hidden back-to-back triangles at the flush ramp/deck contact. No z-fighting, detached parts, inverted normals or degenerate faces reported.",
+  "sha256": "1cc5690e6504ec939477f795a1d9387bb536c0fad61818f83bc9630e762b89e9"
+}

@@ -504,7 +504,7 @@ function showSold(msg) {
   );
   lastItemScan = null; // item ids are reused next round
   // Everyone heads back to the ship for the next round
-  player.position.set((Math.random() - 0.5) * 3, 0, 12 + Math.random() * 3);
+  player.position.set((Math.random() - 0.5) * 2, 0.25, 13 + Math.random() * 2);
 }
 function showQuota(msg) {
   audio.blip(msg.met ? 'yes' : 'no');

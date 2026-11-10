@@ -20,8 +20,9 @@ export const LOOT_TYPES = {
 export const ATTRIBUTES = ['rarity', 'condition', 'age', 'mass'];
 const RANGE_WIDTH = 20; // scanners report the 20-wide bucket the value falls in
 
-/** Crew ship cargo zone (x/z box on the ground). */
-export const SHIP = { minX: -3, maxX: 3, minZ: 11, maxZ: 17 };
+import { SHIP } from '../shared/level.js';
+
+export { SHIP }; // crew ship cargo hold (x/z box)
 
 const SPAWNS = [
   [-3, 0, -9.5],

@@ -1,4 +1,4 @@
-import { PROPS, propBounds } from '../shared/level.js';
+import { PROPS, propBounds, SHIP_HULL } from '../shared/level.js';
 
 // Night creature, simulated on the server: dormant by day, wanders after nightfall, chases the
 // closest player outside the ship, and catches them on contact (they drop what they carry and
@@ -33,7 +33,7 @@ function inBeam(pl, m) {
 const dist2 = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
 
 const RADIUS = 0.35;
-const OBSTACLES = PROPS.map(propBounds)
+const OBSTACLES = [...PROPS.map(propBounds), ...SHIP_HULL]
   .filter((b) => b.min[1] < 1.6) // anything it would walk into
   .map((b) => ({ minX: b.min[0] - RADIUS, maxX: b.max[0] + RADIUS, minZ: b.min[2] - RADIUS, maxZ: b.max[2] + RADIUS }));
 const blocked = ([x, , z]) => OBSTACLES.some((o) => x > o.minX && x < o.maxX && z > o.minZ && z < o.maxZ);

@@ -19,8 +19,9 @@ export const LOOT_LABELS = {
 
 export const ATTRIBUTE_LABELS = { rarity: 'RARETÉ', condition: 'ÉTAT', age: 'ANCIENNETÉ', mass: 'MASSE' };
 
-/** Must match server/loot.js SHIP. */
-export const SHIP = { minX: -3, maxX: 3, minZ: 11, maxZ: 17 };
+import { SHIP, SHIP_POSITION, SHIP_ROTATION_Y } from '../shared/level.js';
+
+export { SHIP };
 export const inShip = (p) => p.x > SHIP.minX && p.x < SHIP.maxX && p.z > SHIP.minZ && p.z < SHIP.maxZ;
 
 const PICK_RANGE = 2.6;
@@ -54,7 +55,22 @@ export class LootView {
     this.createShip();
   }
 
+  /** The crew ship model; falls back to an outlined pad if the GLB is missing. */
   createShip() {
+    this.loader
+      .loadAsync('/models/ship.glb')
+      .then((g) => {
+        g.scene.position.fromArray(SHIP_POSITION);
+        g.scene.rotation.y = SHIP_ROTATION_Y;
+        g.scene.traverse((o) => {
+          if (o.isMesh) o.castShadow = o.receiveShadow = true;
+        });
+        this.scene.add(g.scene);
+      })
+      .catch(() => this.createShipPad());
+  }
+
+  createShipPad() {
     const w = SHIP.maxX - SHIP.minX;
     const d = SHIP.maxZ - SHIP.minZ;
     const pad = new THREE.Mesh(

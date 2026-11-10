@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { PROPS } from '../shared/level.js';
+import { PROPS, SHIP_HULL, SHIP_FLOORS } from '../shared/level.js';
 
 // Prototype props for the sandbox (Unity-style blockout, layout in shared/level.js) and their
 // box colliders.
@@ -33,6 +33,10 @@ function add(scene, mesh, prop) {
 
 /** Build the meshes and colliders for shared/level.js. */
 export function createProps(scene) {
+  // Ship hull and hold floor: colliders only, the ship model is drawn by LootView
+  for (const b of [...SHIP_HULL, ...SHIP_FLOORS]) {
+    colliders.push(new THREE.Box3(new THREE.Vector3(...b.min), new THREE.Vector3(...b.max)));
+  }
   for (const p of PROPS) {
     if (p.kind === 'box') {
       const [w, h, d] = p.size;
