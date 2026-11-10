@@ -5,16 +5,16 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 // ship), the ship cargo zone, and resolves what the crosshair is pointing at for pick-ups.
 
 export const LOOT_LABELS = {
-  lamp: 'Lampe',
-  radio: 'Radio',
-  toolbox: 'Boîte à outils',
-  kettle: 'Bouilloire',
-  camera: 'Appareil photo',
-  chest: 'Coffret',
-  clock: 'Horloge',
-  vase: 'Vase',
-  globe: 'Globe',
-  flask: 'Flacon',
+  desk_lamp: 'Lampe de bureau',
+  portable_speaker: 'Enceinte',
+  binoculars: 'Jumelles',
+  electric_kettle: 'Bouilloire',
+  desk_globe: 'Globe',
+  watch_box: 'Coffret',
+  claw_hammer: 'Marteau',
+  corked_bottle: 'Flacon',
+  multimeter: 'Multimètre',
+  toaster: 'Grille-pain',
 };
 
 export const ATTRIBUTE_LABELS = { rarity: 'RARETÉ', condition: 'ÉTAT', age: 'ANCIENNETÉ', mass: 'MASSE' };

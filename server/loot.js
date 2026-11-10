@@ -4,16 +4,16 @@
 
 /** Loot catalogue: base value in credits. Models are /models/loot/<type>.glb on the client. */
 export const LOOT_TYPES = {
-  lamp: 40,
-  radio: 60,
-  toolbox: 50,
-  kettle: 30,
-  camera: 90,
-  chest: 120,
-  clock: 70,
-  vase: 80,
-  globe: 65,
-  flask: 45,
+  desk_lamp: 40,
+  portable_speaker: 70,
+  binoculars: 90,
+  electric_kettle: 35,
+  desk_globe: 110,
+  watch_box: 130,
+  claw_hammer: 25,
+  corked_bottle: 55,
+  multimeter: 80,
+  toaster: 45,
 };
 
 /** Attributes a scanner can read, each 0..100. */
