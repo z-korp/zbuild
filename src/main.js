@@ -11,6 +11,7 @@ import { Net } from './net.js';
 import { extractHeldItems, createRemoteKit } from './heldItems.js';
 import { LootView, LOOT_LABELS, ATTRIBUTE_LABELS, inShip } from './loot.js';
 import { MonsterView } from './monster.js';
+import { GameAudio } from './audio.js';
 
 // --- Renderer / scene -------------------------------------------------------
 const renderer = new THREE.WebGPURenderer({ antialias: true });
@@ -57,6 +58,8 @@ createProps(scene);
 const scanner = new Scanner(camera);
 const loot = new LootView(scene, scanner);
 const monster = new MonsterView(scene);
+const audio = new GameAudio(camera);
+audio.attachGrowl(monster.root);
 {
   const box = new THREE.Box3();
   scanner.addTarget(monster.root, 'Créature', 'monster:0', () =>
@@ -111,7 +114,10 @@ scene.add(player);
 
 const fps = new PointerLockControls(camera, renderer.domElement);
 const overlay = document.getElementById('overlay');
-overlay.addEventListener('click', () => fps.lock());
+overlay.addEventListener('click', () => {
+  fps.lock();
+  audio.unlock(); // browsers start audio only after a gesture
+});
 fps.addEventListener('lock', () => overlay.classList.add('hidden'));
 fps.addEventListener('unlock', () => {
   overlay.classList.remove('hidden');
@@ -218,19 +224,27 @@ new GLTFLoader().load('/models/coolalien.glb', async (gltf) => {
         hud.role.textContent = `SCANNER : ${ATTRIBUTE_LABELS[msg.role] ?? msg.role}`;
       },
       onLoot: (msg) => {
+        const wasCarrying = loot.carried();
         Object.assign(round, { number: msg.round, quota: msg.quota, endsAt: performance.now() + msg.endsIn, seconds: msg.roundMs / 1000 });
         loot.sync(msg.items);
         viewmodel?.setCarrying(loot.carried() !== null);
+        if (loot.carried() !== wasCarrying) audio.blip(loot.carried() !== null ? 'pickup' : 'drop');
       },
       onScanResult: (msg) => {
         scanner.applyResult(msg.target, { attr: ATTRIBUTE_LABELS[msg.attr], lo: msg.lo, hi: msg.hi });
+        audio.blip('result');
         lastItemScan = Number(msg.target.split(':')[1]);
       },
       onSold: (msg) => showSold(msg),
       onQuota: (msg) => showQuota(msg),
-      onMonster: (state) => monster.apply(state),
+      onMonster: (state) => {
+        if (state && state.state !== monster.state && state.state === 'stunned') audio.blip('stun');
+        monster.apply(state);
+        audio.setGrowl(monster.state);
+      },
       onCaught: (msg) => {
         if (msg.t === 'caught') {
+          audio.blip('caught');
           player.position.fromArray(msg.spawn);
           banner('<b>La créature t’a attrapé !</b><br>Tu te réveilles dans le vaisseau. Ton objet est resté sur place.', 5);
         } else banner(`<b>${msg.name} s’est fait attraper</b>`, 4);
@@ -260,6 +274,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyQ' && inShip(player.position)) net?.send({ t: 'quota' });
   if (e.code === 'KeyT' && lastItemScan) {
     net?.send({ t: 'tag', id: lastItemScan });
+    audio.blip('tag');
     banner('<b>Indice partagé avec l’équipe</b>', 2);
   }
   if (e.code === 'Digit1') viewmodel?.equip('flashlight');
@@ -272,6 +287,7 @@ renderer.domElement.addEventListener('mousedown', (e) => {
   if (!fps.isLocked || e.button !== 0 || !viewmodel || loot.carried() !== null) return;
   if (viewmodel.item === 'scanner') {
     const key = scanner.scan();
+    audio.blip('scan');
     if (key) net?.sendScan(key);
   }
   else viewmodel.useItem();
@@ -437,6 +453,7 @@ function showSold(msg) {
   player.position.set((Math.random() - 0.5) * 3, 0, 12 + Math.random() * 3);
 }
 function showQuota(msg) {
+  audio.blip(msg.met ? 'yes' : 'no');
   banner(`<b>Terminal (${msg.by}) : quota ${msg.quota} ¢ ${msg.met ? 'ATTEINT ✓' : 'PAS ENCORE ✗'}</b><br>valeur de la cargaison non révélée`, 5);
 }
 function updateHint() {
