@@ -16,11 +16,16 @@
         background: rgba(20, 24, 30, 0.45); color: #fff; text-align: center; line-height: 1.6;
       }
       #overlay.hidden { display: none; }
+      #net-status {
+        position: fixed; right: 12px; top: 10px; font: 600 12px/1 ui-monospace, Menlo, monospace;
+        color: #4ff7ff; background: rgba(4, 14, 20, 0.72); padding: 6px 9px; pointer-events: none;
+      }
       #overlay b { font-size: 22px; }
     </style>
   </head>
   <body>
     <div id="crosshair"></div>
+    <div id="net-status">hors ligne</div>
     <div id="overlay">
       <div><b>Clic pour jouer</b><br />WASD bouger · Shift courir · Espace sauter · clic gauche lampe / scanner · molette ou 1/2 changer d’objet · N jour/nuit · Échap libérer la souris</div>
     </div>

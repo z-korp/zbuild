@@ -7,6 +7,7 @@ import Stats from 'three/addons/libs/stats.module.js';
 import { Viewmodel, availableItems, showItem } from './viewmodel.js';
 import { createProps, collideProps, propMeshes } from './props.js';
 import { Scanner } from './scan.js';
+import { Net } from './net.js';
 
 // --- Renderer / scene -------------------------------------------------------
 const renderer = new THREE.WebGPURenderer({ antialias: true });
@@ -104,6 +105,8 @@ fps.addEventListener('lock', () => overlay.classList.add('hidden'));
 fps.addEventListener('unlock', () => overlay.classList.remove('hidden'));
 
 let mixer = null;
+let net = null;
+const localAnim = { name: 'idle', back: false };
 let viewmodel = null;
 const actions = {};
 let current = null;
@@ -164,6 +167,17 @@ new GLTFLoader().load('/models/coolalien.glb', (gltf) => {
   mixer = new THREE.AnimationMixer(body);
   for (const c of gltf.animations) actions[c.name] = mixer.clipAction(c);
   play('idle', 0);
+
+  // Multiplayer: other players are hue-shifted aliens driven by the locomotion clips.
+  const room = new URLSearchParams(location.search).get('room') ?? 'lobby';
+  const base = import.meta.env.VITE_ROOM_URL ?? 'ws://localhost:8790';
+  const status = document.getElementById('net-status');
+  net = new Net(
+    `${base}/room/${room}`,
+    scene,
+    (hue) => ({ root: createAlien(gltf.scene, hue, MODEL_SCALE), clips: gltf.animations }),
+    (text) => (status.textContent = text)
+  );
 });
 
 // --- Input ------------------------------------------------------------------
@@ -263,6 +277,8 @@ function updatePlayer(dt) {
     play(clipName);
     const speed = velocity.length();
     const backward = f < 0 && (clipName === 'walk' || clipName === 'run');
+    localAnim.name = clipName;
+    localAnim.back = backward;
     current.timeScale = targetSpeed ? Math.max(speed / targetSpeed, 0.3) * (backward ? -1 : 1) : 1;
     mixer.update(dt);
   }
@@ -308,6 +324,15 @@ renderer.setAnimationLoop((t) => {
   updatePlayer(dt);
   for (const npc of npcs) npc.mixer.update(dt);
   scanner.update(dt);
+  net?.update(dt, () => ({
+    p: [player.position.x, player.position.y, player.position.z].map((v) => Math.round(v * 100) / 100),
+    yaw: player.rotation.y,
+    pitch: camera.rotation.x,
+    item: viewmodel?.item ?? 'flashlight',
+    light: !!viewmodel?.light.visible,
+    anim: localAnim.name,
+    back: localAnim.back,
+  }));
   sun.position.set(player.position.x + 6, 14, player.position.z + 4);
   sun.target.position.copy(player.position);
   viewmodel?.update(camera, dt, Math.hypot(velocity.x, velocity.z), grounded);
