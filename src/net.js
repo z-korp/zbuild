@@ -9,12 +9,13 @@ const RECONNECT_MS = 3000;
 class RemotePlayer {
   /**
    * @param {object} state first snapshot of this player
-   * @param {(hue: number) => { root: THREE.Object3D, clips: THREE.AnimationClip[] }} spawn
+    * @param {(hue: number) => { root: THREE.Object3D, clips: THREE.AnimationClip[], items: Record<string, THREE.Object3D> }} spawn
    * @param {THREE.Scene} scene
    */
   constructor(state, spawn, scene) {
     this.id = state.id;
-    const { root, clips } = spawn(state.hue);
+    const { root, clips, items } = spawn(state.hue);
+    this.items = items;
     this.root = new THREE.Group();
     this.root.add(root);
     this.root.position.fromArray(state.p);
@@ -37,6 +38,7 @@ class RemotePlayer {
     this.target.fromArray(state.p);
     this.targetYaw = state.yaw;
     this.light.visible = state.light && state.item === 'flashlight';
+    for (const [key, o] of Object.entries(this.items)) o.visible = key === state.item;
     this.light.target.position.y = 1.45 - Math.tan(state.pitch) * 10;
     const next = this.actions[state.anim] ?? this.actions.idle;
     if (next && next !== this.current) {

@@ -8,6 +8,7 @@ import { Viewmodel, availableItems, showItem } from './viewmodel.js';
 import { createProps, collideProps, propMeshes } from './props.js';
 import { Scanner } from './scan.js';
 import { Net } from './net.js';
+import { extractHeldItems, createItemAttacher } from './heldItems.js';
 
 // --- Renderer / scene -------------------------------------------------------
 const renderer = new THREE.WebGPURenderer({ antialias: true });
@@ -123,7 +124,11 @@ function play(name, fade = 0.2) {
 const npcs = []; // { root, mixer }
 const NPC_COUNT = 12;
 
+let resolveHeldItems;
+const heldItemsReady = new Promise((r) => (resolveHeldItems = r));
+
 new GLTFLoader().load('/models/coolalien_fp.glb', (gltf) => {
+  resolveHeldItems(extractHeldItems(gltf)); // before the viewmodel re-parents the scene
   // NPCs: same Blender pose, seen from outside, to judge the flashlight grip in third person.
   // Cloned before the viewmodel re-parents the original into camera space.
   const items = availableItems(gltf);
@@ -154,7 +159,7 @@ new GLTFLoader().load('/models/coolalien_fp.glb', (gltf) => {
   scanner.warmup(renderer, scene, [npcs[0].root, npcs[1].root, propMeshes[0]]); // flashlight NPC, scanner NPC, prop
 });
 
-new GLTFLoader().load('/models/coolalien.glb', (gltf) => {
+new GLTFLoader().load('/models/coolalien.glb', async (gltf) => {
   // Player body lives on its own layer: invisible to the camera, seen only by the sun's
   // shadow camera, so it casts a ground shadow but none from the flashlight in your head.
   const body = createAlien(gltf.scene, 0, MODEL_SCALE);
@@ -172,10 +177,14 @@ new GLTFLoader().load('/models/coolalien.glb', (gltf) => {
   const room = new URLSearchParams(location.search).get('room') ?? 'lobby';
   const base = import.meta.env.VITE_ROOM_URL ?? 'ws://localhost:8790';
   const status = document.getElementById('net-status');
+  const attachItems = createItemAttacher(await heldItemsReady, gltf.scene, MODEL_SCALE);
   net = new Net(
     `${base}/room/${room}`,
     scene,
-    (hue) => ({ root: createAlien(gltf.scene, hue, MODEL_SCALE), clips: gltf.animations }),
+    (hue) => {
+      const root = createAlien(gltf.scene, hue, MODEL_SCALE);
+      return { root, clips: gltf.animations, items: attachItems(root) };
+    },
     (text) => (status.textContent = text)
   );
 });
