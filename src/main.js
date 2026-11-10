@@ -1,41 +1,321 @@
 import * as THREE from 'three/webgpu';
-import { color, positionLocal, sin, time } from 'three/tsl';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { hue, texture } from 'three/tsl';
+import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import Stats from 'three/addons/libs/stats.module.js';
+import { Viewmodel, availableItems, showItem } from './viewmodel.js';
+import { createProps, collideProps, propMeshes } from './props.js';
+import { Scanner } from './scan.js';
 
+// --- Renderer / scene -------------------------------------------------------
 const renderer = new THREE.WebGPURenderer({ antialias: true });
 renderer.setPixelRatio(window.devicePixelRatio);
 renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.autoClear = false; // world, then first-person arms on top
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x05070a);
+scene.background = new THREE.Color(0xd8dce2);
+scene.fog = new THREE.Fog(0xd8dce2, 40, 120);
 
-const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 100);
-camera.position.set(3, 2, 4);
+const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.05, 300);
+camera.rotation.order = 'YXZ';
 
-const controls = new OrbitControls(camera, renderer.domElement);
-controls.enableDamping = true;
+const hemi = new THREE.HemisphereLight(0xffffff, 0x8a8f99, 1.6);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.bias = -0.0005;
+sun.shadow.normalBias = 0.02;
+Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20, near: 1, far: 50 });
+const PLAYER_BODY_LAYER = 1;
+sun.shadow.camera.layers.enable(PLAYER_BODY_LAYER);
+scene.add(sun, sun.target);
 
-scene.add(new THREE.HemisphereLight(0x8899ff, 0x111122, 1.5));
-const sun = new THREE.DirectionalLight(0xffffff, 2);
-sun.position.set(5, 8, 3);
-scene.add(sun);
+// --- White grid floor -------------------------------------------------------
+const floor = new THREE.Mesh(
+  new THREE.PlaneGeometry(400, 400),
+  new THREE.MeshStandardNodeMaterial({ color: 0xffffff, roughness: 0.9 })
+);
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
 
-// TSL node material: color pulses with time and vertical position
-const material = new THREE.MeshStandardNodeMaterial({ roughness: 0.4, metalness: 0.2 });
-material.colorNode = color(0x2f6bff).mul(sin(time.add(positionLocal.y.mul(3))).mul(0.5).add(0.75));
+const gridMinor = new THREE.GridHelper(400, 400, 0xc4c8cf, 0xc4c8cf);
+const gridMajor = new THREE.GridHelper(400, 40, 0x9aa0aa, 0x9aa0aa);
+gridMinor.position.y = 0.001;
+gridMajor.position.y = 0.002;
+scene.add(gridMinor, gridMajor);
+createProps(scene);
+const scanner = new Scanner(camera, document.getElementById('scan-label'));
+for (const m of propMeshes) scanner.addTarget(m, m.userData.label);
 
-const mesh = new THREE.Mesh(new THREE.TorusKnotGeometry(1, 0.3, 200, 32), material);
-scene.add(mesh);
+// --- Character asset --------------------------------------------------------
+// coolalien.glb: Mixamo-rigged CoolAlien (100Avatars, CC0) with in-place Mixamo clips.
+// Source model height is ~9.93 units; root-motion speeds below were measured from the
+// original FBX clips (units/s) before root motion was stripped.
+const MODEL_HEIGHT = 9.93;
+const PLAYER_HEIGHT = 1.6;
+const MODEL_SCALE = PLAYER_HEIGHT / MODEL_HEIGHT;
+const CLIP_SPEED = {
+  walk: 7.49 * MODEL_SCALE,
+  run: 19.64 * MODEL_SCALE,
+  strafeLeftWalk: 7.77 * MODEL_SCALE,
+  strafeRightWalk: 7.77 * MODEL_SCALE,
+  strafeLeft: 20.28 * MODEL_SCALE,
+  strafeRight: 19.32 * MODEL_SCALE,
+};
+const EYE_HEIGHT = 1.45;
+const BODY_RADIUS = 0.3;
+const STEP_HEIGHT = 0.35;
+const BODY_OFFSET = 0.18; // body sits behind the eye so looking down shows feet, not the torso inside
 
+/**
+ * Skinned copy of an alien asset whose textured skin is hue-rotated (same palette, different
+ * tint). Untextured meshes (held items) keep their materials.
+ */
+function createAlien(source, hueShift, scale = 1) {
+  const model = cloneSkinned(source);
+  model.scale.setScalar(scale);
+  model.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = true;
+    o.frustumCulled = false;
+    const source = o.material;
+    if (!source.map) return;
+    const material = new THREE.MeshStandardNodeMaterial({ roughness: source.roughness, metalness: source.metalness });
+    material.colorNode = hueShift ? hue(texture(source.map), hueShift) : texture(source.map);
+    o.material = material;
+  });
+  return model;
+}
+
+// --- Player (first person) --------------------------------------------------
+const player = new THREE.Group(); // feet position; body yaw follows the camera
+scene.add(player);
+
+const fps = new PointerLockControls(camera, renderer.domElement);
+const overlay = document.getElementById('overlay');
+overlay.addEventListener('click', () => fps.lock());
+fps.addEventListener('lock', () => overlay.classList.add('hidden'));
+fps.addEventListener('unlock', () => overlay.classList.remove('hidden'));
+
+let mixer = null;
+let viewmodel = null;
+const actions = {};
+let current = null;
+
+function play(name, fade = 0.2) {
+  const next = actions[name];
+  if (!next || next === current) return;
+  next.reset().play();
+  if (current) next.crossFadeFrom(current, fade, true);
+  current = next;
+}
+
+// --- NPCs + first-person arms (pose authored in assets/blender/coolalien_fp.blend) -------------------------------------------------------------------
+const npcs = []; // { root, mixer }
+const NPC_COUNT = 12;
+
+new GLTFLoader().load('/models/coolalien_fp.glb', (gltf) => {
+  // NPCs: same Blender pose, seen from outside, to judge the flashlight grip in third person.
+  // Cloned before the viewmodel re-parents the original into camera space.
+  const items = availableItems(gltf);
+  for (let i = 0; i < NPC_COUNT; i++) {
+    const angle = (i / NPC_COUNT) * Math.PI * 2;
+    const radius = 5 + (i % 3) * 2.5;
+    const root = createAlien(gltf.scene, ((i + 1) / (NPC_COUNT + 1)) * Math.PI * 2);
+    root.getObjectByName('FP_Camera')?.removeFromParent();
+    const holdClip = showItem(root, gltf.animations, items[i % items.length]);
+    root.position.set(Math.sin(angle) * radius, 0, Math.cos(angle) * radius);
+    root.rotation.y = angle + Math.PI + (Math.random() - 0.5) * 0.8; // roughly facing the center
+    scene.add(root);
+
+    const npcMixer = new THREE.AnimationMixer(root);
+    const hold = npcMixer.clipAction(holdClip);
+    hold.time = Math.random() * holdClip.duration;
+    hold.timeScale = 0.9 + Math.random() * 0.2;
+    hold.play();
+    npcs.push({ root, mixer: npcMixer });
+    const npcBox = new THREE.Box3();
+    scanner.addTarget(root, `Alien #${String(i + 1).padStart(2, '0')}`, () =>
+      npcBox.setFromCenterAndSize(root.position.clone().setY(0.85), new THREE.Vector3(0.6, 1.7, 0.6))
+    );
+  }
+
+  viewmodel = new Viewmodel(gltf, scene);
+  scanner.warmup(renderer, scene, [npcs[0].root, npcs[1].root, propMeshes[0]]); // flashlight NPC, scanner NPC, prop
+});
+
+new GLTFLoader().load('/models/coolalien.glb', (gltf) => {
+  // Player body lives on its own layer: invisible to the camera, seen only by the sun's
+  // shadow camera, so it casts a ground shadow but none from the flashlight in your head.
+  const body = createAlien(gltf.scene, 0, MODEL_SCALE);
+  body.position.z = -BODY_OFFSET;
+  body.traverse((o) => {
+    if (o.isMesh) o.layers.set(PLAYER_BODY_LAYER);
+  });
+  player.add(body);
+
+  mixer = new THREE.AnimationMixer(body);
+  for (const c of gltf.animations) actions[c.name] = mixer.clipAction(c);
+  play('idle', 0);
+});
+
+// --- Input ------------------------------------------------------------------
+const keys = new Set();
+window.addEventListener('keydown', (e) => {
+  keys.add(e.code);
+  if (e.code === 'Digit1') viewmodel?.equip('flashlight');
+  if (e.code === 'Digit2') viewmodel?.equip('scanner');
+});
+window.addEventListener('keyup', (e) => keys.delete(e.code));
+
+// Left click uses the held item (flashlight: on/off). The click that locks the pointer is ignored.
+renderer.domElement.addEventListener('mousedown', (e) => {
+  if (!fps.isLocked || e.button !== 0 || !viewmodel) return;
+  if (viewmodel.item === 'scanner') scanner.scan();
+  else viewmodel.useItem();
+});
+
+// Mouse wheel cycles held items; throttled because trackpads emit bursts of wheel events.
+let lastWheel = 0;
+window.addEventListener('wheel', (e) => {
+  const now = performance.now();
+  if (!fps.isLocked || e.deltaY === 0 || now - lastWheel < 200) return;
+  lastWheel = now;
+  viewmodel?.cycle(Math.sign(e.deltaY));
+});
+window.addEventListener('blur', () => keys.clear());
+
+const JUMP_SPEED = 4.5;
+const GRAVITY = 14;
+const velocity = new THREE.Vector3();
+const forward = new THREE.Vector3();
+const right = new THREE.Vector3();
+const wish = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0);
+let verticalSpeed = 0;
+let grounded = true;
+
+function updatePlayer(dt) {
+  // Camera yaw drives the body; movement is relative to where you look
+  camera.getWorldDirection(forward);
+  forward.y = 0;
+  forward.normalize();
+  right.crossVectors(forward, UP);
+  player.rotation.y = Math.atan2(forward.x, forward.z);
+
+  let f = 0;
+  let r = 0;
+  if (fps.isLocked) {
+    if (keys.has('KeyW') || keys.has('ArrowUp')) f += 1;
+    if (keys.has('KeyS') || keys.has('ArrowDown')) f -= 1;
+    if (keys.has('KeyD') || keys.has('ArrowRight')) r += 1;
+    if (keys.has('KeyA') || keys.has('ArrowLeft')) r -= 1;
+  }
+  const running = keys.has('ShiftLeft') || keys.has('ShiftRight');
+
+  // Pick the clip from the dominant local direction; its root-motion speed sets the move speed
+  let clipName = 'idle';
+  if (f !== 0 && Math.abs(f) >= Math.abs(r)) clipName = running ? 'run' : 'walk';
+  else if (r > 0) clipName = running ? 'strafeRight' : 'strafeRightWalk';
+  else if (r < 0) clipName = running ? 'strafeLeft' : 'strafeLeftWalk';
+  const targetSpeed = CLIP_SPEED[clipName] ?? 0;
+
+  wish.set(0, 0, 0).addScaledVector(forward, f).addScaledVector(right, r);
+  if (wish.lengthSq() > 0) wish.normalize().multiplyScalar(targetSpeed);
+  velocity.lerp(wish, 1 - Math.exp(-10 * dt));
+  player.position.addScaledVector(velocity, dt);
+
+  if (grounded && fps.isLocked && keys.has('Space')) {
+    verticalSpeed = JUMP_SPEED;
+    grounded = false;
+  }
+  verticalSpeed -= GRAVITY * dt;
+  player.position.y += verticalSpeed * dt;
+  const ground = collideProps(player.position, BODY_RADIUS, PLAYER_HEIGHT, STEP_HEIGHT);
+  if (player.position.y <= ground) {
+    player.position.y = ground;
+    verticalSpeed = 0;
+    grounded = true;
+  } else if (verticalSpeed <= 0 && player.position.y - ground > 0.05) {
+    grounded = false; // walked off an edge
+  }
+
+  // Keep out of NPCs
+  for (const { root } of npcs) {
+    const dx = player.position.x - root.position.x;
+    const dz = player.position.z - root.position.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > 0 && dist < BODY_RADIUS * 2) {
+      const push = (BODY_RADIUS * 2 - dist) / dist;
+      player.position.x += dx * push;
+      player.position.z += dz * push;
+    }
+  }
+
+  if (mixer) {
+    play(clipName);
+    const speed = velocity.length();
+    const backward = f < 0 && (clipName === 'walk' || clipName === 'run');
+    current.timeScale = targetSpeed ? Math.max(speed / targetSpeed, 0.3) * (backward ? -1 : 1) : 1;
+    mixer.update(dt);
+  }
+
+  camera.position.set(player.position.x, player.position.y + EYE_HEIGHT, player.position.z);
+}
+
+// --- Loop -------------------------------------------------------------------
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-renderer.setAnimationLoop(() => {
-  mesh.rotation.y += 0.005;
-  controls.update();
+const stats = new Stats(); // FPS counter, top-left
+document.body.appendChild(stats.dom);
+
+// Day / night (N): the flashlight only reads in the dark; the white sandbox saturates it.
+const LIGHTING = {
+  day: { sky: 0xd8dce2, hemi: 1.6, sun: 2.2 },
+  night: { sky: 0x0b0e14, hemi: 0.08, sun: 0 },
+};
+let night = false;
+function applyLighting() {
+  const l = night ? LIGHTING.night : LIGHTING.day;
+  scene.background.set(l.sky);
+  scene.fog.color.set(l.sky);
+  hemi.intensity = l.hemi;
+  sun.intensity = l.sun;
+  viewmodel?.setDaylight(night ? 0 : 1);
+}
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'KeyN' && !e.repeat) {
+    night = !night;
+    applyLighting();
+  }
+});
+
+const timer = new THREE.Timer();
+renderer.setAnimationLoop((t) => {
+  timer.update(t);
+  const dt = Math.min(timer.getDelta(), 0.05);
+  updatePlayer(dt);
+  for (const npc of npcs) npc.mixer.update(dt);
+  scanner.update(dt);
+  sun.position.set(player.position.x + 6, 14, player.position.z + 4);
+  sun.target.position.copy(player.position);
+  viewmodel?.update(camera, dt, Math.hypot(velocity.x, velocity.z), grounded);
+
+  renderer.clear();
   renderer.render(scene, camera);
+  if (viewmodel) {
+    renderer.clearDepth();
+    renderer.render(viewmodel.scene, viewmodel.camera);
+  }
+  stats.update();
 });
