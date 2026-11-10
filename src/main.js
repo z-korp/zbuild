@@ -50,7 +50,7 @@ gridMinor.position.y = 0.001;
 gridMajor.position.y = 0.002;
 scene.add(gridMinor, gridMajor);
 createProps(scene);
-const scanner = new Scanner(camera, document.getElementById('scan-label'));
+const scanner = new Scanner(camera);
 for (const m of propMeshes) scanner.addTarget(m, m.userData.label);
 
 // --- Character asset --------------------------------------------------------
@@ -147,6 +147,7 @@ new GLTFLoader().load('/models/coolalien_fp.glb', (gltf) => {
   }
 
   viewmodel = new Viewmodel(gltf, scene);
+  scanner.display = viewmodel.scannerScreen;
   scanner.warmup(renderer, scene, [npcs[0].root, npcs[1].root, propMeshes[0]]); // flashlight NPC, scanner NPC, prop
 });
 

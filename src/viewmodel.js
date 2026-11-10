@@ -33,6 +33,8 @@ export function showItem(root, animations, item) {
   return animations.find((c) => c.name === ITEMS[item].clip);
 }
 
+import { ScannerScreen } from './scannerScreen.js';
+
 const _pos = new THREE.Vector3();
 const _dir = new THREE.Vector3();
 const _q = new THREE.Quaternion();
@@ -88,6 +90,10 @@ export class Viewmodel {
     const glassMesh = model.getObjectByName('Flashlight_Glass');
     if (glassMesh) glassMesh.material = glassMesh.material.clone();
     this.glass = glassMesh?.material;
+
+    const screenMarker = model.getObjectByName('Scanner_Screen');
+    /** Player-facing readout on the held scanner, or null if the asset has no scanner. */
+    this.scannerScreen = screenMarker ? new ScannerScreen(screenMarker) : null;
     this.light = new THREE.SpotLight(0xfff2d0, 60, 30, Math.PI / 7, 0.4, 1.5);
     this.light.castShadow = true;
     this.light.shadow.mapSize.set(1024, 1024);

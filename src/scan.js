@@ -97,17 +97,17 @@ function overlay(mesh, material, hullScale = 1) {
 export class Scanner {
   /**
    * @param {THREE.Camera} camera
-   * @param {HTMLElement} label HUD element for the scan readout
    */
-  constructor(camera, label) {
+  constructor(camera) {
     this.camera = camera;
-    this.label = label;
+    /** @type {import('./scannerScreen.js').ScannerScreen | null} readout on the device */
+    this.display = null;
+    this.noTargetTimer = 0;
     this.targets = new Map(); // root Object3D -> { name, bounds() } 
     this.materials = createScanMaterials();
     this.active = null; // { root, overlays, t } — one scan at a time, they share the uniforms
     this.raycaster = new THREE.Raycaster();
     this.raycaster.far = MAX_DISTANCE;
-    this.labelTimer = 0;
   }
 
   /**
@@ -159,7 +159,11 @@ export class Scanner {
         root = target;
       }
     }
-    if (!root) return this.showLabel('AUCUNE CIBLE', 0.8);
+    if (!root) {
+      this.stop();
+      this.noTargetTimer = 1.2;
+      return;
+    }
     this.stop();
 
     const box = new THREE.Box3().setFromObject(root); // non-precise: precise skins every vertex on the CPU
@@ -168,23 +172,19 @@ export class Scanner {
     u.maxY.value = box.max.y;
     u.progress.value = 0;
     u.fade.value = 1;
-    this.active = { root, overlays: this.attach(root), t: 0 };
-
-    const height = box.max.y - box.min.y;
-    this.pendingLabel = `${this.targets.get(root).name}  ·  ${height.toFixed(1)} m  ·  ${distance.toFixed(1)} m`;
-    this.showLabel('ANALYSE…', SWEEP_TIME);
+    this.noTargetTimer = 0;
+    this.active = {
+      root,
+      overlays: this.attach(root),
+      t: 0,
+      result: { name: this.targets.get(root).name, height: box.max.y - box.min.y, distance },
+    };
   }
 
   stop() {
     if (!this.active) return;
     for (const o of this.active.overlays) o.removeFromParent();
     this.active = null;
-  }
-
-  showLabel(text, seconds) {
-    this.label.textContent = text;
-    this.label.classList.add('visible');
-    this.labelTimer = seconds;
   }
 
   update(dt) {
@@ -198,16 +198,16 @@ export class Scanner {
       if (scan.t > fadeStart + FADE_TIME) this.stop();
     }
 
-    if (this.labelTimer > 0) {
-      this.labelTimer -= dt;
-      if (this.labelTimer <= 0) {
-        if (this.pendingLabel) {
-          this.showLabel(this.pendingLabel, HOLD_TIME);
-          this.pendingLabel = null;
-        } else {
-          this.label.classList.remove('visible');
-        }
-      }
-    }
+    this.noTargetTimer = Math.max(0, this.noTargetTimer - dt);
+    this.display?.show(this.displayState());
+  }
+
+  /** What the device screen should show right now. */
+  displayState() {
+    const scan = this.active;
+    if (scan && scan.t < SWEEP_TIME) return { mode: 'scanning', progress: Math.round((scan.t / SWEEP_TIME) * 20) / 20 };
+    if (scan) return { mode: 'result', ...scan.result };
+    if (this.noTargetTimer > 0) return { mode: 'none' };
+    return { mode: 'idle' };
   }
 }
