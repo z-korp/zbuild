@@ -205,14 +205,17 @@ new GLTFLoader().load('/models/coolalien.glb', async (gltf) => {
       onScan: (key) => scanner.scanRemote(key),
       onWelcome: (msg) => {
         loot.myId = msg.id;
+        if (msg.spawn) player.position.fromArray(msg.spawn);
         hud.role.textContent = `SCANNER : ${ATTRIBUTE_LABELS[msg.role] ?? msg.role}`;
       },
       onLoot: (msg) => {
+        Object.assign(round, { number: msg.round, quota: msg.quota, endsAt: performance.now() + msg.endsIn });
         loot.sync(msg.items);
         viewmodel?.setCarrying(loot.carried() !== null);
       },
       onScanResult: (msg) => scanner.applyResult(msg.target, { attr: ATTRIBUTE_LABELS[msg.attr], lo: msg.lo, hi: msg.hi }),
       onSold: (msg) => showSold(msg),
+      onQuota: (msg) => showQuota(msg),
     }
   );
 });
@@ -235,6 +238,7 @@ window.addEventListener('keydown', (e) => {
     }
   }
   if (e.code === 'KeyB' && inShip(player.position)) net?.send({ t: 'sell' });
+  if (e.code === 'KeyQ' && inShip(player.position)) net?.send({ t: 'quota' });
   if (e.code === 'Digit1') viewmodel?.equip('flashlight');
   if (e.code === 'Digit2') viewmodel?.equip('scanner');
 });
@@ -350,40 +354,67 @@ window.addEventListener('resize', () => {
 const stats = new Stats(); // FPS counter, top-left
 document.body.appendChild(stats.dom);
 
-// Day / night (N): the flashlight only reads in the dark; the white sandbox saturates it.
+// Day / night: night falls over the second half of each round (N forces it, for testing the
+// flashlight). The white sandbox saturates the flashlight in daylight.
 const LIGHTING = {
-  day: { sky: 0xd8dce2, hemi: 1.6, sun: 2.2 },
-  night: { sky: 0x0b0e14, hemi: 0.08, sun: 0 },
+  day: { sky: new THREE.Color(0xd8dce2), hemi: 1.6, sun: 2.2 },
+  night: { sky: new THREE.Color(0x0b0e14), hemi: 0.08, sun: 0 },
 };
-let night = false;
-function applyLighting() {
-  const l = night ? LIGHTING.night : LIGHTING.day;
-  scene.background.set(l.sky);
-  scene.fog.color.set(l.sky);
-  hemi.intensity = l.hemi;
-  sun.intensity = l.sun;
-  viewmodel?.setDaylight(night ? 0 : 1);
+let forceNight = false;
+let nightAmount = -1;
+function applyLighting(amount) {
+  if (Math.abs(amount - nightAmount) < 0.002) return;
+  nightAmount = amount;
+  const { day, night } = LIGHTING;
+  scene.background.copy(day.sky).lerp(night.sky, amount);
+  scene.fog.color.copy(scene.background);
+  hemi.intensity = THREE.MathUtils.lerp(day.hemi, night.hemi, amount);
+  sun.intensity = THREE.MathUtils.lerp(day.sun, night.sun, amount);
+  viewmodel?.setDaylight(1 - amount);
 }
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'KeyN' && !e.repeat) {
-    night = !night;
-    applyLighting();
-  }
+  if (e.code === 'KeyN' && !e.repeat) forceNight = !forceNight;
 });
+
+// --- Round clock ---------------------------------------------------------------
+const ROUND_SECONDS = 6 * 60; // must match server/loot.js ROUND_MS
+const round = { number: 0, quota: 0, endsAt: 0 };
+function updateRound() {
+  const left = Math.max(0, (round.endsAt - performance.now()) / 1000);
+  const elapsed = round.endsAt ? 1 - left / ROUND_SECONDS : 0;
+  applyLighting(forceNight ? 1 : THREE.MathUtils.smoothstep(elapsed, 0.45, 0.85));
+  if (!round.endsAt) return;
+  const text = `MANCHE ${round.number} · ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')} · QUOTA ${round.quota} ¢`;
+  if (hud.round.textContent !== text) hud.round.textContent = text;
+  hud.round.classList.toggle('urgent', left < 45);
+}
 
 // --- Loot HUD ----------------------------------------------------------------
 const hud = {
   role: document.getElementById('hud-role'),
   hint: document.getElementById('hud-hint'),
   sold: document.getElementById('hud-sold'),
+  round: document.getElementById('hud-round'),
 };
 let soldTimer = null;
-function showSold(msg) {
-  const lines = msg.items.map((i) => `${LOOT_LABELS[i.type] ?? i.type} · ${i.price} ¢`);
-  hud.sold.innerHTML = `<b>Manche ${msg.round} vendue par ${msg.by} : ${msg.total} ¢</b>${lines.length ? '<br>' + lines.join('<br>') : '<br>Cargaison vide'}`;
+function banner(html, seconds = 7) {
+  hud.sold.innerHTML = html;
   hud.sold.classList.add('visible');
   clearTimeout(soldTimer);
-  soldTimer = setTimeout(() => hud.sold.classList.remove('visible'), 7000);
+  soldTimer = setTimeout(() => hud.sold.classList.remove('visible'), seconds * 1000);
+}
+function showSold(msg) {
+  const lines = msg.items.map((i) => `${LOOT_LABELS[i.type] ?? i.type} · ${i.price} ¢`);
+  const verdict = msg.met ? `Quota ${msg.quota} ¢ atteint` : `Quota ${msg.quota} ¢ raté`;
+  banner(
+    `<b>Manche ${msg.round} vendue par ${msg.by} : ${msg.total} ¢ — ${verdict}</b>` +
+      (lines.length ? '<br>' + lines.join('<br>') : '<br>Cargaison vide')
+  );
+  // Everyone heads back to the ship for the next round
+  player.position.set((Math.random() - 0.5) * 3, 0, 12 + Math.random() * 3);
+}
+function showQuota(msg) {
+  banner(`<b>Terminal (${msg.by}) : quota ${msg.quota} ¢ ${msg.met ? 'ATTEINT ✓' : 'PAS ENCORE ✗'}</b><br>valeur de la cargaison non révélée`, 5);
 }
 function updateHint() {
   let text = '';
@@ -393,7 +424,7 @@ function updateHint() {
     const id = loot.aimed(camera);
     if (id !== null) text = `[E] ramasser · ${LOOT_LABELS[loot.items.get(id).state.type]}`;
   }
-  if (inShip(player.position)) text += `${text ? '   ' : ''}VAISSEAU · ${loot.shipCount()} objet(s) · [B] vendre`;
+  if (inShip(player.position)) text += `${text ? '   ' : ''}VAISSEAU · ${loot.shipCount()} objet(s) · [Q] quota ? · [B] partir et vendre`;
   if (hud.hint.textContent !== text) hud.hint.textContent = text;
 }
 
@@ -405,6 +436,7 @@ renderer.setAnimationLoop((t) => {
   for (const npc of npcs) npc.mixer.update(dt);
   scanner.update(dt);
   updateHint();
+  updateRound();
   net?.update(dt, () => ({
     p: [player.position.x, player.position.y, player.position.z].map((v) => Math.round(v * 100) / 100),
     yaw: player.rotation.y,

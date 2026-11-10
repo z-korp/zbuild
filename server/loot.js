@@ -38,6 +38,8 @@ const SPAWNS = [
   [-18, 0, 12],
 ];
 const ITEMS_PER_ROUND = 10;
+export const ROUND_MS = 6 * 60 * 1000;
+const QUOTA_SHARE = 0.4; // quota = 40% of what the round's loot is worth
 const GRAB_RANGE = 3;
 
 const rand = (n) => Math.floor(Math.random() * n);
@@ -67,6 +69,18 @@ export class Loot {
       const attrs = Object.fromEntries(ATTRIBUTES.map((a) => [a, rand(101)]));
       this.items.set(i + 1, { id: i + 1, type, p: [...p], holder: null, deposited: false, attrs, price: price(type, attrs) });
     });
+    const worth = [...this.items.values()].reduce((s, i) => s + i.price, 0);
+    this.quota = Math.max(10, Math.round((worth * QUOTA_SHARE) / 10) * 10);
+    this.endsAt = Date.now() + ROUND_MS;
+  }
+
+  /** Mock of the encrypted comparison the contract will answer: cargo value >= quota, as a bare yes/no. */
+  quotaMet() {
+    return this.cargoValue() >= this.quota;
+  }
+
+  cargoValue() {
+    return [...this.items.values()].filter((i) => i.deposited && i.holder === null).reduce((s, i) => s + i.price, 0);
   }
 
   /** What every client may know about the items (never attributes or prices). */
@@ -115,10 +129,13 @@ export class Loot {
 
   /** Sell the cargo: reveal what each deposited item was worth, then start a new round. */
   sell() {
-    const sold = [...this.items.values()].filter((i) => i.deposited);
+    const sold = [...this.items.values()].filter((i) => i.deposited && i.holder === null);
+    const total = sold.reduce((s, i) => s + i.price, 0);
     const result = {
       round: this.round,
-      total: sold.reduce((s, i) => s + i.price, 0),
+      total,
+      quota: this.quota,
+      met: total >= this.quota,
       items: sold.map(({ type, price, attrs }) => ({ type, price, attrs })),
     };
     this.spawn();

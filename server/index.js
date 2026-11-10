@@ -51,7 +51,25 @@ function broadcast(room, msg, exceptId) {
   for (const pl of room.players.values()) if (pl.id !== exceptId && pl.ws.readyState === pl.ws.OPEN) pl.ws.send(data);
 }
 
-const lootMessage = (room) => ({ t: 'loot', round: room.loot.round, items: room.loot.public() });
+const lootMessage = (room) => ({
+  t: 'loot',
+  round: room.loot.round,
+  quota: room.loot.quota,
+  endsIn: room.loot.endsAt - Date.now(), // relative: client clocks aren't synced
+  items: room.loot.public(),
+});
+
+/** Somewhere inside the ship, so everyone starts (and respawns) at the cargo zone. */
+const shipSpawn = () => [
+  +(SHIP.minX + 1 + Math.random() * (SHIP.maxX - SHIP.minX - 2)).toFixed(2),
+  0,
+  +(SHIP.minZ + 1 + Math.random() * (SHIP.maxZ - SHIP.minZ - 2)).toFixed(2),
+];
+
+function endRound(room, by) {
+  broadcast(room, { t: 'sold', by, ...room.loot.sell() });
+  broadcast(room, lootMessage(room));
+}
 
 /** Give a new player the scanner attribute the fewest teammates already read. */
 function pickRole(room) {
@@ -80,7 +98,7 @@ wss.on('connection', (ws, req) => {
     ws,
     name: `Alien-${String(nextId).padStart(3, '0')}`,
     hue: Math.random() * Math.PI * 2,
-    p: [0, 0, 0],
+    p: shipSpawn(),
     yaw: 0,
     pitch: 0,
     item: 'flashlight',
@@ -96,6 +114,7 @@ wss.on('connection', (ws, req) => {
     id: pl.id,
     room: name,
     role: pl.role,
+    spawn: pl.p,
     players: [...room.players.values()].filter((o) => o !== pl).map(publicState),
   });
   send(ws, lootMessage(room));
@@ -131,10 +150,10 @@ wss.on('connection', (ws, req) => {
       const p = Array.isArray(msg.p) && msg.p.length === 3 && msg.p.every((v) => finite(v)) ? msg.p : pl.p;
       if (room.loot.drop(pl, p)) broadcast(room, lootMessage(room));
     } else if (msg?.t === 'sell') {
-      if (inShip(pl.p)) {
-        broadcast(room, { t: 'sold', by: pl.name, ...room.loot.sell() });
-        broadcast(room, lootMessage(room));
-      }
+      if (inShip(pl.p)) endRound(room, pl.name);
+    } else if (msg?.t === 'quota') {
+      // The ship terminal: a yes/no on "cargo >= quota" without revealing the cargo's value
+      if (inShip(pl.p)) broadcast(room, { t: 'quota', by: pl.name, met: room.loot.quotaMet(), quota: room.loot.quota });
     } else if (msg?.t === 'hello') {
       if (typeof msg.name === 'string') pl.name = msg.name.replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 20) || pl.name;
       if (finite(msg.hue, 10)) pl.hue = msg.hue;
@@ -153,6 +172,7 @@ wss.on('connection', (ws, req) => {
 
 setInterval(() => {
   for (const room of rooms.values()) {
+    if (Date.now() >= room.loot.endsAt) endRound(room, 'la nuit');
     const players = [...room.players.values()].map(publicState);
     broadcast(room, { t: 'snap', players });
     for (const pl of room.players.values()) pl.budget = Math.min(pl.budget + MAX_MESSAGES_PER_SECOND / TICK_HZ, MAX_MESSAGES_PER_SECOND);

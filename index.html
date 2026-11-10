@@ -19,10 +19,13 @@
       .hud { position: fixed; font: 600 13px/1.5 ui-monospace, Menlo, monospace; color: #4ff7ff; pointer-events: none; }
       #hud-role { right: 12px; top: 38px; background: rgba(4, 14, 20, 0.72); padding: 4px 9px; font-size: 12px; }
       #hud-hint { left: 50%; top: calc(50% + 30px); transform: translateX(-50%); white-space: nowrap;
-        text-shadow: 0 0 6px rgba(0, 0, 0, 0.9); }
+        background: rgba(4, 14, 20, 0.72); padding: 3px 9px; }
+      #hud-hint:empty { display: none; }
       #hud-sold { left: 50%; top: 18%; transform: translateX(-50%); text-align: center; padding: 12px 18px;
         background: rgba(4, 14, 20, 0.82); border: 1px solid rgba(79, 247, 255, 0.5); opacity: 0; transition: opacity 0.3s; }
       #hud-sold.visible { opacity: 1; }
+      #hud-round { left: 50%; top: 10px; transform: translateX(-50%); background: rgba(4, 14, 20, 0.72); padding: 5px 12px; }
+      #hud-round.urgent { color: #ff6b5e; }
       #net-status {
         position: fixed; right: 12px; top: 10px; font: 600 12px/1 ui-monospace, Menlo, monospace;
         color: #4ff7ff; background: rgba(4, 14, 20, 0.72); padding: 6px 9px; pointer-events: none;
@@ -36,8 +39,9 @@
     <div id="hud-role" class="hud"></div>
     <div id="hud-hint" class="hud"></div>
     <div id="hud-sold" class="hud"></div>
+    <div id="hud-round" class="hud"></div>
     <div id="overlay">
-      <div><b>Clic pour jouer</b><br />WASD bouger · Shift courir · Espace sauter · clic gauche lampe / scanner · molette ou 1/2 changer d’outil · E ramasser/poser · B vendre (dans le vaisseau) · N jour/nuit · Échap libérer la souris<br /><small style="opacity:.6">Objets : Sandflow sand3d datasets (CC BY 4.0) — <a href="/models/loot/CREDITS.md" target="_blank" style="color:#4ff7ff">crédits</a></small></div>
+      <div><b>Clic pour jouer</b><br />WASD bouger · Shift courir · Espace sauter · clic gauche lampe / scanner · molette ou 1/2 changer d’outil · E ramasser/poser · Q quota · B partir et vendre (dans le vaisseau) · N jour/nuit · Échap libérer la souris<br /><small style="opacity:.6">Objets : Sandflow sand3d datasets (CC BY 4.0) — <a href="/models/loot/CREDITS.md" target="_blank" style="color:#4ff7ff">crédits</a></small></div>
     </div>
     <script type="module" src="/src/main.js"></script>
   </body>

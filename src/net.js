@@ -226,6 +226,9 @@ export class Net {
     } else if (msg.t === 'sold') {
       this.events.onSold?.(msg);
       return;
+    } else if (msg.t === 'quota') {
+      this.events.onQuota?.(msg);
+      return;
     } else if (msg.t === 'full') {
       this.onStatus('salle pleine');
       return;
