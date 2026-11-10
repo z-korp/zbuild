@@ -2225,6 +2225,62 @@ dialog p {
   white-space: pre-wrap;
   font-size: 10px;
 }
+.render-test-dialog {
+  width: min(1100px, calc(100vw - 40px));
+}
+.render-test-intro {
+  color: #718269;
+  font-size: 12px;
+  line-height: 1.6;
+  margin: 0 0 14px;
+}
+.render-test-status {
+  font-size: 12px;
+  min-height: 20px;
+  margin: 0 0 12px;
+  color: #52634a;
+}
+.render-test-results {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+}
+.render-test-card {
+  min-width: 0;
+  padding: 12px;
+  background: #f6f7f1;
+  border: 1px solid #e0e6d6;
+  border-radius: 10px;
+}
+.render-test-card header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.render-test-card h3 { margin: 0; font-size: 14px; }
+.render-test-card [data-time] { color: #718269; font-size: 11px; }
+.render-test-image {
+  min-height: 220px;
+  display: grid;
+  place-items: center;
+  background: #e9ece4;
+  border-radius: 6px;
+  overflow: hidden;
+  margin-bottom: 12px;
+}
+.render-test-image img, .render-test-image canvas { display: block; width: 100%; height: auto; max-height: 57vh; object-fit: contain; }
+.render-test-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 10px; }
+.render-test-actions .render-test-status { margin: 0; }
+.render-test-dialog progress { display: block; width: 100%; height: 4px; margin: 0 0 16px; accent-color: #52634a; }
+.render-test-dialog [hidden] { display: none; }
+.render-test-image p { padding: 24px; font-size: 12px; line-height: 1.7; text-align: center; }
+.render-test-image [hidden] { display: none; }
+@media (max-width: 760px) {
+  .render-test-results { grid-template-columns: 1fr; }
+  .render-test-dialog { padding: 16px; }
+}
 .surface-options {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2277,3 +2333,9 @@ dialog p {
   color: #718961;
   text-decoration: underline;
 }
+#scene-view { display: flex; align-items: center; justify-content: center; }
+#scene-view.camera-preview { background: #303b35; }
+.camera-ceiling { display: flex; gap: 8px; align-items: center; font-size: 11px; margin: 16px 0; }
+#camera-frame { width: 100%; padding: 9px; border: 1px solid #dce2d3; border-radius: 5px; background: white; color: #52634a; }
+#render-camera-image { width: 100%; justify-content: center; }
+.plan-camera { cursor: move; }

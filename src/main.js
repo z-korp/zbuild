@@ -1,3 +1,4 @@
+import { cameraFrames } from "./camera-model.js";
 import {
   surfaceMaterials,
   floorFinish,
@@ -56,6 +57,7 @@ const tools = [
   ["door", "door", "Door", "D"],
   ["window", "window", "Window", "F"],
   ["hand", "hand", "Pan", "H"],
+  ["camera", "camera", "Camera", "C"],
 ];
 const toolHints = {
   select: "Select an element to edit it",
@@ -64,6 +66,7 @@ const toolHints = {
   door: "Click a wall to add a door",
   window: "Click a wall to add a window",
   hand: "Drag to pan · Scroll to zoom",
+  camera: "Click to place the camera, then click where it should look",
 };
 document.querySelector("#app").innerHTML = `
   <header class="topbar">
@@ -114,7 +117,7 @@ document.querySelector("#app").innerHTML = `
       <div class="workspace-toolbar"><div class="level-label"><span class="level-marker"></span>Ground floor <span class="level-label-detail">/ Design</span></div><div class="view-switch" role="group" aria-label="View mode"><button data-view="plan" aria-pressed="false">${icon("plan", 15)}<span>2D plan</span></button><button data-view="3d" aria-pressed="false">${icon("cube", 15)}<span>3D view</span></button><button data-view="split" class="active" aria-pressed="true">${icon("split", 15)}<span>Split view</span></button></div></div>
       <div class="viewport-area" data-view="split">
         <section class="plan-pane"><div class="pane-label"><span>01</span> FLOOR PLAN</div><div id="plan-view"></div><div class="north-arrow"><span>N</span><svg width="20" height="38" viewBox="0 0 20 38"><path d="M10 3 4 24l6-4 6 4Z" fill="#75816f"/><path d="M10 3v31" stroke="#75816f"/></svg></div><div class="plan-bottom"><div class="scale-indicator"><span>0</span><span>1 m</span><div></div></div><div class="zoom-controls"><button id="zoom-out" aria-label="Zoom out">${icon("minus", 14)}</button><span id="zoom-level">100 %</span><button id="zoom-in" aria-label="Zoom in">${icon("plus", 14)}</button><span class="zoom-separator"></span><button id="fit-plan" aria-label="Fit plan" title="Fit plan">${icon("fit", 15)}</button></div></div><div class="empty-plan" hidden><span>${icon("room", 35)}</span><h2>Your next space starts here.</h2><p>Choose the Wall or Room tool<br>and draw your first space.</p><button class="primary-button" id="start-drawing">${icon("wall", 16)}Draw a wall</button></div></section>
-        <section class="scene-pane"><div class="pane-label"><span>02</span> 3D MODEL <i class="live-indicator"></i></div><div id="scene-view"></div><div class="scene-top-actions"><button class="cutaway-button" id="preview-render67" title="Compare local rendering with 67.js">${icon("cube", 15)}Preview 67.js</button><button class="cutaway-button" data-toggle="cutaway" aria-pressed="false">${icon("layers", 15)}Cutaway</button><button class="icon-button" id="fit-scene" title="Fit model" aria-label="Fit model">${icon("fit", 16)}</button></div><div class="scene-bottom"><span>${icon("rotate", 13)}Drag to explore</span><span class="scene-orientation">AXONOMETRIC</span></div></section>
+        <section class="scene-pane"><div class="pane-label"><span>02</span> 3D MODEL <i class="live-indicator"></i></div><div id="scene-view"></div><div class="scene-top-actions"><button class="cutaway-button" id="render-test" title="Render with WebGPU path tracing">${icon("cube", 15)}WebGPU render</button><button class="cutaway-button" data-toggle="cutaway" aria-pressed="false">${icon("layers", 15)}Cutaway</button><button class="icon-button" id="fit-scene" title="Fit model" aria-label="Fit model">${icon("fit", 16)}</button></div><div class="scene-bottom"><span>${icon("rotate", 13)}Drag to explore</span><span class="scene-orientation">AXONOMETRIC</span></div></section>
       </div>
       <div class="editor-status"><span id="tool-hint"><span class="status-dot"></span>Select an element to edit it</span><span id="coordinates">X 0.00 · Y 0.00</span><div class="status-toggles"><button data-toggle="snap" class="active" aria-pressed="true" title="Snap to grid (G)">${icon("magnet", 14)}<span>Snapping</span></button><button data-toggle="grid" class="active" aria-pressed="true" title="Show grid">${icon("grid", 14)}<span>Grid</span></button><span class="unit-badge">METRES</span></div></div>
     </main>
@@ -180,6 +183,11 @@ const plan = new PlanView($("#plan-view"), store, state, {
   select,
   tool: setTool,
   message: toast,
+  camera: (shot) => {
+    scene.setShot(shot);
+    $(".scene-orientation").textContent = shot ? `CAMERA · ${shot.frame}` : "AXONOMETRIC";
+    $(".scene-bottom > span:first-child").innerHTML = shot ? "Camera preview · edit on the plan" : `${icon("rotate", 13)}Drag to explore`;
+  },
   zoom: (n) => {
     $("#zoom-level").textContent = `${n} %`;
     $(".scale-indicator").style.width = `${plan.scale}px`;
@@ -264,6 +272,7 @@ function updateAssetStatus() {
 
 function selectedObject() {
   if (!state.selected) return null;
+  if (state.selected.kind === "camera") return store.project.renderCamera;
   if (state.selected.kind === "room")
     return findRooms(store.project.walls).find(
       (room) => room.id === state.selected.id,
@@ -337,7 +346,9 @@ function renderInspector() {
   const area = rooms.reduce((sum, room) => sum + room.area, 0);
   if (state.selected && !selected) state.selected = null;
   let content = "";
-  if (selected && state.selected.kind === "wall") {
+  if (selected && state.selected.kind === "camera") {
+    content = `<div class="inspector-section"><div class="eyebrow">RENDER CAMERA</div><h3>Compose your view</h3><p class="field-help">Drag the orange camera and its target on the plan. The 3D preview shows the exact frame.</p><div class="field-row">${field("Position X", "camera-x", selected.position.x, "m", -500, 500)}${field("Position Y", "camera-y", selected.position.y, "m", -500, 500)}</div><div class="field-row">${field("Eye height", "camera-height", selected.height, "m", .2, 10, .05)}${field("Target height", "camera-target-height", selected.targetHeight, "m", .2, 10, .05)}</div>${field("Field of view", "camera-fov", selected.fov, "°", 20, 100, 1)}<label class="property-field"><span>Image frame</span><select id="camera-frame">${Object.keys(cameraFrames).map((frame) => `<option ${selected.frame === frame ? "selected" : ""}>${frame}</option>`).join("")}</select></label><label class="camera-ceiling"><input type="checkbox" id="camera-ceiling" ${selected.ceiling ? "checked" : ""}/>Include room ceilings</label><button id="render-camera-image" class="primary-button">${icon("camera", 16)}Render this view</button><button id="reposition-camera" class="text-button">Place camera again</button></div>`;
+  } else if (selected && state.selected.kind === "wall") {
     const index = store.project.walls.indexOf(selected) + 1;
     content = `<div class="selection-card"><span class="selection-symbol">${icon("wall", 24)}</span><span class="eyebrow">SELECTED ELEMENT</span><h2>Wall ${String(index).padStart(2, "0")}</h2><p>Ground floor · Structure</p></div><div class="inspector-section"><h3>Dimensions</h3>${field("Length", "wall-length", distance(selected.a, selected.b).toFixed(2), "m", 0.1, 100, 0.01)}<div class="field-row">${field("Thickness", "wall-thickness", Math.round(selected.thickness * 100), "cm", 5, 100, 1)}${field("Height", "wall-height", selected.height, "m", 0.5, 10, 0.05)}</div><p class="field-help">Drag the wall handles on the plan to adjust its endpoints.</p></div>${surfacePicker(wallFinish(selected), "wall", "Wall finish")}<div class="inspector-section"><h3>Openings <span>${selected.openings.length}</span></h3><div class="opening-actions"><button data-add-opening="door">${icon("door", 16)}Door</button><button data-add-opening="window">${icon("window", 16)}Window</button></div></div>`;
   } else if (selected && state.selected.kind === "room") {
@@ -402,6 +413,16 @@ function bindNumber(id, callback) {
   });
 }
 function bindInspector() {
+  const cameraChange = (fn) => safeChange((project) => fn(project.renderCamera));
+  bindNumber("camera-x", (value) => cameraChange((camera) => { camera.position.x = value; }));
+  bindNumber("camera-y", (value) => cameraChange((camera) => { camera.position.y = value; }));
+  bindNumber("camera-height", (value) => cameraChange((camera) => { camera.height = value; }));
+  bindNumber("camera-target-height", (value) => cameraChange((camera) => { camera.targetHeight = value; }));
+  bindNumber("camera-fov", (value) => cameraChange((camera) => { camera.fov = value; }));
+  $("#camera-frame")?.addEventListener("change", (event) => cameraChange((camera) => { camera.frame = event.target.value; }));
+  $("#camera-ceiling")?.addEventListener("change", (event) => cameraChange((camera) => { camera.ceiling = event.target.checked; }));
+  $("#reposition-camera")?.addEventListener("click", () => setTool("camera"));
+  $("#render-camera-image")?.addEventListener("click", () => $("#render-test").click());
   const wallChange = (fn) =>
     safeChange((p) => fn(p.walls.find((w) => w.id === state.selected.id)));
   bindNumber("wall-length", (value) =>
@@ -484,7 +505,7 @@ function bindInspector() {
 function renderElements() {
   $("#wall-count").textContent = store.project.walls.length;
   $("#element-count").textContent =
-    store.project.walls.length + store.project.furniture.length;
+    store.project.walls.length + store.project.furniture.length + Number(!!store.project.renderCamera);
   $("#element-list").innerHTML =
     store.project.walls
       .map(
@@ -493,6 +514,10 @@ function renderElements() {
       )
       .join("") ||
     '<p class="no-elements">Draw your first wall.</p>';
+  if (store.project.renderCamera) {
+    $("#element-list").insertAdjacentHTML("beforeend", `<button class="element-row ${state.selected?.kind === "camera" ? "selected" : ""}" id="select-render-camera">${icon("camera", 14)}<span>Render camera</span><small>${store.project.renderCamera.frame}</small></button>`);
+    $("#select-render-camera").onclick = () => { setTool("select"); select({ kind: "camera", id: "render-camera" }); };
+  }
   $$("[data-wall-id]").forEach((button) =>
     button.addEventListener("click", () => {
       select({ kind: "wall", id: button.dataset.wallId });
@@ -534,6 +559,7 @@ function deleteSelection() {
   const selection = { ...state.selected };
   state.selected = null;
   store.update((p) => {
+    if (selection.kind === "camera") delete p.renderCamera;
     if (selection.kind === "wall")
       p.walls = p.walls.filter((w) => w.id !== selection.id);
     if (selection.kind === "furniture")
@@ -584,6 +610,7 @@ function showHelp() {
       ["M", "Draw walls"],
       ["P", "Draw a room"],
       ["D / F", "Door / window"],
+      ["C", "Place render camera"],
       ["H / Space", "Pan the plan"],
       ["G", "Toggle snapping"],
       ["R", "Rotate furniture"],
@@ -649,13 +676,13 @@ $("#redo").onclick = () => {
 $("#zoom-in").onclick = () => plan.zoom(1.2);
 $("#zoom-out").onclick = () => plan.zoom(1 / 1.2);
 $("#fit-plan").onclick = () => plan.fit();
-$("#fit-scene").onclick = () => scene.fit();
-$("#preview-render67").onclick = async () => {
-  const button = $("#preview-render67");
+$("#fit-scene").onclick = () => { select(null); setTool("select"); scene.fit(); };
+$("#render-test").onclick = async () => {
+  const button = $("#render-test");
   button.disabled = true;
   try {
-    const { open67Preview } = await import("./render67-preview.js");
-    await open67Preview(scene);
+    const { openRenderTest } = await import("./render-test.js");
+    await openRenderTest(scene);
   } catch (error) {
     toast(error.message);
   } finally {
@@ -834,6 +861,7 @@ document.addEventListener("keydown", (e) => {
     d: "door",
     f: "window",
     h: "hand",
+    c: "camera",
   }[key];
   if (shortcut) setTool(shortcut);
   if (key === "?") showHelp();

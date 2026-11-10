@@ -2,6 +2,8 @@
 
 An architectural design studio in British English, with an interactive SVG floor plan and a synchronised Three.js model. All client-facing interface copy, help, exports and rendering documents use English.
 
+Use Node.js 24.12 or newer (required by the shader translator dependency).
+
 ```sh
 npm ci
 npm run dev
@@ -22,6 +24,7 @@ Projects are specific to each browser and address. To continue the same plan els
 - **D / F**: place a door or window on a wall.
 - **V**: select an element. Edit properties in the right panel; drag handles to move wall endpoints and their junctions.
 - **Library**: place furniture, drag it on the plan and press **R** to rotate it.
+- **C**: place a render camera with two clicks: position, then target. Drag either handle to adjust the shot. The inspector controls eye/target height, field of view, frame and room ceilings; **Render this view** uses the same camera. The camera is saved in project JSON and supports Undo/Redo.
 - **H / Space**: pan the plan. Scroll to zoom.
 - **Delete / Backspace**: delete. **⌘/Ctrl Z**: undo. **⌘/Ctrl Shift Z**: redo.
 - 3D view: drag to orbit, right-drag to pan and scroll to zoom. **Cutaway** lowers walls to 1.20 m to reveal the interior.
@@ -52,17 +55,21 @@ Click a **wall** or **room** in 2D or 3D to choose a finish: plaster, concrete, 
 
 Each wall and room can have its own finish. **Apply to all walls/floors** applies a consistent finish across the project; changes are undoable and retained in JSON. The default floor finish applies to rooms without an override. A room keeps its finish when its walls move or its area ranking changes; splitting or merging a room creates a new boundary that uses the default floor finish. A wall finish covers both faces.
 
-The 67.js preview uses the same textures and UVs, with different lighting. Materials come from [Poly Haven under CC0](public/textures/ATTRIBUTION.md). `src/data/surface-materials.json` records sources, dimensions and integrity checks; `node scripts/sync-textures.mjs` regenerates the local files.
-
-## 67.js preview
-
-**Preview 67.js**, above the model, opens an experimental local render of the current project. Walls, openings and ABO objects are transferred to Renderer67. Drag and zoom to explore, choose one of two lighting presets, and use **Export PNG** to save an image with object credits. Closing the preview returns to the editor without changing the project.
-
-The integration uses `@codepawlhq/67js` **0.18.0**, loaded on demand. It uses raster WebGL2 rendering with an estimated allocation budget of 256 MiB; its path tracing modules and MCP server are not enabled. Remote models follow the library’s network and cache rules. Rendering resources are released on close. [MIT licence](public/renderers/67js-LICENSE.txt) and [notices](public/renderers/67js-THIRD-PARTY-NOTICES.md).
+Materials come from [Poly Haven under CC0](public/textures/ATTRIBUTION.md). `src/data/surface-materials.json` records sources, dimensions and integrity checks; `node scripts/sync-textures.mjs` regenerates the local files.
 
 ## Rendering options
 
-Start with the [four visual diagrams](docs/rendering/boards.md), available as editable Excalidraw files, SVG exports and [Mermaid diagrams](docs/rendering/README.md). The [detailed comparison](docs/rendering-options.md) covers browser rendering, local engines, cloud execution, sketch rendering and AI, with a proposed MVP sequence.
+**WebGPU render** opens the render studio. Choose your saved **Plan camera**, a perspective overview, the current editor view or an automatic interior at eye level, then click **Render image**. Interiors include a render-only ceiling and require full-height walls. Four camera positions, three lighting presets and exposure compensation are available. Interior cameras start at +3 EV to compensate for the meter's strong highlight protection. **Exposure** ranges from −3 to +5 EV in half-stop steps; after an image finishes, changing it updates the image and exports without retracing the scene.
+
+Final images use **native WebGPU path tracing** through `@tinypoly/gpu-renderer` **0.4.0**: up to 12 light bounces, HDRI lighting, traced shadows and reflections, physical window glass, 2 mm shading bevels, AgX tone mapping and GPU denoising. Choose 32, 256 or 1,024 samples with a 960, 1280 or 1920 pixel long edge. The saved camera supports 4:3, 16:9, 3:2, 1:1 and 3:4 frames; automatic views use 4:3. OIDN weights and HDR environments are bundled locally. If OIDN cannot run, the engine uses its GPU SVGF denoiser. It never switches the final render to WebGL or a CPU renderer.
+
+The image refines progressively. **Stop** cancels the calculation; closing the studio releases its resources. **Download PNG** saves the completed image with furniture credits; **Download settings** saves the project snapshot, camera, environment, settings and elapsed time. The editor's saved project is unchanged. The interactive modelling viewport still uses Three.js WebGL; the old 67.js render action has been removed.
+
+WebGPU requires HTTPS or localhost and a supported browser/GPU. A plain HTTP LAN address can edit the plan but cannot start a final render; use browser-trusted HTTPS on another computer. No project is sent to a rendering service. Uncached library objects still require their original downloads.
+
+See the [WebGPU implementation and quality limits](docs/rendering/webgpu.md) and [recorded render results](docs/render-tests/README.md). The first integration establishes a physical lighting pipeline; client-ready photorealism still depends on detailed geometry, product assets, texture resolution, lighting and composition.
+
+Start with the [five visual diagrams](docs/rendering/boards.md), available as editable Excalidraw files, SVG exports and [Mermaid diagrams](docs/rendering/README.md). The [detailed comparison](docs/rendering-options.md) covers browser rendering, local engines, cloud execution, sketch rendering and AI, as background research; the current final-render direction is WebGPU only. The [Utsubo neural-rendering study](docs/rendering/utsubo-neural.md) evaluates learned shading as a priority research candidate, with evidence, editing limitations and a proposed pilot.
 
 ## Verification
 

@@ -1,3 +1,4 @@
+import { validRenderCamera } from "./camera-model.js";
 import { aboCatalog, ABO_SOURCE, ABO_REVISION } from "./abo-catalog.js";
 import { roomIdentity, validFinish } from "./surface-materials.js";
 
@@ -247,6 +248,7 @@ export function findRooms(walls) {
       if (closed && doubleArea > 0.2)
         rooms.push({
           id: roomIdentity(boundary),
+          wallIds: [...new Set(boundary.map((edge) => edge.slice(0, -2)))],
           polygon,
           holes: [],
           area: doubleArea / 2,
@@ -414,6 +416,8 @@ export function validateProject(value) {
         throw new Error("A room finish is invalid.");
     }
   }
+  if (value.renderCamera !== undefined && !validRenderCamera(value.renderCamera))
+    throw new Error("The render camera is invalid. Keep its position and target at least 10 cm apart.");
   return clone(value);
 }
 

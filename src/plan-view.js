@@ -1,3 +1,4 @@
+import { makeRenderCamera, cameraFootprint, validRenderCamera } from "./camera-model.js";
 import {
   floorFinish,
   surfaceMaterials,
@@ -147,6 +148,11 @@ export class PlanView {
       .sort((a, b) => a.distance - b.distance)[0];
   }
   hit(point) {
+    const camera = this.store.project.renderCamera;
+    if (camera) {
+      const handle = ["position", "target"].find((key) => distance(point, camera[key]) < 12 / this.scale);
+      if (handle) return { kind: "camera", id: "render-camera", handle };
+    }
     const nearest = this.nearestWall(point);
     if (
       nearest &&
@@ -194,6 +200,14 @@ export class PlanView {
     }
     if (this.state.tool !== "select") return;
     const selected = this.state.selected;
+    if (selected?.kind === "camera" && this.store.project.renderCamera) {
+      const camera = this.store.project.renderCamera;
+      const handle = ["position", "target"].find((key) => distance(p, camera[key]) < 12 / this.scale);
+      if (handle) {
+        this.drag = { kind: "camera", handle, snapshot: clone(this.store.project) };
+        return;
+      }
+    }
     if (selected?.kind === "wall") {
       const wall = this.store.project.walls.find((w) => w.id === selected.id);
       const end =
@@ -210,6 +224,7 @@ export class PlanView {
     }
     const hit = this.hit(p);
     this.events.select(hit);
+    if (hit?.kind === "camera") this.drag = { kind: "camera", handle: hit.handle, snapshot: clone(this.store.project) };
     if (hit?.kind === "furniture")
       this.drag = {
         kind: "furniture",
@@ -226,6 +241,9 @@ export class PlanView {
       const screen = this.screenPoint(e);
       this.offset.x = this.drag.offset.x + screen.x - this.drag.origin.x;
       this.offset.y = this.drag.offset.y + screen.y - this.drag.origin.y;
+    } else if (this.drag?.kind === "camera") {
+      this.preview = clone(this.drag.snapshot);
+      this.preview.renderCamera[this.drag.handle] = { ...p };
     } else if (this.drag?.kind === "endpoint") {
       this.preview = clone(this.drag.snapshot);
       this.preview.walls.forEach((w) =>
@@ -278,7 +296,15 @@ export class PlanView {
       this.events.message("The plan is limited to 500 m from the origin.");
       return;
     }
-    if (this.state.tool === "wall" || this.state.tool === "room") {
+    if (this.state.tool === "camera") {
+      if (!this.start) { this.start = point; this.render(); return; }
+      if (distance(this.start, point) < 0.1) return;
+      const camera = { ...makeRenderCamera(this.start, point), ...this.store.project.renderCamera, position: { ...this.start }, target: { ...point } };
+      this.store.update((project) => { project.renderCamera = camera; });
+      this.start = null;
+      this.events.tool("select");
+      this.events.select({ kind: "camera", id: "render-camera" });
+    } else if (this.state.tool === "wall" || this.state.tool === "room") {
       if (!this.start) {
         this.start = point;
         this.render();
@@ -371,6 +397,11 @@ export class PlanView {
     }
     this.render();
   }
+  cameraMarkup(camera) {
+    const points = cameraFootprint(camera), selected = this.state.selected?.kind === "camera" || this.state.tool === "camera";
+    const radius = 7 / this.scale, stroke = 1.5 / this.scale;
+    return `<g class="plan-camera" aria-label="Render camera and field of view"><path d="M${points.map((p) => `${p.x},${p.y}`).join("L")}Z" fill="#bc7950" fill-opacity="${selected ? .14 : .07}" stroke="#bc7950" stroke-width="${stroke}" stroke-dasharray="${4 / this.scale} ${3 / this.scale}"/>${line(camera.position, camera.target, `stroke="#bc7950" stroke-width="${stroke}"`)}<circle data-camera-handle="position" cx="${camera.position.x}" cy="${camera.position.y}" r="${radius}" fill="#bc7950" stroke="white" stroke-width="${stroke}"/><circle data-camera-handle="target" cx="${camera.target.x}" cy="${camera.target.y}" r="${radius * .7}" fill="white" stroke="#bc7950" stroke-width="${stroke}"/><text x="${camera.position.x}" y="${camera.position.y - 14 / this.scale}" fill="#8e522d" font-size="${11 / this.scale}" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="${3 / this.scale}">Camera · ${camera.frame}</text></g>`;
+  }
   furnitureMarkup(f) {
     const item = catalog[f.type],
       w = item.w,
@@ -457,7 +488,7 @@ export class PlanView {
       : "";
     const step = this.scale;
     let preview = "";
-    if (this.start && this.hover) {
+    if (this.start && this.hover && this.state.tool !== "camera") {
       if (this.state.tool === "room")
         preview = `<rect x="${Math.min(this.start.x, this.hover.x)}" y="${Math.min(this.start.y, this.hover.y)}" width="${Math.abs(this.start.x - this.hover.x)}" height="${Math.abs(this.start.y - this.hover.y)}" fill="#bc7950" fill-opacity=".08" stroke="#bc7950" stroke-width=".06" stroke-dasharray=".15 .1"/>`;
       else
@@ -472,11 +503,17 @@ export class PlanView {
       preview += `<circle cx="${this.hover.x}" cy="${this.hover.y}" r="${4 / this.scale}" fill="#fff" stroke="#bc7950" stroke-width="${1.5 / this.scale}"/>`;
     if (this.hover && this.state.tool.startsWith("furniture:"))
       preview += `<g opacity=".5">${this.furnitureMarkup({ ...this.hover, type: this.state.tool.split(":")[1], rotation: 0 })}</g>`;
+    let camera = project.renderCamera;
+    if (this.state.tool === "camera" && this.start && this.hover && distance(this.start, this.hover) >= 0.1) {
+      camera = { ...makeRenderCamera(this.start, this.hover), ...project.renderCamera, position: this.start, target: this.hover };
+    }
+    const cameraMarkup = camera && validRenderCamera(camera) ? this.cameraMarkup(camera) : "";
+    this.events.camera?.(cameraMarkup && (this.state.selected?.kind === "camera" || this.state.tool === "camera") ? camera : null);
     this.svg.setAttribute(
       "viewBox",
       `0 0 ${this.el.clientWidth || 100} ${this.el.clientHeight || 100}`,
     );
-    this.svg.innerHTML = `<defs><pattern id="small-grid" width="${step / 10}" height="${step / 10}" patternUnits="userSpaceOnUse"><circle cx="0" cy="0" r=".55" fill="#c4c8bb"/></pattern><pattern id="grid" width="${step}" height="${step}" x="${this.offset.x % step}" y="${this.offset.y % step}" patternUnits="userSpaceOnUse"><rect width="${step}" height="${step}" fill="url(#small-grid)"/><path d="M${step} 0H0V${step}" fill="none" stroke="#d9ddd0" stroke-width=".6"/></pattern></defs>${grid}<g class="plan-world" transform="translate(${this.offset.x} ${this.offset.y}) scale(${this.scale})">${roomMarkup}${this.state.furniture ? project.furniture.map((f) => this.furnitureMarkup(f)).join("") : ""}${labels}${project.walls.map((w) => this.wallMarkup(w)).join("")}${this.state.dimensions ? this.dimensions(project.walls) : ""}${preview}</g>`;
+    this.svg.innerHTML = `<defs><pattern id="small-grid" width="${step / 10}" height="${step / 10}" patternUnits="userSpaceOnUse"><circle cx="0" cy="0" r=".55" fill="#c4c8bb"/></pattern><pattern id="grid" width="${step}" height="${step}" x="${this.offset.x % step}" y="${this.offset.y % step}" patternUnits="userSpaceOnUse"><rect width="${step}" height="${step}" fill="url(#small-grid)"/><path d="M${step} 0H0V${step}" fill="none" stroke="#d9ddd0" stroke-width=".6"/></pattern></defs>${grid}<g class="plan-world" transform="translate(${this.offset.x} ${this.offset.y}) scale(${this.scale})">${roomMarkup}${this.state.furniture ? project.furniture.map((f) => this.furnitureMarkup(f)).join("") : ""}${labels}${project.walls.map((w) => this.wallMarkup(w)).join("")}${this.state.dimensions ? this.dimensions(project.walls) : ""}${preview}${cameraMarkup}</g>`;
     this.svg.style.cursor =
       this.drag?.kind === "pan"
         ? "grabbing"

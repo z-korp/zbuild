@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@codepawlhq/67js": "0.18.0",
+    "@tinypoly/gpu-renderer": "0.4.0",
     "polygon-clipping": "^0.15.7",
     "three": "^0.187.0"
   },

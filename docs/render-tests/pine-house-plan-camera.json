@@ -1,0 +1,430 @@
+{
+  "id": "1b3750e4-c1a0-40c3-aa93-6f93a6a33ef9",
+  "createdAt": "2026-11-10T15:16:21.275Z",
+  "backend": "webgpu",
+  "algorithm": "path-tracing",
+  "renderer": "@tinypoly/gpu-renderer 0.4.0",
+  "settings": {
+    "width": 960,
+    "height": 540,
+    "samples": 32,
+    "renderScale": 1,
+    "toneMapping": "agx",
+    "exposure": 1,
+    "background": {
+      "mode": "environment",
+      "color": "#e9e9e6"
+    },
+    "globalIllumination": {
+      "bounces": 12,
+      "clamp": 10,
+      "russianRoulette": true,
+      "rouletteStart": 3,
+      "portals": true,
+      "lightTree": true,
+      "denoise": true
+    },
+    "shadows": {
+      "enabled": true,
+      "softness": 0.8
+    },
+    "camera": {
+      "autoExposure": true,
+      "exposureCompensation": 1,
+      "whiteBalance": 6500,
+      "contrast": 0.65
+    },
+    "lens": {
+      "chromaticAberration": 0,
+      "distortion": 0
+    },
+    "bloom": {
+      "enabled": true,
+      "intensity": 0.015,
+      "radius": 0.3
+    },
+    "glare": {
+      "enabled": false
+    },
+    "atmosphere": {
+      "enabled": false
+    },
+    "fog": {
+      "enabled": false
+    },
+    "depthOfField": {
+      "enabled": false
+    },
+    "grain": 0,
+    "vignette": 0
+  },
+  "environment": {
+    "kind": "hdri",
+    "url": "/environments/overcast_soil_1k.hdr",
+    "intensity": 1,
+    "rotation": 90
+  },
+  "denoiser": {
+    "requested": "oidn",
+    "fallback": "svgf",
+    "execution": "webgpu"
+  },
+  "project": {
+    "version": 1,
+    "name": "Pine House",
+    "walls": [
+      {
+        "id": "c77530f2-da4b-428d-a961-2f358fecad4b",
+        "a": {
+          "x": 0,
+          "y": 0
+        },
+        "b": {
+          "x": 10,
+          "y": 0
+        },
+        "thickness": 0.2,
+        "height": 2.7,
+        "material": "plaster",
+        "openings": [
+          {
+            "id": "e53f2b1c-b280-440d-a617-4323888817d4",
+            "type": "window",
+            "at": 0.23,
+            "width": 2.4
+          },
+          {
+            "id": "768734f8-39ab-4338-b060-2128b2941545",
+            "type": "window",
+            "at": 0.78,
+            "width": 1.8
+          }
+        ]
+      },
+      {
+        "id": "3ddc5583-909d-4625-97a8-0633134ba547",
+        "a": {
+          "x": 10,
+          "y": 0
+        },
+        "b": {
+          "x": 10,
+          "y": 8
+        },
+        "thickness": 0.2,
+        "height": 2.7,
+        "material": "plaster",
+        "openings": [
+          {
+            "id": "538791ba-5b46-40fe-b699-f1a513c71f30",
+            "type": "window",
+            "at": 0.25,
+            "width": 1.4
+          },
+          {
+            "id": "d6c482bb-40b4-4964-99ce-d454d7c3fdae",
+            "type": "window",
+            "at": 0.76,
+            "width": 1.2
+          }
+        ]
+      },
+      {
+        "id": "f065285f-2a81-4efb-a92c-d6d6ce904832",
+        "a": {
+          "x": 10,
+          "y": 8
+        },
+        "b": {
+          "x": 0,
+          "y": 8
+        },
+        "thickness": 0.2,
+        "height": 2.7,
+        "material": "plaster",
+        "openings": [
+          {
+            "id": "8e2cd193-2525-4cb6-bb66-ee020442a4a4",
+            "type": "window",
+            "at": 0.72,
+            "width": 2.6
+          },
+          {
+            "id": "3e77d3c7-97ca-4300-8991-b72c45fc1471",
+            "type": "door",
+            "at": 0.44,
+            "width": 0.95
+          }
+        ]
+      },
+      {
+        "id": "e5a865c7-9d0a-4e59-a359-a05388c9bff4",
+        "a": {
+          "x": 0,
+          "y": 8
+        },
+        "b": {
+          "x": 0,
+          "y": 0
+        },
+        "thickness": 0.2,
+        "height": 2.7,
+        "material": "plaster",
+        "openings": [
+          {
+            "id": "940c2ea6-6fb8-45be-9582-2c3ffb9a8978",
+            "type": "window",
+            "at": 0.48,
+            "width": 2
+          }
+        ]
+      },
+      {
+        "id": "ac3abf32-4ba0-45fd-9eb4-107c0b5ea41c",
+        "a": {
+          "x": 6,
+          "y": 0
+        },
+        "b": {
+          "x": 6,
+          "y": 8
+        },
+        "thickness": 0.12,
+        "height": 2.7,
+        "material": "plaster",
+        "openings": [
+          {
+            "id": "5af5ace1-9954-486e-bb5e-a3e3dd454d4e",
+            "type": "door",
+            "at": 0.39,
+            "width": 0.9
+          },
+          {
+            "id": "0e887cd0-47aa-48f1-8871-b709a6dcd65b",
+            "type": "door",
+            "at": 0.86,
+            "width": 0.85
+          }
+        ]
+      },
+      {
+        "id": "f9ff0dbf-10c6-4b0d-aeb6-34efb7fc95a5",
+        "a": {
+          "x": 6,
+          "y": 4.5
+        },
+        "b": {
+          "x": 10,
+          "y": 4.5
+        },
+        "thickness": 0.12,
+        "height": 2.7,
+        "material": "plaster",
+        "openings": []
+      },
+      {
+        "id": "fd26e2e7-82d1-4608-a30c-1e8c29965963",
+        "a": {
+          "x": 6,
+          "y": 6.2
+        },
+        "b": {
+          "x": 10,
+          "y": 6.2
+        },
+        "thickness": 0.12,
+        "height": 2.7,
+        "material": "plaster",
+        "openings": [
+          {
+            "id": "70811f98-fded-44ff-b913-9c683963e77e",
+            "type": "door",
+            "at": 0.72,
+            "width": 0.8
+          }
+        ]
+      }
+    ],
+    "furniture": [
+      {
+        "id": "4d8c54bd-1977-4ac0-9af7-4ed8932ed6a6",
+        "type": "sofa",
+        "x": 1.35,
+        "y": 4.15,
+        "rotation": 90
+      },
+      {
+        "id": "3ff7e447-dbc2-4012-abd2-09fa42e892e5",
+        "type": "table",
+        "x": 3.7,
+        "y": 2,
+        "rotation": 0
+      },
+      {
+        "id": "87fe3881-fce1-49f0-b702-336fa8762643",
+        "type": "kitchen",
+        "x": 2,
+        "y": 0.5,
+        "rotation": 0
+      },
+      {
+        "id": "e8fe426c-d871-41ab-8bc9-c3b10a7f40e3",
+        "type": "bed",
+        "x": 8.2,
+        "y": 1.7,
+        "rotation": 0
+      },
+      {
+        "id": "448acbc7-8cda-4435-a892-98dc3e046f11",
+        "type": "bath",
+        "x": 9.35,
+        "y": 7.05,
+        "rotation": 0
+      },
+      {
+        "id": "fe3f23a3-7e28-4e5a-a8c4-92a184f3041f",
+        "type": "plant",
+        "x": 0.6,
+        "y": 0.65,
+        "rotation": 0
+      },
+      {
+        "id": "c6018555-74cd-4eb0-9823-4582aacec660",
+        "type": "plant",
+        "x": 5.3,
+        "y": 7.3,
+        "rotation": 0
+      }
+    ],
+    "renderCamera": {
+      "position": {
+        "x": 5.1,
+        "y": 6.6
+      },
+      "target": {
+        "x": 2,
+        "y": 1.6
+      },
+      "height": 1.55,
+      "targetHeight": 1.55,
+      "fov": 52,
+      "frame": "16:9",
+      "ceiling": true
+    },
+    "assetAttribution": {
+      "creator": "Amazon.com — Amazon Berkeley Objects (ABO)",
+      "adaptation": "CodePawl — GLB conversion, compression and LODs; Zbuild — placement and ground alignment",
+      "source": "https://huggingface.co/datasets/codepawl/abo-glb",
+      "revision": "11517bd633d927f9e78e4614973e07f7819122e4",
+      "license": "CC BY 4.0",
+      "licenseURL": "https://creativecommons.org/licenses/by/4.0/",
+      "ids": [
+        "B0714QGC72",
+        "B009S7IYKY",
+        "B0719SNKSY"
+      ]
+    }
+  },
+  "camera": {
+    "metadata": {
+      "version": 4.7,
+      "type": "Object",
+      "generator": "Object3D.toJSON"
+    },
+    "object": {
+      "uuid": "6a616a2c-6417-407e-a298-b29c92d89e69",
+      "type": "PerspectiveCamera",
+      "name": "",
+      "castShadow": false,
+      "receiveShadow": false,
+      "visible": true,
+      "frustumCulled": true,
+      "renderOrder": 0,
+      "static": false,
+      "matrixAutoUpdate": true,
+      "layers": 1,
+      "matrix": [
+        0.8499026917123795,
+        0,
+        -0.5269396688616752,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.5269396688616752,
+        0,
+        0.8499026917123795,
+        0,
+        5.1,
+        1.55,
+        6.6,
+        1
+      ],
+      "up": [
+        0,
+        1,
+        0
+      ],
+      "fov": 52,
+      "zoom": 1,
+      "near": 0.04,
+      "far": 1500,
+      "focus": 10,
+      "aspect": 1.7777777777777777,
+      "filmGauge": 35,
+      "filmOffset": 0
+    }
+  },
+  "webgpu": {
+    "available": true,
+    "adapter": {
+      "vendor": "apple",
+      "architecture": "metal-3",
+      "device": "",
+      "description": ""
+    },
+    "features": [
+      "depth32float-stencil8",
+      "rg11b10ufloat-renderable",
+      "texture-formats-tier1",
+      "bgra8unorm-storage",
+      "texture-compression-bc",
+      "dual-source-blending",
+      "core-features-and-limits",
+      "float32-filterable",
+      "indirect-first-instance",
+      "texture-compression-astc-sliced-3d",
+      "float32-blendable",
+      "texture-compression-astc",
+      "texture-compression-etc2",
+      "depth-clip-control",
+      "texture-compression-bc-sliced-3d",
+      "shader-f16",
+      "clip-distances",
+      "texture-formats-tier2",
+      "timestamp-query",
+      "primitive-index",
+      "texture-component-swizzle",
+      "subgroups"
+    ]
+  },
+  "view": {
+    "camera": "Plan camera",
+    "position": null,
+    "cutaway": false,
+    "furniture": true,
+    "renderCeilings": true
+  },
+  "timing": "Elapsed path-tracer setup, scene upload, tracing, denoising and PNG capture. Excludes module loading, asset loading and texture conversion. Not GPU-only timing.",
+  "results": [
+    {
+      "backend": "webgpu",
+      "status": "rendered",
+      "timeToImageMs": 115479,
+      "samples": 32,
+      "width": 960,
+      "height": 540
+    }
+  ]
+}

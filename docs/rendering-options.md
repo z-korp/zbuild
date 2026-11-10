@@ -8,9 +8,11 @@ Document status: **10 November 2026**. MVP exploration; no migration or spending
 
 The aim is to shorten iterations on high-end spaces: change a material, colour or furniture item, keep a consistent perspective, then produce a presentable image. Architects should be able to work without mastering a full 3D application. Geometry, dimensions and design choices must remain editable; local operation is a priority.
 
-**Already available in Zbuild:** a 2D plan, 3D walls and openings, a Three.js / WebGL viewport, shadows, textured ABO furniture, per-wall and per-room finishes with colour, normal and roughness maps, selection, movement, rotation and PNG export. An experimental 67.js preview provides another view of the scene. The current result is a working model. Global illumination, path tracing, Blender export and AI generation are not integrated yet.
+**Current implementation:** the editable viewport uses Three.js WebGL, while **WebGPU render** uses native WebGPU compute path tracing with `@tinypoly/gpu-renderer` 0.4.0. It includes HDRI environments, up to 12 light bounces, physical window glass, PBR textures, shading bevels, AgX, progressive refinement and GPU denoising. See the [implementation](rendering/webgpu.md) and [recorded results](render-tests/README.md).
 
-**Proposed starting point:** retain Three.js for drawing and navigation, improve its lighting, test progressive rendering in the browser, then prepare a local Blender/Cycles connection for final images. Add AI retouching once cameras and geometry are stable.
+**Product direction: final renders stay entirely in WebGPU.** The WebGL comparison and 67.js render action have been removed. Cycles, V-Ray, Corona and cloud engines below are background research, not the selected pipeline. The interactive editor has not yet migrated to WebGPU.
+
+**Priority research addition:** [Utsubo neural rendering](rendering/utsubo-neural.md), reviewed against the live demo. The study covers learned shading, training costs, design-edit invalidation, local WebGPU integration and a measurable pilot. [Visual study](rendering/05-neural-rendering.svg) · [Editable Excalidraw](rendering/05-neural-rendering.excalidraw).
 
 ## Rendering families
 
@@ -19,6 +21,7 @@ The aim is to shorten iterations on high-end spaces: change a material, colour o
 | Real-time rasterisation | An immediately interactive view, with some lighting approximations | Drawing, placement, materials and navigation |
 | Ray tracing / path tracing | Calculated reflections, light bounces and transparency; progressive images may initially be noisy | Presentations and final images |
 | Baked lighting | Lighting stored in textures or probes | Smooth walkthroughs of a settled design |
+| Learned / neural shading | A trained approximation of expensive appearance calculations | Research for fast material previews or walkthroughs within a validated range; edits may require retraining |
 | Stylised / sketch rendering | Lines, flat colours and readable volumes | Early design and intent reviews |
 | Generative retouching | A new image guided by a render, mask or instruction | Mood variants and targeted changes |
 | Reconstruction / radiance fields | A representation of a photographed space that supports new viewpoints | Existing-site references and visual surveys |
@@ -32,20 +35,22 @@ Here, “local” means that computation and scene data can remain on the workst
 | Solution | Benefit | Integration and limits | Proposed priority |
 | --- | --- | --- | --- |
 | **Three.js / WebGLRenderer** | Interactive PBR viewport, shadows and post-processing | Already used. Improve materials, lighting, exposure and performance before changing engines. [Documentation](https://threejs.org/docs/pages/WebGLRenderer) | **Immediate** |
-| **Three.js / WebGPURenderer + TSL** | Modern renderer, node materials and GPU computation | Test effects, texture loading and exports; a WebGL fallback does not make all WebGPU computation portable. [Guide](https://threejs.org/manual/pages/webgpurenderer) | Targeted prototype |
-| **three-gpu-pathtracer** | Progressive path tracing for Three.js | Candidate for a Render button. Test our Three.js version, ABO materials and scene updates; interactive performance in interiors is not guaranteed. [Project and examples](https://github.com/gkjohnson/three-gpu-pathtracer) | **First web photorealism experiment** |
+| **Three.js / WebGPURenderer + TSL** | Modern renderer, node materials and GPU computation | Used with an explicit native backend to decode compressed furniture maps for the path tracer. Editor migration remains separate; no final-render WebGL fallback is enabled. [Guide](https://threejs.org/manual/pages/webgpurenderer) | **Texture preparation integrated** |
+| **@tinypoly/gpu-renderer 0.4.0** | Native WebGPU path tracing with GPU denoising | Current final renderer; see [implementation and limits](rendering/webgpu.md) | **Integrated reference pipeline** |
+| **Utsubo neural rendering / learned shaders** | Reproduce trained appearance quickly using WebGPU inference | Promising for bounded scenes or material components. General interior editing, preparation costs and a reusable licensed integration remain unverified. [Demo](https://utsubo-neural.utsubo.io/) · [Feasibility study and pilot](rendering/utsubo-neural.md) | **Priority research; not integrated** |
+| **three-gpu-pathtracer** | Progressive path tracing for Three.js | Earlier candidate, outside the selected native WebGPU pipeline. [Project and examples](https://github.com/gkjohnson/three-gpu-pathtracer) | Background comparison |
 | **Custom WebGPU path tracer** | Control over the engine and potential proprietary technology | Requires spatial acceleration, integrators, accumulation and denoising. WebGPU provides computation, not a complete renderer. [Specification](https://www.w3.org/TR/webgpu/) | R&D after confirming the need |
 | **Babylon.js** | Alternative web engine with WebGPU support | A migration needs a measurable benefit for our scenes and interactions. [Documentation](https://doc.babylonjs.com/setup/support/webGPU) | Monitor / compare |
 | **PlayCanvas** | Web engine with rendering tools and an editor ecosystem | Compare a specific use case; distinguish the embedded engine, editor and hosted services. [Graphics documentation](https://developer.playcanvas.com/user-manual/graphics/) | Monitor / compare |
 | **Baked lightmaps and probes** | Rich lighting displayed quickly in Three.js | Requires UV preparation and an external bake. Moving a partition or substantially changing a material may require rebaking. [Blender baking](https://docs.blender.org/manual/en/latest/render/cycles/baking.html), [Three.js material](https://threejs.org/docs/pages/MeshStandardMaterial) | After a design variant stabilises |
 
-### 67.js: an additional candidate with an integrated preview
+### 67.js (archived experiment): an additional candidate with an integrated preview
 
 [67.js](https://github.com/codepawl/67.js) is a WebGL2 engine independent of Three.js, distributed under the [MIT licence](https://github.com/codepawl/67.js/blob/140fcda38139278d945a1e140b5f04e2fa250275/LICENSE). Zbuild pins npm version **0.18.0**; the reviewed source revision is `140fcda38139278d945a1e140b5f04e2fa250275`.
 
 | Component | Potential benefit | State in Zbuild |
 | --- | --- | --- |
-| Renderer67: PBR, shadows and memory budget | Compare another renderer using our actual geometry | **Preview integrated**, loaded when Preview 67.js is clicked |
+| Renderer67: PBR, shadows and memory budget | Compare another renderer using our actual geometry | Archived module and tests; no longer exposed in the interface |
 | glTF, Meshopt and KTX2 import with a supplied decoder | Reuse ABO objects, textures and real scale | Integrated with the existing files and cache |
 | CPU/GPU path tracer and progressive module | Another candidate for final images in the browser | Available in the package; **not enabled in our preview** |
 | HDRI environment lighting, baking and line rendering | Interior rendering and sketch options | To compare on the pilot scene |
@@ -53,11 +58,11 @@ Here, “local” means that computation and scene data can remain on the workst
 
 Sources: [renderer contract](https://github.com/codepawl/67.js/blob/140fcda38139278d945a1e140b5f04e2fa250275/docs/learn/renderer-reference.md), [glTF import](https://github.com/codepawl/67.js/blob/140fcda38139278d945a1e140b5f04e2fa250275/docs/gltf.md), [published modules](https://github.com/codepawl/67.js/blob/140fcda38139278d945a1e140b5f04e2fa250275/package.json), [progressive tracer](https://github.com/codepawl/67.js/blob/140fcda38139278d945a1e140b5f04e2fa250275/src/path-tracer-progressive.js).
 
-The preview takes a snapshot of the scene when opened: actual wall openings, furniture, cutaway height and framing. Users can orbit, zoom, compare two lighting presets and export an attributed PNG. It does not change the project. The module loads on demand; editing remains in Three.js. Its separate lighting makes this a qualitative comparison, not a controlled benchmark.
+The archived preview takes a snapshot of the scene when opened: actual wall openings, furniture, cutaway height and framing. Users can orbit, zoom, compare two lighting presets and export an attributed PNG. It does not change the project. The module loads on demand; editing remains in Three.js. Its separate lighting makes this a qualitative comparison, not a controlled benchmark.
 
 **Import considerations:** the API is not directly compatible with Three.js, so an adapter is required. GPU-compressed textures cannot be read by the 67.js path tracer: an RGBA8 decode would increase memory usage. The documented raster renderer imports glTF transmission as a parameter without rendering transmission; architectural glass needs a dedicated check. Import warnings are available in the preview.
 
-**Proposed decision:** compare the preview with the Three.js viewport, then test the progressive module separately on a small room. Do not generalise performance or promise Cycles-equivalent quality before that experiment.
+**Current decision:** keep this as research only; final renders use the native WebGPU path tracer.
 
 Eight surface texture sets are now supplied locally, with per-wall and per-room choices, physical pattern sizes from source metadata, rotation and JSON persistence. The 67.js adapter retains images and UVs and shares textures across materials to avoid duplicate allocations. These materials improve surface appearance; they do not add light bounces by themselves. See [texture sources](../public/textures/ATTRIBUTION.md).
 
@@ -88,7 +93,7 @@ These engines run in a native application or a separate process. Zbuild needs an
 | **LuxCoreRender** | Another open-source physically based engine | Technical candidate for a specialised rendering service; validate integration and scene compatibility. [Project](https://luxcorerender.org/) |
 | **Mitsuba 3** | Research rendering, including inverse and differentiable rendering | Potential future material or lighting estimation research; significant integration effort for an architect-facing tool. [EPFL project](https://www.mitsuba-renderer.org/) |
 
-**Proposed choice: Blender/Cycles first.** It matches the workflow described in the meeting and supports code-driven automation. Other engines gain priority if a client brings existing scenes, licences and workflows. A user licence alone does not establish redistribution or hosted-service rights; check those when choosing a commercial integration.
+**Historical candidate: Blender/Cycles.** It matches the workflow described in the meeting, but is outside the current WebGPU-only final-render scope. Other engines gain priority if a client brings existing scenes, licences and workflows. A user licence alone does not establish redistribution or hosted-service rights; check those when choosing a commercial integration.
 
 ## 3. Visualisation applications and native real-time engines
 
@@ -147,43 +152,29 @@ The [CodePawl / ABO GLB](https://huggingface.co/datasets/codepawl/abo-glb) catal
 
 Furniture licensing is separate from engine licensing. Preserve Amazon.com / ABO, CodePawl and CC BY 4.0 credits through exports. See [project attribution](../public/abo/ATTRIBUTION.md).
 
-## 7. Proposed architecture
+## 7. Selected architecture
 
 ```text
-Editable project: walls, openings, objects, materials, lighting, cameras
-  ├── Interactive Three.js view
-  ├── Progressive browser rendering — to prototype
-  └── Scene export + manifest
-        ├── Local Blender / Cycles companion
-        ├── Agency worker or cloud, explicitly selected
-        └── Images and passes → optional AI retouching
+Editable walls, openings, objects and material settings
+  ├── Interactive Three.js modelling viewport
+  └── Isolated render snapshot
+        ├── Native WebGPU decoding of compressed ABO textures
+        ├── HDRI, physical glass, ceiling and photographic camera
+        ├── WebGPU compute path tracing (progressive accumulation)
+        ├── GPU denoising + AgX colour output
+        └── PNG + reproducible settings/project JSON
 ```
 
-The manifest should identify objects and versions, transformations in metres, materials, lights, camera and output settings. A change creates a new render version and must remain undoable in the project.
+All rendering stays on the local device. HTTPS is required for a WebGPU session opened over the LAN. The JSON records an observation, not a deterministic pixel checksum: progressive sampling is stochastic.
 
-Validate coordinate axes, field of view, framing, units, colour and exposure, UVs, transparent materials, object fidelity, attribution and local file availability at each boundary. glTF helps transport a scene but does not guarantee identical output between engines.
+## 8. Quality validation
 
-A local service needs job progress, cancellation and result recovery, with operations and file access limited to the project’s needs.
-
-## 8. Proposed experiment order
-
-| Stage | Expected result | Condition to proceed |
-| --- | --- | --- |
-| **1. Improve Three.js** | A pilot interior with presentable lighting, materials and camera | Navigation and furniture changes remain smooth on target machines |
-| **2. Test web path tracing** | The same scene and camera rendered progressively | Acceptable quality, convergence and memory without blocking editing |
-| **3. Prove local Cycles export** | A reproducible image from a Zbuild export | Correct dimensions, framing, furniture and material transfer |
-| **4. Test masked AI retouching** | A variant tied to the exact scene version | The requested area changes while protected elements retain fidelity |
-| **5. Add integrations required by the pilot** | A commercial engine or remote execution, if needed | Confirmed budget, practical need and integration conditions |
-
-### Measurements on a common scene
-
-- Use the same geometry, objects, materials, camera and resolution; document lighting differences that cannot be reproduced exactly.
-- Measure opening time, first usable image, final image time, frame rate during navigation and material-change latency.
-- Measure memory, file sizes, stability over repeated iterations and offline behaviour after local preparation.
-- Review shadows, wood, fabrics, glass, mirrors, metals, windows and consistency between variants.
-- Measure per-image or per-session remote costs and record the workstation and GPU used.
-
-The development workstation is a Mac; the architects’ hardware still needs to be recorded. Benchmark on those machines before promising render times or choosing an engine tied to Windows/NVIDIA. V-Ray, Redshift and Octane have Mac GPU options with edition-specific requirements; FStorm depends on its 3ds Max/NVIDIA environment, and Twinmotion’s path tracer has a separate platform restriction.
+- Compare a furnished interior against a reference photograph at the same camera position.
+- Check soft contact shadows, bounced daylight, glass, mirrors, texture scale and colour.
+- Compare 32, 256 and 1,024 samples at the same resolution; inspect denoising for lost detail.
+- Use higher-detail furniture and textures for close-ups. The bundled assets are currently LOD1 with 1K surface maps.
+- Record time, memory, cancellation and repeated-render stability on the architects' own devices.
+- Add architectural details such as skirting, reveals and fixtures before treating the output as client-ready.
 
 ## 9. Pilot decisions
 

@@ -1,3 +1,5 @@
+import { planRenderCamera } from "./render-test-scene.js";
+import { cameraFrames } from "./camera-model.js";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
@@ -96,6 +98,7 @@ export class SceneView {
       this.down = { x: e.clientX, y: e.clientY };
     });
     this.renderer.domElement.addEventListener("pointerup", (e) => {
+      if (this.previewCamera) return;
       if (
         !this.down ||
         Math.hypot(e.clientX - this.down.x, e.clientY - this.down.y) > 5
@@ -120,7 +123,7 @@ export class SceneView {
     this.renderer.setAnimationLoop(() => {
       this.controls.update();
       if (this.dirty && this.el.clientWidth && this.el.clientHeight) {
-        this.renderer.render(this.scene, this.camera);
+        this.renderer.render(this.scene, this.previewCamera || this.camera);
         this.dirty = false;
       }
     });
@@ -131,14 +134,34 @@ export class SceneView {
     const width = this.el.clientWidth,
       height = this.el.clientHeight;
     if (!width || !height) return;
-    this.renderer.setSize(width, height);
-    const aspect = width / height,
+    const aspect = this.previewCamera?.aspect;
+    const renderWidth = aspect ? Math.min(width, height * aspect) : width;
+    const renderHeight = aspect ? renderWidth / aspect : height;
+    this.renderer.setSize(renderWidth, renderHeight);
+    this.renderer.domElement.style.width = `${renderWidth}px`;
+    this.renderer.domElement.style.height = `${renderHeight}px`;
+    const viewportAspect = width / height,
       span = this.span || 8;
-    this.camera.left = -span * aspect;
-    this.camera.right = span * aspect;
+    this.camera.left = -span * viewportAspect;
+    this.camera.right = span * viewportAspect;
     this.camera.top = span;
     this.camera.bottom = -span;
     this.camera.updateProjectionMatrix();
+    this.dirty = true;
+  }
+  setShot(shot) {
+    if (this.failed) return;
+    const key = JSON.stringify(shot);
+    if (this.shotKey === key) {
+      this.grid.visible = this.state.grid && !shot;
+      return;
+    }
+    this.shotKey = key;
+    this.previewCamera = shot ? planRenderCamera(shot, cameraFrames[shot.frame]) : null;
+    this.controls.enabled = !shot;
+    this.grid.visible = this.state.grid && !shot;
+    this.el.classList.toggle("camera-preview", !!shot);
+    this.resize();
     this.dirty = true;
   }
   fit() {
@@ -386,7 +409,7 @@ export class SceneView {
         );
     });
     this.model.clear();
-    this.grid.visible = this.state.grid;
+    this.grid.visible = this.state.grid && !this.previewCamera;
     const rooms = findRooms(this.store.project.walls);
     rooms.forEach((room) => {
       const finish = floorFinish(this.store.project, room);
@@ -551,7 +574,7 @@ export class SceneView {
       throw new Error(
         "3D objects are still loading. Try again shortly.",
       );
-    this.renderer.render(this.scene, this.camera);
+    this.renderer.render(this.scene, this.previewCamera || this.camera);
     const canvas = document.createElement("canvas");
     canvas.width = this.renderer.domElement.width;
     canvas.height = this.renderer.domElement.height;

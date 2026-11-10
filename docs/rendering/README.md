@@ -1,8 +1,10 @@
 # Zbuild — rendering maps
 
-Four diagrams to discuss MVP choices. **10 November 2026.** These are proposed experiments, not commitments on delivery dates, budget or quality. All client-facing labels use English.
+**Direction update:** final rendering now uses [native WebGPU path tracing](webgpu.md). Boards 1–4 retain earlier research options; board 5 studies Utsubo-style neural rendering within the WebGPU direction.
 
-[View the four Excalidraw-style boards](boards.md).
+Five diagrams to discuss MVP choices. **10 November 2026.** These are proposed experiments, not commitments on delivery dates, budget or quality. All client-facing labels use English.
+
+[View the five Excalidraw-style boards](boards.md).
 
 In Orca, open this file in **Markdown preview** to display the diagrams. The `.excalidraw` files are editable in Excalidraw; `.svg` files can be viewed without that editor.
 
@@ -12,6 +14,7 @@ In Orca, open this file in **Markdown preview** to display the diagrams. The `.e
 | 2 · From scene to image | [SVG](02-pipeline.svg) | [Excalidraw](02-pipeline.excalidraw) |
 | 3 · Ingredients of realism | [SVG](03-realism.svg) | [Excalidraw](03-realism.excalidraw) |
 | 4 · MVP experiments | [SVG](04-mvp.svg) | [Excalidraw](04-mvp.excalidraw) |
+| 5 · Utsubo neural rendering | [SVG](05-neural-rendering.svg) | [Excalidraw](05-neural-rendering.excalidraw) |
 
 **Key:** green = already available; blue = proposed next experiment; purple = option to explore; orange = constraint or verification point. Status is also written on the cards.
 
@@ -117,6 +120,8 @@ flowchart TB
 **Client decisions:** still image or walkthrough; available hardware; existing software; required furniture fidelity; permitted remote processing; budget and reference scene. No render times are promised before this comparison.
 
 ## Sources and details
+
+The [Utsubo feasibility study](utsubo-neural.md) records the live-demo inspection, the proposed WebGPU training/reference workflow, editing limitations and acceptance criteria. It is a research addition, not an implemented rendering mode.
 
 These maps summarise the [sourced rendering comparison](../rendering-options.md), including engine capabilities, compatibility and limitations. Main references: [Three.js](https://threejs.org/docs/pages/WebGLRenderer), [three-gpu-pathtracer](https://github.com/gkjohnson/three-gpu-pathtracer), [67.js](https://github.com/codepawl/67.js), [Cycles](https://www.blender.org/features/rendering/), [V-Ray SDK](https://docs.chaos.com/vray_app_sdk/), [Corona](https://support.chaos.com/hc/en-us/articles/4665349542417-What-are-the-system-requirements-of-Corona), [ComfyUI](https://docs.comfy.org/tutorials/basic/inpaint), [3D Gaussian Splatting](https://repo-sam.inria.fr/fungraph/3d-gaussian-splatting/).
 
