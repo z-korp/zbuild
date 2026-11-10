@@ -8,6 +8,24 @@ const CHASE_SPEED = 3.0; // slightly under a sprint (3.16 m/s) so a running play
 const SIGHT = 11; // m
 const CATCH = 0.9; // m
 const ARENA = 24; // wander waypoints within this radius
+// Flashlight: holding it in a beam stuns it; it flees for a moment, then ignores light for a while
+const BEAM_RANGE = 12; // m
+const BEAM_COS = Math.cos((18 * Math.PI) / 180); // half-angle of the effective beam
+const STUN_MS = 2500;
+const FLEE_SPEED = 2.4;
+const STUN_IMMUNE_MS = 5000;
+const EYE = 1.45;
+const BODY = 1.2;
+
+/** Is `monster` inside the flashlight cone of player `pl` (yaw/pitch of their camera)? */
+function inBeam(pl, m) {
+  if (!pl.light || pl.item !== 'flashlight') return false;
+  const dir = [Math.sin(pl.yaw) * Math.cos(pl.pitch), Math.sin(pl.pitch), Math.cos(pl.yaw) * Math.cos(pl.pitch)];
+  const to = [m[0] - pl.p[0], BODY - (pl.p[1] + EYE), m[2] - pl.p[2]];
+  const d = Math.hypot(...to);
+  if (d > BEAM_RANGE || d < 1e-3) return false;
+  return (dir[0] * to[0] + dir[1] * to[1] + dir[2] * to[2]) / d > BEAM_COS;
+}
 
 const dist2 = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
 
@@ -23,6 +41,9 @@ export class Monster {
     this.state = 'dormant';
     this.waypoint = null;
     this.target = null;
+    this.stunnedUntil = 0;
+    this.immuneUntil = 0;
+    this.fleeFrom = null;
   }
 
   inShip(p) {
@@ -46,6 +67,29 @@ export class Monster {
       return null;
     }
     if (this.state === 'dormant') this.state = 'wander';
+
+    const now = Date.now();
+    if (now > this.immuneUntil && now > this.stunnedUntil) {
+      for (const pl of players) {
+        if (!inBeam(pl, this.p)) continue;
+        this.stunnedUntil = now + STUN_MS;
+        this.immuneUntil = this.stunnedUntil + STUN_IMMUNE_MS;
+        this.fleeFrom = [...pl.p];
+        break;
+      }
+    }
+    if (now < this.stunnedUntil) {
+      // Flee straight away from whoever lit it
+      this.state = 'stunned';
+      const dx = this.p[0] - this.fleeFrom[0];
+      const dz = this.p[2] - this.fleeFrom[2];
+      const d = Math.hypot(dx, dz) || 1;
+      const next = [this.p[0] + (dx / d) * FLEE_SPEED * dt, 0, this.p[2] + (dz / d) * FLEE_SPEED * dt];
+      if (!this.inShip(next) && Math.hypot(next[0], next[2]) < ARENA + 6) this.p = next;
+      this.yaw = Math.atan2(-dx, -dz); // keeps facing the light while backing off
+      this.waypoint = null;
+      return null;
+    }
 
     // Closest visible player outside the ship
     let prey = null;

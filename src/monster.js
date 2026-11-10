@@ -64,9 +64,10 @@ export class MonsterView {
     d = Math.atan2(Math.sin(d), Math.cos(d));
     this.root.rotation.y += d * k;
     // Procedural menace until the model brings its own animation: sway and bob, faster when chasing
-    this.t += dt * (this.state === 'chase' ? 9 : 4);
+    const stunned = this.state === 'stunned';
+    this.t += dt * (this.state === 'chase' ? 9 : stunned ? 22 : 4);
     this.body.position.y = Math.abs(Math.sin(this.t)) * 0.06;
-    this.body.rotation.z = Math.sin(this.t * 0.5) * 0.08;
-    this.eyeLight.intensity = this.state === 'chase' ? 6 : 3;
+    this.body.rotation.z = Math.sin(this.t * 0.5) * (stunned ? 0.18 : 0.08); // shudders when stunned
+    this.eyeLight.intensity = stunned ? 0.6 : this.state === 'chase' ? 6 : 3;
   }
 }
