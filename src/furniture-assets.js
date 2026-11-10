@@ -20,7 +20,7 @@ export function normalizeAsset(model) {
   model.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(model);
   if (box.isEmpty() || !Number.isFinite(box.min.y))
-    throw new Error("Modèle 3D vide ou invalide.");
+    throw new Error("Empty or invalid 3D model.");
   const center = box.getCenter(new THREE.Vector3());
   const root = new THREE.Group();
   // Translation only: retain the source's metre scale and proportions.
@@ -74,10 +74,10 @@ export async function fetchAsset(
   }
   const response = await fetcher(url, { signal: AbortSignal.timeout(30000) });
   if (!response.ok)
-    throw new Error(`Téléchargement impossible (HTTP ${response.status}).`);
+    throw new Error(`Download failed (HTTP ${response.status}).`);
   const data = await response.arrayBuffer();
   if (!validGLB(data))
-    throw new Error("Le fichier reçu n’est pas un modèle GLB.");
+    throw new Error("The received file is not a GLB model.");
   let cached = false;
   try {
     if (cache) {

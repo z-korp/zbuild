@@ -25,15 +25,20 @@ const lighting = {
 
 export async function open67Preview(scene) {
   if (document.querySelector("#render67-dialog")) return;
-  if (scene.failed) throw new Error("La vue 3D est indisponible.");
+  if (scene.failed) throw new Error("The 3D view is unavailable.");
+  await scene.surfaces?.settled();
+  if (scene.surfaces?.summary().error)
+    throw new Error(
+      "Some textures are unavailable. Reload the page before opening this preview.",
+    );
   const snapshot = collect67Scene([scene.model, scene.furnitureLayer]);
   if (!snapshot.parts.length && !snapshot.assets.length)
-    throw new Error("Ajoutez des murs ou du mobilier pour créer un aperçu.");
+    throw new Error("Add walls or furniture to create a preview.");
   const dialog = document.createElement("dialog");
   dialog.id = "render67-dialog";
   dialog.className = "render67-dialog";
   dialog.setAttribute("aria-labelledby", "render67-title");
-  dialog.innerHTML = `<header class="render67-header"><div><span class="dialog-eyebrow">RENDU LOCAL · EXPÉRIMENTAL</span><h2 id="render67-title">Un autre regard sur votre espace.</h2></div><button class="icon-button" data-close aria-label="Fermer l’aperçu">✕</button></header><div class="render67-toolbar"><span>67.js <small data-version></small></span><label>Lumière <select data-light aria-label="Ambiance lumineuse"><option value="soft">Douce</option><option value="sun">Ensoleillée</option></select></label><button class="text-button" data-reset disabled>Vue initiale</button><button class="primary-button" data-export disabled>Exporter PNG</button></div><div class="render67-stage"><canvas aria-label="Aperçu 67.js : glissez pour tourner, molette pour zoomer" tabindex="0"></canvas><div class="render67-message" role="status" aria-live="polite">Préparation de la scène…</div></div><footer><span data-stats></span><span>Glissez pour explorer · Échap pour fermer</span></footer><p class="render67-note">Instantané du projet à l’ouverture. Éclairage propre à cet aperçu ; l’édition reste dans l’atelier. <a href="https://github.com/codepawl/67.js" target="_blank" rel="noreferrer">67.js</a> · <a href="/renderers/67js-LICENSE.txt" target="_blank">MIT</a> · Objets : Amazon.com / ABO, CodePawl, CC BY 4.0.</p>`;
+  dialog.innerHTML = `<header class="render67-header"><div><span class="dialog-eyebrow">LOCAL RENDER · EXPERIMENTAL</span><h2 id="render67-title">A different view of your space.</h2></div><button class="icon-button" data-close aria-label="Close preview">✕</button></header><div class="render67-toolbar"><span>67.js <small data-version></small></span><label>Lighting <select data-light aria-label="Lighting preset"><option value="soft">Soft</option><option value="sun">Sunny</option></select></label><button class="text-button" data-reset disabled>Reset view</button><button class="primary-button" data-export disabled>Export PNG</button></div><div class="render67-stage"><canvas aria-label="67.js preview: drag to orbit, scroll to zoom" tabindex="0"></canvas><div class="render67-message" role="status" aria-live="polite">Preparing the scene…</div></div><footer><span data-stats></span><span>Drag to explore · Esc to close</span></footer><p class="render67-note">Snapshot of the project when opened. This preview uses its own lighting; edit the project in the studio. <a href="https://github.com/codepawl/67.js" target="_blank" rel="noreferrer">67.js</a> · <a href="/renderers/67js-LICENSE.txt" target="_blank">MIT</a> · Objects : Amazon.com / ABO, CodePawl, CC BY 4.0.</p>`;
   document.body.append(dialog);
   const canvas = dialog.querySelector("canvas"),
     message = dialog.querySelector(".render67-message");
@@ -73,7 +78,7 @@ export async function open67Preview(scene) {
       premultipliedAlpha: true,
       powerPreference: "high-performance",
     });
-    if (!context) throw new Error("Cet aperçu nécessite WebGL2.");
+    if (!context) throw new Error("This preview requires WebGL2.");
     ktx2 = new KTX2Loader()
       .setTranscoderPath("/decoders/basis/")
       .setWorkerLimit(2);
@@ -95,7 +100,7 @@ export async function open67Preview(scene) {
             return;
           }
           imported.set(id, asset);
-          message.textContent = `Préparation des objets · ${imported.size} / ${total}`;
+          message.textContent = `Preparing objects · ${imported.size} / ${total}`;
         }
       }),
     );
@@ -166,12 +171,12 @@ export async function open67Preview(scene) {
       (asset) => asset.warnings || [],
     );
     dialog.querySelector("[data-stats]").textContent =
-      `${renderer.triangles.toLocaleString("fr-FR")} triangles · ${Math.round(renderer.memoryPlan.estimatedBytes / 1048576)} Mio estimés${warnings.length ? ` · ${warnings.length} adaptation(s) de matériau` : ""}`;
+      `${renderer.triangles.toLocaleString("en-GB")} triangles · ${Math.round(renderer.memoryPlan.estimatedBytes / 1048576)} MiB estimated${warnings.length ? ` · ${warnings.length} material adaptation(s)` : ""}`;
     if (warnings.length) {
       const detail = document.createElement("details");
       detail.className = "render67-warnings";
       const summary = document.createElement("summary");
-      summary.textContent = "Détails des adaptations";
+      summary.textContent = "Adaptation details";
       detail.append(summary);
       const text = document.createElement("p");
       text.textContent = warnings
@@ -201,7 +206,7 @@ export async function open67Preview(scene) {
         output.height - size,
       );
       const link = document.createElement("a");
-      link.download = "zbuild-rendu-67js.png";
+      link.download = "zbuild-render-67js.png";
       link.href = output.toDataURL("image/png");
       link.click();
     };
@@ -213,7 +218,7 @@ export async function open67Preview(scene) {
     ktx2 = null;
     imported.forEach((asset) => asset.dispose());
     imported.clear();
-    message.textContent = `Aperçu indisponible : ${error.message}`;
+    message.textContent = `Preview unavailable : ${error.message}`;
     message.classList.add("asset-error");
   }
 }

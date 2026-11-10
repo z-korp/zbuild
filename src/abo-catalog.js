@@ -1,4 +1,5 @@
 import data from "./data/abo-catalog.json" with { type: "json" };
+import englishLabels from "./data/abo-labels.en.json" with { type: "json" };
 
 export const ABO_REVISION = data.revision;
 export const ABO_SOURCE = "https://huggingface.co/datasets/codepawl/abo-glb";
@@ -6,51 +7,51 @@ export const ABO_BASE = `${ABO_SOURCE}/resolve/${ABO_REVISION}`;
 export const featuredAssets = data.featured;
 const bundled = new Set(featuredAssets);
 const searchAliases = {
-  sofas: "canapé sofa salon",
-  chairs: "chaise fauteuil tabouret banc pouf",
-  tables: "table bureau",
-  beds: "lit chambre",
-  storage: "rangement étagère armoire commode meuble",
-  lighting: "lampe luminaire suspension éclairage",
-  rugs: "tapis",
-  decor: "décoration miroir tableau vase coussin pot",
+  sofas: "sofa couch living room",
+  chairs: "chair armchair stool bench pouffe",
+  tables: "table desk",
+  beds: "bed bedroom",
+  storage: "storage shelf wardrobe dresser cabinet",
+  lighting: "lamp light pendant lighting",
+  rugs: "rug carpet",
+  decor: "decor mirror wall art vase cushion planter",
 };
 const categoryGroups = {
-  sofa: ["sofas", "Canapés", "sofa"],
-  chair: ["chairs", "Chaises & fauteuils", "sofa"],
-  "stool seating": ["chairs", "Chaises & fauteuils", "sofa"],
-  ottoman: ["chairs", "Chaises & fauteuils", "sofa"],
-  bench: ["chairs", "Chaises & fauteuils", "sofa"],
-  "bean bag chair": ["chairs", "Chaises & fauteuils", "sofa"],
-  table: ["tables", "Tables & bureaux", "table"],
-  desk: ["tables", "Tables & bureaux", "table"],
-  bed: ["beds", "Lits", "bed"],
-  "bed frame": ["beds", "Lits", "bed"],
-  headboard: ["beds", "Lits", "bed"],
-  mattress: ["beds", "Lits", "bed"],
-  cabinet: ["storage", "Rangements", "kitchen"],
-  shelf: ["storage", "Rangements", "kitchen"],
-  dresser: ["storage", "Rangements", "kitchen"],
-  lamp: ["lighting", "Luminaires", "cube"],
-  "light fixture": ["lighting", "Luminaires", "cube"],
-  rug: ["rugs", "Tapis", "plan"],
-  "wall art": ["decor", "Décoration", "cube"],
-  "home mirror": ["decor", "Décoration", "cube"],
-  planter: ["decor", "Décoration", "plant"],
-  vase: ["decor", "Décoration", "plant"],
-  pillow: ["decor", "Décoration", "cube"],
+  sofa: ["sofas", "Sofas", "sofa"],
+  chair: ["chairs", "Chairs & armchairs", "sofa"],
+  "stool seating": ["chairs", "Chairs & armchairs", "sofa"],
+  ottoman: ["chairs", "Chairs & armchairs", "sofa"],
+  bench: ["chairs", "Chairs & armchairs", "sofa"],
+  "bean bag chair": ["chairs", "Chairs & armchairs", "sofa"],
+  table: ["tables", "Tables & desks", "table"],
+  desk: ["tables", "Tables & desks", "table"],
+  bed: ["beds", "Beds", "bed"],
+  "bed frame": ["beds", "Beds", "bed"],
+  headboard: ["beds", "Beds", "bed"],
+  mattress: ["beds", "Beds", "bed"],
+  cabinet: ["storage", "Storage", "kitchen"],
+  shelf: ["storage", "Storage", "kitchen"],
+  dresser: ["storage", "Storage", "kitchen"],
+  lamp: ["lighting", "Lighting", "cube"],
+  "light fixture": ["lighting", "Lighting", "cube"],
+  rug: ["rugs", "Rugs", "plan"],
+  "wall art": ["decor", "Decor", "cube"],
+  "home mirror": ["decor", "Decor", "cube"],
+  planter: ["decor", "Decor", "plant"],
+  vase: ["decor", "Decor", "plant"],
+  pillow: ["decor", "Decor", "cube"],
 };
 export const aboCatalog = Object.fromEntries(
   data.entries.map(([id, title, category, w, h, d, bytes]) => {
     const [group, groupName, glyph] = categoryGroups[category] || [
       "other",
-      "Autres objets",
+      "Other objects",
       "cube",
     ];
     return [
       `abo_${id}`,
       {
-        name: title.replace(/^Amazon Brand\s*[–-]\s*/i, ""),
+        name: englishLabels[id] || title.replace(/^Amazon Brand\s*[–-]\s*/i, ""),
         title,
         assetId: id,
         category,
@@ -77,7 +78,7 @@ export const assetById = new Map(
   Object.values(aboCatalog).map((item) => [item.assetId, item]),
 );
 export function assetURL(id) {
-  if (!assetById.has(id)) throw new Error("Objet ABO inconnu.");
+  if (!assetById.has(id)) throw new Error("Unknown ABO object.");
   return bundled.has(id)
     ? `/abo/models/${id}.glb`
     : `${ABO_BASE}/lods/${id}/${id}_lod1.glb`;

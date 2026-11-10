@@ -1,4 +1,9 @@
 import {
+  floorFinish,
+  surfaceMaterials,
+  pointInRoom,
+} from "./surface-materials.js";
+import {
   bounds,
   catalog,
   clone,
@@ -37,7 +42,7 @@ export class PlanView {
     this.hover = null;
     this.preview = null;
     this.el.innerHTML =
-      '<svg class="plan-svg" role="img" aria-label="Plan architectural interactif. Outil Mur : cliquez pour placer chaque extrémité."></svg>';
+      '<svg class="plan-svg" role="img" aria-label="Interactive architectural plan. Wall tool: click to place each endpoint."></svg>';
     this.svg = this.el.firstElementChild;
     this.observer = new ResizeObserver(() => {
       if (!this.el.clientWidth) return;
@@ -168,7 +173,10 @@ export class PlanView {
         if (Math.abs(x) <= item.w / 2 && Math.abs(y) <= item.d / 2)
           return { kind: "furniture", id: f.id };
       }
-    return null;
+    const room = findRooms(this.store.project.walls).find((room) =>
+      pointInRoom(point, room),
+    );
+    return room ? { kind: "room", id: room.id } : null;
   }
   pointerDown(e) {
     if (e.button === 2) return;
@@ -250,7 +258,7 @@ export class PlanView {
           this.store.replace(project);
         } catch {
           this.events.message(
-            "Déplacement impossible : mur trop court ou ouverture hors du mur.",
+            "Cannot move: the wall is too short or an opening is outside the wall.",
           );
         }
       }
@@ -267,7 +275,7 @@ export class PlanView {
       return;
     const point = this.snap(this.worldPoint(e), e.shiftKey);
     if (Math.abs(point.x) > 500 || Math.abs(point.y) > 500) {
-      this.events.message("Le plan est limité à 500 m de l’origine.");
+      this.events.message("The plan is limited to 500 m from the origin.");
       return;
     }
     if (this.state.tool === "wall" || this.state.tool === "room") {
@@ -305,7 +313,7 @@ export class PlanView {
             (distance(w.b, a) < 0.01 && distance(w.a, point) < 0.01),
         );
         if (duplicate) {
-          this.events.message("Ce mur existe déjà.");
+          this.events.message("This wall already exists.");
           return;
         }
         const closing = this.store.project.walls.some((w) =>
@@ -317,14 +325,14 @@ export class PlanView {
     } else if (["door", "window"].includes(this.state.tool)) {
       const hit = this.nearestWall(point);
       if (!hit || hit.distance > Math.max(0.3, 12 / this.scale)) {
-        this.events.message("Cliquez sur un mur pour placer l’ouverture.");
+        this.events.message("Click a wall to place the opening.");
         return;
       }
       const width = this.state.tool === "door" ? 0.9 : 1.2,
         length = distance(hit.wall.a, hit.wall.b),
         margin = width / 2 + 0.1;
       if (length < width + 0.2) {
-        this.events.message("Ce mur est trop court pour cette ouverture.");
+        this.events.message("This wall is too short for the opening.");
         return;
       }
       const at = Math.max(
@@ -336,7 +344,7 @@ export class PlanView {
           (o) => Math.abs(o.at - at) * length < (o.width + width) / 2 + 0.1,
         )
       ) {
-        this.events.message("Une ouverture occupe déjà cet emplacement.");
+        this.events.message("An opening already occupies this position.");
         return;
       }
       const opening = { id: uid(), type: this.state.tool, at, width };
@@ -432,17 +440,16 @@ export class PlanView {
   render() {
     const project = this.preview || this.store.project,
       rooms = findRooms(project.walls);
-    const colors = ["#e9eadf", "#ece5d9", "#e0e7e4", "#e8e5de"];
     const roomMarkup = rooms
       .map(
         (room, i) =>
-          `<path d="${[room.polygon, ...room.holes].map((polygon) => `M${polygon.map((p) => `${p.x},${p.y}`).join("L")}Z`).join(" ")}" fill-rule="evenodd" fill="${colors[i % colors.length]}" fill-opacity=".62"/>`,
+          `<path d="${[room.polygon, ...room.holes].map((polygon) => `M${polygon.map((p) => `${p.x},${p.y}`).join("L")}Z`).join(" ")}" fill-rule="evenodd" fill="${surfaceMaterials[floorFinish(project, room).material].color}" fill-opacity=".35" stroke="${this.state.selected?.id === room.id ? "#bc7950" : "none"}" stroke-width=".04"/>`,
       )
       .join("");
     const labels = rooms
       .map(
         (room, i) =>
-          `<g text-anchor="middle" fill="#57624f" font-family="'Manrope', sans-serif"><text x="${room.center.x}" y="${room.center.y - 0.08}" font-size=".22" font-weight="600" paint-order="stroke" stroke="#f1f2e8" stroke-width=".06" stroke-linejoin="round">Pièce ${String(i + 1).padStart(2, "0")}</text><text x="${room.center.x}" y="${room.center.y + 0.24}" font-size=".18" fill="#89917e" paint-order="stroke" stroke="#f1f2e8" stroke-width=".05">${format(room.area, 1)} m²</text></g>`,
+          `<g text-anchor="middle" fill="#57624f" font-family="'Manrope', sans-serif"><text x="${room.center.x}" y="${room.center.y - 0.08}" font-size=".22" font-weight="600" paint-order="stroke" stroke="#f1f2e8" stroke-width=".06" stroke-linejoin="round">Room ${String(i + 1).padStart(2, "0")}</text><text x="${room.center.x}" y="${room.center.y + 0.24}" font-size=".18" fill="#89917e" paint-order="stroke" stroke="#f1f2e8" stroke-width=".05">${format(room.area, 1)} m²</text></g>`,
       )
       .join("");
     const grid = this.state.grid

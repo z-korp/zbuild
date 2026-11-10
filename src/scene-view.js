@@ -4,12 +4,13 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { bounds, catalog, distance, findRooms } from "./model.js";
 import { buildWallSolids, openingBounds } from "./wall-geometry.js";
 import { FurnitureAssets } from "./furniture-assets.js";
+import {
+  surfaceMaterials,
+  floorFinish,
+  wallFinish,
+} from "./surface-materials.js";
+import { SurfaceTextures, applySurfaceUVs } from "./surface-textures.js";
 
-const wallColors = {
-  plaster: "#f2eee2",
-  concrete: "#a7aaa2",
-  brick: "#bb8669",
-};
 export class SceneView {
   constructor(element, store, state, events) {
     this.el = element;
@@ -24,7 +25,7 @@ export class SceneView {
       });
     } catch {
       this.el.innerHTML =
-        '<div class="webgl-fallback">La vue 3D nécessite WebGL.<br>Vous pouvez continuer à dessiner en 2D.</div>';
+        '<div class="webgl-fallback">The 3D view requires WebGL.<br>You can continue drawing in 2D.</div>';
       this.failed = true;
       return;
     }
@@ -36,7 +37,7 @@ export class SceneView {
     this.renderer.toneMappingExposure = 1.3;
     this.renderer.domElement.setAttribute(
       "aria-label",
-      "Maquette 3D interactive : glissez pour tourner, utilisez la molette pour zoomer.",
+      "Interactive 3D model: drag to orbit, scroll to zoom.",
     );
     this.el.appendChild(this.renderer.domElement);
     this.scene = new THREE.Scene();
@@ -82,6 +83,13 @@ export class SceneView {
     this.scene.add(this.furnitureLayer);
     this.furnitureObjects = new Map();
     this.assets = new FurnitureAssets(this.renderer);
+    this.surfaces = new SurfaceTextures(
+      () => {
+        this.rebuild();
+        this.events?.surfaces?.();
+      },
+      Math.min(8, this.renderer.capabilities.getMaxAnisotropy()),
+    );
     this.raycaster = new THREE.Raycaster();
     this.pointer = new THREE.Vector2();
     this.renderer.domElement.addEventListener("pointerdown", (e) => {
@@ -149,6 +157,11 @@ export class SceneView {
   }
   material(color, extra = {}) {
     return new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...extra });
+  }
+  surfaceMaterial(id) {
+    return (
+      this.surfaces?.material(id) || this.material(surfaceMaterials[id].color)
+    );
   }
   box(parent, size, position, color, selection, rounded = false) {
     const geometry = rounded
@@ -374,9 +387,9 @@ export class SceneView {
     });
     this.model.clear();
     this.grid.visible = this.state.grid;
-    const rooms = findRooms(this.store.project.walls),
-      colors = ["#ddd4bd", "#e4dac8", "#d6dfd6", "#deded2"];
-    rooms.forEach((room, i) => {
+    const rooms = findRooms(this.store.project.walls);
+    rooms.forEach((room) => {
+      const finish = floorFinish(this.store.project, room);
       const shape = new THREE.Shape(
         room.polygon.map((p) => new THREE.Vector2(p.x, -p.y)),
       );
@@ -392,43 +405,29 @@ export class SceneView {
       geometry.rotateX(-Math.PI / 2);
       const mesh = new THREE.Mesh(
         geometry,
-        this.material(colors[i % colors.length]),
+        this.surfaceMaterial(finish.material),
       );
+      applySurfaceUVs(geometry, finish);
+      mesh.userData.selection = { kind: "room", id: room.id };
       mesh.position.y = -0.12;
       mesh.receiveShadow = true;
       this.model.add(mesh);
-      if (i < 2) {
-        // Fine floorboard lines stay within each room's polygon.
-        const minY = Math.min(...room.polygon.map((p) => p.y)),
-          maxY = Math.max(...room.polygon.map((p) => p.y));
-        const points = [];
-        for (let y = minY + 0.2; y < maxY; y += 0.24) {
-          const intersections = [];
-          [room.polygon, ...room.holes].forEach((polygon) =>
-            polygon.forEach((a, j) => {
-              const b = polygon[(j + 1) % polygon.length];
-              if ((a.y <= y && b.y > y) || (b.y <= y && a.y > y))
-                intersections.push(
-                  a.x + ((y - a.y) / (b.y - a.y)) * (b.x - a.x),
-                );
-            }),
-          );
-          intersections.sort((a, b) => a - b);
-          for (let j = 0; j < intersections.length - 1; j += 2)
-            points.push(
-              new THREE.Vector3(intersections[j], 0.003, y),
-              new THREE.Vector3(intersections[j + 1], 0.003, y),
-            );
-        }
-        const lines = new THREE.LineSegments(
-          new THREE.BufferGeometry().setFromPoints(points),
-          new THREE.LineBasicMaterial({
-            color: "#b9aa8d",
-            transparent: true,
-            opacity: 0.3,
+      if (this.state.selected?.id === room.id) {
+        const points = [room.polygon, ...room.holes].flatMap((polygon) =>
+          polygon.flatMap((p, index) => {
+            const q = polygon[(index + 1) % polygon.length];
+            return [
+              new THREE.Vector3(p.x, 0.015, p.y),
+              new THREE.Vector3(q.x, 0.015, q.y),
+            ];
           }),
         );
-        this.model.add(lines);
+        this.model.add(
+          new THREE.LineSegments(
+            new THREE.BufferGeometry().setFromPoints(points),
+            new THREE.LineBasicMaterial({ color: "#bc7950" }),
+          ),
+        );
       }
     });
     const walls = new Map(
@@ -451,11 +450,20 @@ export class SceneView {
         steps: 1,
       });
       geometry.rotateX(-Math.PI / 2);
-      const color =
-        this.state.selected?.id === wall.id
-          ? "#cc9c73"
-          : wallColors[wall.material];
-      const mesh = new THREE.Mesh(geometry, this.material(color));
+      const finish = wallFinish(wall);
+      applySurfaceUVs(geometry, finish, { wall, bottom: solid.bottom });
+      const mesh = new THREE.Mesh(
+        geometry,
+        this.surfaceMaterial(finish.material),
+      );
+      if (this.state.selected?.id === wall.id) {
+        const outline = new THREE.LineSegments(
+          new THREE.EdgesGeometry(geometry),
+          new THREE.LineBasicMaterial({ color: "#bc7950" }),
+        );
+        outline.position.y = solid.bottom;
+        this.model.add(outline);
+      }
       mesh.position.y = solid.bottom;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
@@ -530,13 +538,18 @@ export class SceneView {
         });
     });
     this.syncFurniture();
+    this.events?.surfaces?.();
     this.dirty = true;
   }
   capture() {
-    if (this.failed) throw new Error("La vue 3D est indisponible.");
+    if (this.failed) throw new Error("The 3D view is unavailable.");
+    if (this.surfaces?.summary().loading)
+      throw new Error(
+        "Textures are still loading. Try again shortly.",
+      );
     if (this.assetSummary().loading)
       throw new Error(
-        "Les objets 3D chargent encore. Réessayez dans un instant.",
+        "3D objects are still loading. Try again shortly.",
       );
     this.renderer.render(this.scene, this.camera);
     const canvas = document.createElement("canvas");

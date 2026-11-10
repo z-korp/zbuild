@@ -62,7 +62,12 @@ test("the catalog contains valid metre dimensions and the complete local selecti
     assert.equal(glb.readUInt32LE(8), glb.length);
   }
   assert.equal(searchAssets("", "featured").length, 12);
-  assert.ok(searchAssets("canapé", "sofas").length > 800);
+  assert.ok(searchAssets("couch", "sofas").length > 800);
+  const importedSofa = aboCatalog.abo_B075NNLR6F;
+  assert.equal(importedSofa.name, "Movian sofa · B075NNLR6F");
+  assert.match(importedSofa.title, /Movian Billan/);
+  assert.equal(importedSofa.assetId, "B075NNLR6F");
+  assert.ok(searchAssets("Movian sofa").some(([, item]) => item === importedSofa));
   assert.equal(searchAssets("B07124WN69")[0][1].assetId, "B07124WN69");
   assert.throws(() => assetURL("../arbitrary"));
 });

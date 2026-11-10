@@ -1,4 +1,5 @@
 import { aboCatalog, ABO_SOURCE, ABO_REVISION } from "./abo-catalog.js";
+import { roomIdentity, validFinish } from "./surface-materials.js";
 
 export const STORAGE_KEY = "zbuild.project.v1";
 export function uid() {
@@ -21,25 +22,25 @@ export function uid() {
 export const clone = (value) => structuredClone(value);
 export const distance = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
 export const format = (n, digits = 2) =>
-  n.toLocaleString("fr-FR", {
+  n.toLocaleString("en-GB", {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
   });
 export const catalog = {
   sofa: {
     ...aboCatalog.abo_B0714QGC72,
-    name: "Canapé Chesterfield",
+    name: "Chesterfield sofa",
     glyph: "sofa",
   },
   table: {
     ...aboCatalog.abo_B009S7IYKY,
-    name: "Table & 4 chaises",
+    name: "Table & 4 chairs",
     glyph: "table",
   },
-  bed: { ...aboCatalog.abo_B0719SNKSY, name: "Lit Rivet West", glyph: "bed" },
-  kitchen: { name: "Cuisine", w: 2.4, d: 0.65, h: 0.9, color: "#c8c9bb" },
-  bath: { name: "Baignoire", w: 0.8, d: 1.7, h: 0.55, color: "#e4e8e3" },
-  plant: { name: "Plante", w: 0.65, d: 0.65, h: 1.1, color: "#819679" },
+  bed: { ...aboCatalog.abo_B0719SNKSY, name: "Rivet West bed", glyph: "bed" },
+  kitchen: { name: "Kitchen", w: 2.4, d: 0.65, h: 0.9, color: "#c8c9bb" },
+  bath: { name: "Bath", w: 0.8, d: 1.7, h: 0.55, color: "#e4e8e3" },
+  plant: { name: "Plant", w: 0.65, d: 0.65, h: 1.1, color: "#819679" },
   ...aboCatalog,
 };
 export function makeWall(a, b, defaults = {}) {
@@ -55,7 +56,7 @@ export function makeWall(a, b, defaults = {}) {
   };
 }
 export function emptyProject() {
-  return { version: 1, name: "Mon nouveau projet", walls: [], furniture: [] };
+  return { version: 1, name: "My new project", walls: [], furniture: [] };
 }
 export function projectExport(project) {
   const result = clone(project);
@@ -91,7 +92,7 @@ export function demoProject() {
   });
   return {
     version: 1,
-    name: "Maison des Pins",
+    name: "Pine House",
     walls: [
       wall(0, 0, 10, 0, [
         opening("window", 0.23, 2.4),
@@ -174,7 +175,8 @@ export function findRooms(walls) {
         splits[j].push(Math.max(0, Math.min(1, u)));
       }
     }
-  const nodes = new Map();
+  const nodes = new Map(),
+    edgeOwners = new Map();
   function node(p) {
     const key = `${p.x.toFixed(4)},${p.y.toFixed(4)}`;
     if (!nodes.has(key)) nodes.set(key, { ...p, key, neighbors: [] });
@@ -195,6 +197,8 @@ export function findRooms(walls) {
       const a = node(at(ts[k])),
         b = node(at(ts[k + 1]));
       if (a.key === b.key) continue;
+      edgeOwners.set(`${a.key}>${b.key}`, `${w.id}:+`);
+      edgeOwners.set(`${b.key}>${a.key}`, `${w.id}:-`);
       if (!a.neighbors.includes(b)) a.neighbors.push(b);
       if (!b.neighbors.includes(a)) b.neighbors.push(a);
     }
@@ -210,7 +214,8 @@ export function findRooms(walls) {
   nodes.forEach((start) =>
     start.neighbors.forEach((next) => {
       if (visited.has(`${start.key}>${next.key}`)) return;
-      const polygon = [];
+      const polygon = [],
+        boundary = [];
       let a = start,
         b = next,
         closed = false;
@@ -221,6 +226,7 @@ export function findRooms(walls) {
           break;
         }
         visited.add(edge);
+        boundary.push(edgeOwners.get(edge));
         polygon.push({ x: a.x, y: a.y });
         const index = b.neighbors.indexOf(a);
         const c =
@@ -240,6 +246,7 @@ export function findRooms(walls) {
       });
       if (closed && doubleArea > 0.2)
         rooms.push({
+          id: roomIdentity(boundary),
           polygon,
           holes: [],
           area: doubleArea / 2,
@@ -335,7 +342,7 @@ export function validateProject(value) {
     !Array.isArray(value.furniture) ||
     value.furniture.length > 300
   )
-    throw new Error("Format de projet invalide.");
+    throw new Error("Invalid project format.");
   const number = (n, min, max) =>
     typeof n === "number" && Number.isFinite(n) && n >= min && n <= max;
   const point = (p) => p && number(p.x, -500, 500) && number(p.y, -500, 500);
@@ -353,11 +360,18 @@ export function validateProject(value) {
       distance(w.a, w.b) < 0.1 ||
       !number(w.thickness, 0.05, 1) ||
       !number(w.height, 0.5, 10) ||
-      !["plaster", "concrete", "brick"].includes(w.material) ||
+      !validFinish(
+        {
+          material: w.material,
+          scale: w.materialScale === undefined ? 1 : w.materialScale,
+          rotation: w.materialRotation === undefined ? 0 : w.materialRotation,
+        },
+        "wall",
+      ) ||
       !Array.isArray(w.openings) ||
       w.openings.length > 100
     )
-      throw new Error("Un mur contient des données invalides.");
+      throw new Error("A wall contains invalid data.");
     const spans = [];
     for (const o of w.openings) {
       const half = o.width / distance(w.a, w.b) / 2;
@@ -367,9 +381,9 @@ export function validateProject(value) {
         !number(o.width, 0.4, 5) ||
         !number(o.at, half, 1 - half)
       )
-        throw new Error("Une ouverture contient des données invalides.");
+        throw new Error("An opening contains invalid data.");
       if (spans.some((s) => o.at - half < s[1] && o.at + half > s[0]))
-        throw new Error("Des ouvertures se chevauchent.");
+        throw new Error("Openings overlap.");
       spans.push([o.at - half, o.at + half]);
     }
   }
@@ -381,7 +395,25 @@ export function validateProject(value) {
       !number(f.rotation, -360, 360) ||
       (f.elevation !== undefined && !number(f.elevation, 0, 10))
     )
-      throw new Error("Un meuble contient des données invalides.");
+      throw new Error("A furniture item contains invalid data.");
+  if (
+    value.floorFinish !== undefined &&
+    !validFinish(value.floorFinish, "floor")
+  )
+    throw new Error("The floor finish is invalid.");
+  if (value.roomFinishes !== undefined) {
+    if (
+      !value.roomFinishes ||
+      typeof value.roomFinishes !== "object" ||
+      Array.isArray(value.roomFinishes) ||
+      Object.keys(value.roomFinishes).length > 500
+    )
+      throw new Error("The room finishes are invalid.");
+    for (const [key, finish] of Object.entries(value.roomFinishes)) {
+      if (!/^room_[0-9a-f]{16}$/.test(key) || !validFinish(finish, "floor"))
+        throw new Error("A room finish is invalid.");
+    }
+  }
   return clone(value);
 }
 

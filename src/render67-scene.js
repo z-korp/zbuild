@@ -29,8 +29,8 @@ export function geometryTo67(source, start = 0, count = Infinity) {
   return result;
 }
 
-export function materialTo67(material) {
-  return {
+export function materialTo67(material, textureCache = new Map()) {
+  const result = {
     tag: "gltf",
     color: material.color?.toArray() ?? [1, 1, 1],
     roughness: material.roughness ?? 0.85,
@@ -46,6 +46,29 @@ export function materialTo67(material) {
     alphaCutoff: material.alphaTest || 0.5,
     doubleSided: material.side === THREE.DoubleSide,
   };
+  const descriptor = (texture, colorSpace) => {
+    const key = `${texture.uuid}:${colorSpace}`;
+    if (!textureCache.has(key))
+      textureCache.set(key, {
+        image: texture.image,
+        flipY: texture.flipY,
+        colorSpace,
+        wrapS: texture.wrapS === THREE.RepeatWrapping ? 10497 : 33071,
+        wrapT: texture.wrapT === THREE.RepeatWrapping ? 10497 : 33071,
+        minFilter: 9987,
+        magFilter: 9729,
+      });
+    return textureCache.get(key);
+  };
+  if (material.map?.image) result.map = descriptor(material.map, "srgb");
+  if (material.normalMap?.image) {
+    result.normalMap = descriptor(material.normalMap, "linear");
+    result.normalScale = material.normalScale.toArray();
+  }
+  // Surface roughness images are grayscale: G carries roughness; metallic stays zero.
+  if (material.roughnessMap?.image)
+    result.metallicRoughnessMap = descriptor(material.roughnessMap, "linear");
+  return result;
 }
 
 // Copy the current geometry before asynchronous asset loading: subsequent editor
@@ -55,7 +78,8 @@ export function collect67Scene(roots) {
   const parts = [],
     assets = [],
     geometryCache = new Map(),
-    materialCache = new Map();
+    materialCache = new Map(),
+    textureCache = new Map();
   function visit(object) {
     if (!object.visible) return;
     if (object.userData.assetId) {
@@ -82,7 +106,7 @@ export function collect67Scene(roots) {
             geometryTo67(object.geometry, group.start, group.count),
           );
         if (!materialCache.has(material))
-          materialCache.set(material, materialTo67(material));
+          materialCache.set(material, materialTo67(material, textureCache));
         parts.push({
           name: object.name || object.uuid,
           geometry: geometryCache.get(key),
@@ -110,7 +134,7 @@ export function place67Asset(parts, worldMatrix) {
     bounds.union(box);
   }
   if (bounds.isEmpty())
-    throw new Error("Le modèle ne contient aucune géométrie.");
+    throw new Error("The model contains no geometry.");
   const center = bounds.getCenter(new THREE.Vector3());
   const placement = worldMatrix
     .clone()

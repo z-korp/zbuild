@@ -1,68 +1,78 @@
 # Zbuild
 
-Atelier de plans architecturaux en français, avec un plan SVG interactif et une maquette Three.js synchronisée.
+An architectural design studio in British English, with an interactive SVG floor plan and a synchronised Three.js model. All client-facing interface copy, help, exports and rendering documents use English.
 
 ```sh
 npm ci
 npm run dev
 ```
 
-Ouvrir l’adresse affichée par Vite. Le premier lancement charge un exemple ; **Nouveau** crée un plan vierge.
+Open the address printed by Vite. The first launch loads a sample project; **New** creates a blank plan.
 
-## Depuis un autre ordinateur du réseau
+## Access from another computer on the same network
 
-`npm run dev` écoute sur le réseau local, au port **5173**. Sur un ordinateur connecté au même réseau, ouvrir l’adresse **Network** affichée par Vite, par exemple `http://192.168.1.102:5173/`. Le Mac et le serveur doivent rester allumés ; l’adresse peut changer si le routeur attribue une nouvelle IP.
+`npm run dev` listens on the local network at port **5173**. From a computer on the same network, open the **Network** address printed by Vite, for example `http://192.168.1.102:5173/`. The Mac and server must remain running; the address may change if the router assigns a new IP.
 
-Les projets restent propres à chaque navigateur et adresse. Pour reprendre le même plan ailleurs, exporter le projet JSON puis l’importer sur l’autre ordinateur. Sur une adresse locale en HTTP, le cache persistant des GLB peut être indisponible ; leur chargement et l’édition restent utilisables.
+Projects are specific to each browser and address. To continue the same plan elsewhere, export the project JSON and import it on the other computer. Persistent GLB caching may be unavailable on an HTTP LAN address; loading and editing still work.
 
-## Utilisation
+## Controls
 
-- **M** : tracer une chaîne de murs. **Maj** contraint le segment ; **Échap** termine le tracé.
-- **P** : dessiner une pièce rectangulaire en cliquant deux coins opposés.
-- **D / F** : placer une porte ou une fenêtre sur un mur.
-- **V** : sélectionner un élément. Les propriétés sont modifiables dans le panneau droit ; les poignées déplacent les extrémités des murs et leurs jonctions.
-- **Bibliothèque** : placer du mobilier, le déplacer sur le plan, puis utiliser **R** pour le tourner.
-- **H / Espace** : déplacer le plan. Molette : zoomer.
-- **Suppr / Retour arrière** : supprimer. **⌘/Ctrl Z** : annuler. **⌘/Ctrl Maj Z** : rétablir.
-- Vue 3D : glisser pour tourner ; clic droit pour déplacer ; molette pour zoomer. **Coupe** abaisse les murs à 1,20 m pour voir l’intérieur.
+- **M**: draw a chain of walls. **Shift** constrains the segment; **Esc** finishes drawing.
+- **P**: draw a rectangular room by clicking two opposite corners.
+- **D / F**: place a door or window on a wall.
+- **V**: select an element. Edit properties in the right panel; drag handles to move wall endpoints and their junctions.
+- **Library**: place furniture, drag it on the plan and press **R** to rotate it.
+- **H / Space**: pan the plan. Scroll to zoom.
+- **Delete / Backspace**: delete. **⌘/Ctrl Z**: undo. **⌘/Ctrl Shift Z**: redo.
+- 3D view: drag to orbit, right-drag to pan and scroll to zoom. **Cutaway** lowers walls to 1.20 m to reveal the interior.
 
-Les projets sont enregistrés dans le `localStorage` du navigateur, sans serveur ni compte. Un nouveau projet remplace le projet local. Exporter le JSON permet de le conserver et de le réimporter ; SVG et PNG servent à exporter le plan et la maquette.
+Projects are saved in browser `localStorage`, with no server account. A new project replaces the local project. JSON export preserves an editable copy for reimport; SVG and PNG export the plan and model view.
 
-## Mobilier ABO
+## ABO furniture
 
-La bibliothèque indexe les **7 953 objets** du dataset [CodePawl / ABO GLB](https://huggingface.co/datasets/codepawl/abo-glb) : recherche, catégories, miniatures, placement, rotation et élévation. Douze modèles texturés sont fournis dans `public/abo`, dont les canapés, la table et le lit du projet d’exemple. Cuisine, baignoire et plante restent schématiques.
+The library indexes **7,953 objects** from [CodePawl / ABO GLB](https://huggingface.co/datasets/codepawl/abo-glb), with search, categories, thumbnails, placement, rotation and elevation. Twelve textured models are bundled in `public/abo`, including the sample project’s sofa, table and bed. The kitchen, bath and plant remain placeholders.
 
-Les GLB LOD1 conservent leurs dimensions en mètres. Les textures KTX2 et les maillages Meshopt sont décodés dans le navigateur, avec les décodeurs fournis localement. Un modèle déjà chargé est partagé entre ses instances ; sélectionner ou déplacer un meuble ne le recharge pas. La source et la révision sont fixées dans `src/data/abo-catalog.json`.
+LOD1 GLBs retain their dimensions in metres. KTX2 textures and Meshopt meshes are decoded in the browser using locally supplied decoders. Loaded models are shared between instances; selecting or moving furniture does not reload them. The source and revision are pinned in `src/data/abo-catalog.json`.
 
-Les autres objets et leurs miniatures viennent de Hugging Face à la demande. Aucun plan n’est envoyé au dataset. Les GLB utilisés sont conservés dans CacheStorage si le navigateur l’autorise ; le cache peut être supprimé par le navigateur et n’est pas une sauvegarde. Avec le serveur local actif, les douze modèles inclus restent disponibles sans Internet ; les autres nécessitent un téléchargement préalable. L’application entière et les miniatures distantes n’ont pas encore de cache hors ligne. Le JSON conserve les références aux objets, pas les fichiers GLB.
+Listings from non-English marketplaces use English display labels built from the brand, object category and product reference. Original source titles remain in the catalogue metadata; `src/data/abo-labels.en.json` contains the display labels and is regenerated by the catalogue sync script.
 
-Les crédits Amazon.com / ABO et CodePawl, ainsi que la licence CC BY 4.0, sont visibles dans la bibliothèque et les exports. Voir [l’attribution complète](public/abo/ATTRIBUTION.md).
+Other objects and thumbnails load from Hugging Face on demand. No plans are sent to the dataset. Used GLBs are stored in CacheStorage when allowed; the browser may clear this cache, so it is not a backup. With the local server running, the twelve bundled models remain available without Internet; other models require an earlier download. The full application and remote thumbnails do not yet have an offline cache. Project JSON stores object references, not GLB files.
 
-Pour régénérer le catalogue et la sélection locale depuis la révision fixée :
+Amazon.com / ABO and CodePawl credits and the CC BY 4.0 licence are shown in the library and exports. See [full attribution](public/abo/ATTRIBUTION.md).
+
+Regenerate the catalogue and bundled selection from the pinned revision:
 
 ```sh
 node scripts/sync-abo.mjs
 ```
 
-## Aperçu 67.js
+## Wall and floor textures
 
-Le bouton **Aperçu 67.js**, au-dessus de la maquette, ouvre un rendu local expérimental du projet courant. Les murs, ouvertures et objets ABO sont transférés dans Renderer67 ; glisser et zoomer permet d’explorer, deux ambiances lumineuses sont proposées et **Exporter PNG** conserve les crédits des objets. Fermer l’aperçu rend la main à l’éditeur sans modifier le projet.
+Click a **wall** or **room** in 2D or 3D to choose a finish: plaster, concrete, brick, oak, weathered parquet, marble, tiles or terrazzo, depending on the surface. Colour, OpenGL normal and roughness maps are bundled locally at 1K. Their scale uses the physical dimensions declared by the source; **Pattern scale** and **Orientation** change the pattern without distorting geometry.
 
-L’intégration utilise `@codepawlhq/67js` **0.18.0**, chargé à la demande. Il s’agit de son rendu raster WebGL2, avec un budget d’allocation estimé à 256 Mio ; ses modules de path tracing et son serveur MCP ne sont pas activés. Les modèles distants suivent les mêmes conditions réseau/cache que la bibliothèque. Les ressources du rendu sont libérées à la fermeture. [Licence MIT](public/renderers/67js-LICENSE.txt) et [notices](public/renderers/67js-THIRD-PARTY-NOTICES.md).
+Each wall and room can have its own finish. **Apply to all walls/floors** applies a consistent finish across the project; changes are undoable and retained in JSON. The default floor finish applies to rooms without an override. A room keeps its finish when its walls move or its area ranking changes; splitting or merging a room creates a new boundary that uses the default floor finish. A wall finish covers both faces.
 
-## Solutions de rendu
+The 67.js preview uses the same textures and UVs, with different lighting. Materials come from [Poly Haven under CC0](public/textures/ATTRIBUTION.md). `src/data/surface-materials.json` records sources, dimensions and integrity checks; `node scripts/sync-textures.mjs` regenerates the local files.
 
-Voir [le comparatif des options de rendu](docs/options-rendu.md) : navigateur, moteurs locaux, cloud, sketch et IA, avec la proposition de trajectoire MVP.
+## 67.js preview
 
-## Vérification
+**Preview 67.js**, above the model, opens an experimental local render of the current project. Walls, openings and ABO objects are transferred to Renderer67. Drag and zoom to explore, choose one of two lighting presets, and use **Export PNG** to save an image with object credits. Closing the preview returns to the editor without changing the project.
+
+The integration uses `@codepawlhq/67js` **0.18.0**, loaded on demand. It uses raster WebGL2 rendering with an estimated allocation budget of 256 MiB; its path tracing modules and MCP server are not enabled. Remote models follow the library’s network and cache rules. Rendering resources are released on close. [MIT licence](public/renderers/67js-LICENSE.txt) and [notices](public/renderers/67js-THIRD-PARTY-NOTICES.md).
+
+## Rendering options
+
+Start with the [four visual diagrams](docs/rendering/boards.md), available as editable Excalidraw files, SVG exports and [Mermaid diagrams](docs/rendering/README.md). The [detailed comparison](docs/rendering-options.md) covers browser rendering, local engines, cloud execution, sketch rendering and AI, with a proposed MVP sequence.
+
+## Verification
 
 ```sh
 npm test
 npm run build
 ```
 
-## Périmètre du prototype
+## Prototype scope
 
-Un seul niveau, murs droits et ouvertures rectangulaires. Les pièces sont détectées à partir des contours fermés, y compris les intersections et les cloisons. Les surfaces sont indicatives et mesurées aux axes des murs ; ce prototype ne remplace pas un outil de plans réglementaires ou de calcul de structure. Pas encore de toiture, d’étages, d’export IFC/DWG ou de collaboration.
+One level, straight walls and rectangular openings. Rooms are detected from closed boundaries, including intersections and partitions. Areas are approximate and measured to wall centrelines; this prototype does not replace regulatory drawings or structural calculations. Roofs, multiple storeys, IFC/DWG export and collaboration are not yet supported.
 
-Le plan 2D reste utilisable sans WebGL. Les polices Google Fonts ont des polices de repli locales.
+The 2D plan remains usable without WebGL. Google Fonts have local fallback fonts. User-entered project names and original product / author names are retained as data.

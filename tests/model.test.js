@@ -35,7 +35,7 @@ test("LAN HTTP can create projects and unique IDs without secure-context randomU
         ),
       ),
     );
-    assert.equal(validateProject(demoProject()).name, "Maison des Pins");
+    assert.equal(validateProject(demoProject()).name, "Pine House");
   } finally {
     if (original) Object.defineProperty(crypto, "randomUUID", original);
     else delete crypto.randomUUID;

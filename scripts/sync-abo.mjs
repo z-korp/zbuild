@@ -1,6 +1,7 @@
 import { mkdir, writeFile, readFile, copyFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { englishCatalogLabels } from "./abo-english-labels.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const revision = "11517bd633d927f9e78e4614973e07f7819122e4";
@@ -55,6 +56,10 @@ const entries = records.map((row) => {
 await writeFile(
   path.join(root, "src/data/abo-catalog.json"),
   JSON.stringify({ revision, featured, entries }),
+);
+await writeFile(
+  path.join(root, "src/data/abo-labels.en.json"),
+  JSON.stringify(englishCatalogLabels(records), null, 2) + "\n",
 );
 const queue = featured.flatMap((id) => [
   [`lods/${id}/${id}_lod1.glb`, `public/abo/models/${id}.glb`],
