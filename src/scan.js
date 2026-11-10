@@ -94,6 +94,8 @@ function overlay(mesh, material, hullScale = 1) {
   return o;
 }
 
+const SLOTS = 3; // concurrent scans (own + other players'), each with its own uniforms
+
 export class Scanner {
   /**
    * @param {THREE.Camera} camera
@@ -103,9 +105,11 @@ export class Scanner {
     /** @type {import('./scannerScreen.js').ScannerScreen | null} readout on the device */
     this.display = null;
     this.noTargetTimer = 0;
-    this.targets = new Map(); // root Object3D -> { name, bounds() } 
-    this.materials = createScanMaterials();
-    this.active = null; // { root, overlays, t } — one scan at a time, they share the uniforms
+    this.targets = new Map(); // root Object3D -> { name, bounds(), key }
+    this.byKey = new Map(); // network key -> root
+    // Materials are built once per slot: rebuilding node materials per scan recompiles pipelines.
+    this.slots = Array.from({ length: SLOTS }, () => ({ materials: createScanMaterials(), scan: null }));
+    this.local = null; // the slot running this player's own scan (drives the device screen)
     this.raycaster = new THREE.Raycaster();
     this.raycaster.far = MAX_DISTANCE;
   }
@@ -113,20 +117,29 @@ export class Scanner {
   /**
    * @param {THREE.Object3D} root
    * @param {string} name
+   * @param {string} key stable id shared by every client (e.g. "prop:3", "npc:7", "player:12")
    * @param {() => THREE.Box3} [bounds] world box used for aiming; defaults to the root's box
    *   computed once (fine for static props; pass a live one for things that move).
    */
-  addTarget(root, name, bounds) {
+  addTarget(root, name, key, bounds) {
     if (!bounds) {
       const box = new THREE.Box3().setFromObject(root);
       bounds = () => box;
     }
-    this.targets.set(root, { name, bounds });
+    this.targets.set(root, { name, bounds, key });
+    this.byKey.set(key, root);
+  }
+
+  removeTarget(root) {
+    const target = this.targets.get(root);
+    if (!target) return;
+    for (const slot of this.slots) if (slot.scan?.root === root) this.stop(slot);
+    this.byKey.delete(target.key);
+    this.targets.delete(root);
   }
 
   /** Overlays for every visible mesh of `root` (collected first: overlays join the hierarchy). */
-  attach(root) {
-    const { holo, outline, outlineSkinned, u } = this.materials;
+  attach(root, { holo, outline, outlineSkinned, u }) {
     const meshes = [];
     root.traverseVisible((o) => {
       if (o.isMesh && !o.userData.scanOverlay) meshes.push(o);
@@ -137,14 +150,14 @@ export class Scanner {
     });
   }
 
-  /** Compile the overlay pipelines up front (static + skinned) so the first scan doesn't hitch. */
+  /** Compile every slot's pipelines up front (static + skinned) so scans don't hitch. */
   async warmup(renderer, scene, samples) {
-    const overlays = samples.flatMap((root) => this.attach(root));
+    const overlays = this.slots.flatMap(({ materials }) => samples.flatMap((root) => this.attach(root, materials)));
     await renderer.compileAsync(scene, this.camera);
     for (const o of overlays) o.removeFromParent();
   }
 
-  /** Scan whatever is under the crosshair. */
+  /** Scan whatever is under the crosshair. Returns the target's network key, or null. */
   scan() {
     // Aim against bounding boxes: raycasting skinned meshes skins every vertex on the CPU.
     this.raycaster.setFromCamera(new THREE.Vector2(0, 0), this.camera);
@@ -159,52 +172,70 @@ export class Scanner {
         root = target;
       }
     }
+    if (this.local) this.stop(this.local);
     if (!root) {
-      this.stop();
       this.noTargetTimer = 1.2;
-      return;
+      return null;
     }
-    this.stop();
+    this.noTargetTimer = 0;
+    this.local = this.start(root, distance);
+    return this.targets.get(root).key;
+  }
+
+  /** Play the effect for a scan another player made. */
+  scanRemote(key) {
+    const root = this.byKey.get(key);
+    if (root) this.start(root, null);
+  }
+
+  start(root, distance) {
+    for (const slot of this.slots) if (slot.scan?.root === root) this.stop(slot); // restart, don't stack
+    const slot =
+      this.slots.find((s) => !s.scan && s !== this.local) ??
+      this.slots.filter((s) => s !== this.local).sort((a, b) => b.scan.t - a.scan.t)[0];
+    this.stop(slot);
 
     const box = new THREE.Box3().setFromObject(root); // non-precise: precise skins every vertex on the CPU
-    const { u } = this.materials;
+    const { u } = slot.materials;
     u.minY.value = box.min.y;
     u.maxY.value = box.max.y;
     u.progress.value = 0;
     u.fade.value = 1;
-    this.noTargetTimer = 0;
-    this.active = {
+    slot.scan = {
       root,
-      overlays: this.attach(root),
+      overlays: this.attach(root, slot.materials),
       t: 0,
       result: { name: this.targets.get(root).name, height: box.max.y - box.min.y, distance },
     };
+    return slot;
   }
 
-  stop() {
-    if (!this.active) return;
-    for (const o of this.active.overlays) o.removeFromParent();
-    this.active = null;
+  stop(slot) {
+    if (!slot?.scan) return;
+    for (const o of slot.scan.overlays) o.removeFromParent();
+    slot.scan = null;
+    if (slot === this.local) this.local = null;
   }
 
   update(dt) {
-    const scan = this.active;
-    if (scan) {
-      const { u } = this.materials;
+    const fadeStart = SWEEP_TIME + HOLD_TIME;
+    for (const slot of this.slots) {
+      const scan = slot.scan;
+      if (!scan) continue;
+      const { u } = slot.materials;
       scan.t += dt;
       u.progress.value = Math.min(scan.t / SWEEP_TIME, 1);
-      const fadeStart = SWEEP_TIME + HOLD_TIME;
       u.fade.value = 1 - THREE.MathUtils.clamp((scan.t - fadeStart) / FADE_TIME, 0, 1);
-      if (scan.t > fadeStart + FADE_TIME) this.stop();
+      if (scan.t > fadeStart + FADE_TIME) this.stop(slot);
     }
 
     this.noTargetTimer = Math.max(0, this.noTargetTimer - dt);
     this.display?.show(this.displayState());
   }
 
-  /** What the device screen should show right now. */
+  /** What the device screen should show right now (own scans only). */
   displayState() {
-    const scan = this.active;
+    const scan = this.local?.scan;
     if (scan && scan.t < SWEEP_TIME) return { mode: 'scanning', progress: Math.round((scan.t / SWEEP_TIME) * 20) / 20 };
     if (scan) return { mode: 'result', ...scan.result };
     if (this.noTargetTimer > 0) return { mode: 'none' };

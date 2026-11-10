@@ -1,19 +1,38 @@
 import * as THREE from 'three/webgpu';
+import { uv } from 'three/tsl';
 
 // Multiplayer client: sends the local player's state to the relay (server/index.js) and renders
-// everyone else as an animated alien that eases toward the latest snapshot.
+// everyone else as an animated alien that eases toward the latest snapshot. Scans are relayed
+// as events so everyone sees the effect on the scanned object.
 
 const SEND_HZ = 20;
 const RECONNECT_MS = 3000;
+const BEAM_LENGTH = 4;
+
+// Soft light cone so another player's flashlight reads even in daylight (where the spot can't).
+const beamGeometry = new THREE.ConeGeometry(0.5, BEAM_LENGTH, 24, 1, true).translate(0, -BEAM_LENGTH / 2, 0);
+const beamMaterial = new THREE.MeshBasicNodeMaterial({
+  color: 0xfff2d0,
+  transparent: true,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+  side: THREE.DoubleSide,
+});
+beamMaterial.opacityNode = uv().y.pow(2).mul(0.16); // bright at the lens, fading out
+
+const _pos = new THREE.Vector3();
+const _dir = new THREE.Vector3();
+const _q = new THREE.Quaternion();
 
 class RemotePlayer {
   /**
    * @param {object} state first snapshot of this player
-    * @param {(hue: number) => { root: THREE.Object3D, clips: THREE.AnimationClip[], items: Record<string, THREE.Object3D> }} spawn
+   * @param {(hue: number) => { root: THREE.Object3D, clips: THREE.AnimationClip[], items: Record<string, THREE.Object3D> }} spawn
    * @param {THREE.Scene} scene
    */
   constructor(state, spawn, scene) {
     this.id = state.id;
+    this.name = state.name;
     const { root, clips, items } = spawn(state.hue);
     this.items = items;
     this.root = new THREE.Group();
@@ -24,24 +43,51 @@ class RemotePlayer {
     this.current = null;
     this.hold = null; // right-arm pose for the held item, layered over locomotion
 
+    // Flashlight: lens marker in the hand drives a world spot light, a visible beam and the glass glow.
+    // Blender's -Z on the marker becomes local -Y after the glTF axis conversion.
+    this.lens = items.flashlight?.getObjectByName('Flashlight_Light') ?? null;
+    const glass = items.flashlight?.getObjectByName('Flashlight_Glass');
+    if (glass) glass.material = glass.material.clone(); // per player, the asset's is shared
+    this.glass = glass?.material ?? null;
+    this.beam = new THREE.Mesh(beamGeometry, beamMaterial);
+    this.beam.raycast = () => {};
+    this.lens?.add(this.beam);
     this.light = new THREE.SpotLight(0xfff2d0, 60, 30, Math.PI / 7, 0.4, 1.5);
-    this.light.position.set(0.1, 1.45, 0.15);
-    this.light.target.position.set(0.1, 1.45, 10);
-    this.root.add(this.light, this.light.target);
+    this.scene = scene;
+    scene.add(this.light, this.light.target);
 
     this.target = new THREE.Vector3().fromArray(state.p);
     this.targetYaw = state.yaw;
+    this.lastSnap = { p: this.target.clone(), t: performance.now() };
+    this.speed = 0; // measured from snapshots, m/s
     this.apply(state);
     scene.add(this.root);
   }
 
   apply(state) {
+    this.name = state.name;
     this.target.fromArray(state.p);
+
+    // Trust measured motion over the reported clip: a backgrounded tab stops sending, which
+    // would otherwise leave its last "walk" playing forever.
+    const now = performance.now();
+    const dt = (now - this.lastSnap.t) / 1000;
+    if (dt > 0.02) {
+      const measured = this.target.distanceTo(this.lastSnap.p) / dt;
+      this.speed += (measured - this.speed) * 0.5;
+      this.lastSnap.p.copy(this.target);
+      this.lastSnap.t = now;
+    }
+    const anim = this.speed < 0.15 ? 'idle' : state.anim;
     this.targetYaw = state.yaw;
-    this.light.visible = state.light && state.item === 'flashlight';
     for (const [key, o] of Object.entries(this.items)) o.visible = key === state.item;
-    this.light.target.position.y = 1.45 - Math.tan(state.pitch) * 10;
-    const next = this.actions[state.anim] ?? this.actions.idle;
+
+    const lit = state.light && state.item === 'flashlight' && !!this.lens;
+    this.light.visible = lit;
+    this.beam.visible = lit;
+    if (this.glass) this.glass.emissiveIntensity = lit ? 1 : 0;
+
+    const next = this.actions[anim] ?? this.actions.idle;
     if (next && next !== this.current) {
       next.reset().play();
       if (this.current) next.crossFadeFrom(this.current, 0.2, true);
@@ -58,16 +104,34 @@ class RemotePlayer {
   }
 
   update(dt) {
+    // No snapshot for a while (sender throttled or lagging): settle to idle
+    if (performance.now() - this.lastSnap.t > 300 && this.current !== this.actions.idle) {
+      this.speed = 0;
+      const idle = this.actions.idle;
+      idle.reset().play();
+      if (this.current) idle.crossFadeFrom(this.current, 0.2, true);
+      this.current = idle;
+    }
     const k = 1 - Math.exp(-12 * dt);
     this.root.position.lerp(this.target, k);
     let d = this.targetYaw - this.root.rotation.y;
     d = Math.atan2(Math.sin(d), Math.cos(d));
     this.root.rotation.y += d * k;
     this.mixer.update(dt);
+
+    if (this.light.visible) {
+      this.root.updateMatrixWorld(true);
+      this.lens.getWorldPosition(_pos);
+      _dir.set(0, -1, 0).applyQuaternion(this.lens.getWorldQuaternion(_q));
+      this.light.position.copy(_pos);
+      this.light.target.position.copy(_pos).addScaledVector(_dir, 10);
+    }
   }
 
   dispose() {
     this.root.removeFromParent();
+    this.light.removeFromParent();
+    this.light.target.removeFromParent();
   }
 }
 
@@ -75,14 +139,16 @@ export class Net {
   /**
    * @param {string} url wss://host/room/<name>
    * @param {THREE.Scene} scene
-   * @param {(hue: number) => { root: THREE.Object3D, clips: THREE.AnimationClip[] }} spawn
+   * @param {(hue: number) => { root: THREE.Object3D, clips: THREE.AnimationClip[], items: Record<string, THREE.Object3D> }} spawn
    * @param {(status: string) => void} onStatus
+   * @param {{ onJoin?: (r: RemotePlayer) => void, onLeave?: (r: RemotePlayer) => void, onScan?: (key: string) => void }} [events]
    */
-  constructor(url, scene, spawn, onStatus) {
+  constructor(url, scene, spawn, onStatus, events = {}) {
     this.url = url;
     this.scene = scene;
     this.spawn = spawn;
     this.onStatus = onStatus;
+    this.events = events;
     this.remotes = new Map();
     this.id = null;
     this.sendTimer = 0;
@@ -98,8 +164,7 @@ export class Net {
     ws.onmessage = (e) => this.receive(JSON.parse(e.data));
     ws.onclose = () => {
       this.id = null;
-      for (const r of this.remotes.values()) r.dispose();
-      this.remotes.clear();
+      for (const id of [...this.remotes.keys()]) this.remove(id);
       this.onStatus('hors ligne');
       setTimeout(() => this.connect(), RECONNECT_MS);
     };
@@ -112,10 +177,12 @@ export class Net {
     } else if (msg.t === 'join') {
       this.upsert(msg.player);
     } else if (msg.t === 'leave') {
-      this.remotes.get(msg.id)?.dispose();
-      this.remotes.delete(msg.id);
+      this.remove(msg.id);
     } else if (msg.t === 'snap') {
       for (const p of msg.players) if (p.id !== this.id) this.upsert(p);
+    } else if (msg.t === 'scan') {
+      if (msg.from !== this.id) this.events.onScan?.(msg.target);
+      return;
     } else if (msg.t === 'full') {
       this.onStatus('salle pleine');
       return;
@@ -125,8 +192,23 @@ export class Net {
 
   upsert(state) {
     const existing = this.remotes.get(state.id);
-    if (existing) existing.apply(state);
-    else this.remotes.set(state.id, new RemotePlayer(state, this.spawn, this.scene));
+    if (existing) return existing.apply(state);
+    const remote = new RemotePlayer(state, this.spawn, this.scene);
+    this.remotes.set(state.id, remote);
+    this.events.onJoin?.(remote);
+  }
+
+  remove(id) {
+    const remote = this.remotes.get(id);
+    if (!remote) return;
+    this.events.onLeave?.(remote);
+    remote.dispose();
+    this.remotes.delete(id);
+  }
+
+  /** Tell the room this player scanned `key` (see Scanner.addTarget). */
+  sendScan(key) {
+    if (this.id !== null && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ t: 'scan', target: key }));
   }
 
   /**

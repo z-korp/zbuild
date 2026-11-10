@@ -53,7 +53,7 @@ gridMajor.position.y = 0.002;
 scene.add(gridMinor, gridMajor);
 createProps(scene);
 const scanner = new Scanner(camera);
-for (const m of propMeshes) scanner.addTarget(m, m.userData.label);
+propMeshes.forEach((m, i) => scanner.addTarget(m, m.userData.label, `prop:${i}`));
 
 // --- Character asset --------------------------------------------------------
 // coolalien.glb: Mixamo-rigged CoolAlien (100Avatars, CC0) with in-place Mixamo clips.
@@ -103,7 +103,10 @@ const fps = new PointerLockControls(camera, renderer.domElement);
 const overlay = document.getElementById('overlay');
 overlay.addEventListener('click', () => fps.lock());
 fps.addEventListener('lock', () => overlay.classList.add('hidden'));
-fps.addEventListener('unlock', () => overlay.classList.remove('hidden'));
+fps.addEventListener('unlock', () => {
+  overlay.classList.remove('hidden');
+  keys.clear(); // keyups can be lost while the pointer is released
+});
 
 let mixer = null;
 let net = null;
@@ -149,7 +152,7 @@ new GLTFLoader().load('/models/coolalien_fp.glb', (gltf) => {
     hold.play();
     npcs.push({ root, mixer: npcMixer });
     const npcBox = new THREE.Box3();
-    scanner.addTarget(root, `Alien #${String(i + 1).padStart(2, '0')}`, () =>
+    scanner.addTarget(root, `Alien #${String(i + 1).padStart(2, '0')}`, `npc:${i}`, () =>
       npcBox.setFromCenterAndSize(root.position.clone().setY(0.85), new THREE.Vector3(0.6, 1.7, 0.6))
     );
   }
@@ -185,7 +188,17 @@ new GLTFLoader().load('/models/coolalien.glb', async (gltf) => {
       const root = createAlien(gltf.scene, hue, MODEL_SCALE);
       return { root, clips: remoteKit.clips, items: remoteKit.attach(root) };
     },
-    (text) => (status.textContent = text)
+    (text) => (status.textContent = text),
+    {
+      onJoin: (remote) => {
+        const box = new THREE.Box3();
+        scanner.addTarget(remote.root, remote.name, `player:${remote.id}`, () =>
+          box.setFromCenterAndSize(remote.root.position.clone().setY(0.85), new THREE.Vector3(0.6, 1.7, 0.6))
+        );
+      },
+      onLeave: (remote) => scanner.removeTarget(remote.root),
+      onScan: (key) => scanner.scanRemote(key),
+    }
   );
 });
 
@@ -201,7 +214,10 @@ window.addEventListener('keyup', (e) => keys.delete(e.code));
 // Left click uses the held item (flashlight: on/off). The click that locks the pointer is ignored.
 renderer.domElement.addEventListener('mousedown', (e) => {
   if (!fps.isLocked || e.button !== 0 || !viewmodel) return;
-  if (viewmodel.item === 'scanner') scanner.scan();
+  if (viewmodel.item === 'scanner') {
+    const key = scanner.scan();
+    if (key) net?.sendScan(key);
+  }
   else viewmodel.useItem();
 });
 

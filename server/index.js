@@ -96,6 +96,11 @@ wss.on('connection', (ws, req) => {
       if (typeof msg.light === 'boolean') pl.light = msg.light;
       if (ANIMS.has(msg.anim)) pl.anim = msg.anim;
       if (typeof msg.back === 'boolean') pl.back = msg.back;
+    } else if (msg?.t === 'scan') {
+      // Relay only well-formed target keys (prop:3, npc:7, player:12); the effect is purely visual
+      if (typeof msg.target === 'string' && /^(prop|npc|player):\d{1,5}$/.test(msg.target)) {
+        broadcast(room, { t: 'scan', from: pl.id, target: msg.target }, pl.id);
+      }
     } else if (msg?.t === 'hello') {
       if (typeof msg.name === 'string') pl.name = msg.name.replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 20) || pl.name;
       if (finite(msg.hue, 10)) pl.hue = msg.hue;
