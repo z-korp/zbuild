@@ -1,6 +1,9 @@
+import { PROPS, propBounds } from '../shared/level.js';
+
 // Night creature, simulated on the server: dormant by day, wanders after nightfall, chases the
 // closest player outside the ship, and catches them on contact (they drop what they carry and
-// wake up back in the ship). No navmesh yet: it walks straight lines on the open sandbox.
+// wake up back in the ship). No navmesh: it steers around the level's props by trying a fan of
+// headings around the direct one.
 
 const NIGHT_FROM = 0.5; // share of the round after which it wakes up
 const WANDER_SPEED = 1.4; // m/s
@@ -29,6 +32,13 @@ function inBeam(pl, m) {
 
 const dist2 = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
 
+const RADIUS = 0.35;
+const OBSTACLES = PROPS.map(propBounds)
+  .filter((b) => b.min[1] < 1.6) // anything it would walk into
+  .map((b) => ({ minX: b.min[0] - RADIUS, maxX: b.max[0] + RADIUS, minZ: b.min[2] - RADIUS, maxZ: b.max[2] + RADIUS }));
+const blocked = ([x, , z]) => OBSTACLES.some((o) => x > o.minX && x < o.maxX && z > o.minZ && z < o.maxZ);
+const SIDE_FAN = [35, 70, 90, 110, 150].map((d) => (d * Math.PI) / 180);
+
 export class Monster {
   constructor(ship) {
     this.ship = ship;
@@ -41,6 +51,7 @@ export class Monster {
     this.state = 'dormant';
     this.waypoint = null;
     this.target = null;
+    this.side = null;
     this.stunnedUntil = 0;
     this.immuneUntil = 0;
     this.fleeFrom = null;
@@ -125,9 +136,24 @@ export class Monster {
     const d = Math.hypot(dx, dz);
     if (d > 1e-3) {
       const step = Math.min(d, speed * dt);
-      const next = [this.p[0] + (dx / d) * step, 0, this.p[2] + (dz / d) * step];
-      if (!this.inShip(next)) this.p = next; // the ship is a safe zone
-      this.yaw = Math.atan2(dx, dz);
+      const heading = Math.atan2(dx, dz);
+      let moved = false;
+      // Wall-following: once blocked, keep turning the same way until the direct heading is free,
+      // otherwise it dithers left/right against walls
+      const side = this.side ?? 1;
+      const order = [0, ...SIDE_FAN.map((o) => o * side), ...SIDE_FAN.map((o) => -o * side)];
+      for (const off of order) {
+        const a = heading + off;
+        const next = [this.p[0] + Math.sin(a) * step, 0, this.p[2] + Math.cos(a) * step];
+        if (blocked(next) || this.inShip(next)) continue; // props block, the ship is a safe zone
+        this.p = next;
+        this.yaw = a;
+        moved = true;
+        if (off === 0) this.side = null;
+        else this.side ??= Math.sign(off);
+        break;
+      }
+      if (!moved) this.waypoint = null; // boxed in: pick another wander target
     }
 
     if (prey && dist2(this.p, prey.p) < CATCH) {

@@ -1,6 +1,8 @@
 import * as THREE from 'three/webgpu';
+import { PROPS } from '../shared/level.js';
 
-// Prototype props for the sandbox (Unity-style blockout) and their box colliders.
+// Prototype props for the sandbox (Unity-style blockout, layout in shared/level.js) and their
+// box colliders.
 
 const PALETTE = {
   orange: 0xff8a3d,
@@ -20,72 +22,33 @@ export const colliders = [];
 /** Scannable prop meshes with a display name in `userData.label`. */
 export const propMeshes = [];
 
-function box(scene, [w, h, d], [x, y, z], color, label = 'Caisse') {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), materials[color]);
-  mesh.position.set(x, y + h / 2, z);
+function add(scene, mesh, prop) {
   mesh.castShadow = mesh.receiveShadow = true;
   scene.add(mesh);
   mesh.updateMatrixWorld();
-  colliders.push(new THREE.Box3().setFromObject(mesh));
-  mesh.userData.label = label;
-  propMeshes.push(mesh);
-  return mesh;
-}
-
-function cylinder(scene, radius, height, [x, z], color) {
-  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, height, 24), materials[color]);
-  mesh.position.set(x, height / 2, z);
-  mesh.castShadow = mesh.receiveShadow = true;
-  scene.add(mesh);
-  mesh.updateMatrixWorld();
-  colliders.push(new THREE.Box3().setFromObject(mesh)); // box approximation is enough here
-  mesh.userData.label = 'Pilier';
+  colliders.push(new THREE.Box3().setFromObject(mesh)); // box approximation is enough for rounds
+  mesh.userData.label = prop.label;
   propMeshes.push(mesh);
 }
 
-function sphere(scene, radius, [x, z], color) {
-  const mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 32, 16), materials[color]);
-  mesh.position.set(x, radius, z);
-  mesh.castShadow = mesh.receiveShadow = true;
-  scene.add(mesh);
-  mesh.updateMatrixWorld();
-  colliders.push(new THREE.Box3().setFromObject(mesh));
-  mesh.userData.label = 'Sphère';
-  propMeshes.push(mesh);
-}
-
+/** Build the meshes and colliders for shared/level.js. */
 export function createProps(scene) {
-  // Scattered crates of a few sizes
-  const crates = [
-    [1, [-3, 0, -12], 'orange'],
-    [1, [-1.8, 0, -12.4], 'grey'],
-    [0.5, [-2.4, 1, -12.1], 'orange'],
-    [2, [6, 0, -14], 'grey'],
-    [1, [6.4, 2, -14.2], 'orange'],
-    [0.5, [3.5, 0, -10], 'blue'],
-    [1.5, [-14, 0, 2], 'grey'],
-    [1, [-13.6, 1.5, 2.2], 'blue'],
-    [1, [14, 0, 4], 'orange'],
-    [0.5, [13, 0, 5.2], 'grey'],
-  ];
-  for (const [s, p, c] of crates) box(scene, [s, s, s], p, c);
-
-  // Stairs up to a platform
-  for (let i = 0; i < 6; i++) box(scene, [2, 0.3 * (i + 1), 0.6], [12, 0, -6 - i * 0.6], i % 2 ? 'grey' : 'white', 'Marche');
-  box(scene, [4, 1.8, 4], [12, 0, -11.6], 'dark', 'Plateforme');
-
-  // L-shaped walls: a corner to test the flashlight in
-  box(scene, [10, 3, 0.4], [-12, 0, -18], 'white', 'Mur');
-  box(scene, [0.4, 3, 8], [-16.8, 0, -14.2], 'white', 'Mur');
-  box(scene, [0.4, 3, 4], [-7.2, 0, -16.2], 'grey', 'Mur');
-
-  // Pillars and spheres
-  cylinder(scene, 0.4, 4, [0, -20], 'grey');
-  cylinder(scene, 0.4, 4, [4, -20], 'grey');
-  cylinder(scene, 0.4, 4, [-4, -20], 'grey');
-  sphere(scene, 0.6, [8, 10], 'blue');
-  sphere(scene, 1, [-8, 12], 'orange');
-  sphere(scene, 0.35, [2, 13], 'white');
+  for (const p of PROPS) {
+    if (p.kind === 'box') {
+      const [w, h, d] = p.size;
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), materials[p.color]);
+      mesh.position.set(p.pos[0], p.pos[1] + h / 2, p.pos[2]);
+      add(scene, mesh, p);
+    } else if (p.kind === 'cylinder') {
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(p.radius, p.radius, p.height, 24), materials[p.color]);
+      mesh.position.set(p.pos[0], p.height / 2, p.pos[1]);
+      add(scene, mesh, p);
+    } else if (p.kind === 'sphere') {
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(p.radius, 32, 16), materials[p.color]);
+      mesh.position.set(p.pos[0], p.radius, p.pos[1]);
+      add(scene, mesh, p);
+    }
+  }
 }
 
 /**
