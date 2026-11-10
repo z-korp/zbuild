@@ -8,7 +8,7 @@ import { Viewmodel, availableItems, showItem } from './viewmodel.js';
 import { createProps, collideProps, propMeshes } from './props.js';
 import { Scanner } from './scan.js';
 import { Net } from './net.js';
-import { extractHeldItems, createItemAttacher } from './heldItems.js';
+import { extractHeldItems, createRemoteKit } from './heldItems.js';
 
 // --- Renderer / scene -------------------------------------------------------
 const renderer = new THREE.WebGPURenderer({ antialias: true });
@@ -177,13 +177,13 @@ new GLTFLoader().load('/models/coolalien.glb', async (gltf) => {
   const room = new URLSearchParams(location.search).get('room') ?? 'lobby';
   const base = import.meta.env.VITE_ROOM_URL ?? 'ws://localhost:8790';
   const status = document.getElementById('net-status');
-  const attachItems = createItemAttacher(await heldItemsReady, gltf.scene, MODEL_SCALE);
+  const remoteKit = createRemoteKit(await heldItemsReady, gltf.scene, MODEL_SCALE, gltf.animations);
   net = new Net(
     `${base}/room/${room}`,
     scene,
     (hue) => {
       const root = createAlien(gltf.scene, hue, MODEL_SCALE);
-      return { root, clips: gltf.animations, items: attachItems(root) };
+      return { root, clips: remoteKit.clips, items: remoteKit.attach(root) };
     },
     (text) => (status.textContent = text)
   );

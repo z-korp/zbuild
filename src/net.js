@@ -22,6 +22,7 @@ class RemotePlayer {
     this.mixer = new THREE.AnimationMixer(root);
     this.actions = Object.fromEntries(clips.map((c) => [c.name, this.mixer.clipAction(c)]));
     this.current = null;
+    this.hold = null; // right-arm pose for the held item, layered over locomotion
 
     this.light = new THREE.SpotLight(0xfff2d0, 60, 30, Math.PI / 7, 0.4, 1.5);
     this.light.position.set(0.1, 1.45, 0.15);
@@ -47,6 +48,13 @@ class RemotePlayer {
       this.current = next;
     }
     if (this.current) this.current.timeScale = state.back ? -1 : 1;
+
+    const hold = this.actions[`hold_${state.item}`];
+    if (hold && hold !== this.hold) {
+      hold.reset().play();
+      if (this.hold) hold.crossFadeFrom(this.hold, 0.25, true);
+      this.hold = hold;
+    }
   }
 
   update(dt) {
