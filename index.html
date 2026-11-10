@@ -16,6 +16,15 @@
         background: rgba(20, 24, 30, 0.45); color: #fff; text-align: center; line-height: 1.6;
       }
       #overlay.hidden { display: none; }
+      #name-input { margin-top: 14px; padding: 8px 12px; width: 240px; font: 600 15px ui-monospace, Menlo, monospace;
+        background: rgba(4, 14, 20, 0.85); color: #4ff7ff; border: 1px solid rgba(79, 247, 255, 0.6); text-align: center; }
+      #chat-log { position: fixed; left: 12px; bottom: 56px; font: 600 13px/1.5 ui-monospace, Menlo, monospace;
+        color: #eafcff; text-shadow: 0 1px 3px #000; pointer-events: none; max-width: 40vw; }
+      #chat-log .old { opacity: 0; transition: opacity 1.5s; }
+      #chat-input { position: fixed; left: 12px; bottom: 18px; width: 340px; padding: 6px 9px; display: none;
+        font: 600 13px ui-monospace, Menlo, monospace; background: rgba(4, 14, 20, 0.85); color: #4ff7ff;
+        border: 1px solid rgba(79, 247, 255, 0.6); }
+      #chat-input.open { display: block; }
       .hud { position: fixed; font: 600 13px/1.5 ui-monospace, Menlo, monospace; color: #4ff7ff; pointer-events: none; }
       #hud-role { right: 12px; top: 38px; background: rgba(4, 14, 20, 0.72); padding: 4px 9px; font-size: 12px; }
       #hud-hint { left: 50%; top: calc(50% + 30px); transform: translateX(-50%); white-space: nowrap;
@@ -36,12 +45,14 @@
   <body>
     <div id="crosshair"></div>
     <div id="net-status">hors ligne</div>
+    <div id="chat-log"></div>
+    <input id="chat-input" maxlength="140" placeholder="Message à l’équipe… (Entrée)" />
     <div id="hud-role" class="hud"></div>
     <div id="hud-hint" class="hud"></div>
     <div id="hud-sold" class="hud"></div>
     <div id="hud-round" class="hud"></div>
     <div id="overlay">
-      <div><b>Clic pour jouer</b><br />WASD bouger · Shift courir · Espace sauter · clic gauche lampe / scanner · molette ou 1/2 changer d’outil · E ramasser/poser · T partager son indice · Q quota · B partir et vendre (dans le vaisseau) · N jour/nuit · Échap libérer la souris<br /><small style="opacity:.6">Objets : Sandflow sand3d datasets (CC BY 4.0) — <a href="/models/loot/CREDITS.md" target="_blank" style="color:#4ff7ff">crédits</a></small></div>
+      <div><b>Clic pour jouer</b><br /><input id="name-input" maxlength="20" placeholder="Ton pseudo" /><br />WASD bouger · Shift courir · Espace sauter · clic gauche lampe / scanner · molette ou 1/2 changer d’outil · E ramasser/poser · T partager son indice · Entrée chat · Q quota · B partir et vendre (dans le vaisseau) · N jour/nuit · Échap libérer la souris<br /><small style="opacity:.6">Objets : Sandflow sand3d datasets (CC BY 4.0) — <a href="/models/loot/CREDITS.md" target="_blank" style="color:#4ff7ff">crédits</a></small></div>
     </div>
     <script type="module" src="/src/main.js"></script>
   </body>

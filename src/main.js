@@ -117,10 +117,16 @@ const overlay = document.getElementById('overlay');
 overlay.addEventListener('click', () => {
   fps.lock();
   audio.unlock(); // browsers start audio only after a gesture
+  // The name may have been typed after connecting: (re)announce it
+  if (net) {
+    net.name = playerName();
+    net.send({ t: 'hello', hue: net.hue, name: net.name });
+  }
 });
 fps.addEventListener('lock', () => overlay.classList.add('hidden'));
+let chatting = false;
 fps.addEventListener('unlock', () => {
-  overlay.classList.remove('hidden');
+  if (!chatting) overlay.classList.remove('hidden');
   keys.clear(); // keyups can be lost while the pointer is released
 });
 
@@ -237,6 +243,8 @@ new GLTFLoader().load('/models/coolalien.glb', async (gltf) => {
       },
       onSold: (msg) => showSold(msg),
       onQuota: (msg) => showQuota(msg),
+      name: playerName(),
+      onChat: (msg) => pushChat(msg.name, msg.text),
       onMonster: (state) => {
         if (state && state.state !== monster.state && state.state === 'stunned') audio.blip('stun');
         monster.apply(state);
@@ -426,6 +434,52 @@ function updateRound() {
   if (hud.round.textContent !== text) hud.round.textContent = text;
   hud.round.classList.toggle('urgent', left < 45);
 }
+
+// --- Name & chat ---------------------------------------------------------------
+const nameInput = document.getElementById('name-input');
+try {
+  nameInput.value = localStorage.getItem('zfusion-name') ?? '';
+} catch {}
+function playerName() {
+  const name = nameInput.value.trim().slice(0, 20);
+  try {
+    localStorage.setItem('zfusion-name', name);
+  } catch {}
+  return name;
+}
+nameInput.addEventListener('click', (e) => e.stopPropagation()); // typing a name doesn't start the game
+nameInput.addEventListener('keydown', (e) => e.stopPropagation());
+
+const chatLog = document.getElementById('chat-log');
+const chatInput = document.getElementById('chat-input');
+function pushChat(name, text) {
+  const line = document.createElement('div');
+  line.textContent = `${name} : ${text}`;
+  chatLog.append(line);
+  while (chatLog.children.length > 7) chatLog.firstChild.remove();
+  setTimeout(() => line.classList.add('old'), 12000);
+}
+window.addEventListener('keydown', (e) => {
+  if (e.code !== 'Enter' || !fps.isLocked) return;
+  e.preventDefault();
+  keys.clear();
+  chatInput.classList.add('open');
+  chatting = true;
+  fps.unlock(); // free the keyboard while typing
+  chatInput.focus();
+});
+chatInput.addEventListener('keydown', (e) => {
+  e.stopPropagation();
+  if (e.code === 'Enter' || e.code === 'Escape') {
+    const text = chatInput.value.trim();
+    if (e.code === 'Enter' && text) net?.send({ t: 'chat', text });
+    chatInput.value = '';
+    chatInput.classList.remove('open');
+    chatInput.blur();
+    chatting = false;
+    fps.lock();
+  }
+});
 
 // --- Loot HUD ----------------------------------------------------------------
 const hud = {

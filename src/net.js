@@ -71,6 +71,9 @@ class RemotePlayer {
     this.scene = scene;
     scene.add(this.light, this.light.target);
 
+    this.nameTag = null;
+    this.setNameTag(state.name);
+
     this.target = new THREE.Vector3().fromArray(state.p);
     this.targetYaw = state.yaw;
     this.lastSnap = { p: this.target.clone(), t: performance.now() };
@@ -79,8 +82,38 @@ class RemotePlayer {
     scene.add(this.root);
   }
 
+  setNameTag(name) {
+    if (this.nameTag?.userData.name === name) return;
+    if (this.nameTag) {
+      this.nameTag.removeFromParent();
+      this.nameTag.material.map.dispose();
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 56;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = 'rgba(4, 14, 20, 0.7)';
+    ctx.beginPath();
+    ctx.roundRect(0, 0, 256, 56, 16);
+    ctx.fill();
+    ctx.fillStyle = '#4ff7ff';
+    ctx.font = '700 30px ui-monospace, Menlo, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(name.slice(0, 14), 128, 38);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const sprite = new THREE.Sprite(new THREE.SpriteNodeMaterial({ map: texture, transparent: true, depthWrite: false }));
+    sprite.scale.set(0.5, 0.11, 1);
+    sprite.position.y = 1.95;
+    sprite.raycast = () => {};
+    sprite.userData.name = name;
+    this.nameTag = sprite;
+    this.root.add(sprite);
+  }
+
   apply(state) {
     this.name = state.name;
+    this.setNameTag(state.name);
     this.target.fromArray(state.p);
 
     // Trust measured motion over the reported clip: a backgrounded tab stops sending, which
@@ -185,6 +218,7 @@ export class Net {
     this.id = null;
     this.sendTimer = 0;
     this.hue = Math.random() * Math.PI * 2;
+    this.name = events.name ?? '';
     this.connect();
   }
 
@@ -192,7 +226,7 @@ export class Net {
     this.onStatus('connexion…');
     const ws = new WebSocket(this.url);
     this.ws = ws;
-    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', hue: this.hue }));
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', hue: this.hue, name: this.name }));
     ws.onmessage = (e) => this.receive(JSON.parse(e.data));
     ws.onclose = () => {
       this.id = null;
@@ -229,6 +263,11 @@ export class Net {
       return;
     } else if (msg.t === 'caught' || msg.t === 'caughtNews') {
       this.events.onCaught?.(msg);
+      return;
+    } else if (msg.t === 'chat') {
+      this.events.onChat?.(msg);
+      return;
+    } else if (msg.t === 'you') {
       return;
     } else if (msg.t === 'quota') {
       this.events.onQuota?.(msg);

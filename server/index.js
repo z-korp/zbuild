@@ -167,6 +167,10 @@ wss.on('connection', (ws, req) => {
       if (typeof msg.name === 'string') pl.name = msg.name.replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 20) || pl.name;
       if (finite(msg.hue, 10)) pl.hue = msg.hue;
       broadcast(room, { t: 'join', player: publicState(pl) }, pl.id);
+      send(ws, { t: 'you', name: pl.name });
+    } else if (msg?.t === 'chat') {
+      const text = typeof msg.text === 'string' ? msg.text.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 140) : '';
+      if (text) broadcast(room, { t: 'chat', name: pl.name, text });
     }
   });
 
