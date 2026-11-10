@@ -17,6 +17,8 @@ Open the address printed by Vite. The first launch loads a sample project; **New
 
 Projects are specific to each browser and address. To continue the same plan elsewhere, export the project JSON and import it on the other computer. Persistent GLB caching may be unavailable on an HTTP LAN address; loading and editing still work.
 
+**For WebGPU rendering on another computer**, install `mkcert` on the host (`brew install mkcert` on macOS), then run `npm run dev:https`. Open the printed setup address on the other computer to install the public certificate, then use the HTTPS app address on port **8443**. The setup page runs on port **8442**. See [secure LAN setup, certificate trust and project transfer](docs/local-https.md).
+
 ## Controls
 
 - **M**: draw a chain of walls. **Shift** constrains the segment; **Esc** finishes drawing.
