@@ -6,7 +6,7 @@ import * as THREE from 'three/webgpu';
 const W = 512;
 const H = 280;
 const CYAN = '#4ff7ff';
-const SCREEN_SIZE = [0.09, 0.048]; // m, inside the modelled screen's rounded edge
+const SCREEN_SIZE = [0.078, 0.04]; // m, inside the modelled screen's rounded edge
 
 export class ScannerScreen {
   /** @param {THREE.Object3D} marker the Scanner_Screen empty */
@@ -50,7 +50,7 @@ export class ScannerScreen {
     ctx.clearRect(0, 0, W, H);
     ctx.save();
     ctx.beginPath();
-    ctx.roundRect(0, 0, W, H, 70);
+    ctx.roundRect(0, 0, W, H, 90);
     ctx.clip();
     ctx.fillStyle = '#0c1417';
     ctx.fillRect(0, 0, W, H);
