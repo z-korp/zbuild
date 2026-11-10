@@ -67,7 +67,7 @@ export class Loot {
     spots.forEach((p, i) => {
       const type = types[(i + rand(types.length)) % types.length];
       const attrs = Object.fromEntries(ATTRIBUTES.map((a) => [a, rand(101)]));
-      this.items.set(i + 1, { id: i + 1, type, p: [...p], holder: null, deposited: false, attrs, price: price(type, attrs) });
+      this.items.set(i + 1, { id: i + 1, type, p: [...p], holder: null, deposited: false, attrs, price: price(type, attrs), tags: [] });
     });
     const worth = [...this.items.values()].reduce((s, i) => s + i.price, 0);
     this.quota = Math.max(10, Math.round((worth * QUOTA_SHARE) / 10) * 10);
@@ -85,7 +85,7 @@ export class Loot {
 
   /** What every client may know about the items (never attributes or prices). */
   public() {
-    return [...this.items.values()].map(({ id, type, p, holder, deposited }) => ({ id, type, p, holder, deposited }));
+    return [...this.items.values()].map(({ id, type, p, holder, deposited, tags }) => ({ id, type, p, holder, deposited, tags }));
   }
 
   grab(player, id) {
@@ -125,6 +125,19 @@ export class Loot {
     if (!item || !ATTRIBUTES.includes(attr)) return null;
     const lo = Math.min(Math.floor(item.attrs[attr] / RANGE_WIDTH) * RANGE_WIDTH, 100 - RANGE_WIDTH);
     return { type: item.type, attr, lo, hi: lo + RANGE_WIDTH };
+  }
+
+  /**
+   * A player chose to publish their clue on an item: their own range, attributed to them.
+   * One tag per player and attribute; republishing replaces it.
+   */
+  tag(player, id) {
+    const item = this.items.get(id);
+    const clue = item && this.scan(id, player.role);
+    if (!clue) return false;
+    item.tags = item.tags.filter((t) => !(t.by === player.name && t.attr === clue.attr));
+    item.tags.push({ attr: clue.attr, lo: clue.lo, hi: clue.hi, by: player.name });
+    return true;
   }
 
   /** Sell the cargo: reveal what each deposited item was worth, then start a new round. */

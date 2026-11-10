@@ -120,6 +120,7 @@ fps.addEventListener('unlock', () => {
 
 let mixer = null;
 let net = null;
+let lastItemScan = null; // item id this player last scanned (T shares that clue)
 const localAnim = { name: 'idle', back: false };
 let viewmodel = null;
 const actions = {};
@@ -221,7 +222,10 @@ new GLTFLoader().load('/models/coolalien.glb', async (gltf) => {
         loot.sync(msg.items);
         viewmodel?.setCarrying(loot.carried() !== null);
       },
-      onScanResult: (msg) => scanner.applyResult(msg.target, { attr: ATTRIBUTE_LABELS[msg.attr], lo: msg.lo, hi: msg.hi }),
+      onScanResult: (msg) => {
+        scanner.applyResult(msg.target, { attr: ATTRIBUTE_LABELS[msg.attr], lo: msg.lo, hi: msg.hi });
+        lastItemScan = Number(msg.target.split(':')[1]);
+      },
       onSold: (msg) => showSold(msg),
       onQuota: (msg) => showQuota(msg),
       onMonster: (state) => monster.apply(state),
@@ -254,6 +258,10 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.code === 'KeyB' && inShip(player.position)) net?.send({ t: 'sell' });
   if (e.code === 'KeyQ' && inShip(player.position)) net?.send({ t: 'quota' });
+  if (e.code === 'KeyT' && lastItemScan) {
+    net?.send({ t: 'tag', id: lastItemScan });
+    banner('<b>Indice partagé avec l’équipe</b>', 2);
+  }
   if (e.code === 'Digit1') viewmodel?.equip('flashlight');
   if (e.code === 'Digit2') viewmodel?.equip('scanner');
 });
@@ -424,6 +432,7 @@ function showSold(msg) {
     `<b>Manche ${msg.round} vendue par ${msg.by} : ${msg.total} ¢ — ${verdict}</b>` +
       (lines.length ? '<br>' + lines.join('<br>') : '<br>Cargaison vide')
   );
+  lastItemScan = null; // item ids are reused next round
   // Everyone heads back to the ship for the next round
   player.position.set((Math.random() - 0.5) * 3, 0, 12 + Math.random() * 3);
 }
@@ -438,6 +447,7 @@ function updateHint() {
     const id = loot.aimed(camera);
     if (id !== null) text = `[E] ramasser · ${LOOT_LABELS[loot.items.get(id).state.type]}`;
   }
+  if (lastItemScan !== null && loot.items.has(lastItemScan) && carried === null) text += `${text ? '   ' : ''}[T] partager l’indice`;
   if (inShip(player.position)) text += `${text ? '   ' : ''}VAISSEAU · ${loot.shipCount()} objet(s) · [Q] quota ? · [B] partir et vendre`;
   if (hud.hint.textContent !== text) hud.hint.textContent = text;
 }

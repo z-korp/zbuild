@@ -94,7 +94,9 @@ export class LootView {
         if (entry) this.remove(state.id);
         entry = this.create(state);
       }
+      const tagsChanged = JSON.stringify(entry.state.tags) !== JSON.stringify(state.tags);
       entry.state = state;
+      if (tagsChanged || !entry.label) this.updateLabel(entry);
       this.place(entry);
     }
     for (const id of [...this.items.keys()]) if (!seen.has(id)) this.remove(id);
@@ -139,6 +141,47 @@ export class LootView {
         remote.add(root);
       }
     }
+  }
+
+  /** Floating card above the item listing the clues teammates chose to share. */
+  updateLabel(entry) {
+    const tags = entry.state.tags ?? [];
+    if (entry.label) {
+      entry.label.removeFromParent();
+      entry.label.material.map.dispose();
+      entry.label = null;
+    }
+    if (!tags.length) return;
+    const lines = tags.map((t) => `${ATTRIBUTE_LABELS[t.attr] ?? t.attr} ${t.lo}–${t.hi}`);
+    const authors = [...new Set(tags.map((t) => t.by))].join(', ');
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 64 + lines.length * 52;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = 'rgba(4, 14, 20, 0.85)';
+    ctx.beginPath();
+    ctx.roundRect(0, 0, canvas.width, canvas.height, 24);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(79, 247, 255, 0.7)';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.fillStyle = '#4ff7ff';
+    ctx.textAlign = 'center';
+    ctx.font = '700 40px ui-monospace, Menlo, monospace';
+    lines.forEach((l, i) => ctx.fillText(l, 256, 58 + i * 52));
+    ctx.font = '500 24px ui-monospace, Menlo, monospace';
+    ctx.globalAlpha = 0.7;
+    ctx.fillText(authors.slice(0, 32), 256, canvas.height - 18);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const sprite = new THREE.Sprite(new THREE.SpriteNodeMaterial({ map: texture, transparent: true, depthWrite: false }));
+    const w = 0.55;
+    const h = w * (canvas.height / canvas.width);
+    sprite.scale.set(w, h, 1);
+    sprite.position.y = new THREE.Box3().setFromObject(entry.root).max.y - entry.root.position.y + 0.12 + h / 2;
+    sprite.raycast = () => {};
+    entry.label = sprite;
+    entry.root.add(sprite);
   }
 
   remove(id) {

@@ -70,6 +70,7 @@ const shipSpawn = () => [
 
 function endRound(room, by) {
   broadcast(room, { t: 'sold', by, ...room.loot.sell() });
+  for (const pl of room.players.values()) pl.scanned?.clear(); // item ids are reused next round
   broadcast(room, lootMessage(room));
 }
 
@@ -144,8 +145,14 @@ wss.on('connection', (ws, req) => {
         broadcast(room, { t: 'scan', from: pl.id, target: msg.target }, pl.id);
         const [kind, id] = msg.target.split(':');
         const result = kind === 'item' ? room.loot.scan(Number(id), pl.role) : null;
-        if (result) send(ws, { t: 'scanResult', target: msg.target, ...result });
+        if (result) {
+          (pl.scanned ??= new Set()).add(Number(id));
+          send(ws, { t: 'scanResult', target: msg.target, ...result });
+        }
       }
+    } else if (msg?.t === 'tag') {
+      // Only items this player has actually scanned can be tagged
+      if (Number.isInteger(msg.id) && pl.scanned?.has(msg.id) && room.loot.tag(pl, msg.id)) broadcast(room, lootMessage(room));
     } else if (msg?.t === 'grab') {
       if (Number.isInteger(msg.id) && room.loot.grab(pl, msg.id)) broadcast(room, lootMessage(room));
     } else if (msg?.t === 'drop') {
