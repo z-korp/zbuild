@@ -20,7 +20,19 @@ const beamMaterial = new THREE.MeshBasicNodeMaterial({
 });
 beamMaterial.opacityNode = uv().y.pow(2).mul(0.16); // bright at the lens, fading out
 
+// Look pitch is spread over the upper body (fractions of the camera pitch, cumulative down
+// the chain) so the held item and the flashlight beam follow where the player looks.
+const PITCH_BONES = [
+  ['mixamorigSpine2', 0.35],
+  ['mixamorigRightArm', 0.65],
+  ['mixamorigHead', 0.4],
+];
+
 const _pos = new THREE.Vector3();
+const _axis = new THREE.Vector3();
+const _rot = new THREE.Quaternion();
+const _wq = new THREE.Quaternion();
+const _pq = new THREE.Quaternion();
 const _dir = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 
@@ -37,6 +49,9 @@ class RemotePlayer {
     this.items = items;
     this.root = new THREE.Group();
     this.root.add(root);
+    this.pitchBones = PITCH_BONES.map(([name, share]) => [root.getObjectByName(name), share]).filter(([b]) => b);
+    this.pitch = state.pitch;
+    this.targetPitch = state.pitch;
     this.root.position.fromArray(state.p);
     this.mixer = new THREE.AnimationMixer(root);
     this.actions = Object.fromEntries(clips.map((c) => [c.name, this.mixer.clipAction(c)]));
@@ -80,6 +95,7 @@ class RemotePlayer {
     }
     const anim = this.speed < 0.15 ? 'idle' : state.anim;
     this.targetYaw = state.yaw;
+    this.targetPitch = state.pitch;
     for (const [key, o] of Object.entries(this.items)) o.visible = key === state.item;
 
     const lit = state.light && state.item === 'flashlight' && !!this.lens;
@@ -118,13 +134,27 @@ class RemotePlayer {
     d = Math.atan2(Math.sin(d), Math.cos(d));
     this.root.rotation.y += d * k;
     this.mixer.update(dt);
+    this.pitch += (this.targetPitch - this.pitch) * k;
+    this.applyPitch();
 
     if (this.light.visible) {
-      this.root.updateMatrixWorld(true);
       this.lens.getWorldPosition(_pos);
       _dir.set(0, -1, 0).applyQuaternion(this.lens.getWorldQuaternion(_q));
       this.light.position.copy(_pos);
       this.light.target.position.copy(_pos).addScaledVector(_dir, 10);
+    }
+  }
+
+  /** Tilt the upper body around the character's lateral axis (camera pitch > 0 looks up). */
+  applyPitch() {
+    this.root.updateMatrixWorld(true);
+    _axis.set(1, 0, 0).applyQuaternion(this.root.quaternion);
+    for (const [bone, share] of this.pitchBones) {
+      _rot.setFromAxisAngle(_axis, -this.pitch * share);
+      bone.getWorldQuaternion(_wq).premultiply(_rot);
+      bone.parent.getWorldQuaternion(_pq).invert();
+      bone.quaternion.copy(_pq.multiply(_wq));
+      bone.updateMatrixWorld(true);
     }
   }
 
