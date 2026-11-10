@@ -171,7 +171,9 @@ export class Net {
    * @param {THREE.Scene} scene
    * @param {(hue: number) => { root: THREE.Object3D, clips: THREE.AnimationClip[], items: Record<string, THREE.Object3D> }} spawn
    * @param {(status: string) => void} onStatus
-   * @param {{ onJoin?: (r: RemotePlayer) => void, onLeave?: (r: RemotePlayer) => void, onScan?: (key: string) => void }} [events]
+   * @param {{ onJoin?: (r: RemotePlayer) => void, onLeave?: (r: RemotePlayer) => void, onScan?: (key: string) => void,
+   *   onWelcome?: (msg: object) => void, onLoot?: (msg: object) => void, onScanResult?: (msg: object) => void,
+   *   onSold?: (msg: object) => void }} [events]
    */
   constructor(url, scene, spawn, onStatus, events = {}) {
     this.url = url;
@@ -203,7 +205,9 @@ export class Net {
   receive(msg) {
     if (msg.t === 'welcome') {
       this.id = msg.id;
+      this.role = msg.role;
       for (const p of msg.players) this.upsert(p);
+      this.events.onWelcome?.(msg);
     } else if (msg.t === 'join') {
       this.upsert(msg.player);
     } else if (msg.t === 'leave') {
@@ -212,6 +216,15 @@ export class Net {
       for (const p of msg.players) if (p.id !== this.id) this.upsert(p);
     } else if (msg.t === 'scan') {
       if (msg.from !== this.id) this.events.onScan?.(msg.target);
+      return;
+    } else if (msg.t === 'scanResult') {
+      this.events.onScanResult?.(msg);
+      return;
+    } else if (msg.t === 'loot') {
+      this.events.onLoot?.(msg);
+      return;
+    } else if (msg.t === 'sold') {
+      this.events.onSold?.(msg);
       return;
     } else if (msg.t === 'full') {
       this.onStatus('salle pleine');
@@ -234,6 +247,10 @@ export class Net {
     this.events.onLeave?.(remote);
     remote.dispose();
     this.remotes.delete(id);
+  }
+
+  send(msg) {
+    if (this.id !== null && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
   }
 
   /** Tell the room this player scanned `key` (see Scanner.addTarget). */

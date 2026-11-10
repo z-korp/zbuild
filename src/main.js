@@ -9,6 +9,7 @@ import { createProps, collideProps, propMeshes } from './props.js';
 import { Scanner } from './scan.js';
 import { Net } from './net.js';
 import { extractHeldItems, createRemoteKit } from './heldItems.js';
+import { LootView, LOOT_LABELS, ATTRIBUTE_LABELS, inShip } from './loot.js';
 
 // --- Renderer / scene -------------------------------------------------------
 const renderer = new THREE.WebGPURenderer({ antialias: true });
@@ -53,6 +54,7 @@ gridMajor.position.y = 0.002;
 scene.add(gridMinor, gridMajor);
 createProps(scene);
 const scanner = new Scanner(camera);
+const loot = new LootView(scene, scanner);
 propMeshes.forEach((m, i) => scanner.addTarget(m, m.userData.label, `prop:${i}`));
 
 // --- Character asset --------------------------------------------------------
@@ -158,6 +160,7 @@ new GLTFLoader().load('/models/coolalien_fp.glb', (gltf) => {
   }
 
   viewmodel = new Viewmodel(gltf, scene);
+  loot.carrySocket = viewmodel.carrySocket;
   scanner.display = viewmodel.scannerScreen;
   scanner.warmup(renderer, scene, [npcs[0].root, npcs[1].root, propMeshes[0]]); // flashlight NPC, scanner NPC, prop
 });
@@ -181,6 +184,7 @@ new GLTFLoader().load('/models/coolalien.glb', async (gltf) => {
   const base = import.meta.env.VITE_ROOM_URL ?? 'ws://localhost:8790';
   const status = document.getElementById('net-status');
   const remoteKit = createRemoteKit(await heldItemsReady, gltf.scene, MODEL_SCALE, gltf.animations);
+  loot.remoteOf = (id) => net.remotes.get(id)?.root ?? null;
   net = new Net(
     `${base}/room/${room}`,
     scene,
@@ -191,6 +195,7 @@ new GLTFLoader().load('/models/coolalien.glb', async (gltf) => {
     (text) => (status.textContent = text),
     {
       onJoin: (remote) => {
+        for (const entry of loot.items.values()) loot.place(entry); // they may already carry something
         const box = new THREE.Box3();
         scanner.addTarget(remote.root, remote.name, `player:${remote.id}`, () =>
           box.setFromCenterAndSize(remote.root.position.clone().setY(0.85), new THREE.Vector3(0.6, 1.7, 0.6))
@@ -198,6 +203,16 @@ new GLTFLoader().load('/models/coolalien.glb', async (gltf) => {
       },
       onLeave: (remote) => scanner.removeTarget(remote.root),
       onScan: (key) => scanner.scanRemote(key),
+      onWelcome: (msg) => {
+        loot.myId = msg.id;
+        hud.role.textContent = `SCANNER : ${ATTRIBUTE_LABELS[msg.role] ?? msg.role}`;
+      },
+      onLoot: (msg) => {
+        loot.sync(msg.items);
+        viewmodel?.setCarrying(loot.carried() !== null);
+      },
+      onScanResult: (msg) => scanner.applyResult(msg.target, { attr: ATTRIBUTE_LABELS[msg.attr], lo: msg.lo, hi: msg.hi }),
+      onSold: (msg) => showSold(msg),
     }
   );
 });
@@ -206,6 +221,20 @@ new GLTFLoader().load('/models/coolalien.glb', async (gltf) => {
 const keys = new Set();
 window.addEventListener('keydown', (e) => {
   keys.add(e.code);
+  if (e.repeat || !fps.isLocked) return;
+  if (e.code === 'KeyE') {
+    if (loot.carried() !== null) {
+      // Put it down in front of the player
+      const f = new THREE.Vector3();
+      camera.getWorldDirection(f).setY(0).normalize();
+      const p = player.position.clone().addScaledVector(f, 0.9);
+      net?.send({ t: 'drop', p: [p.x, player.position.y, p.z].map((v) => Math.round(v * 100) / 100) });
+    } else {
+      const id = loot.aimed(camera);
+      if (id !== null) net?.send({ t: 'grab', id });
+    }
+  }
+  if (e.code === 'KeyB' && inShip(player.position)) net?.send({ t: 'sell' });
   if (e.code === 'Digit1') viewmodel?.equip('flashlight');
   if (e.code === 'Digit2') viewmodel?.equip('scanner');
 });
@@ -213,7 +242,7 @@ window.addEventListener('keyup', (e) => keys.delete(e.code));
 
 // Left click uses the held item (flashlight: on/off). The click that locks the pointer is ignored.
 renderer.domElement.addEventListener('mousedown', (e) => {
-  if (!fps.isLocked || e.button !== 0 || !viewmodel) return;
+  if (!fps.isLocked || e.button !== 0 || !viewmodel || loot.carried() !== null) return;
   if (viewmodel.item === 'scanner') {
     const key = scanner.scan();
     if (key) net?.sendScan(key);
@@ -342,6 +371,32 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
+// --- Loot HUD ----------------------------------------------------------------
+const hud = {
+  role: document.getElementById('hud-role'),
+  hint: document.getElementById('hud-hint'),
+  sold: document.getElementById('hud-sold'),
+};
+let soldTimer = null;
+function showSold(msg) {
+  const lines = msg.items.map((i) => `${LOOT_LABELS[i.type] ?? i.type} · ${i.price} ¢`);
+  hud.sold.innerHTML = `<b>Manche ${msg.round} vendue par ${msg.by} : ${msg.total} ¢</b>${lines.length ? '<br>' + lines.join('<br>') : '<br>Cargaison vide'}`;
+  hud.sold.classList.add('visible');
+  clearTimeout(soldTimer);
+  soldTimer = setTimeout(() => hud.sold.classList.remove('visible'), 7000);
+}
+function updateHint() {
+  let text = '';
+  const carried = loot.carried();
+  if (carried !== null) text = inShip(player.position) ? '[E] déposer dans le vaisseau' : '[E] poser';
+  else {
+    const id = loot.aimed(camera);
+    if (id !== null) text = `[E] ramasser · ${LOOT_LABELS[loot.items.get(id).state.type]}`;
+  }
+  if (inShip(player.position)) text += `${text ? '   ' : ''}VAISSEAU · ${loot.shipCount()} objet(s) · [B] vendre`;
+  if (hud.hint.textContent !== text) hud.hint.textContent = text;
+}
+
 const timer = new THREE.Timer();
 renderer.setAnimationLoop((t) => {
   timer.update(t);
@@ -349,6 +404,7 @@ renderer.setAnimationLoop((t) => {
   updatePlayer(dt);
   for (const npc of npcs) npc.mixer.update(dt);
   scanner.update(dt);
+  updateHint();
   net?.update(dt, () => ({
     p: [player.position.x, player.position.y, player.position.z].map((v) => Math.round(v * 100) / 100),
     yaw: player.rotation.y,

@@ -81,6 +81,13 @@ export class ScannerScreen {
       ctx.lineWidth = 3;
       ctx.strokeRect(80, H / 2 + 14, bw, 26);
       ctx.fillRect(84, H / 2 + 18, (bw - 8) * (state.progress ?? 0), 18);
+    } else if (state.mode === 'result' && state.attr) {
+      ctx.font = '700 34px ui-monospace, Menlo, monospace';
+      ctx.fillText(state.name.toUpperCase(), W / 2, H / 2 - 44);
+      ctx.font = '600 26px ui-monospace, Menlo, monospace';
+      ctx.fillText(state.attr, W / 2, H / 2 + 6);
+      ctx.font = '700 40px ui-monospace, Menlo, monospace';
+      ctx.fillText(`${state.lo} – ${state.hi}`, W / 2, H / 2 + 52);
     } else if (state.mode === 'result') {
       ctx.font = '700 38px ui-monospace, Menlo, monospace';
       ctx.fillText(state.name.toUpperCase(), W / 2, H / 2 - 40);

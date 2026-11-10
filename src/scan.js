@@ -24,6 +24,7 @@ const HOLD_TIME = 2.5; // s, outline kept after the sweep
 const FADE_TIME = 0.6; // s
 const MAX_DISTANCE = 30;
 const _hit = new THREE.Vector3();
+const _box = new THREE.Box3();
 
 /**
  * Overlay materials, built once and shared by every scan: rebuilding node materials per scan
@@ -165,7 +166,8 @@ export class Scanner {
     let root = null;
     let distance = MAX_DISTANCE;
     for (const [target, { bounds }] of this.targets) {
-      if (!target.visible || !ray.intersectBox(bounds(), _hit)) continue;
+      // A little slack so small objects don't need pixel-perfect aim
+      if (!target.visible || !ray.intersectBox(_box.copy(bounds()).expandByScalar(0.08), _hit)) continue;
       const d = _hit.distanceTo(ray.origin);
       if (d < distance) {
         distance = d;
@@ -201,13 +203,22 @@ export class Scanner {
     u.maxY.value = box.max.y;
     u.progress.value = 0;
     u.fade.value = 1;
+    const { name, key } = this.targets.get(root);
     slot.scan = {
       root,
+      key,
       overlays: this.attach(root, slot.materials),
       t: 0,
-      result: { name: this.targets.get(root).name, height: box.max.y - box.min.y, distance },
+      // Loot attributes come from the oracle (server, later the FHE contract): wait for them
+      result: key.startsWith('item:') ? { name, pending: true } : { name, height: box.max.y - box.min.y, distance },
     };
     return slot;
+  }
+
+  /** Oracle answer for this player's scan of `key`: an attribute range for the device screen. */
+  applyResult(key, result) {
+    const scan = this.local?.scan;
+    if (scan?.key === key) scan.result = { name: scan.result.name, ...result };
   }
 
   stop(slot) {
@@ -236,7 +247,7 @@ export class Scanner {
   /** What the device screen should show right now (own scans only). */
   displayState() {
     const scan = this.local?.scan;
-    if (scan && scan.t < SWEEP_TIME) return { mode: 'scanning', progress: Math.round((scan.t / SWEEP_TIME) * 20) / 20 };
+    if (scan && (scan.t < SWEEP_TIME || scan.result.pending)) return { mode: 'scanning', progress: Math.round((scan.t / SWEEP_TIME) * 20) / 20 };
     if (scan) return { mode: 'result', ...scan.result };
     if (this.noTargetTimer > 0) return { mode: 'none' };
     return { mode: 'idle' };

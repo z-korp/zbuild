@@ -73,6 +73,12 @@ export class Viewmodel {
     model.applyMatrix4(fpCamera.matrixWorld.clone().invert());
     this.offset.add(model);
 
+    /** Camera-space anchor for loot carried in both hands (arms and tool are hidden meanwhile). */
+    this.carrySocket = new THREE.Group();
+    this.carrySocket.position.set(0, -0.42, -0.62);
+    this.carrySocket.rotation.y = Math.PI / 6;
+    this.offset.add(this.carrySocket);
+
     // Own camera: keeps the authored horizontal FOV so narrow windows don't crop the arms.
     this.camera = new THREE.PerspectiveCamera(fpCamera.fov, fpCamera.aspect, 0.01, 10);
     this.authoredTanHalfH = Math.tan(THREE.MathUtils.degToRad(fpCamera.fov) / 2) * fpCamera.aspect;
@@ -133,6 +139,10 @@ export class Viewmodel {
   setDaylight(amount) {
     this.hemi.intensity = THREE.MathUtils.lerp(0.25, 1.8, amount);
     this.key.intensity = THREE.MathUtils.lerp(0.15, 1.6, amount);
+  }
+
+  setCarrying(carrying) {
+    this.model.visible = !carrying;
   }
 
   /** Primary action of the held item. */

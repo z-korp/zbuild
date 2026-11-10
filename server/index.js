@@ -1,6 +1,7 @@
 // zfusion multiplayer relay: rooms in memory, clients send their own state, the server
 // broadcasts snapshots of everyone at a fixed rate. No persistence, no physics authority.
 import { WebSocketServer } from 'ws';
+import { Loot, ATTRIBUTES, SHIP } from './loot.js';
 
 const PORT = Number(process.env.PORT ?? 8790);
 const HOST = process.env.HOST ?? '127.0.0.1';
@@ -11,14 +12,14 @@ const MAX_MESSAGES_PER_SECOND = 60;
 const ITEMS = new Set(['flashlight', 'scanner']);
 const ANIMS = new Set(['idle', 'walk', 'run', 'strafeLeftWalk', 'strafeRightWalk', 'strafeLeft', 'strafeRight']);
 
-/** @type {Map<string, Map<number, Player>>} */
+/** @type {Map<string, { players: Map<number, Player>, loot: Loot }>} */
 const rooms = new Map();
 let nextId = 1;
 
 /**
  * @typedef {{ id: number, ws: import('ws').WebSocket, name: string, hue: number,
  *   p: number[], yaw: number, pitch: number, item: string, light: boolean, anim: string, back: boolean,
- *   budget: number }} Player
+ *   role: string, budget: number }} Player
  */
 
 const finite = (v, lim = 1e4) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= lim;
@@ -33,6 +34,7 @@ const publicState = (pl) => ({
   light: pl.light,
   anim: pl.anim,
   back: pl.back,
+  role: pl.role,
 });
 
 function roomName(url) {
@@ -46,16 +48,27 @@ function send(ws, msg) {
 
 function broadcast(room, msg, exceptId) {
   const data = JSON.stringify(msg);
-  for (const pl of room.values()) if (pl.id !== exceptId && pl.ws.readyState === pl.ws.OPEN) pl.ws.send(data);
+  for (const pl of room.players.values()) if (pl.id !== exceptId && pl.ws.readyState === pl.ws.OPEN) pl.ws.send(data);
 }
+
+const lootMessage = (room) => ({ t: 'loot', round: room.loot.round, items: room.loot.public() });
+
+/** Give a new player the scanner attribute the fewest teammates already read. */
+function pickRole(room) {
+  const counts = Object.fromEntries(ATTRIBUTES.map((a) => [a, 0]));
+  for (const pl of room.players.values()) counts[pl.role] += 1;
+  return ATTRIBUTES.reduce((best, a) => (counts[a] < counts[best] ? a : best), ATTRIBUTES[0]);
+}
+
+const inShip = ([x, , z]) => x > SHIP.minX && x < SHIP.maxX && z > SHIP.minZ && z < SHIP.maxZ;
 
 const wss = new WebSocketServer({ host: HOST, port: PORT, maxPayload: MAX_MESSAGE_BYTES });
 
 wss.on('connection', (ws, req) => {
   const name = roomName(req.url ?? '/');
-  if (!rooms.has(name)) rooms.set(name, new Map());
+  if (!rooms.has(name)) rooms.set(name, { players: new Map(), loot: new Loot() });
   const room = rooms.get(name);
-  if (room.size >= MAX_PLAYERS_PER_ROOM) {
+  if (room.players.size >= MAX_PLAYERS_PER_ROOM) {
     send(ws, { t: 'full' });
     ws.close(1013, 'room full');
     return;
@@ -74,10 +87,18 @@ wss.on('connection', (ws, req) => {
     light: false,
     anim: 'idle',
     back: false,
+    role: pickRole(room),
     budget: MAX_MESSAGES_PER_SECOND,
   };
-  room.set(pl.id, pl);
-  send(ws, { t: 'welcome', id: pl.id, room: name, players: [...room.values()].filter((o) => o !== pl).map(publicState) });
+  room.players.set(pl.id, pl);
+  send(ws, {
+    t: 'welcome',
+    id: pl.id,
+    room: name,
+    role: pl.role,
+    players: [...room.players.values()].filter((o) => o !== pl).map(publicState),
+  });
+  send(ws, lootMessage(room));
   broadcast(room, { t: 'join', player: publicState(pl) }, pl.id);
 
   ws.on('message', (raw) => {
@@ -97,9 +118,22 @@ wss.on('connection', (ws, req) => {
       if (ANIMS.has(msg.anim)) pl.anim = msg.anim;
       if (typeof msg.back === 'boolean') pl.back = msg.back;
     } else if (msg?.t === 'scan') {
-      // Relay only well-formed target keys (prop:3, npc:7, player:12); the effect is purely visual
-      if (typeof msg.target === 'string' && /^(prop|npc|player):\d{1,5}$/.test(msg.target)) {
+      // Everyone sees the effect; only the scanning player learns the range (its own attribute)
+      if (typeof msg.target === 'string' && /^(prop|npc|player|item):\d{1,5}$/.test(msg.target)) {
         broadcast(room, { t: 'scan', from: pl.id, target: msg.target }, pl.id);
+        const [kind, id] = msg.target.split(':');
+        const result = kind === 'item' ? room.loot.scan(Number(id), pl.role) : null;
+        if (result) send(ws, { t: 'scanResult', target: msg.target, ...result });
+      }
+    } else if (msg?.t === 'grab') {
+      if (Number.isInteger(msg.id) && room.loot.grab(pl, msg.id)) broadcast(room, lootMessage(room));
+    } else if (msg?.t === 'drop') {
+      const p = Array.isArray(msg.p) && msg.p.length === 3 && msg.p.every((v) => finite(v)) ? msg.p : pl.p;
+      if (room.loot.drop(pl, p)) broadcast(room, lootMessage(room));
+    } else if (msg?.t === 'sell') {
+      if (inShip(pl.p)) {
+        broadcast(room, { t: 'sold', by: pl.name, ...room.loot.sell() });
+        broadcast(room, lootMessage(room));
       }
     } else if (msg?.t === 'hello') {
       if (typeof msg.name === 'string') pl.name = msg.name.replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 20) || pl.name;
@@ -109,17 +143,19 @@ wss.on('connection', (ws, req) => {
   });
 
   ws.on('close', () => {
-    room.delete(pl.id);
+    room.players.delete(pl.id);
+    room.loot.release(pl);
     broadcast(room, { t: 'leave', id: pl.id });
-    if (room.size === 0) rooms.delete(name);
+    broadcast(room, lootMessage(room));
+    if (room.players.size === 0) rooms.delete(name);
   });
 });
 
 setInterval(() => {
   for (const room of rooms.values()) {
-    const players = [...room.values()].map(publicState);
+    const players = [...room.players.values()].map(publicState);
     broadcast(room, { t: 'snap', players });
-    for (const pl of room.values()) pl.budget = Math.min(pl.budget + MAX_MESSAGES_PER_SECOND / TICK_HZ, MAX_MESSAGES_PER_SECOND);
+    for (const pl of room.players.values()) pl.budget = Math.min(pl.budget + MAX_MESSAGES_PER_SECOND / TICK_HZ, MAX_MESSAGES_PER_SECOND);
   }
 }, 1000 / TICK_HZ);
 

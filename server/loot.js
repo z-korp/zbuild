@@ -1,0 +1,127 @@
+// Loot rules for one room, with a mock "oracle" standing in for the future FHE contract:
+// item attributes and prices live only here; players get ranges for the one attribute their
+// scanner reads, and prices are revealed only when the crew sells what's in the ship.
+
+/** Loot catalogue: base value in credits. Models are /models/loot/<type>.glb on the client. */
+export const LOOT_TYPES = {
+  lamp: 40,
+  radio: 60,
+  toolbox: 50,
+  kettle: 30,
+  camera: 90,
+  chest: 120,
+  clock: 70,
+  vase: 80,
+  globe: 65,
+  flask: 45,
+};
+
+/** Attributes a scanner can read, each 0..100. */
+export const ATTRIBUTES = ['rarity', 'condition', 'age', 'mass'];
+const RANGE_WIDTH = 20; // scanners report the 20-wide bucket the value falls in
+
+/** Crew ship cargo zone (x/z box on the ground). */
+export const SHIP = { minX: -3, maxX: 3, minZ: 11, maxZ: 17 };
+
+const SPAWNS = [
+  [-3, 0, -9.5],
+  [4.5, 0, -8],
+  [-12, 0, 6],
+  [15.5, 0, 2],
+  [9, 0, 7],
+  [-6, 0, -3],
+  [12, 1.8, -11.6], // on the platform
+  [-2.5, 2, -12.1], // on the crate stack
+  [-14, 0, -15],
+  [2, 0, -17],
+  [18, 0, -14],
+  [-18, 0, 12],
+];
+const ITEMS_PER_ROUND = 10;
+const GRAB_RANGE = 3;
+
+const rand = (n) => Math.floor(Math.random() * n);
+const inShip = ([x, , z]) => x > SHIP.minX && x < SHIP.maxX && z > SHIP.minZ && z < SHIP.maxZ;
+
+function price(type, a) {
+  const base = LOOT_TYPES[type];
+  return Math.round(
+    base * (0.5 + (a.rarity / 100) * 1.5) * (0.3 + (a.condition / 100) * 0.7) * (0.8 + a.age / 250)
+  );
+}
+
+export class Loot {
+  constructor() {
+    this.round = 0;
+    this.items = new Map();
+    this.spawn();
+  }
+
+  spawn() {
+    this.round += 1;
+    this.items.clear();
+    const types = Object.keys(LOOT_TYPES);
+    const spots = [...SPAWNS].sort(() => Math.random() - 0.5).slice(0, ITEMS_PER_ROUND);
+    spots.forEach((p, i) => {
+      const type = types[(i + rand(types.length)) % types.length];
+      const attrs = Object.fromEntries(ATTRIBUTES.map((a) => [a, rand(101)]));
+      this.items.set(i + 1, { id: i + 1, type, p: [...p], holder: null, deposited: false, attrs, price: price(type, attrs) });
+    });
+  }
+
+  /** What every client may know about the items (never attributes or prices). */
+  public() {
+    return [...this.items.values()].map(({ id, type, p, holder, deposited }) => ({ id, type, p, holder, deposited }));
+  }
+
+  grab(player, id) {
+    const item = this.items.get(id);
+    if (!item || item.holder !== null) return false;
+    if ([...this.items.values()].some((i) => i.holder === player.id)) return false; // one at a time
+    const [dx, dy, dz] = item.p.map((v, k) => v - player.p[k]);
+    if (Math.hypot(dx, dy, dz) > GRAB_RANGE) return false;
+    item.holder = player.id;
+    item.deposited = false;
+    return true;
+  }
+
+  drop(player, p) {
+    const item = [...this.items.values()].find((i) => i.holder === player.id);
+    if (!item) return false;
+    const [dx, , dz] = p.map((v, k) => v - player.p[k]);
+    item.p = Math.hypot(dx, dz) <= GRAB_RANGE ? p : [...player.p];
+    item.holder = null;
+    item.deposited = inShip(item.p);
+    return true;
+  }
+
+  /** A player left: whatever they carried falls where they stood. */
+  release(player) {
+    for (const item of this.items.values()) {
+      if (item.holder !== player.id) continue;
+      item.holder = null;
+      item.p = [player.p[0], 0, player.p[2]];
+      item.deposited = inShip(item.p);
+    }
+  }
+
+  /** Mock oracle: the range of `attr` for item `id` (what the FHE contract will decrypt for one player). */
+  scan(id, attr) {
+    const item = this.items.get(id);
+    if (!item || !ATTRIBUTES.includes(attr)) return null;
+    const lo = Math.min(Math.floor(item.attrs[attr] / RANGE_WIDTH) * RANGE_WIDTH, 100 - RANGE_WIDTH);
+    return { type: item.type, attr, lo, hi: lo + RANGE_WIDTH };
+  }
+
+  /** Sell the cargo: reveal what each deposited item was worth, then start a new round. */
+  sell() {
+    const sold = [...this.items.values()].filter((i) => i.deposited);
+    const result = {
+      round: this.round,
+      total: sold.reduce((s, i) => s + i.price, 0),
+      items: sold.map(({ type, price, attrs }) => ({ type, price, attrs })),
+    };
+    this.spawn();
+    return result;
+  }
+}
