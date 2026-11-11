@@ -34,6 +34,14 @@ La correspondance avec le futur contrat FHE est écrite dans le code, dans `serv
 | Audio | 100 % synthétisé : grognement 3D de la créature (selon son état) et bips de scan, ramassage, quota, capture |
 | Code partagé | `shared/level.js` (map et vaisseau), utilisé par le client et le serveur |
 
+## Labyrinthe procédural (ajout du matin)
+
+- `shared/maze.js` génère une installation de 9 × 8 cases de 4 m à partir d'une graine : couloirs (backtracker), 3 salles ouvertes avec caisses, quelques boucles pour pouvoir semer la créature, toit, néons au plafond. Une seule entrée, face au vaisseau.
+- Le serveur tire une nouvelle graine à chaque manche et l'envoie dans le message `loot` : client et serveur reconstruisent le même plan.
+- Les objets apparaissent en priorité dans les culs-de-sac et les salles, à 3 cases minimum de l'entrée.
+- Dedans il fait sombre même de jour (le toit bloque le soleil) : la lampe devient utile tout le temps.
+- La créature dort dans la case la plus profonde, suit les plus courts chemins dans les couloirs, repère à 4 cases de couloir, et ne sort que par l'entrée. Le blocage sous la plateforme n'existe plus (la plateforme et les props du bac à sable sont retirés).
+
 ## Pipeline modèles en place
 
 1. **Concept** : un agent Codex local génère des planches clay multi-vues et une vue couleur, dans `assets/concepts/<asset>/`, à partir du brief `assets/concepts/BRIEF.md`.

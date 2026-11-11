@@ -21,23 +21,10 @@ export const ATTRIBUTES = ['rarity', 'condition', 'age', 'mass'];
 const RANGE_WIDTH = 20; // scanners report the 20-wide bucket the value falls in
 
 import { SHIP } from '../shared/level.js';
+import { generateMaze } from '../shared/maze.js';
 
 export { SHIP }; // crew ship cargo hold (x/z box)
 
-const SPAWNS = [
-  [-3, 0, -9.5],
-  [4.5, 0, -8],
-  [-12, 0, 6],
-  [15.5, 0, 2],
-  [9, 0, 7],
-  [-6, 0, -3],
-  [12, 1.8, -11.6], // on the platform
-  [-2.5, 2, -12.1], // on the crate stack
-  [-14, 0, -15],
-  [2, 0, -17],
-  [18, 0, -14],
-  [-18, 0, 12],
-];
 const ITEMS_PER_ROUND = 10;
 export const ROUND_MS = Number(process.env.ROUND_SECONDS ?? 360) * 1000;
 const QUOTA_SHARE = 0.4; // quota = 40% of what the round's loot is worth
@@ -63,8 +50,11 @@ export class Loot {
   spawn() {
     this.round += 1;
     this.items.clear();
+    // New facility layout every round; items sit in its dead ends and rooms
+    this.seed = Math.floor(Math.random() * 2 ** 31);
+    this.maze = generateMaze(this.seed);
     const types = Object.keys(LOOT_TYPES);
-    const spots = [...SPAWNS].sort(() => Math.random() - 0.5).slice(0, ITEMS_PER_ROUND);
+    const spots = this.maze.lootSpots.slice(0, ITEMS_PER_ROUND);
     spots.forEach((p, i) => {
       const type = types[(i + rand(types.length)) % types.length];
       const attrs = Object.fromEntries(ATTRIBUTES.map((a) => [a, rand(101)]));

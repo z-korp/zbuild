@@ -55,6 +55,7 @@ function broadcast(room, msg, exceptId) {
 const lootMessage = (room) => ({
   t: 'loot',
   round: room.loot.round,
+  seed: room.loot.seed, // facility layout (shared/maze.js)
   quota: room.loot.quota,
   endsIn: room.loot.endsAt - Date.now(), // relative: client clocks aren't synced
   roundMs: ROUND_MS,
@@ -70,6 +71,7 @@ const shipSpawn = () => [
 
 function endRound(room, by) {
   broadcast(room, { t: 'sold', by, ...room.loot.sell() });
+  room.monster.setMaze(room.loot.maze);
   for (const pl of room.players.values()) pl.scanned?.clear(); // item ids are reused next round
   broadcast(room, lootMessage(room));
 }
@@ -87,7 +89,10 @@ const wss = new WebSocketServer({ host: HOST, port: PORT, maxPayload: MAX_MESSAG
 
 wss.on('connection', (ws, req) => {
   const name = roomName(req.url ?? '/');
-  if (!rooms.has(name)) rooms.set(name, { players: new Map(), loot: new Loot(), monster: new Monster(SHIP) });
+  if (!rooms.has(name)) {
+    const loot = new Loot();
+    rooms.set(name, { players: new Map(), loot, monster: new Monster(SHIP, loot.maze) });
+  }
   const room = rooms.get(name);
   if (room.players.size >= MAX_PLAYERS_PER_ROOM) {
     send(ws, { t: 'full' });

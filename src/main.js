@@ -5,7 +5,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import Stats from 'three/addons/libs/stats.module.js';
 import { Viewmodel, availableItems, showItem } from './viewmodel.js';
-import { createProps, collideProps, propMeshes } from './props.js';
+import { createProps, collideProps, Facility } from './props.js';
+import { insideMaze } from '../shared/maze.js';
 import { Scanner } from './scan.js';
 import { Net } from './net.js';
 import { extractHeldItems, createRemoteKit } from './heldItems.js';
@@ -54,7 +55,9 @@ const gridMajor = new THREE.GridHelper(400, 40, 0x9aa0aa, 0x9aa0aa);
 gridMinor.position.y = 0.001;
 gridMajor.position.y = 0.002;
 scene.add(gridMinor, gridMajor);
-createProps(scene);
+createProps();
+const facility = new Facility(scene);
+facility.build(1); // offline layout until the server sends the round's seed
 const scanner = new Scanner(camera);
 const loot = new LootView(scene, scanner);
 const monster = new MonsterView(scene);
@@ -66,7 +69,6 @@ audio.attachGrowl(monster.root);
     monster.root.visible ? box.setFromCenterAndSize(monster.root.position.clone().setY(0.95), new THREE.Vector3(0.7, 1.9, 0.7)) : box.makeEmpty()
   );
 }
-propMeshes.forEach((m, i) => scanner.addTarget(m, m.userData.label, `prop:${i}`));
 
 // --- Character asset --------------------------------------------------------
 // coolalien.glb: Mixamo-rigged CoolAlien (100Avatars, CC0) with in-place Mixamo clips.
@@ -111,6 +113,7 @@ function createAlien(source, hueShift, scale = 1) {
 // --- Player (first person) --------------------------------------------------
 const player = new THREE.Group(); // feet position; body yaw follows the camera
 scene.add(player);
+if (import.meta.env.DEV) window.__zf = { player, camera, facility }; // test hook (dev server only)
 
 const fps = new PointerLockControls(camera, renderer.domElement);
 const overlay = document.getElementById('overlay');
@@ -159,12 +162,13 @@ new GLTFLoader().load('/models/coolalien_fp.glb', (gltf) => {
   // Cloned before the viewmodel re-parents the original into camera space.
   const items = availableItems(gltf);
   for (let i = 0; i < NPC_COUNT; i++) {
+    // A loose crowd on the landing field west of the ship, facing it
     const angle = (i / NPC_COUNT) * Math.PI * 2;
-    const radius = 5 + (i % 3) * 2.5;
+    const radius = 2 + (i % 3) * 1.5;
     const root = createAlien(gltf.scene, ((i + 1) / (NPC_COUNT + 1)) * Math.PI * 2);
     root.getObjectByName('FP_Camera')?.removeFromParent();
     const holdClip = showItem(root, gltf.animations, items[i % items.length]);
-    root.position.set(Math.sin(angle) * radius, 0, Math.cos(angle) * radius);
+    root.position.set(-11 + Math.sin(angle) * radius, 0, 14 + Math.cos(angle) * radius);
     root.rotation.y = angle + Math.PI + (Math.random() - 0.5) * 0.8; // roughly facing the center
     scene.add(root);
 
@@ -183,7 +187,7 @@ new GLTFLoader().load('/models/coolalien_fp.glb', (gltf) => {
   viewmodel = new Viewmodel(gltf, scene);
   loot.carrySocket = viewmodel.carrySocket;
   scanner.display = viewmodel.scannerScreen;
-  scanner.warmup(renderer, scene, [npcs[0].root, npcs[1].root, propMeshes[0]]); // flashlight NPC, scanner NPC, prop
+  scanner.warmup(renderer, scene, [npcs[0].root, npcs[1].root]); // flashlight NPC, scanner NPC
 });
 
 new GLTFLoader().load('/models/coolalien.glb', async (gltf) => {
@@ -231,6 +235,7 @@ new GLTFLoader().load('/models/coolalien.glb', async (gltf) => {
       },
       onLoot: (msg) => {
         const wasCarrying = loot.carried();
+        facility.build(msg.seed);
         Object.assign(round, { number: msg.round, quota: msg.quota, endsAt: performance.now() + msg.endsIn, seconds: msg.roundMs / 1000 });
         loot.sync(msg.items);
         viewmodel?.setCarrying(loot.carried() !== null);
@@ -425,10 +430,14 @@ window.addEventListener('keydown', (e) => {
 
 // --- Round clock ---------------------------------------------------------------
 const round = { number: 0, quota: 0, endsAt: 0, seconds: 360 };
+let indoor = 0;
 function updateRound() {
   const left = Math.max(0, (round.endsAt - performance.now()) / 1000);
   const elapsed = round.endsAt ? 1 - left / round.seconds : 0;
-  applyLighting(forceNight ? 1 : THREE.MathUtils.smoothstep(elapsed, 0.45, 0.85));
+  // Inside the facility it's dark whatever the time: the roof blocks the sun
+  indoor = THREE.MathUtils.lerp(indoor, insideMaze(player.position.toArray()) && player.position.y < 3 ? 1 : 0, 0.06);
+  const night = forceNight ? 1 : THREE.MathUtils.smoothstep(elapsed, 0.45, 0.85);
+  applyLighting(Math.max(night, indoor * 0.85));
   if (!round.endsAt) return;
   const text = `MANCHE ${round.number} · ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')} · QUOTA ${round.quota} ¢`;
   if (hud.round.textContent !== text) hud.round.textContent = text;
