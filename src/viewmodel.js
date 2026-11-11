@@ -102,7 +102,8 @@ export class Viewmodel {
     this.scannerScreen = screenMarker ? new ScannerScreen(screenMarker) : null;
     this.light = new THREE.SpotLight(0xfff2d0, 60, 30, Math.PI / 7, 0.4, 1.5);
     this.light.castShadow = true;
-    this.light.shadow.mapSize.set(1024, 1024);
+    this.light.shadow.mapSize.set(512, 512); // walls only need to block it; 1024 cost ~20 fps
+    this.light.shadow.camera.far = 20;
     worldScene.add(this.light, this.light.target);
     this.lightOn = false;
 

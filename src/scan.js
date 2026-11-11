@@ -23,8 +23,12 @@ const SWEEP_TIME = 1.1; // s, scan line from bottom to top
 const HOLD_TIME = 2.5; // s, outline kept after the sweep
 const FADE_TIME = 0.6; // s
 const MAX_DISTANCE = 30;
+const ASSIST_RANGE = 8; // m: within this, aiming close to a target is enough
+const ASSIST_ANGLE = 0.15; // rad (~8.5°) between the crosshair and the target's centre
 const _hit = new THREE.Vector3();
 const _box = new THREE.Box3();
+const _center = new THREE.Vector3();
+const _ray = new THREE.Ray();
 
 /**
  * Overlay materials, built once and shared by every scan: rebuilding node materials per scan
@@ -113,6 +117,55 @@ export class Scanner {
     this.local = null; // the slot running this player's own scan (drives the device screen)
     this.raycaster = new THREE.Raycaster();
     this.raycaster.far = MAX_DISTANCE;
+    /** @type {THREE.Box3[]} walls and crates: nothing is scanned through them */
+    this.occluders = [];
+  }
+
+  /** Distance along `ray` to the first occluder (floors ignored), or Infinity. */
+  wallDistance(ray) {
+    let nearest = Infinity;
+    for (const b of this.occluders) {
+      if (b.max.y <= 0.3 || !ray.intersectBox(b, _hit)) continue;
+      nearest = Math.min(nearest, _hit.distanceTo(ray.origin));
+    }
+    return nearest;
+  }
+
+  /**
+   * Target under the crosshair: a direct hit on its (slightly padded) box, else the visible
+   * target closest to the crosshair within a few degrees, so small items don't need pixel aim.
+   * @returns {{ root: THREE.Object3D, distance: number } | null}
+   */
+  pick(ray) {
+    const wall = this.wallDistance(ray);
+    let direct = null;
+    let directD = Math.min(MAX_DISTANCE, wall);
+    let assisted = null;
+    let assistedAngle = ASSIST_ANGLE;
+    for (const [target, { bounds }] of this.targets) {
+      if (!target.visible) continue;
+      const box = bounds();
+      if (box.isEmpty()) continue;
+      if (ray.intersectBox(_box.copy(box).expandByScalar(0.08), _hit)) {
+        const d = _hit.distanceTo(ray.origin);
+        if (d < directD) {
+          directD = d;
+          direct = target;
+        }
+        continue;
+      }
+      box.getCenter(_center).sub(ray.origin);
+      const d = _center.length();
+      if (d > ASSIST_RANGE || d < 1e-3) continue;
+      const angle = _center.angleTo(ray.direction);
+      if (angle >= assistedAngle) continue;
+      _ray.origin.copy(ray.origin);
+      _ray.direction.copy(_center).divideScalar(d);
+      if (this.wallDistance(_ray) < d) continue; // behind a wall
+      assistedAngle = angle;
+      assisted = { root: target, distance: d };
+    }
+    return direct ? { root: direct, distance: directD } : assisted;
   }
 
   /**
@@ -162,18 +215,9 @@ export class Scanner {
   scan() {
     // Aim against bounding boxes: raycasting skinned meshes skins every vertex on the CPU.
     this.raycaster.setFromCamera(new THREE.Vector2(0, 0), this.camera);
-    const ray = this.raycaster.ray;
-    let root = null;
-    let distance = MAX_DISTANCE;
-    for (const [target, { bounds }] of this.targets) {
-      // A little slack so small objects don't need pixel-perfect aim
-      if (!target.visible || !ray.intersectBox(_box.copy(bounds()).expandByScalar(0.08), _hit)) continue;
-      const d = _hit.distanceTo(ray.origin);
-      if (d < distance) {
-        distance = d;
-        root = target;
-      }
-    }
+    const picked = this.pick(this.raycaster.ray);
+    const root = picked?.root ?? null;
+    const distance = picked?.distance ?? MAX_DISTANCE;
     if (this.local) this.stop(this.local);
     if (!root) {
       this.noTargetTimer = 1.2;
@@ -248,8 +292,11 @@ export class Scanner {
   displayState() {
     const scan = this.local?.scan;
     if (scan && (scan.t < SWEEP_TIME || scan.result.pending)) return { mode: 'scanning', progress: Math.round((scan.t / SWEEP_TIME) * 20) / 20 };
-    if (scan) return { mode: 'result', ...scan.result };
+    if (scan) {
+      this.lastResult = scan.result; // stays on the screen until the next scan
+      return { mode: 'result', ...scan.result };
+    }
     if (this.noTargetTimer > 0) return { mode: 'none' };
-    return { mode: 'idle' };
+    return this.lastResult ? { mode: 'result', ...this.lastResult } : { mode: 'idle' };
   }
 }

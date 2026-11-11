@@ -38,6 +38,22 @@ function placeholder(type) {
   return new THREE.Mesh(geo, new THREE.MeshStandardNodeMaterial({ color: PALETTE[i % PALETTE.length], roughness: 0.5 }));
 }
 
+// The sand3d scans come at true scale (a hammer is 10 cm tall): too small to spot or aim at in a
+// dark corridor. Every item is scaled so its longest side is this, standing on the ground.
+const ITEM_SIZE = 0.45;
+
+function normalize(model) {
+  const box = new THREE.Box3().setFromObject(model);
+  const size = box.getSize(new THREE.Vector3());
+  const k = ITEM_SIZE / Math.max(size.x, size.y, size.z, 1e-3);
+  const center = box.getCenter(new THREE.Vector3());
+  model.scale.multiplyScalar(k);
+  model.position.sub(new THREE.Vector3(center.x, box.min.y, center.z)).multiplyScalar(k);
+  const wrapper = new THREE.Group();
+  wrapper.add(model);
+  return wrapper;
+}
+
 export class LootView {
   /**
    * @param {THREE.Scene} scene
@@ -93,7 +109,7 @@ export class LootView {
         type,
         this.loader
           .loadAsync(`/models/loot/${type}.glb`)
-          .then((g) => g.scene)
+          .then((g) => normalize(g.scene))
           .catch(() => null)
       );
     }

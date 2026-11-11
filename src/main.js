@@ -5,7 +5,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import Stats from 'three/addons/libs/stats.module.js';
 import { Viewmodel, availableItems, showItem } from './viewmodel.js';
-import { createProps, collideProps, Facility } from './props.js';
+import { createProps, collideProps, Facility, colliders } from './props.js';
 import { insideMaze } from '../shared/maze.js';
 import { Scanner } from './scan.js';
 import { Net } from './net.js';
@@ -16,7 +16,7 @@ import { GameAudio } from './audio.js';
 
 // --- Renderer / scene -------------------------------------------------------
 const renderer = new THREE.WebGPURenderer({ antialias: true });
-renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5)); // retina at 2× costs more than it shows
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.autoClear = false; // world, then first-person arms on top
@@ -59,6 +59,7 @@ createProps();
 const facility = new Facility(scene);
 facility.build(1); // offline layout until the server sends the round's seed
 const scanner = new Scanner(camera);
+scanner.occluders = colliders; // live list: rebuilt in place with each facility
 const loot = new LootView(scene, scanner);
 const monster = new MonsterView(scene);
 const audio = new GameAudio(camera);
@@ -113,7 +114,7 @@ function createAlien(source, hueShift, scale = 1) {
 // --- Player (first person) --------------------------------------------------
 const player = new THREE.Group(); // feet position; body yaw follows the camera
 scene.add(player);
-if (import.meta.env.DEV) window.__zf = { player, camera, facility }; // test hook (dev server only)
+if (import.meta.env.DEV) window.__zf = { player, camera, facility, renderer, scene, sun, scanner: () => scanner, loot: () => loot, vm: () => viewmodel, npcs: () => npcs }; // test hook (dev server only)
 
 const fps = new PointerLockControls(camera, renderer.domElement);
 const overlay = document.getElementById('overlay');
@@ -151,7 +152,7 @@ function play(name, fade = 0.2) {
 
 // --- NPCs + first-person arms (pose authored in assets/blender/coolalien_fp.blend) -------------------------------------------------------------------
 const npcs = []; // { root, mixer }
-const NPC_COUNT = 12;
+const NPC_COUNT = 4; // test dummies: each one is a skinned mesh in every shadow pass
 
 let resolveHeldItems;
 const heldItemsReady = new Promise((r) => (resolveHeldItems = r));
