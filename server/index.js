@@ -57,6 +57,7 @@ const lootMessage = (room) => ({
   round: room.loot.round,
   seed: room.loot.seed, // facility layout (shared/maze.js)
   quota: room.loot.quota,
+  bank: room.loot.bank,
   endsIn: room.loot.endsAt - Date.now(), // relative: client clocks aren't synced
   roundMs: ROUND_MS,
   items: room.loot.public(),

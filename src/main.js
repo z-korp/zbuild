@@ -237,7 +237,7 @@ new GLTFLoader().load('/models/coolalien.glb', async (gltf) => {
       onLoot: (msg) => {
         const wasCarrying = loot.carried();
         facility.build(msg.seed);
-        Object.assign(round, { number: msg.round, quota: msg.quota, endsAt: performance.now() + msg.endsIn, seconds: msg.roundMs / 1000 });
+        Object.assign(round, { number: msg.round, quota: msg.quota, bank: msg.bank ?? 0, endsAt: performance.now() + msg.endsIn, seconds: msg.roundMs / 1000 });
         loot.sync(msg.items);
         viewmodel?.setCarrying(loot.carried() !== null);
         if (loot.carried() !== wasCarrying) audio.blip(loot.carried() !== null ? 'pickup' : 'drop');
@@ -430,7 +430,7 @@ window.addEventListener('keydown', (e) => {
 });
 
 // --- Round clock ---------------------------------------------------------------
-const round = { number: 0, quota: 0, endsAt: 0, seconds: 360 };
+const round = { number: 0, quota: 0, bank: 0, endsAt: 0, seconds: 360 };
 let indoor = 0;
 function updateRound() {
   const left = Math.max(0, (round.endsAt - performance.now()) / 1000);
@@ -440,7 +440,7 @@ function updateRound() {
   const night = forceNight ? 1 : THREE.MathUtils.smoothstep(elapsed, 0.45, 0.85);
   applyLighting(Math.max(night, indoor * 0.85));
   if (!round.endsAt) return;
-  const text = `MANCHE ${round.number} · ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')} · QUOTA ${round.quota} ¢`;
+  const text = `MANCHE ${round.number} · ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')} · QUOTA ${round.quota} ¢ · BANQUE ${round.bank} ¢`;
   if (hud.round.textContent !== text) hud.round.textContent = text;
   hud.round.classList.toggle('urgent', left < 45);
 }
@@ -508,9 +508,15 @@ function banner(html, seconds = 7) {
 function showSold(msg) {
   const lines = msg.items.map((i) => `${LOOT_LABELS[i.type] ?? i.type} · ${i.price} ¢`);
   const verdict = msg.met ? `Quota ${msg.quota} ¢ atteint` : `Quota ${msg.quota} ¢ raté`;
+  const outcome = msg.gameOver
+    ? `<br><b>PARTIE PERDUE — équipe renvoyée après ${msg.round} manche(s), ${msg.bank} ¢ gagnés. Nouvelle partie.</b>`
+    : `<br>Total de la partie : ${msg.bank} ¢ · manche ${msg.round + 1} suivante`;
+  audio.blip(msg.met ? 'yes' : 'no');
   banner(
     `<b>Manche ${msg.round} vendue par ${msg.by} : ${msg.total} ¢ — ${verdict}</b>` +
-      (lines.length ? '<br>' + lines.join('<br>') : '<br>Cargaison vide')
+      (lines.length ? '<br>' + lines.join('<br>') : '<br>Cargaison vide') +
+      outcome,
+    msg.gameOver ? 12 : 7
   );
   lastItemScan = null; // item ids are reused next round
   // Everyone heads back to the ship for the next round

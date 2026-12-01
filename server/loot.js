@@ -43,6 +43,7 @@ function price(type, a) {
 export class Loot {
   constructor() {
     this.round = 0;
+    this.bank = 0; // credits banked by the crew across the rounds of the current run
     this.items = new Map();
     this.spawn();
   }
@@ -131,17 +132,28 @@ export class Loot {
     return true;
   }
 
-  /** Sell the cargo: reveal what each deposited item was worth, then start a new round. */
+  /**
+   * Sell the cargo: reveal what each deposited item was worth, then start the next round.
+   * A missed quota ends the run: the crew is fired, the bank and round counter start over.
+   */
   sell() {
     const sold = [...this.items.values()].filter((i) => i.deposited && i.holder === null);
     const total = sold.reduce((s, i) => s + i.price, 0);
+    const met = total >= this.quota;
+    this.bank += total;
     const result = {
       round: this.round,
       total,
       quota: this.quota,
-      met: total >= this.quota,
+      met,
+      bank: this.bank,
+      gameOver: !met,
       items: sold.map(({ type, price, attrs }) => ({ type, price, attrs })),
     };
+    if (!met) {
+      this.round = 0;
+      this.bank = 0;
+    }
     this.spawn();
     return result;
   }
