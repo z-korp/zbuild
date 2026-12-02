@@ -4,10 +4,14 @@ Stylised apprentice for *Alchimie aveugle*: a Tripo-generated model, auto-rigged
 
 | File | Content |
 | --- | --- |
-| `apprenti.glb` | glTF binary for three.js: +Y up, 1 skinned mesh (9,823 triangles), 65-bone `mixamorig:*` skeleton, 12 animation clips, 1024 px base-colour texture embedded (about 2.6 MB) |
-| `apprenti.blend` | Blender 5.1 working file: `Apprenti_Rig` armature + `Apprenti_Mesh`, one NLA track per clip (opens with `walk` in solo and a 0-31 preview range; clear the solo before exporting), preview camera and sun |
-| `apprenti-viewport.png` | Blender viewport capture, idle pose |
-| `apprenti-3q.png` | Three-quarter front render (EEVEE, 1200 px) |
+| `apprenti.glb` | glTF binary for three.js: +Y up, 10 skinned meshes sharing one skeleton (9,823 triangles in total), 65-bone `mixamorig:*` skeleton, 12 animation clips, one plain-colour material per mesh, no texture (about 1.4 MB). See "Colourable parts" below |
+| `apprenti.blend` | Blender 5.1 working file: `Apprenti_Rig` armature with the 10 `Apprenti_*` part meshes parented to it, one NLA track per clip (opens with `walk` in solo and a 0-31 preview range; clear the solo before exporting), preview camera and sun |
+| `apprenti-textured.glb`, `apprenti-textured.blend` | The previous single-mesh version with the Tripo texture (1 mesh `Apprenti_Mesh`, 12 clips, 38° arms), kept as a reference before the split |
+| `apprenti-parts.png` | Viewport capture (material preview, walk frame 0), three-quarter view of the split model in its default plain colours |
+| `apprenti-parts-colors.png` | Same view, four player variants: only `Mat_Chapeau` and `Mat_Cape` change (red, blue, green, default purple) |
+| `apprenti-outliner.png` | Blender Outliner: the 10 part objects under `Apprenti_Rig` |
+| `apprenti-viewport.png` | Blender viewport capture, idle pose (textured version, before the split) |
+| `apprenti-3q.png` | Three-quarter front render (EEVEE, 1200 px, textured version) |
 | `apprenti-nla.png` | Blender NLA editor with the 12 tracks on the single armature |
 | `front-{walk,run,idle}-before.png`, `front-{walk,run,idle}-after.png` | Front orthographic viewport captures before and after the elbow fix (`walk` frame 30, `run` frame 0, `idle` frame 165) |
 | `back-walk-before.png`, `back-walk-after.png` | Same `walk` frame seen from the back |
@@ -107,7 +111,58 @@ Front captures (orthographic viewport, clip in NLA solo; "before" is the origina
 - 1 unit = 1 m, feet at the origin, height about 1.49 m. The source was 1.0 m tall in a Mixamo 0.01 rig; the armature object now has scale 0.015, which the glTF keeps on the `Apprenti_Rig` node.
 - The source FBX imported lying on its back (an extra +90° X rotation on the armature); it was reset to 0° so the character stands up.
 - Faces -Y in Blender, so +Z in three.js.
-- The source material had metallic 1 and an unused alpha and normal-map link; it is now metallic 0, roughness 0.8, opaque.
+- The source material had metallic 1 and an unused alpha and normal-map link. The textured copy (`apprenti-textured.*`) uses metallic 0, roughness 0.8, opaque; the split model uses the plain materials listed below.
+
+## Colourable parts
+
+The single textured mesh was split into 10 objects so each part can take its own colour, for example one hat and cape colour per player. Every object keeps the original vertices, UVs, the 51 vertex groups and an Armature modifier on `Apprenti_Rig`, and is parented to the rig, so all 12 clips drive every part. The texture is gone: each part has one material named after it (`Mat_<Part>`), a Principled BSDF with a plain base colour, roughness 0.85, metallic 0.
+
+| Object (glTF node and mesh) | Material | Default colour (sRGB) | Triangles | Content |
+| --- | --- | --- | --- | --- |
+| `Apprenti_Peau` | `Mat_Peau` | `#ec8e35` | 2,538 | Head (faceless), hands, bare legs |
+| `Apprenti_Chapeau` | `Mat_Chapeau` | `#8c3886` | 1,696 | Hat cone and brim, without its band and star |
+| `Apprenti_Bottes` | `Mat_Bottes` | `#7c432c` | 1,518 | Both boots |
+| `Apprenti_Cape` | `Mat_Cape` | `#793171` | 972 | Cape and collar, without the gold trim |
+| `Apprenti_Accessoires` | `Mat_Accessoires` | `#f4ae40` | 804 | Gold accents: hat band, hat star, cape trim |
+| `Apprenti_Manches` | `Mat_Manches` | `#d7a07d` | 572 | Cream sleeves |
+| `Apprenti_Tunique` | `Mat_Tunique` | `#6b2a67` | 489 | Purple tunic (skirt and body) |
+| `Apprenti_Broche` | `Mat_Broche` | `#a0483f` | 458 | Star brooch at the collar |
+| `Apprenti_Ceinture` | `Mat_Ceinture` | `#95513f` | 425 | Belt and buckle |
+| `Apprenti_Sac` | `Mat_Sac` | `#9b5232` | 351 | Satchel and its clasp |
+
+The model has no apron and no hair (the head is a bare, faceless dome under the hat), so there is no `Apprenti_Tablier` or `Apprenti_Cheveux`. Sleeves and the brooch got their own objects (`Apprenti_Manches`, `Apprenti_Broche`) because their colours differ clearly from the tunic and from the gold accents.
+
+**How it was split.** The mesh had 16 loose parts. Most parts are one loose piece (head, hands, legs, boots, sleeves, satchel, buckle, brooch, hat star) and were assigned directly. The hat, cape and tunic each contained a second colour, so their faces were classified by the texture colour under each face (UV to pixel, median of 5 samples per face): a face counts as purple when blue exceeds green by more than 0.08, otherwise it goes to the gold accents (hat band, cape trim) or to the belt (tunic). Two neighbour-majority passes cleaned up isolated faces. Each default colour is the median texture colour of the part's faces. The triangle total (9,823) matches the original mesh.
+
+**Animation check.** With each of the 12 NLA tracks in solo (one at a time), at the middle frame of the clip, every vertex of every part was compared with the deformed original mesh: maximum distance 0.000 mm for all parts in all clips, and every part moves away from its rest position (no piece left in T-pose). The re-exported GLB was re-imported into an empty scene: 10 meshes with the names above, 10 untextured materials `Mat_*`, one skin, 12 animations.
+
+### Per-player colours in three.js
+
+Materials are shared between clones made with `SkeletonUtils.clone`, so clone the material before changing its colour:
+
+```js
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+
+const PLAYER_COLOURS = [
+  { hat: '#c8323c', cape: '#9e2630' }, // red
+  { hat: '#2f6fd6', cape: '#24539e' }, // blue
+  { hat: '#2f9e48', cape: '#22763a' }, // green
+  { hat: '#8c3886', cape: '#793171' }, // purple (default)
+];
+
+function makeApprentice(gltf, playerIndex) {
+  const model = cloneSkinned(gltf.scene);
+  const colours = PLAYER_COLOURS[playerIndex];
+  for (const [name, colour] of [['Apprenti_Chapeau', colours.hat], ['Apprenti_Cape', colours.cape]]) {
+    const mesh = model.getObjectByName(name);
+    mesh.material = mesh.material.clone();
+    mesh.material.color.set(colour);
+  }
+  return model;
+}
+```
+
+For a single model, `gltf.scene.getObjectByName('Apprenti_Cape').material.color.set('#2f6fd6')` is enough. The colours are sRGB hex values; with three.js colour management on (the default), `color.set('#...')` converts them correctly. Each clone needs its own `AnimationMixer`.
 
 ## three.js usage
 
