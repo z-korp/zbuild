@@ -1,29 +1,69 @@
-// Fixed part of the level (the crew ship) as data, shared by the client (meshes, player
-// collisions) and the server (creature steering). Plain JS, no three.js, so both sides can
-// import it. The facility itself is procedural: shared/maze.js.
+// The alchemy lab as data, shared by the client (meshes, collisions) and the server (pick-up
+// ranges, the exit, and the grimoire's solvability check). Plain JS, no three.js.
+//
+// Layout, walking towards -Z: the lab (cauldron + ingredient shelves), an acid pit, a high
+// ledge, a low tunnel, then the exit. Each obstacle wants a body change a potion can give.
 
-// --- Crew ship (assets/blender/ship, public/models/ship.glb) ------------------------------
-// The GLB's rear door faces its local +Z; it is placed at SHIP_POSITION turned 180° so the
-// door faces the play area (-Z). World-space values below are derived from the Blender
-// agent's colliders.json under that transform.
-export const SHIP_POSITION = [0, 0, 14];
-export const SHIP_ROTATION_Y = Math.PI;
+const box = (min, max) => ({ min, max });
+const WALL_HEIGHT = 9; // nothing a potion allows can jump over it
 
-/** Cargo hold floor area: depositing, selling, quota terminal, spawn and creature safe zone. */
-export const SHIP = { minX: -2, maxX: 2, minZ: 12, maxZ: 16 };
-export const SHIP_FLOOR = 0.25;
+/** Lab floor area where players start. */
+export const SPAWN = { minX: -2.5, maxX: 2.5, minZ: 9, maxZ: 11 };
+export const CAULDRON = [0, 0, 5.5];
+export const CAULDRON_RANGE = 2.2;
+export const PEDESTAL_RANGE = 1.8;
 
-/** Invisible hull walls (box bounds) that block players and the creature. */
-export const SHIP_HULL = [
-  { min: [2, 0, 11.3], max: [3, 3.1, 16.2] },
-  { min: [-3, 0, 11.3], max: [-2, 3.1, 16.2] },
-  { min: [-2, 0, 16], max: [2, 3.1, 17] },
-  { min: [1.2, 0, 10.91], max: [2.2, 2.55, 11.45] },
-  { min: [-2.2, 0, 10.91], max: [-1.2, 2.55, 11.45] },
+/** Ingredient shelves, one per grimoire ingredient (index-aligned with the ingredient list). */
+export const PEDESTALS = [
+  [-4.1, 0, 2],
+  [-4.1, 0, 4.5],
+  [-4.1, 0, 7],
+  [-4.1, 0, 9.5],
+  [4.1, 0, 2],
+  [4.1, 0, 4.5],
+  [4.1, 0, 7],
+  [4.1, 0, 9.5],
 ];
 
-/** Walkable raised floor (hold + doorway), stepped onto like a low box. */
-export const SHIP_FLOORS = [
-  { min: [-2, 0, 11.35], max: [2, SHIP_FLOOR, 16] },
-  { min: [-1.2, 0, 10.96], max: [1.2, SHIP_FLOOR, 11.35] },
+/** Acid pit across the corridor: touching its floor sends you back to its near edge. */
+export const PIT = { minX: -5, maxX: 5, minZ: -4, maxZ: 0 };
+export const PIT_RESPAWN = [0, 0, 1.2];
+
+/** Platform behind the ledge; its front face is the wall to climb. */
+export const LEDGE = box([-5, 0, -22], [5, 1.7, -9]);
+
+/** Tunnel through the last wall, on the platform. */
+export const TUNNEL = { minX: -0.6, maxX: 0.6, minZ: -16, maxZ: -13, clearance: 0.95 };
+
+/** Everyone standing here ends the game. */
+export const EXIT = { minX: -5, maxX: 5, minZ: -22, maxZ: -18, minY: LEDGE.max[1] - 0.2 };
+
+const floorY = LEDGE.max[1];
+const tunnelTop = floorY + TUNNEL.clearance;
+
+/** Solid boxes: walls and the ledge platform. */
+export const BLOCKS = [
+  box([-6, 0, -23], [-5, WALL_HEIGHT, 13]), // west wall
+  box([5, 0, -23], [6, WALL_HEIGHT, 13]), // east wall
+  box([-6, 0, 12], [6, WALL_HEIGHT, 13]), // behind the lab
+  box([-6, 0, -23], [6, WALL_HEIGHT, -22]), // behind the exit
+  LEDGE,
+  box([-5, floorY, TUNNEL.minZ], [TUNNEL.minX, WALL_HEIGHT, TUNNEL.maxZ]),
+  box([TUNNEL.maxX, floorY, TUNNEL.minZ], [5, WALL_HEIGHT, TUNNEL.maxZ]),
+  box([TUNNEL.minX, tunnelTop, TUNNEL.minZ], [TUNNEL.maxX, WALL_HEIGHT, TUNNEL.maxZ]),
 ];
+
+/**
+ * What each obstacle demands of a running jump (see shared/physics.js reach()). The grimoire
+ * is redrawn until every obstacle has a stable recipe that passes it.
+ */
+export const OBSTACLES = [
+  { id: 'pit', label: 'Fosse acide', passes: (r) => r.leap >= PIT.maxZ - PIT.minZ + 0.3 },
+  { id: 'ledge', label: 'Haut rebord', passes: (r) => r.climb >= LEDGE.max[1] },
+  { id: 'tunnel', label: 'Tunnel bas', passes: (r) => r.height <= TUNNEL.clearance },
+];
+
+const inside = (a, [x, , z]) => x > a.minX && x < a.maxX && z > a.minZ && z < a.maxZ;
+export const inPit = (p) => inside(PIT, p) && p[1] < 0.05;
+export const inExit = (p) => inside(EXIT, p) && p[1] >= EXIT.minY;
+export const near = (a, b, range) => Math.hypot(a[0] - b[0], a[2] - b[2]) <= range;

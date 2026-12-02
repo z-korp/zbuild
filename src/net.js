@@ -2,8 +2,8 @@ import * as THREE from 'three/webgpu';
 import { uv } from 'three/tsl';
 
 // Multiplayer client: sends the local player's state to the relay (server/index.js) and renders
-// everyone else as an animated alien that eases toward the latest snapshot. Scans are relayed
-// as events so everyone sees the effect on the scanned object.
+// everyone else as an animated alien that eases toward the latest snapshot (and toward the
+// size a potion gave them). Game messages are handed to `events.onMessage`.
 
 const SEND_HZ = 20;
 const RECONNECT_MS = 3000;
@@ -129,6 +129,7 @@ class RemotePlayer {
     const anim = this.speed < 0.15 ? 'idle' : state.anim;
     this.targetYaw = state.yaw;
     this.targetPitch = state.pitch;
+    this.targetScale = state.fx?.scale ?? 1;
     for (const [key, o] of Object.entries(this.items)) o.visible = key === state.item;
 
     const lit = state.light && state.item === 'flashlight' && !!this.lens;
@@ -166,6 +167,7 @@ class RemotePlayer {
     let d = this.targetYaw - this.root.rotation.y;
     d = Math.atan2(Math.sin(d), Math.cos(d));
     this.root.rotation.y += d * k;
+    this.root.scale.setScalar(THREE.MathUtils.lerp(this.root.scale.x, this.targetScale, 1 - Math.exp(-6 * dt)));
     this.mixer.update(dt);
     this.pitch += (this.targetPitch - this.pitch) * k;
     this.applyPitch();
@@ -204,9 +206,8 @@ export class Net {
    * @param {THREE.Scene} scene
    * @param {(hue: number) => { root: THREE.Object3D, clips: THREE.AnimationClip[], items: Record<string, THREE.Object3D> }} spawn
    * @param {(status: string) => void} onStatus
-   * @param {{ onJoin?: (r: RemotePlayer) => void, onLeave?: (r: RemotePlayer) => void, onScan?: (key: string) => void,
-   *   onWelcome?: (msg: object) => void, onLoot?: (msg: object) => void, onScanResult?: (msg: object) => void,
-   *   onSold?: (msg: object) => void }} [events]
+   * @param {{ onJoin?: (r: RemotePlayer) => void, onLeave?: (r: RemotePlayer) => void,
+   *   onState?: (r: RemotePlayer, state: object) => void, onMessage?: (msg: object) => void, name?: string }} [events]
    */
   constructor(url, scene, spawn, onStatus, events = {}) {
     this.url = url;
@@ -239,52 +240,32 @@ export class Net {
   receive(msg) {
     if (msg.t === 'welcome') {
       this.id = msg.id;
-      this.role = msg.role;
       for (const p of msg.players) this.upsert(p);
-      this.events.onWelcome?.(msg);
     } else if (msg.t === 'join') {
       this.upsert(msg.player);
     } else if (msg.t === 'leave') {
       this.remove(msg.id);
     } else if (msg.t === 'snap') {
       for (const p of msg.players) if (p.id !== this.id) this.upsert(p);
-      this.events.onMonster?.(msg.monster);
-    } else if (msg.t === 'scan') {
-      if (msg.from !== this.id) this.events.onScan?.(msg.target);
-      return;
-    } else if (msg.t === 'scanResult') {
-      this.events.onScanResult?.(msg);
-      return;
-    } else if (msg.t === 'loot') {
-      this.events.onLoot?.(msg);
-      return;
-    } else if (msg.t === 'sold') {
-      this.events.onSold?.(msg);
-      return;
-    } else if (msg.t === 'caught' || msg.t === 'caughtNews') {
-      this.events.onCaught?.(msg);
-      return;
-    } else if (msg.t === 'chat') {
-      this.events.onChat?.(msg);
-      return;
-    } else if (msg.t === 'you') {
-      return;
-    } else if (msg.t === 'quota') {
-      this.events.onQuota?.(msg);
-      return;
     } else if (msg.t === 'full') {
       this.onStatus('salle pleine');
       return;
     }
-    this.onStatus(`${this.remotes.size + 1} joueur${this.remotes.size ? 's' : ''}`);
+    if (['welcome', 'join', 'leave'].includes(msg.t)) this.onStatus(`${this.remotes.size + 1} joueur${this.remotes.size ? 's' : ''}`);
+    if (msg.t !== 'snap' && msg.t !== 'join' && msg.t !== 'leave') this.events.onMessage?.(msg);
   }
 
   upsert(state) {
     const existing = this.remotes.get(state.id);
-    if (existing) return existing.apply(state);
+    if (existing) {
+      existing.apply(state);
+      this.events.onState?.(existing, state);
+      return;
+    }
     const remote = new RemotePlayer(state, this.spawn, this.scene);
     this.remotes.set(state.id, remote);
     this.events.onJoin?.(remote);
+    this.events.onState?.(remote, state);
   }
 
   remove(id) {
@@ -297,11 +278,6 @@ export class Net {
 
   send(msg) {
     if (this.id !== null && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
-  }
-
-  /** Tell the room this player scanned `key` (see Scanner.addTarget). */
-  sendScan(key) {
-    if (this.id !== null && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ t: 'scan', target: key }));
   }
 
   /**

@@ -1,0 +1,336 @@
+import * as THREE from 'three/webgpu';
+import { color, sin, time, uniform } from 'three/tsl';
+import { CAULDRON, PEDESTALS, PEDESTAL_RANGE, CAULDRON_RANGE } from '../shared/level.js';
+
+// Client view of the lab: ingredient shelves, the cauldron and its (public) contents, potions
+// lying around, what each player holds, and the throw / splash / explosion effects. It only
+// ever knows what the server shows everyone: potions are identical mystery flasks.
+
+const PICK_RANGE = 2.4;
+
+/** Small mesh for an ingredient of the public catalogue. */
+export function ingredientMesh(ing) {
+  const mat = new THREE.MeshStandardNodeMaterial({ color: ing.color, roughness: 0.45, emissive: ing.color, emissiveIntensity: 0.15 });
+  const g = new THREE.Group();
+  const add = (geo, y = 0) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.y = y;
+    m.castShadow = true;
+    g.add(m);
+    return m;
+  };
+  switch (ing.shape) {
+    case 'root':
+      add(new THREE.ConeGeometry(0.07, 0.32, 7), 0.16).rotation.z = Math.PI;
+      add(new THREE.SphereGeometry(0.09, 10, 8), 0.3);
+      break;
+    case 'orb':
+      add(new THREE.SphereGeometry(0.12, 18, 12), 0.12);
+      break;
+    case 'dust':
+      add(new THREE.CylinderGeometry(0.09, 0.11, 0.2, 12), 0.1);
+      add(new THREE.SphereGeometry(0.08, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), 0.2);
+      break;
+    case 'cap':
+      add(new THREE.CylinderGeometry(0.035, 0.045, 0.16, 8), 0.08);
+      add(new THREE.SphereGeometry(0.13, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), 0.15);
+      break;
+    case 'feather':
+      add(new THREE.ConeGeometry(0.06, 0.4, 4), 0.2).scale.set(1, 1, 0.25);
+      break;
+    case 'crystal':
+      add(new THREE.OctahedronGeometry(0.13), 0.13).scale.set(0.7, 1.3, 0.7);
+      break;
+    case 'blob':
+      add(new THREE.SphereGeometry(0.13, 16, 10), 0.07).scale.set(1.2, 0.55, 1);
+      break;
+    default:
+      add(new THREE.BoxGeometry(0.2, 0.2, 0.2), 0.1);
+  }
+  return g;
+}
+
+// Every potion looks the same: what's inside is the secret
+const flaskGlass = new THREE.MeshStandardNodeMaterial({ roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.85 });
+flaskGlass.colorNode = color(0xb388ff);
+flaskGlass.emissiveNode = color(0x7c4dff).mul(sin(time.mul(4)).mul(0.25).add(0.55));
+const corkMat = new THREE.MeshStandardNodeMaterial({ color: 0x8d6e63, roughness: 0.9 });
+
+export function potionMesh() {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.13, 18, 14), flaskGlass);
+  body.position.y = 0.13;
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.12, 10), flaskGlass);
+  neck.position.y = 0.29;
+  const cork = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.04, 0.05, 10), corkMat);
+  cork.position.y = 0.37;
+  for (const m of [body, neck, cork]) m.castShadow = true;
+  g.add(body, neck, cork);
+  return g;
+}
+
+export class LabView {
+  /** @param {THREE.Scene} scene */
+  constructor(scene) {
+    this.scene = scene;
+    this.ingredients = [];
+    this.byId = new Map();
+    this.potions = new Map(); // id -> { state, root }
+    this.myId = null;
+    this.carrySocket = null; // camera-space anchor (viewmodel)
+    this.hand = null; // ingredient id in the local player's hand
+    this.belt = []; // potion ids in the local player's satchel
+    this.selected = 0; // satchel slot used by drink / throw / drop
+    this.held = null; // mesh in the local player's hands
+    this.remoteOf = () => null; // player id -> remote root
+    this.remoteHeld = new Map(); // player id -> { key, mesh }
+    this.fx = []; // transient effects: { update(dt) -> alive }
+    this.shelves = new THREE.Group();
+    scene.add(this.shelves);
+    this.buildCauldron();
+  }
+
+  /**
+   * Public catalogue from the server: shelf labels and meshes.
+   * @param {{ id: string, name: string, color: string, shape: string }[]} list
+   */
+  setIngredients(list) {
+    this.ingredients = list;
+    this.byId = new Map(list.map((i) => [i.id, i]));
+    this.shelves.clear();
+    const pedestalMat = new THREE.MeshStandardNodeMaterial({ color: 0x5d4037, roughness: 0.8 });
+    list.forEach((ing, i) => {
+      const [x, , z] = PEDESTALS[i];
+      const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.42, 0.9, 16), pedestalMat);
+      stand.position.set(x, 0.45, z);
+      stand.castShadow = stand.receiveShadow = true;
+      const item = ingredientMesh(ing);
+      item.position.set(x, 0.9, z);
+      item.userData.spin = true;
+      const label = textSprite(ing.name, ing.color);
+      label.position.set(x, 1.55, z);
+      this.shelves.add(stand, item, label);
+    });
+  }
+
+  buildCauldron() {
+    const [x, , z] = CAULDRON;
+    const iron = new THREE.MeshStandardNodeMaterial({ color: 0x4a4452, roughness: 0.55, metalness: 0.25 });
+    // Bowl profile, bottom to lip, with a rolled rim
+    const points = [];
+    for (let i = 0; i <= 14; i++) {
+      const a = (i / 14) * Math.PI * 0.62;
+      points.push(new THREE.Vector2(Math.sin(a) * 0.8 + 0.02, (1 - Math.cos(a)) * 0.75));
+    }
+    points.push(new THREE.Vector2(0.86, 1.04), new THREE.Vector2(0.84, 1.08));
+    const pot = new THREE.Mesh(new THREE.LatheGeometry(points, 32), iron);
+    pot.material.side = THREE.DoubleSide;
+    pot.position.set(x, 0.05, z);
+    pot.castShadow = pot.receiveShadow = true;
+    const liquidMat = new THREE.MeshStandardNodeMaterial({ roughness: 0.2 });
+    this.liquidUniform = uniform(new THREE.Color(0x5e4b7a));
+    liquidMat.colorNode = this.liquidUniform;
+    liquidMat.emissiveNode = this.liquidUniform.mul(sin(time.mul(5)).mul(0.15).add(0.45));
+    const liquid = new THREE.Mesh(new THREE.CircleGeometry(0.72, 32), liquidMat);
+    liquid.rotation.x = -Math.PI / 2;
+    liquid.position.set(x, 0.9, z);
+    this.liquid = liquid;
+    const fire = new THREE.PointLight(0xff8a50, 6, 5);
+    fire.position.set(x, 0.3, z);
+    this.contents = new THREE.Group(); // floating icons of what's inside
+    this.contents.position.set(x, 1.6, z);
+    this.scene.add(pot, liquid, fire, this.contents);
+  }
+
+  /** Server's public lab state. */
+  sync(msg) {
+    // Cauldron: mix the contents' public colors into the liquid, float their icons above
+    this.cauldron = msg.cauldron;
+    const c = new THREE.Color(0x5e4b7a);
+    if (msg.cauldron.length) {
+      c.setRGB(0, 0, 0);
+      for (const id of msg.cauldron) c.add(new THREE.Color(this.byId.get(id)?.color ?? '#888'));
+      c.multiplyScalar(1 / msg.cauldron.length);
+    }
+    this.liquidUniform.value.copy(c);
+    this.contents.clear();
+    msg.cauldron.forEach((id, i) => {
+      const m = ingredientMesh(this.byId.get(id) ?? { color: '#888' });
+      m.position.x = (i - (msg.cauldron.length - 1) / 2) * 0.4;
+      m.userData.spin = true;
+      this.contents.add(m);
+    });
+
+    const seen = new Set();
+    for (const state of msg.potions) {
+      seen.add(state.id);
+      let entry = this.potions.get(state.id);
+      if (!entry) {
+        entry = { state, root: potionMesh() };
+        this.potions.set(state.id, entry);
+      }
+      entry.state = state;
+      entry.root.removeFromParent();
+      if (state.holder === null) {
+        entry.root.position.fromArray(state.p);
+        this.scene.add(entry.root);
+      }
+    }
+    for (const [id, entry] of this.potions) {
+      if (!seen.has(id)) {
+        entry.root.removeFromParent();
+        this.potions.delete(id);
+      }
+    }
+  }
+
+  /** The local player's inventory (server 'inventory' message): an ingredient, satchel potions. */
+  setInventory(hand, belt) {
+    this.hand = hand;
+    this.belt = belt;
+    this.selected = Math.min(this.selected, Math.max(0, belt.length - 1));
+    this.held?.removeFromParent();
+    this.held = null;
+    if ((!hand && !belt.length) || !this.carrySocket) return;
+    // In hand: the ingredient, else the selected potion
+    this.held = hand ? ingredientMesh(this.byId.get(hand)) : potionMesh();
+    this.held.scale.setScalar(hand ? 0.9 : 0.6);
+    this.held.position.set(0.28, 0.12, 0.05);
+    this.carrySocket.add(this.held);
+  }
+
+  /** What a remote player holds (from snapshots), shown in front of their chest. */
+  setRemoteHand(id, root, hand, potions) {
+    const key = hand ? `i:${hand}` : potions ? 'potion' : '';
+    const current = this.remoteHeld.get(id);
+    if (current?.key === key && current.mesh?.parent === root) return;
+    current?.mesh?.removeFromParent();
+    const mesh = hand ? ingredientMesh(this.byId.get(hand)) : potions ? potionMesh() : null;
+    if (mesh) {
+      mesh.position.set(0, 0.95, 0.4);
+      root.add(mesh);
+    }
+    this.remoteHeld.set(id, { key, mesh });
+  }
+
+  /** Nearest shelf in reach of `p`, as an index, or -1. */
+  nearestShelf(p) {
+    let best = -1;
+    let bestD = PEDESTAL_RANGE;
+    PEDESTALS.forEach((s, i) => {
+      const d = Math.hypot(p.x - s[0], p.z - s[2]);
+      if (d < bestD && i < this.ingredients.length) {
+        bestD = d;
+        best = i;
+      }
+    });
+    return best;
+  }
+
+  nearCauldron(p) {
+    return Math.hypot(p.x - CAULDRON[0], p.z - CAULDRON[2]) <= CAULDRON_RANGE;
+  }
+
+  /** Free potion under the crosshair (or at the feet) within reach, or null. */
+  aimedPotion(camera, feet) {
+    const ray = new THREE.Ray();
+    camera.getWorldPosition(ray.origin);
+    camera.getWorldDirection(ray.direction);
+    const box = new THREE.Box3();
+    const hit = new THREE.Vector3();
+    let best = null;
+    let bestD = Infinity;
+    for (const { state, root } of this.potions.values()) {
+      if (state.holder !== null) continue;
+      const flat = Math.hypot(feet.x - root.position.x, feet.z - root.position.z);
+      if (flat > PICK_RANGE) continue;
+      box.setFromObject(root).expandByScalar(0.25);
+      const d = ray.intersectBox(box, hit) ? 0 : flat; // aimed first, else the closest one
+      if (d < bestD) {
+        bestD = d;
+        best = state.id;
+      }
+    }
+    return best;
+  }
+
+  /** A flask flying from `from` to `to` (world positions), then a splash. */
+  throwFlask(from, to, burstColor) {
+    const mesh = potionMesh();
+    this.scene.add(mesh);
+    const start = from.clone();
+    const end = to.clone();
+    let t = 0;
+    const duration = 0.45;
+    this.fx.push({
+      update: (dt) => {
+        t += dt / duration;
+        mesh.position.lerpVectors(start, end, Math.min(t, 1));
+        mesh.position.y += Math.sin(Math.min(t, 1) * Math.PI) * 1.2;
+        mesh.rotation.x += dt * 12;
+        if (t < 1) return true;
+        mesh.removeFromParent();
+        this.burst(end, burstColor);
+        return false;
+      },
+    });
+  }
+
+  /** Expanding sphere of light: a splash, or a big red one for an explosion. */
+  burst(at, hex, big = false) {
+    const mat = new THREE.MeshBasicNodeMaterial({ color: hex, transparent: true, depthWrite: false });
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), mat);
+    mesh.position.copy(at);
+    const light = new THREE.PointLight(hex, big ? 40 : 12, big ? 10 : 5);
+    light.position.copy(at);
+    this.scene.add(mesh, light);
+    let t = 0;
+    const duration = big ? 0.8 : 0.5;
+    const size = big ? 3.2 : 1.1;
+    this.fx.push({
+      update: (dt) => {
+        t += dt / duration;
+        mesh.scale.setScalar(0.1 + size * Math.sqrt(t));
+        mat.opacity = Math.max(0, 0.8 * (1 - t));
+        light.intensity *= 0.9;
+        if (t < 1) return true;
+        mesh.removeFromParent();
+        light.removeFromParent();
+        mesh.geometry.dispose();
+        return false;
+      },
+    });
+  }
+
+  update(dt) {
+    const spin = (o) => {
+      if (o.userData.spin) o.rotation.y += dt * 1.2;
+    };
+    this.shelves.children.forEach(spin);
+    this.contents.children.forEach(spin);
+    this.contents.position.y = 1.6 + Math.sin(performance.now() / 400) * 0.06;
+    this.fx = this.fx.filter((f) => f.update(dt));
+  }
+}
+
+/** Billboard text label. */
+export function textSprite(text, hex = '#e1c6ff', width = 1.3) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 80;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = 'rgba(20, 10, 30, 0.75)';
+  ctx.beginPath();
+  ctx.roundRect(0, 0, 512, 80, 18);
+  ctx.fill();
+  ctx.fillStyle = hex;
+  ctx.font = '700 40px ui-monospace, Menlo, monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText(text, 256, 54);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteNodeMaterial({ map: texture, transparent: true, depthWrite: false }));
+  sprite.scale.set(width, width * (80 / 512), 1);
+  sprite.raycast = () => {};
+  return sprite;
+}

@@ -4,34 +4,37 @@ import { PointerLockControls } from 'three/addons/controls/PointerLockControls.j
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import Stats from 'three/addons/libs/stats.module.js';
-import { Viewmodel, availableItems, showItem } from './viewmodel.js';
-import { createProps, collideProps, Facility, colliders } from './props.js';
-import { insideMaze } from '../shared/maze.js';
-import { Scanner } from './scan.js';
+import { Viewmodel } from './viewmodel.js';
+import { buildWorld, collide } from './world.js';
 import { Net } from './net.js';
 import { extractHeldItems, createRemoteKit } from './heldItems.js';
-import { LootView, LOOT_LABELS, ATTRIBUTE_LABELS, inShip } from './loot.js';
-import { MonsterView } from './monster.js';
+import { LabView } from './lab.js';
+import { Notebook, describeEffect, showReveal } from './notebook.js';
 import { GameAudio } from './audio.js';
+import { body, NEUTRAL } from '../shared/physics.js';
+import { inPit, PIT_RESPAWN, SPAWN } from '../shared/level.js';
+
+// Alchimie aveugle: a co-op party game. A secret grimoire, drawn by the server, gives every
+// ingredient hidden properties; potions brewed from them change your body when drunk. Find the
+// recipes that get the whole team over the pit, up the ledge and through the tunnel.
 
 // --- Renderer / scene -------------------------------------------------------
 const renderer = new THREE.WebGPURenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5)); // retina at 2× costs more than it shows
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.autoClear = false; // world, then first-person arms on top
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0xd8dce2);
-scene.fog = new THREE.Fog(0xd8dce2, 40, 120);
+scene.background = new THREE.Color(0x2a2140);
+scene.fog = new THREE.Fog(0x2a2140, 30, 80);
 
-const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.05, 300);
+const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.03, 300);
 camera.rotation.order = 'YXZ';
 
-const hemi = new THREE.HemisphereLight(0xffffff, 0x8a8f99, 1.6);
-scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+scene.add(new THREE.HemisphereLight(0xd9c8ff, 0x3b2f52, 1.5));
+const sun = new THREE.DirectionalLight(0xfff0dd, 2.0);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.bias = -0.0005;
@@ -41,43 +44,23 @@ const PLAYER_BODY_LAYER = 1;
 sun.shadow.camera.layers.enable(PLAYER_BODY_LAYER);
 scene.add(sun, sun.target);
 
-// --- White grid floor -------------------------------------------------------
-const floor = new THREE.Mesh(
-  new THREE.PlaneGeometry(400, 400),
-  new THREE.MeshStandardNodeMaterial({ color: 0xffffff, roughness: 0.9 })
-);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardNodeMaterial({ color: 0x5b5068, roughness: 0.95 }));
 floor.rotation.x = -Math.PI / 2;
 floor.receiveShadow = true;
 scene.add(floor);
+const grid = new THREE.GridHelper(400, 400, 0x6d6280, 0x6d6280);
+grid.position.y = 0.002;
+scene.add(grid);
+buildWorld(scene);
 
-const gridMinor = new THREE.GridHelper(400, 400, 0xc4c8cf, 0xc4c8cf);
-const gridMajor = new THREE.GridHelper(400, 40, 0x9aa0aa, 0x9aa0aa);
-gridMinor.position.y = 0.001;
-gridMajor.position.y = 0.002;
-scene.add(gridMinor, gridMajor);
-createProps();
-const facility = new Facility(scene);
-facility.build(1); // offline layout until the server sends the round's seed
-const scanner = new Scanner(camera);
-scanner.occluders = colliders; // live list: rebuilt in place with each facility
-const loot = new LootView(scene, scanner);
-const monster = new MonsterView(scene);
+const lab = new LabView(scene);
+const notebook = new Notebook(document.getElementById('notebook'));
 const audio = new GameAudio(camera);
-audio.attachGrowl(monster.root);
-{
-  const box = new THREE.Box3();
-  scanner.addTarget(monster.root, 'Créature', 'monster:0', () =>
-    monster.root.visible ? box.setFromCenterAndSize(monster.root.position.clone().setY(0.95), new THREE.Vector3(0.7, 1.9, 0.7)) : box.makeEmpty()
-  );
-}
 
 // --- Character asset --------------------------------------------------------
 // coolalien.glb: Mixamo-rigged CoolAlien (100Avatars, CC0) with in-place Mixamo clips.
-// Source model height is ~9.93 units; root-motion speeds below were measured from the
-// original FBX clips (units/s) before root motion was stripped.
 const MODEL_HEIGHT = 9.93;
-const PLAYER_HEIGHT = 1.6;
-const MODEL_SCALE = PLAYER_HEIGHT / MODEL_HEIGHT;
+const MODEL_SCALE = 1.6 / MODEL_HEIGHT;
 const CLIP_SPEED = {
   walk: 7.49 * MODEL_SCALE,
   run: 19.64 * MODEL_SCALE,
@@ -86,15 +69,9 @@ const CLIP_SPEED = {
   strafeLeft: 20.28 * MODEL_SCALE,
   strafeRight: 19.32 * MODEL_SCALE,
 };
-const EYE_HEIGHT = 1.45;
-const BODY_RADIUS = 0.3;
-const STEP_HEIGHT = 0.35;
 const BODY_OFFSET = 0.18; // body sits behind the eye so looking down shows feet, not the torso inside
 
-/**
- * Skinned copy of an alien asset whose textured skin is hue-rotated (same palette, different
- * tint). Untextured meshes (held items) keep their materials.
- */
+/** Skinned copy of an alien asset whose textured skin is hue-rotated. */
 function createAlien(source, hueShift, scale = 1) {
   const model = cloneSkinned(source);
   model.scale.setScalar(scale);
@@ -114,14 +91,13 @@ function createAlien(source, hueShift, scale = 1) {
 // --- Player (first person) --------------------------------------------------
 const player = new THREE.Group(); // feet position; body yaw follows the camera
 scene.add(player);
-if (import.meta.env.DEV) window.__zf = { player, camera, facility, renderer, scene, sun, scanner: () => scanner, loot: () => loot, vm: () => viewmodel, npcs: () => npcs }; // test hook (dev server only)
+let bodyModel = null;
 
 const fps = new PointerLockControls(camera, renderer.domElement);
 const overlay = document.getElementById('overlay');
 overlay.addEventListener('click', () => {
   fps.lock();
   audio.unlock(); // browsers start audio only after a gesture
-  // The name may have been typed after connecting: (re)announce it
   if (net) {
     net.name = playerName();
     net.send({ t: 'hello', hue: net.hue, name: net.name });
@@ -133,14 +109,21 @@ fps.addEventListener('unlock', () => {
   if (!chatting) overlay.classList.remove('hidden');
   keys.clear(); // keyups can be lost while the pointer is released
 });
+/** Dev automation (window.__zf) drives the game without pointer lock. */
+let scripted = false;
+const active = () => fps.isLocked || scripted;
 
 let mixer = null;
 let net = null;
-let lastItemScan = null; // item id this player last scanned (T shares that clue)
 const localAnim = { name: 'idle', back: false };
 let viewmodel = null;
 const actions = {};
 let current = null;
+
+/** Potion effect on the local player, as the server applied it. */
+const effect = { fx: NEUTRAL, until: 0 };
+let effectMs = 30_000;
+let commitment = null;
 
 function play(name, fade = 0.2) {
   const next = actions[name];
@@ -150,67 +133,33 @@ function play(name, fade = 0.2) {
   current = next;
 }
 
-// --- NPCs + first-person arms (pose authored in assets/blender/coolalien_fp.blend) -------------------------------------------------------------------
-const npcs = []; // { root, mixer }
-const NPC_COUNT = 4; // test dummies: each one is a skinned mesh in every shadow pass
-
 let resolveHeldItems;
 const heldItemsReady = new Promise((r) => (resolveHeldItems = r));
 
 new GLTFLoader().load('/models/coolalien_fp.glb', (gltf) => {
   resolveHeldItems(extractHeldItems(gltf)); // before the viewmodel re-parents the scene
-  // NPCs: same Blender pose, seen from outside, to judge the flashlight grip in third person.
-  // Cloned before the viewmodel re-parents the original into camera space.
-  const items = availableItems(gltf);
-  for (let i = 0; i < NPC_COUNT; i++) {
-    // A loose crowd on the landing field west of the ship, facing it
-    const angle = (i / NPC_COUNT) * Math.PI * 2;
-    const radius = 2 + (i % 3) * 1.5;
-    const root = createAlien(gltf.scene, ((i + 1) / (NPC_COUNT + 1)) * Math.PI * 2);
-    root.getObjectByName('FP_Camera')?.removeFromParent();
-    const holdClip = showItem(root, gltf.animations, items[i % items.length]);
-    root.position.set(-11 + Math.sin(angle) * radius, 0, 14 + Math.cos(angle) * radius);
-    root.rotation.y = angle + Math.PI + (Math.random() - 0.5) * 0.8; // roughly facing the center
-    scene.add(root);
-
-    const npcMixer = new THREE.AnimationMixer(root);
-    const hold = npcMixer.clipAction(holdClip);
-    hold.time = Math.random() * holdClip.duration;
-    hold.timeScale = 0.9 + Math.random() * 0.2;
-    hold.play();
-    npcs.push({ root, mixer: npcMixer });
-    const npcBox = new THREE.Box3();
-    scanner.addTarget(root, `Alien #${String(i + 1).padStart(2, '0')}`, `npc:${i}`, () =>
-      npcBox.setFromCenterAndSize(root.position.clone().setY(0.85), new THREE.Vector3(0.6, 1.7, 0.6))
-    );
-  }
-
   viewmodel = new Viewmodel(gltf, scene);
-  loot.carrySocket = viewmodel.carrySocket;
-  scanner.display = viewmodel.scannerScreen;
-  scanner.warmup(renderer, scene, [npcs[0].root, npcs[1].root]); // flashlight NPC, scanner NPC
+  lab.carrySocket = viewmodel.carrySocket;
+  lab.setInventory(lab.hand, lab.belt);
 });
 
 new GLTFLoader().load('/models/coolalien.glb', async (gltf) => {
-  // Player body lives on its own layer: invisible to the camera, seen only by the sun's
-  // shadow camera, so it casts a ground shadow but none from the flashlight in your head.
-  const body = createAlien(gltf.scene, 0, MODEL_SCALE);
-  body.position.z = -BODY_OFFSET;
-  body.traverse((o) => {
+  // Player body lives on its own layer: only the sun's shadow camera sees it
+  bodyModel = createAlien(gltf.scene, 0, MODEL_SCALE);
+  bodyModel.position.z = -BODY_OFFSET;
+  bodyModel.traverse((o) => {
     if (o.isMesh) o.layers.set(PLAYER_BODY_LAYER);
   });
-  player.add(body);
+  player.add(bodyModel);
 
-  mixer = new THREE.AnimationMixer(body);
+  mixer = new THREE.AnimationMixer(bodyModel);
   for (const c of gltf.animations) actions[c.name] = mixer.clipAction(c);
   play('idle', 0);
 
-  // Multiplayer: other players are hue-shifted aliens driven by the locomotion clips.
   const room = new URLSearchParams(location.search).get('room') ?? 'lobby';
-  const base = import.meta.env.VITE_ROOM_URL ?? 'ws://localhost:8790';
+  const base = import.meta.env.VITE_ROOM_URL ?? `ws://${location.hostname || 'localhost'}:8790`;
   const status = document.getElementById('net-status');
   const remoteKit = createRemoteKit(await heldItemsReady, gltf.scene, MODEL_SCALE, gltf.animations);
-  loot.remoteOf = (id) => net.remotes.get(id)?.root ?? null;
   net = new Net(
     `${base}/room/${room}`,
     scene,
@@ -220,105 +169,204 @@ new GLTFLoader().load('/models/coolalien.glb', async (gltf) => {
     },
     (text) => (status.textContent = text),
     {
-      onJoin: (remote) => {
-        for (const entry of loot.items.values()) loot.place(entry); // they may already carry something
-        const box = new THREE.Box3();
-        scanner.addTarget(remote.root, remote.name, `player:${remote.id}`, () =>
-          box.setFromCenterAndSize(remote.root.position.clone().setY(0.85), new THREE.Vector3(0.6, 1.7, 0.6))
-        );
-      },
-      onLeave: (remote) => scanner.removeTarget(remote.root),
-      onScan: (key) => scanner.scanRemote(key),
-      onWelcome: (msg) => {
-        loot.myId = msg.id;
-        if (msg.spawn) player.position.fromArray(msg.spawn);
-        hud.role.textContent = `SCANNER : ${ATTRIBUTE_LABELS[msg.role] ?? msg.role}`;
-      },
-      onLoot: (msg) => {
-        const wasCarrying = loot.carried();
-        facility.build(msg.seed);
-        Object.assign(round, { number: msg.round, quota: msg.quota, bank: msg.bank ?? 0, endsAt: performance.now() + msg.endsIn, seconds: msg.roundMs / 1000 });
-        loot.sync(msg.items);
-        viewmodel?.setCarrying(loot.carried() !== null);
-        if (loot.carried() !== wasCarrying) audio.blip(loot.carried() !== null ? 'pickup' : 'drop');
-      },
-      onScanResult: (msg) => {
-        scanner.applyResult(msg.target, { attr: ATTRIBUTE_LABELS[msg.attr], lo: msg.lo, hi: msg.hi });
-        audio.blip('result');
-        lastItemScan = Number(msg.target.split(':')[1]);
-      },
-      onSold: (msg) => showSold(msg),
-      onQuota: (msg) => showQuota(msg),
       name: playerName(),
-      onChat: (msg) => pushChat(msg.name, msg.text),
-      onMonster: (state) => {
-        if (state && state.state !== monster.state && state.state === 'stunned') audio.blip('stun');
-        monster.apply(state);
-        audio.setGrowl(monster.state);
-      },
-      onCaught: (msg) => {
-        if (msg.t === 'caught') {
-          audio.blip('caught');
-          player.position.fromArray(msg.spawn);
-          banner('<b>La créature t’a attrapé !</b><br>Tu te réveilles dans le vaisseau. Ton objet est resté sur place.', 5);
-        } else banner(`<b>${msg.name} s’est fait attraper</b>`, 4);
-      },
+      onState: (remote, state) => lab.setRemoteHand(remote.id, remote.root, state.hand, state.potions),
+      onLeave: (remote) => lab.setRemoteHand(remote.id, remote.root, null, 0),
+      onMessage: receive,
     }
   );
 });
 
+/** Game messages from the server (net.js handles presence and snapshots). */
+function receive(msg) {
+  switch (msg.t) {
+    case 'welcome':
+      lab.myId = msg.id;
+      effectMs = msg.effectMs;
+      lab.setIngredients(msg.ingredients);
+      notebook.setIngredients(msg.ingredients);
+      ingredientNames = new Map(msg.ingredients.map((i) => [i.id, i.name]));
+      player.position.fromArray(msg.spawn);
+      break;
+    case 'lab':
+      lab.sync(msg);
+      if (msg.commitment !== commitment) {
+        commitment = msg.commitment;
+        hud.seal.textContent = `Grimoire scellé · ${commitment.slice(0, 16)}…`;
+      }
+      break;
+    case 'inventory': {
+      const poured = lab.hand && !msg.hand && lab.nearCauldron(player.position);
+      const gained = (msg.hand && !lab.hand) || msg.belt.length > lab.belt.length;
+      audio.blip(poured ? 'pour' : gained ? 'pickup' : 'drop');
+      lab.setInventory(msg.hand, msg.belt);
+      viewmodel?.setCarrying(msg.hand !== null || msg.belt.length > 0);
+      renderBelt();
+      break;
+    }
+    case 'brewed':
+      notebook.brewed(msg.id, msg.recipe);
+      renderBelt();
+      break;
+    case 'brewing':
+      audio.blip('brew');
+      lab.burst(new THREE.Vector3(0, 1.2, 5.5), 0xb388ff);
+      break;
+    case 'drank':
+      onDrank(msg);
+      break;
+    case 'faded':
+      setEffect(NEUTRAL, 0);
+      audio.blip('fade');
+      banner('<b>L’effet se dissipe</b>', 2);
+      break;
+    case 'victory':
+      audio.blip('win');
+      showReveal(hud.reveal, msg, commitment, new Map(lab.ingredients.map((i) => [i.id, i])));
+      fps.unlock();
+      break;
+    case 'restart':
+      hud.reveal.classList.remove('visible');
+      player.position.fromArray(msg.spawn);
+      setEffect(NEUTRAL, 0);
+      lab.setInventory(null, []);
+      viewmodel?.setCarrying(false);
+      notebook.clear();
+      renderBelt();
+      banner('<b>Nouvelle partie · nouveau grimoire</b><br>Les anciennes recettes ne marchent plus !', 5);
+      break;
+    case 'chat':
+      pushChat(msg.name, msg.text);
+      break;
+  }
+}
+let ingredientNames = new Map();
+
+function positionOf(id) {
+  if (id === lab.myId) return player.position.clone().setY(player.position.y + body(effect.fx).eye * 0.8);
+  const r = net?.remotes.get(id)?.root;
+  return r ? r.position.clone().setY(r.position.y + 1.2 * r.scale.y) : null;
+}
+
+function onDrank(msg) {
+  const from = positionOf(msg.by);
+  const to = positionOf(msg.target);
+  const boom = msg.effect.backfire;
+  const tint = boom ? 0xff3d00 : 0xb388ff;
+  if (msg.by !== msg.target && from && to) lab.throwFlask(from, to, tint);
+  else if (to) lab.burst(to, tint, boom);
+  if (boom && to) setTimeout(() => lab.burst(to, 0xff6e40, true), msg.by !== msg.target ? 450 : 0);
+
+  const recipe = notebook.drank(msg.potion, msg.effect);
+  const who = msg.target === lab.myId ? 'Toi' : net?.remotes.get(msg.target)?.name ?? '?';
+  const what = describeEffect(msg.effect);
+  const fromRecipe = recipe ? `<br><small>ta recette : ${recipe.map((id) => ingredientNames.get(id) ?? id).join(' + ')}</small>` : '';
+  if (msg.target === lab.myId) {
+    audio.blip(boom ? 'boom' : 'drink');
+    if (boom) {
+      // Blown back and up, no effect
+      const back = new THREE.Vector3();
+      camera.getWorldDirection(back).setY(0).normalize().multiplyScalar(-7);
+      velocity.copy(back);
+      verticalSpeed = 6;
+      grounded = false;
+      shake = 0.6;
+      setEffect(NEUTRAL, 0);
+    } else setEffect(msg.effect, effectMs);
+  } else audio.blip(boom ? 'boom' : 'splash');
+  banner(`<b>${who} : ${boom ? 'la potion EXPLOSE !' : what}</b>${fromRecipe}`, 4);
+}
+
+function setEffect(fx, ms) {
+  effect.fx = fx.backfire ? NEUTRAL : { scale: fx.scale, gravity: fx.gravity, speed: fx.speed };
+  effect.until = ms ? performance.now() + ms : 0;
+}
+
 // --- Input ------------------------------------------------------------------
 const keys = new Set();
-window.addEventListener('keydown', (e) => {
-  keys.add(e.code);
-  if (e.repeat || !fps.isLocked) return;
-  if (e.code === 'KeyE') {
-    if (loot.carried() !== null) {
-      // Put it down in front of the player
-      const f = new THREE.Vector3();
-      camera.getWorldDirection(f).setY(0).normalize();
-      const p = player.position.clone().addScaledVector(f, 0.9);
-      net?.send({ t: 'drop', p: [p.x, player.position.y, p.z].map((v) => Math.round(v * 100) / 100) });
-    } else {
-      const id = loot.aimed(camera);
-      if (id !== null) net?.send({ t: 'grab', id });
+
+/** One verb per key, also callable from the dev automation hook. */
+const verbs = {
+  /** E: context action (take an ingredient / pour it / pick up a potion / drop the ingredient). */
+  use() {
+    if (lab.hand) {
+      net?.send({ t: lab.nearCauldron(player.position) ? 'pour' : 'discard' });
+      return;
+    }
+    const potion = lab.aimedPotion(camera, player.position);
+    if (potion !== null) return net?.send({ t: 'pick', id: potion });
+    const shelf = lab.nearestShelf(player.position);
+    if (shelf >= 0) net?.send({ t: 'take', i: shelf });
+  },
+  brew: () => net?.send({ t: 'brew' }),
+  empty: () => net?.send({ t: 'empty' }),
+  select(slot) {
+    if (slot < lab.belt.length) lab.selected = slot;
+    renderBelt();
+  },
+  drink: () => lab.belt.length && net?.send({ t: 'drink', slot: lab.selected }),
+  /** Q: put the selected potion down in front of you. */
+  drop: () => lab.belt.length && net?.send({ t: 'drop', p: ahead(0.9), slot: lab.selected }),
+  /** G: throw the selected potion at the teammate under the crosshair, or lob it forward. */
+  throw() {
+    if (!lab.belt.length) return;
+    const target = aimedTeammate();
+    if (target !== null) net?.send({ t: 'drink', target, slot: lab.selected });
+    else net?.send({ t: 'drop', p: ahead(6), slot: lab.selected });
+  },
+  home() {
+    player.position.set((SPAWN.minX + SPAWN.maxX) / 2, 0, (SPAWN.minZ + SPAWN.maxZ) / 2);
+    velocity.set(0, 0, 0);
+  },
+};
+
+/** Point on the floor `d` meters ahead (kept at the player's floor height). */
+function ahead(d) {
+  const f = new THREE.Vector3();
+  camera.getWorldDirection(f).setY(0).normalize();
+  const p = player.position.clone().addScaledVector(f, d);
+  return [p.x, player.position.y, p.z].map((v) => Math.round(v * 100) / 100);
+}
+
+/** Remote player under the crosshair within throwing range, or null. */
+function aimedTeammate() {
+  const ray = new THREE.Ray();
+  camera.getWorldPosition(ray.origin);
+  camera.getWorldDirection(ray.direction);
+  const box = new THREE.Box3();
+  const hit = new THREE.Vector3();
+  let best = null;
+  let bestD = 13;
+  for (const remote of net?.remotes.values() ?? []) {
+    const s = remote.root.scale.y;
+    box.setFromCenterAndSize(remote.root.position.clone().setY(remote.root.position.y + 0.85 * s), new THREE.Vector3(0.9 * s, 1.8 * s, 0.9 * s));
+    if (ray.intersectBox(box, hit) && hit.distanceTo(ray.origin) < bestD) {
+      bestD = hit.distanceTo(ray.origin);
+      best = remote.id;
     }
   }
-  if (e.code === 'KeyB' && inShip(player.position)) net?.send({ t: 'sell' });
-  if (e.code === 'KeyQ' && inShip(player.position)) net?.send({ t: 'quota' });
-  if (e.code === 'KeyT' && lastItemScan) {
-    net?.send({ t: 'tag', id: lastItemScan });
-    audio.blip('tag');
-    banner('<b>Indice partagé avec l’équipe</b>', 2);
-  }
-  if (e.code === 'Digit1') viewmodel?.equip('flashlight');
-  if (e.code === 'Digit2') viewmodel?.equip('scanner');
+  return best;
+}
+
+window.addEventListener('keydown', (e) => {
+  keys.add(e.code);
+  if (e.repeat || !active()) return;
+  if (e.code === 'KeyE') verbs.use();
+  if (e.code === 'KeyR') verbs.brew();
+  if (e.code === 'KeyX') verbs.empty();
+  if (e.code === 'KeyG') verbs.throw();
+  if (e.code === 'KeyQ') verbs.drop();
+  if (/^Digit[1-3]$/.test(e.code)) verbs.select(Number(e.code.at(-1)) - 1);
+  if (e.code === 'KeyK') verbs.home();
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
-
-// Left click uses the held item (flashlight: on/off). The click that locks the pointer is ignored.
 renderer.domElement.addEventListener('mousedown', (e) => {
-  if (!fps.isLocked || e.button !== 0 || !viewmodel || loot.carried() !== null) return;
-  if (viewmodel.item === 'scanner') {
-    const key = scanner.scan();
-    audio.blip('scan');
-    if (key) net?.sendScan(key);
-  }
-  else viewmodel.useItem();
-});
-
-// Mouse wheel cycles held items; throttled because trackpads emit bursts of wheel events.
-let lastWheel = 0;
-window.addEventListener('wheel', (e) => {
-  const now = performance.now();
-  if (!fps.isLocked || e.deltaY === 0 || now - lastWheel < 200) return;
-  lastWheel = now;
-  viewmodel?.cycle(Math.sign(e.deltaY));
+  if (!fps.isLocked || e.button !== 0) return;
+  if (lab.belt.length && !lab.hand) verbs.drink();
+  else if (!lab.hand) viewmodel?.useItem();
 });
 window.addEventListener('blur', () => keys.clear());
 
-const JUMP_SPEED = 4.5;
-const GRAVITY = 14;
 const velocity = new THREE.Vector3();
 const forward = new THREE.Vector3();
 const right = new THREE.Vector3();
@@ -326,9 +374,11 @@ const wish = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 let verticalSpeed = 0;
 let grounded = true;
+let shake = 0;
 
 function updatePlayer(dt) {
-  // Camera yaw drives the body; movement is relative to where you look
+  if (effect.until && performance.now() > effect.until + 1500) setEffect(NEUTRAL, 0); // server's 'faded' was lost
+  const b = body(effect.fx);
   camera.getWorldDirection(forward);
   forward.y = 0;
   forward.normalize();
@@ -337,7 +387,7 @@ function updatePlayer(dt) {
 
   let f = 0;
   let r = 0;
-  if (fps.isLocked) {
+  if (active()) {
     if (keys.has('KeyW') || keys.has('ArrowUp')) f += 1;
     if (keys.has('KeyS') || keys.has('ArrowDown')) f -= 1;
     if (keys.has('KeyD') || keys.has('ArrowRight')) r += 1;
@@ -345,25 +395,25 @@ function updatePlayer(dt) {
   }
   const running = keys.has('ShiftLeft') || keys.has('ShiftRight');
 
-  // Pick the clip from the dominant local direction; its root-motion speed sets the move speed
   let clipName = 'idle';
   if (f !== 0 && Math.abs(f) >= Math.abs(r)) clipName = running ? 'run' : 'walk';
   else if (r > 0) clipName = running ? 'strafeRight' : 'strafeRightWalk';
   else if (r < 0) clipName = running ? 'strafeLeft' : 'strafeLeftWalk';
-  const targetSpeed = CLIP_SPEED[clipName] ?? 0;
+  const clipSpeed = CLIP_SPEED[clipName] ?? 0;
 
+  // Steer on the ground, keep momentum in the air (so a running jump carries)
   wish.set(0, 0, 0).addScaledVector(forward, f).addScaledVector(right, r);
-  if (wish.lengthSq() > 0) wish.normalize().multiplyScalar(targetSpeed);
-  velocity.lerp(wish, 1 - Math.exp(-10 * dt));
+  if (wish.lengthSq() > 0) wish.normalize().multiplyScalar(clipSpeed * b.moveFactor);
+  if (grounded) velocity.lerp(wish, 1 - Math.exp(-10 * dt));
   player.position.addScaledVector(velocity, dt);
 
-  if (grounded && fps.isLocked && keys.has('Space')) {
-    verticalSpeed = JUMP_SPEED;
+  if (grounded && active() && keys.has('Space')) {
+    verticalSpeed = b.jumpSpeed;
     grounded = false;
   }
-  verticalSpeed -= GRAVITY * dt;
+  verticalSpeed -= b.gravity * dt;
   player.position.y += verticalSpeed * dt;
-  const ground = collideProps(player.position, BODY_RADIUS, PLAYER_HEIGHT, STEP_HEIGHT);
+  const ground = collide(player.position, b.radius, b.height, b.step);
   if (player.position.y <= ground) {
     player.position.y = ground;
     verticalSpeed = 0;
@@ -371,79 +421,35 @@ function updatePlayer(dt) {
   } else if (verticalSpeed <= 0 && player.position.y - ground > 0.05) {
     grounded = false; // walked off an edge
   }
-
-  // Keep out of NPCs
-  for (const { root } of npcs) {
-    const dx = player.position.x - root.position.x;
-    const dz = player.position.z - root.position.z;
-    const dist = Math.hypot(dx, dz);
-    if (dist > 0 && dist < BODY_RADIUS * 2) {
-      const push = (BODY_RADIUS * 2 - dist) / dist;
-      player.position.x += dx * push;
-      player.position.z += dz * push;
-    }
+  if (inPit(player.position.toArray())) {
+    player.position.fromArray(PIT_RESPAWN);
+    velocity.set(0, 0, 0);
+    audio.blip('boom');
+    banner('<b>Plouf ! L’acide te renvoie au bord.</b>', 2);
   }
 
   if (mixer) {
     play(clipName);
-    const speed = velocity.length();
+    const speed = Math.hypot(velocity.x, velocity.z);
     const backward = f < 0 && (clipName === 'walk' || clipName === 'run');
     localAnim.name = clipName;
     localAnim.back = backward;
-    current.timeScale = targetSpeed ? Math.max(speed / targetSpeed, 0.3) * (backward ? -1 : 1) : 1;
+    current.timeScale = clipSpeed ? Math.max(speed / (clipSpeed * b.moveFactor), 0.3) * (backward ? -1 : 1) : 1;
     mixer.update(dt);
   }
+  bodyModel?.scale.setScalar(MODEL_SCALE * effect.fx.scale);
 
-  camera.position.set(player.position.x, player.position.y + EYE_HEIGHT, player.position.z);
+  // Eye height eases toward the new body size, so growing reads as growing
+  eye = THREE.MathUtils.lerp(eye, b.eye, 1 - Math.exp(-5 * dt));
+  shake = Math.max(0, shake - dt);
+  const jitter = shake * 0.25;
+  camera.position.set(
+    player.position.x + (Math.random() - 0.5) * jitter,
+    player.position.y + eye + (Math.random() - 0.5) * jitter,
+    player.position.z + (Math.random() - 0.5) * jitter
+  );
 }
-
-// --- Loop -------------------------------------------------------------------
-window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
-});
-
-const stats = new Stats(); // FPS counter, top-left
-document.body.appendChild(stats.dom);
-
-// Day / night: night falls over the second half of each round (N forces it, for testing the
-// flashlight). The white sandbox saturates the flashlight in daylight.
-const LIGHTING = {
-  day: { sky: new THREE.Color(0xd8dce2), hemi: 1.6, sun: 2.2 },
-  night: { sky: new THREE.Color(0x0b0e14), hemi: 0.08, sun: 0 },
-};
-let forceNight = false;
-let nightAmount = -1;
-function applyLighting(amount) {
-  if (Math.abs(amount - nightAmount) < 0.002) return;
-  nightAmount = amount;
-  const { day, night } = LIGHTING;
-  scene.background.copy(day.sky).lerp(night.sky, amount);
-  scene.fog.color.copy(scene.background);
-  hemi.intensity = THREE.MathUtils.lerp(day.hemi, night.hemi, amount);
-  sun.intensity = THREE.MathUtils.lerp(day.sun, night.sun, amount);
-  viewmodel?.setDaylight(1 - amount);
-}
-window.addEventListener('keydown', (e) => {
-  if (e.code === 'KeyN' && !e.repeat) forceNight = !forceNight;
-});
-
-// --- Round clock ---------------------------------------------------------------
-const round = { number: 0, quota: 0, bank: 0, endsAt: 0, seconds: 360 };
-let indoor = 0;
-function updateRound() {
-  const left = Math.max(0, (round.endsAt - performance.now()) / 1000);
-  const elapsed = round.endsAt ? 1 - left / round.seconds : 0;
-  // Inside the facility it's dark whatever the time: the roof blocks the sun
-  indoor = THREE.MathUtils.lerp(indoor, insideMaze(player.position.toArray()) && player.position.y < 3 ? 1 : 0, 0.06);
-  const night = forceNight ? 1 : THREE.MathUtils.smoothstep(elapsed, 0.45, 0.85);
-  applyLighting(Math.max(night, indoor * 0.85));
-  if (!round.endsAt) return;
-  const text = `MANCHE ${round.number} · ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')} · QUOTA ${round.quota} ¢ · BANQUE ${round.bank} ¢`;
-  if (hud.round.textContent !== text) hud.round.textContent = text;
-  hud.round.classList.toggle('urgent', left < 45);
-}
+let eye = body().eye;
 
 // --- Name & chat ---------------------------------------------------------------
 const nameInput = document.getElementById('name-input');
@@ -491,64 +497,76 @@ chatInput.addEventListener('keydown', (e) => {
   }
 });
 
-// --- Loot HUD ----------------------------------------------------------------
+// --- HUD ----------------------------------------------------------------------
 const hud = {
-  role: document.getElementById('hud-role'),
   hint: document.getElementById('hud-hint'),
-  sold: document.getElementById('hud-sold'),
-  round: document.getElementById('hud-round'),
+  banner: document.getElementById('hud-banner'),
+  effect: document.getElementById('hud-effect'),
+  seal: document.getElementById('hud-seal'),
+  reveal: document.getElementById('reveal'),
+  belt: document.getElementById('belt'),
 };
-let soldTimer = null;
-function banner(html, seconds = 7) {
-  hud.sold.innerHTML = html;
-  hud.sold.classList.add('visible');
-  clearTimeout(soldTimer);
-  soldTimer = setTimeout(() => hud.sold.classList.remove('visible'), seconds * 1000);
+let bannerTimer = null;
+function banner(html, seconds = 5) {
+  hud.banner.innerHTML = html;
+  hud.banner.classList.add('visible');
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(() => hud.banner.classList.remove('visible'), seconds * 1000);
 }
-function showSold(msg) {
-  const lines = msg.items.map((i) => `${LOOT_LABELS[i.type] ?? i.type} · ${i.price} ¢`);
-  const verdict = msg.met ? `Quota ${msg.quota} ¢ atteint` : `Quota ${msg.quota} ¢ raté`;
-  const outcome = msg.gameOver
-    ? `<br><b>PARTIE PERDUE — équipe renvoyée après ${msg.round} manche(s), ${msg.bank} ¢ gagnés. Nouvelle partie.</b>`
-    : `<br>Total de la partie : ${msg.bank} ¢ · manche ${msg.round + 1} suivante`;
-  audio.blip(msg.met ? 'yes' : 'no');
-  banner(
-    `<b>Manche ${msg.round} vendue par ${msg.by} : ${msg.total} ¢ — ${verdict}</b>` +
-      (lines.length ? '<br>' + lines.join('<br>') : '<br>Cargaison vide') +
-      outcome,
-    msg.gameOver ? 12 : 7
-  );
-  lastItemScan = null; // item ids are reused next round
-  // Everyone heads back to the ship for the next round
-  player.position.set((Math.random() - 0.5) * 2, 0.25, 13 + Math.random() * 2);
-}
-function showQuota(msg) {
-  audio.blip(msg.met ? 'yes' : 'no');
-  banner(`<b>Terminal (${msg.by}) : quota ${msg.quota} ¢ ${msg.met ? 'ATTEINT ✓' : 'PAS ENCORE ✗'}</b><br>valeur de la cargaison non révélée`, 5);
-}
-function updateHint() {
-  let text = '';
-  const carried = loot.carried();
-  if (carried !== null) text = inShip(player.position) ? '[E] déposer dans le vaisseau' : '[E] poser';
-  else {
-    const id = loot.aimed(camera);
-    if (id !== null) text = `[E] ramasser · ${LOOT_LABELS[loot.items.get(id).state.type]}`;
+
+function updateHud() {
+  const hand = lab.hand;
+  const parts = [];
+  if (hand) {
+    parts.push(lab.nearCauldron(player.position) ? `[E] verser ${ingredientNames.get(hand)} dans le chaudron` : `[E] jeter ${ingredientNames.get(hand)}`);
+  } else {
+    if (lab.aimedPotion(camera, player.position) !== null) parts.push(lab.belt.length < 3 ? '[E] ramasser la potion' : 'sacoche pleine');
+    else {
+      const shelf = lab.nearestShelf(player.position);
+      if (shelf >= 0) parts.push(`[E] prendre ${lab.ingredients[shelf].name}`);
+    }
+    if (lab.belt.length) parts.push(aimedTeammate() !== null ? '[clic] boire · [G] lancer sur ce pote' : '[clic] boire · [G] lancer · [Q] poser');
   }
-  if (lastItemScan !== null && loot.items.has(lastItemScan) && carried === null) text += `${text ? '   ' : ''}[T] partager l’indice`;
-  if (inShip(player.position)) text += `${text ? '   ' : ''}VAISSEAU · ${loot.shipCount()} objet(s) · [Q] quota ? · [B] partir et vendre`;
+  if (lab.nearCauldron(player.position) && lab.cauldron?.length) {
+    const inside = lab.cauldron.map((id) => ingredientNames.get(id) ?? id).join(' + ');
+    parts.push(`Chaudron : ${inside}${lab.cauldron.length >= 2 ? ' · [R] brasser' : ''} · [X] vider`);
+  }
+  const text = parts.join('   ');
   if (hud.hint.textContent !== text) hud.hint.textContent = text;
+
+  const left = effect.until ? Math.max(0, Math.ceil((effect.until - performance.now()) / 1000)) : 0;
+  const fxText = left ? `EFFET · ${describeEffect({ ...effect.fx, backfire: false })} · ${left} s` : '';
+  if (hud.effect.textContent !== fxText) hud.effect.textContent = fxText;
 }
+
+/** Satchel slots: the potion's recipe when this player brewed it, otherwise a mystery. */
+function renderBelt() {
+  hud.belt.innerHTML = lab.belt
+    .map((id, i) => {
+      const key = notebook.mine.get(id);
+      const label = key ? key.split('+').map((k) => ingredientNames.get(k) ?? k).join(' + ') : 'potion inconnue';
+      return `<div class="slot${i === lab.selected ? ' sel' : ''}"><b>${i + 1}</b> ${label}</div>`;
+    })
+    .join('');
+}
+
+// --- Loop -------------------------------------------------------------------
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+const stats = new Stats(); // FPS counter, top-left
+document.body.appendChild(stats.dom);
 
 const timer = new THREE.Timer();
 renderer.setAnimationLoop((t) => {
   timer.update(t);
   const dt = Math.min(timer.getDelta(), 0.05);
   updatePlayer(dt);
-  for (const npc of npcs) npc.mixer.update(dt);
-  scanner.update(dt);
-  monster.update(dt);
-  updateHint();
-  updateRound();
+  lab.update(dt);
+  updateHud();
   net?.update(dt, () => ({
     p: [player.position.x, player.position.y, player.position.z].map((v) => Math.round(v * 100) / 100),
     yaw: player.rotation.y,
@@ -570,3 +588,28 @@ renderer.setAnimationLoop((t) => {
   }
   stats.update();
 });
+
+// Test hook (dev server only): lets a script play without pointer lock
+if (import.meta.env.DEV) {
+  window.__zf = {
+    player,
+    camera,
+    keys,
+    verbs,
+    lab,
+    notebook,
+    effect,
+    net: () => net,
+    set scripted(v) {
+      scripted = v;
+    },
+    teleport(x, y, z) {
+      player.position.set(x, y, z);
+      velocity.set(0, 0, 0);
+      verticalSpeed = 0;
+    },
+    look(yaw, pitch = 0) {
+      camera.rotation.set(pitch, yaw, 0);
+    },
+  };
+}

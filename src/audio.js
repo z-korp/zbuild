@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 
-// Synthesized sound (no audio files): a positional growl on the creature and short UI blips.
+// Synthesized sound (no audio files): short cues for the game's actions.
 // Browsers only start audio after a user gesture, so call `unlock()` from the click that locks
 // the pointer.
 
@@ -10,59 +10,13 @@ export class GameAudio {
     this.listener = new THREE.AudioListener();
     camera.add(this.listener);
     this.ctx = this.listener.context;
-    this.growl = null;
   }
 
   unlock() {
     if (this.ctx.state !== 'running') this.ctx.resume();
   }
 
-  /** Low, wobbling growl attached to `object`; louder and higher while it chases. */
-  attachGrowl(object) {
-    const ctx = this.ctx;
-    const osc = ctx.createOscillator();
-    osc.type = 'sawtooth';
-    osc.frequency.value = 55;
-    const wobble = ctx.createOscillator();
-    wobble.frequency.value = 3;
-    const wobbleGain = ctx.createGain();
-    wobbleGain.gain.value = 8;
-    wobble.connect(wobbleGain).connect(osc.frequency);
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 320;
-    osc.connect(filter);
-    osc.start();
-    wobble.start();
-
-    const sound = new THREE.PositionalAudio(this.listener);
-    sound.setNodeSource(filter);
-    sound.setRefDistance(2);
-    sound.setRolloffFactor(1.6);
-    sound.setMaxDistance(30);
-    sound.setVolume(0);
-    object.add(sound);
-    this.growl = { sound, osc, wobble, filter };
-  }
-
-  /** @param {'dormant'|'wander'|'chase'|'stunned'} state */
-  setGrowl(state) {
-    if (!this.growl) return;
-    const t = this.ctx.currentTime;
-    const { sound, osc, wobble, filter } = this.growl;
-    const cfg = {
-      dormant: [0, 55, 3, 320],
-      wander: [0.5, 55, 3, 320],
-      chase: [1.0, 78, 9, 700],
-      stunned: [0.35, 140, 22, 1200],
-    }[state] ?? [0, 55, 3, 320];
-    sound.gain.gain.setTargetAtTime(cfg[0], t, 0.15);
-    osc.frequency.setTargetAtTime(cfg[1], t, 0.2);
-    wobble.frequency.setTargetAtTime(cfg[2], t, 0.2);
-    filter.frequency.setTargetAtTime(cfg[3], t, 0.2);
-  }
-
-  /** Short synthesized cue: 'scan' | 'result' | 'pickup' | 'drop' | 'stun' | 'caught' | 'yes' | 'no' | 'tag'. */
+  /** Short synthesized cue: 'pickup' | 'drop' | 'pour' | 'brew' | 'drink' | 'boom' | 'splash' | 'fade' | 'win'. */
   blip(kind) {
     const ctx = this.ctx;
     if (ctx.state !== 'running') return;
@@ -81,35 +35,36 @@ export class GameAudio {
       o.stop(t + start + dur + 0.05);
     };
     switch (kind) {
-      case 'scan':
-        tone('sine', 600, 1800, 0, 0.9, 0.08);
-        break;
-      case 'result':
-        tone('square', 1200, 1200, 0, 0.06, 0.05);
-        tone('square', 1600, 1600, 0.08, 0.08, 0.05);
-        break;
       case 'pickup':
         tone('triangle', 300, 700, 0, 0.12, 0.15);
         break;
       case 'drop':
         tone('triangle', 500, 200, 0, 0.14, 0.15);
         break;
-      case 'tag':
-        tone('sine', 900, 1300, 0, 0.12, 0.08);
+      case 'pour':
+        tone('sine', 900, 250, 0, 0.25, 0.12);
+        tone('sine', 400, 120, 0.12, 0.2, 0.08);
         break;
-      case 'stun':
-        tone('sawtooth', 1400, 200, 0, 0.5, 0.06);
+      case 'brew':
+        for (let i = 0; i < 6; i++) tone('sine', 200 + Math.random() * 300, 500 + Math.random() * 500, i * 0.07, 0.1, 0.08);
+        tone('triangle', 520, 1040, 0.45, 0.3, 0.12);
         break;
-      case 'caught':
-        tone('sawtooth', 160, 40, 0, 0.8, 0.25);
+      case 'drink':
+        for (let i = 0; i < 3; i++) tone('sine', 260, 180, i * 0.14, 0.11, 0.14);
+        tone('sine', 400, 1600, 0.45, 0.5, 0.1);
         break;
-      case 'yes':
-        tone('sine', 660, 660, 0, 0.12, 0.1);
-        tone('sine', 990, 990, 0.14, 0.18, 0.1);
+      case 'splash':
+        tone('sawtooth', 1800, 300, 0, 0.25, 0.06);
         break;
-      case 'no':
-        tone('sine', 440, 440, 0, 0.14, 0.1);
-        tone('sine', 300, 300, 0.16, 0.22, 0.1);
+      case 'boom':
+        tone('sawtooth', 120, 30, 0, 0.9, 0.35);
+        tone('square', 300, 40, 0, 0.5, 0.15);
+        break;
+      case 'fade':
+        tone('sine', 900, 300, 0, 0.5, 0.08);
+        break;
+      case 'win':
+        [523, 659, 784, 1046].forEach((f, i) => tone('triangle', f, f, i * 0.15, 0.3, 0.12));
         break;
     }
   }
