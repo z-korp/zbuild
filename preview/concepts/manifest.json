@@ -1,0 +1,119 @@
+{
+  "generator": "image_gen intégré à Codex",
+  "date": "2026-12-02",
+  "count": 16,
+  "images": [
+    {
+      "file": "00-planche.png",
+      "width": 1536,
+      "height": 1024,
+      "bytes": 2455117,
+      "sha256": "5b76776687bea054e3843de1e8333644d6cf9ba3c33a09ff851666ebca7ad225"
+    },
+    {
+      "file": "01-sucre-sortileges/01-key-art.png",
+      "width": 1024,
+      "height": 1536,
+      "bytes": 2921209,
+      "sha256": "7e1befc3b13b9e4b155b992732eb051e0ef9232140d07800eaecd8ba6a9ca54a"
+    },
+    {
+      "file": "01-sucre-sortileges/02-vue-jeu.png",
+      "width": 1536,
+      "height": 1024,
+      "bytes": 3020948,
+      "sha256": "e03ccb9f93c9f228a4f62feb3fd4f9de85509d01365cf8ff9fad3c9d661f2114"
+    },
+    {
+      "file": "01-sucre-sortileges/03-personnages-objets.png",
+      "width": 1536,
+      "height": 1024,
+      "bytes": 2544123,
+      "sha256": "35d2ec8f97555b265ef6d466c3468c53550f3f5c093ac9ea2dbb3ce7beb10c5d"
+    },
+    {
+      "file": "02-cabinet-ombres/01-key-art.png",
+      "width": 1024,
+      "height": 1536,
+      "bytes": 3106486,
+      "sha256": "4bc228a7a8d1bbf9d445e2ba7cbd3a820d70ee969a98333bc5683c4077a5b625"
+    },
+    {
+      "file": "02-cabinet-ombres/02-vue-jeu.png",
+      "width": 1536,
+      "height": 1024,
+      "bytes": 2938681,
+      "sha256": "39e6084462758c8c01c9c1308911277108988d439259138e055119d8f92e7811"
+    },
+    {
+      "file": "02-cabinet-ombres/03-personnages-objets.png",
+      "width": 1536,
+      "height": 1024,
+      "bytes": 2691303,
+      "sha256": "eaa58b500fb2e4d43ed2ca40d0d6dd7e5efa9f8de83f42f714dc327460537b3f"
+    },
+    {
+      "file": "03-panique-chromatique/01-key-art.png",
+      "width": 1024,
+      "height": 1536,
+      "bytes": 2591909,
+      "sha256": "82a39b4de4650e27090e1033cf7333f72b3e916d07cc5252ce920cb2c70d808d"
+    },
+    {
+      "file": "03-panique-chromatique/02-vue-jeu.png",
+      "width": 1536,
+      "height": 1024,
+      "bytes": 2852242,
+      "sha256": "1244e5779117c2b819ec01a228490d5414a1f28c906ce672dfd5bd70df73acd0"
+    },
+    {
+      "file": "03-panique-chromatique/03-personnages-objets.png",
+      "width": 1536,
+      "height": 1024,
+      "bytes": 2240797,
+      "sha256": "3e0894d09a512a76b2bf3c36c249f3ea23a0e02ab80658eaa5c709ccf2f77027"
+    },
+    {
+      "file": "04-papier-interdit/01-key-art.png",
+      "width": 1024,
+      "height": 1536,
+      "bytes": 3429932,
+      "sha256": "bc15fd034f7d9d988594befa34db04add32bd0c5dde62aeed140337ec57148f4"
+    },
+    {
+      "file": "04-papier-interdit/02-vue-jeu.png",
+      "width": 1536,
+      "height": 1024,
+      "bytes": 3383789,
+      "sha256": "d109d786d4c39c684f9d30b04d174c8c889d376d0a2eee367a5ff32c27dfa723"
+    },
+    {
+      "file": "04-papier-interdit/03-personnages-objets.png",
+      "width": 1536,
+      "height": 1024,
+      "bytes": 2982367,
+      "sha256": "4cbd78349c52266af59380b40eaa8a06fe4d8ee2280c90e82e529e2a7f82a970"
+    },
+    {
+      "file": "05-disco-hermetique/01-key-art.png",
+      "width": 1024,
+      "height": 1536,
+      "bytes": 3303925,
+      "sha256": "504958419a6d9da4c5c2a5f32aa005892203e85a5bfc044ad958e8703799e4a8"
+    },
+    {
+      "file": "05-disco-hermetique/02-vue-jeu.png",
+      "width": 1536,
+      "height": 1024,
+      "bytes": 3170761,
+      "sha256": "934df82c0588540e0401da1bc1406ab5a2d2b3d24ec23a757e5ef478eafba622"
+    },
+    {
+      "file": "05-disco-hermetique/03-personnages-objets.png",
+      "width": 1536,
+      "height": 1024,
+      "bytes": 2591342,
+      "sha256": "99f0ff0cf48fd143f44a64dd0bb278e5cfd75cbd3e43aff4afcd2fa8d87e667c"
+    }
+  ]
+}
