@@ -1,0 +1,62 @@
+{
+  "tool": "image_gen intégré",
+  "selected_direction": "Le Capuchon",
+  "images": [
+    {
+      "file": "00-recap.png",
+      "width": 1536,
+      "height": 1024,
+      "bytes": 1867674,
+      "sha256": "36f3c50895974d020389e45166a7810940191087fc3681304feea1ecbd42573d"
+    },
+    {
+      "file": "01-mitron.png",
+      "width": 1536,
+      "height": 1024,
+      "bytes": 1734600,
+      "sha256": "b9754674cfabc16b3178c09369504068ce21c919c9be417e783554bba095790d"
+    },
+    {
+      "file": "02-capuchon.png",
+      "width": 1536,
+      "height": 1024,
+      "bytes": 1686267,
+      "sha256": "23ec70bff400370f1acf5c3a88f1f3cd90f5136e50cacf122f7976257dc1800e"
+    },
+    {
+      "file": "03-bouchon.png",
+      "width": 1536,
+      "height": 1024,
+      "bytes": 1479064,
+      "sha256": "297daa037e5eb7319b6bd9843cc91a9f87016dd65e473e8731d065ccdae83553"
+    },
+    {
+      "file": "04-capuchon-turnaround.png",
+      "width": 1774,
+      "height": 887,
+      "bytes": 1705238,
+      "sha256": "5cc66b993074ddcaee1ba2e5f68951ac0812b909780b32013c5c8a27ca01f687"
+    },
+    {
+      "file": "05-capuchon-couleurs.png",
+      "width": 1774,
+      "height": 887,
+      "bytes": 1575062,
+      "sha256": "ab6852864c7886e5c76f2e93decdcece4d0ef71e2408c76ae8affb464f96aec7"
+    },
+    {
+      "file": "06-capuchon-expressions.png",
+      "width": 1536,
+      "height": 1024,
+      "bytes": 1877854,
+      "sha256": "8412f1e30d5e769176fbb8ac2dd8aec08b07fbbfd566374f93be63f626f86792"
+    },
+    {
+      "file": "07-capuchon-potions.png",
+      "width": 1774,
+      "height": 887,
+      "bytes": 1645121,
+      "sha256": "c16bfc634bdfedb9d779e748c8902bf74734f05446f244e79141d1bc5f25ed49"
+    }
+  ]
+}
