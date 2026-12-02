@@ -9,6 +9,8 @@ Stylised apprentice for *Alchimie aveugle*: a Tripo-generated model, auto-rigged
 | `apprenti-viewport.png` | Blender viewport capture, idle pose |
 | `apprenti-3q.png` | Three-quarter front render (EEVEE, 1200 px) |
 | `apprenti-nla.png` | Blender NLA editor with the 12 tracks on the single armature |
+| `arms-before-walk.png`, `arms-before-run.png` | Arms before the elbow fix (`walk` frame 15, `run` frame 14, front three-quarter viewport render) |
+| `arms-after-walk.png`, `arms-after-run.png` | Same frames and framing after the elbow fix |
 
 Sources live in `../source/`: `tripo-model/` (model FBX + texture) and `locomotion/` (rigged model + 12 animation FBX files).
 
@@ -32,6 +34,16 @@ Sources live in `../source/`: `tripo-model/` (model FBX + texture) and `locomoti
 | `turn_right_90` | 29 | 0.93 | no | in place |
 
 Root motion is kept on the `mixamorig:Hips` bone. For a character driven by game code, either let the clip move the body and teleport the object back at each loop, or strip the Hips position track (`clip.tracks = clip.tracks.filter(t => t.name !== 'mixamorigHips.position')`) and move the object yourself.
+
+### Elbow offset
+
+The Mixamo clips were made for a slimmer body, so on this chunky apprentice the elbows and sleeves sank into the torso, belt and apron. All 12 actions were edited in place (no additive NLA track, since glTF does not export NLA blending) to push the elbows away from the body while keeping the hands where they were:
+
+- `mixamorig:LeftArm` / `mixamorig:RightArm`: 20° abduction on every rotation key, applied as the same quaternion delta in the bone's rest frame (about the bone's local X axis, i.e. the character's forward axis; +20° left, -20° right).
+- `mixamorig:LeftForeArm` / `mixamorig:RightForeArm`: a compensating swing, solved per key so the forearm points back at the original wrist position (37° on average, 45° at most, because the elbow moved outward).
+- `mixamorig:LeftHand` / `mixamorig:RightHand`: a per-key counter-rotation so the hands keep their original world orientation (within 2°).
+
+Measured over about 10 frames per clip on all 12 clips: elbows are 4.8 cm further from the spine on average, hands moved 1.9 cm on average (4.1 cm at most), hand orientation changed by less than 2°. Places where a hand itself brushes the apron in the original animation (some walk, turn and strafe frames) are unchanged, since the hands were kept in place on purpose.
 
 ## Scale and orientation
 
