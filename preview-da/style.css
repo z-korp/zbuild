@@ -1,0 +1,106 @@
+* { box-sizing: border-box; }
+:root { color-scheme: light; font-family: 'Avenir Next', 'Trebuchet MS', sans-serif; font-synthesis: none; }
+body { margin: 0; color: #453b48; background: #eee1d4; }
+a { color: inherit; text-decoration: none; }
+a:focus-visible { outline: 3px solid currentColor; outline-offset: 6px; }
+button { font: inherit; }
+.site-header { height: 88px; padding: 0 4%; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #55445e25; position: relative; z-index: 3; }
+.brand { display: flex; align-items: center; gap: 12px; font-size: 15px; font-weight: 750; letter-spacing: -.3px; }
+.brand svg { width: 28px; height: 34px; }
+.project-caption, .eyebrow, .direction-nav, .label-title, .footer-note { font-size: 10px; text-transform: uppercase; letter-spacing: 2px; font-weight: 650; }
+.project-caption { opacity: .7; }
+.direction-nav { display: flex; gap: 8px; align-items: center; }
+.direction-nav a { width: 34px; height: 34px; display: grid; place-items: center; border: 1px solid currentColor; border-radius: 50%; opacity: .55; }
+.direction-nav a[aria-current] { opacity: 1; background: #453b48; color: #f3e4d2; border-color: #453b48; }
+.direction-nav .back { border: 0; width: auto; margin-right: 20px; letter-spacing: 1px; opacity: 1; }
+.scene-stage { height: calc(100svh - 228px); min-height: 580px; position: relative; overflow: hidden; }
+#scene { width: 100%; height: 100%; display: block; }
+.scene-title { position: absolute; z-index: 2; top: 32px; left: 4%; pointer-events: none; max-width: 430px; }
+.eyebrow { margin: 0 0 14px; opacity: .6; }
+h1 { font-family: 'Baskerville', 'Palatino Linotype', Georgia, serif; font-size: clamp(42px, 4.4vw, 72px); font-weight: 500; line-height: .96; letter-spacing: -3px; margin: 0; }
+.scene-title h1 { max-width: 410px; }
+.scene-subtitle { font-size: 13px; margin-top: 16px; }
+.scene-aside { position: absolute; top: 38px; right: 4%; width: 205px; font-size: 12px; line-height: 1.8; opacity: .72; z-index: 2; }
+.scene-aside strong { display: block; font-size: 10px; letter-spacing: 1.8px; margin-bottom: 10px; text-transform: uppercase; opacity: 1; }
+.scene-counter { position: absolute; bottom: 30px; right: 4%; display: flex; align-items: baseline; gap: 8px; font-size: 12px; }
+.scene-counter b { font-size: 38px; font-weight: 400; letter-spacing: -3px; }
+.scene-label { position: absolute; z-index: 2; white-space: nowrap; border-radius: 5px; background: #f9eee2e8; color: #55445e; border: 1px solid #55445e25; padding: 7px 10px; font-size: 9px; font-weight: 750; letter-spacing: 1.7px; transform: translate(-50%, 0); pointer-events: none; }
+.scene-label::before { content: ''; width: 1px; height: 18px; position: absolute; bottom: 100%; left: 50%; background: currentColor; opacity: .4; }
+.scene-caption { position: absolute; bottom: 24px; left: 4%; font-size: 10px; line-height: 1.8; opacity: .65; }
+.specs { min-height: 140px; padding: 26px 4%; border-top: 1px solid #55445e25; display: grid; grid-template-columns: 1.15fr 1.35fr 1fr; align-items: center; gap: 38px; }
+.label-title { margin: 0 0 11px; opacity: .6; font-size: 9px; }
+.specs p { font-size: 13px; line-height: 1.6; margin: 0; }
+.palette { display: flex; gap: 18px; }
+.swatch { display: flex; align-items: center; flex-direction: column; gap: 7px; }
+.swatch i { height: 24px; width: 42px; border-radius: 5px; border: 1px solid #55445e20; }
+.swatch span { font-size: 9px; letter-spacing: .3px; }
+.nocturne { background: #111722; color: #e0cfb6; color-scheme: dark; }
+.nocturne .site-header, .nocturne .specs { border-color: #c18a4533; }
+.nocturne h1 { font-style: italic; letter-spacing: -2px; }
+.nocturne .direction-nav a[aria-current] { background: #c18a45; color: #171d2c; border-color: #c18a45; }
+.nocturne .scene-label { color: #d7c19a; background: #171d2ce8; border-color: #c18a4555; }
+.nocturne .swatch i { border-radius: 0; border-color: #c18a4555; }
+.acide { background: #f3d52e; color: #222039; }
+.acide h1 { font-family: 'Trebuchet MS', 'Avenir Next', sans-serif; font-weight: 900; text-transform: uppercase; letter-spacing: -4px; font-size: clamp(42px, 4vw, 65px); transform: rotate(-3deg); }
+.acide .scene-title { top: 38px; }
+.acide .scene-subtitle { margin-top: 25px; }
+.acide .site-header, .acide .specs { border-color: #222039; border-width: 2px; }
+.acide .direction-nav a[aria-current] { background: #222039; color: #f3d52e; border-color: #222039; }
+.acide .scene-label { background: #fdf2d9; border: 2px solid #222039; border-radius: 0; box-shadow: 3px 3px 0 #222039; }
+.acide .swatch i { border-radius: 0; border: 2px solid #222039; }
+.error { position: absolute; inset: 45% 10% auto; padding: 24px; border: 1px solid; background: #f3e4d2; color: #453b48; z-index: 5; }
+[hidden] { display: none !important; }
+/* The selection page is an editorial contact sheet, with real scene captures. */
+.index-page { background: #f4f0e9; color: #282632; }
+.index-intro { padding: 66px 4% 45px; display: grid; grid-template-columns: 1.4fr 1fr; gap: 60px; align-items: end; }
+.index-intro h1 { max-width: 760px; font-size: clamp(48px, 5.3vw, 84px); }
+.index-intro h1 em { color: #857171; font-weight: 400; }
+.index-intro > p { font-size: 15px; line-height: 1.8; margin: 0; max-width: 390px; }
+.directions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 25px; padding: 0 4% 50px; }
+.direction-card { display: block; border-top: 1px solid #282632; padding-top: 15px; }
+.card-top { display: flex; justify-content: space-between; font-size: 10px; letter-spacing: 1.5px; margin-bottom: 18px; }
+.card-image { overflow: hidden; aspect-ratio: 1.35; background: #dfd6cc; }
+.card-image img { width: 100%; height: 100%; object-fit: cover; transition: transform .3s ease; }
+.direction-card:hover img { transform: scale(1.035); }
+.direction-card h2 { font-family: 'Baskerville', Georgia, serif; font-size: 30px; font-weight: 500; letter-spacing: -.6px; margin: 20px 0 10px; }
+.direction-card p { margin: 0; font-size: 12px; line-height: 1.7; max-width: 370px; min-height: 62px; }
+.mini-palette { display: flex; margin-top: 20px; gap: 6px; }
+.mini-palette span { width: 27px; height: 7px; background: var(--color); }
+.index-footer { border-top: 1px solid #28263225; padding: 23px 4%; display: flex; justify-content: space-between; font-size: 10px; letter-spacing: .6px; }
+@media (max-width: 900px) {
+  .project-caption, .scene-aside { display: none; }
+  .scene-stage { min-height: 600px; height: calc(100svh - 275px); }
+  .scene-title { top: 24px; }
+  .scene-title h1 { font-size: 44px; max-width: 300px; }
+  .specs { grid-template-columns: 1fr 1.3fr; gap: 20px; padding-top: 22px; }
+  .specs > :last-child { grid-column: 1 / -1; }
+  .index-intro { gap: 25px; }
+  .directions { gap: 15px; }
+  .direction-card h2 { font-size: 23px; }
+  .palette { gap: 10px; }
+}
+@media (max-width: 600px) {
+  .site-header { height: 70px; }
+  .brand { font-size: 12px; gap: 7px; }
+  .brand svg { width: 22px; }
+  .direction-nav { gap: 5px; }
+  .direction-nav a { width: 28px; height: 28px; font-size: 9px; }
+  .direction-nav .back { margin-right: 5px; font-size: 0; }
+  .direction-nav .back::before { content: '←'; font-size: 18px; }
+  .scene-stage { min-height: 540px; height: 68svh; }
+  .scene-title h1 { font-size: 38px; letter-spacing: -1.5px; max-width: 290px; }
+  .acide .scene-title h1 { font-size: 35px; max-width: 310px; letter-spacing: -2px; }
+  .scene-title .eyebrow { font-size: 8px; }
+  .scene-subtitle { font-size: 11px; }
+  .scene-label { font-size: 7px; padding: 5px 6px; letter-spacing: .8px; }
+  .scene-caption { font-size: 8px; }
+  .specs { grid-template-columns: 1fr; }
+  .palette { justify-content: space-between; max-width: 390px; }
+  .specs > :last-child { grid-column: auto; }
+  .index-intro { padding-top: 40px; grid-template-columns: 1fr; }
+  .index-intro h1 { font-size: 50px; letter-spacing: -2px; }
+  .directions { grid-template-columns: 1fr; gap: 35px; }
+  .direction-card h2 { font-size: 32px; }
+  .index-footer { gap: 20px; line-height: 1.6; }
+}
+@media (prefers-reduced-motion: reduce) { .card-image img { transition: none; } }
