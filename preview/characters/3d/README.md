@@ -39,7 +39,7 @@ Root motion is kept on the `mixamorig:Hips` bone. For a character driven by game
 
 The Mixamo clips were made for a slimmer body, so on this chunky apprentice the elbows and sleeves sank into the torso, belt and apron. All 12 actions were edited in place (no additive NLA track, since glTF does not export NLA blending).
 
-**Correction applied.** `mixamorig:LeftArm` / `mixamorig:RightArm` only: an 18° abduction on every rotation key, about the bone's local X axis (in rest pose that axis is world -Y, the character's forward axis), pre-multiplied in the bone's rest frame: `q_new = Quaternion(X, +18°) @ q` on the left, `Quaternion(X, -18°) @ q` on the right. Forearms and hands are not touched, so the whole arm swings out from the shoulder and the hands move outward with it (about 7 cm at the wrist). Elbow joints are 3 to 5 cm further from the body axis in every clip. The re-exported GLB carries exactly 18.0° between old and new `LeftArm` keys.
+**Correction applied.** `mixamorig:LeftArm` / `mixamorig:RightArm` only: a 28° abduction on every rotation key, about the bone's local X axis (in rest pose that axis is world -Y, the character's forward axis), pre-multiplied in the bone's rest frame: `q_new = Quaternion(X, +28°) @ q` on the left, `Quaternion(X, -28°) @ q` on the right. Forearms and hands are not touched, so the whole arm swings out from the shoulder and the hands move outward with it. It was first set to 18° (commit 1bcc248), then raised by another 10° on request, applied the same way on top of the 18° keys. The re-exported GLB carries exactly 28.0° between the original Mixamo keys and the new `LeftArm` / `RightArm` keys in all 12 clips, and exactly 10.0° against the 18° export.
 
 **Why the previous fix (commits 695f2f0 / 9f8f19f) looked worse.** Its axis, sign and multiplication order were right: in tests, X local with +left / -right pushes both elbows out, pre- or post-multiplied, and the other axes and signs do not. The problem was the forearm compensation. It swung each forearm back by 37° on average so the wrist landed on its original spot. The parts that actually sank into the body, the forearm, wrist and sleeve at belt level, therefore stayed where they were or angled further in, while the elbow joint that moved out is hidden under the cape. On screen the forearm ran diagonally from the elbow back into the apron, and nothing visible came out of the body. The +4.8 cm figure was measured on the elbow bone position, not on the mesh, so it could not show this. A second trap: setting `is_solo = False` on an NLA track toggles solo in Blender, so a loop that sets solo on one track and clears it on the others leaves no solo track. Every clip is then evaluated blended, and measurements no longer show the clip you think.
 
@@ -60,9 +60,28 @@ The Mixamo clips were made for a slimmer body, so on this chunky apprentice the 
 | turn_left_90 | 1.23 / 3.37 | 2.32 / 3.95 | 1.05 / 0.54 | 2.56 / 1.86 | +4.9 / +4.7 |
 | turn_right_90 | 2.47 / 2.95 | 3.06 / 4.59 | 1.80 / 1.95 | 3.11 / 4.08 | +4.9 / +4.9 |
 
-The left elbow moves away from the torso in all 12 clips. The right elbow does too in 8 clips. In `turn_right`, `turn_left_90` and `idle`, the nearest torso vertex is the satchel on the right hip (or the cape edge in `idle`), which sits outside the body, so the outward elbow comes closer to the bag while leaving the chest. In walk-type clips, the hand still passes close to the belly at the front of the arm swing: that is the Mixamo forward swing, not the elbow, and it is unchanged.
+The table above compares the original Mixamo keys ("before") with the first 18° pass ("after"). At 18°, the left elbow moved away from the torso in all 12 clips and the right elbow in 8 clips. In `turn_right`, `turn_left_90` and `idle`, the nearest torso vertex is the satchel on the right hip (or the cape edge in `idle`), which sits outside the body, so the outward elbow comes closer to the bag while leaving the chest. In walk-type clips, the hand still passes close to the belly at the front of the arm swing: that is the Mixamo forward swing, not the elbow, and it is unchanged.
 
-Front captures (orthographic viewport, clip in NLA solo): `front-walk-before.png` / `front-walk-after.png` (walk frame 30), `front-run-before.png` / `front-run-after.png` (run frame 0), `front-idle-before.png` / `front-idle-after.png` (idle frame 165), plus `back-walk-before.png` / `back-walk-after.png`.
+**18° to 28°.** Same measurement (re-run on the 18° file, so the 18° column can differ by a few millimetres from the table above), mesh distances in cm:
+
+| Clip | Left min 18° / 28° | Left mean 18° / 28° | Right min 18° / 28° | Right mean 18° / 28° |
+| --- | --- | --- | --- | --- |
+| idle | 2.64 / 4.44 | 2.85 / 4.59 | 2.35 / 1.88 | 2.39 / 1.93 |
+| walk | 3.17 / 5.22 | 4.71 / 6.26 | 2.50 / 4.67 | 4.39 / 6.26 |
+| run | 4.29 / 4.64 | 7.92 / 9.31 | 0.70 / 2.87 | 4.00 / 5.59 |
+| jump | 2.94 / 4.68 | 6.80 / 7.67 | 0.55 / 0.85 | 5.28 / 6.32 |
+| strafe_left | 5.52 / 5.74 | 7.80 / 9.35 | 4.91 / 6.14 | 7.14 / 8.97 |
+| strafe_right | 5.36 / 5.69 | 8.27 / 9.50 | 2.41 / 3.99 | 4.34 / 5.95 |
+| strafe_walk_left | 4.17 / 4.45 | 5.34 / 6.31 | 3.04 / 5.35 | 4.68 / 6.67 |
+| strafe_walk_right | 3.68 / 5.71 | 4.70 / 6.53 | 0.63 / 2.77 | 3.73 / 5.41 |
+| turn_left | 2.55 / 4.09 | 4.10 / 5.83 | 1.58 / 1.88 | 2.70 / 3.80 |
+| turn_right | 2.12 / 4.44 | 3.67 / 5.68 | 0.72 / 1.77 | 1.72 / 2.43 |
+| turn_left_90 | 3.39 / 4.67 | 3.98 / 5.73 | 0.73 / 2.07 | 1.99 / 3.27 |
+| turn_right_90 | 2.95 / 4.68 | 4.49 / 6.37 | 1.87 / 1.73 | 3.92 / 5.01 |
+
+At 28°, the left side gains distance in all 12 clips (min and mean) and the right side gains mean distance in all 12 clips. The right minimum drops slightly in `idle` (2.35 to 1.88) and `turn_right_90` (1.87 to 1.73): in both, the nearest "torso" vertex is on the lower edge of the cape at the right hip (weights split between `Spine1`, `RightShoulder` and `RightUpLeg`), so the arm moving out comes closer to that flared hem, not to the body. The cape flaps bound to the upper arm also lift a little more with the arm, visible on the front captures. The arms stay well below a T-pose: the hands hang at hip height, about 5 cm further out than at 18°.
+
+Front captures (orthographic viewport, clip in NLA solo; "before" is the original Mixamo pose, "after" is 28°): `front-walk-before.png` / `front-walk-after.png` (walk frame 30), `front-run-before.png` / `front-run-after.png` (run frame 0), `front-idle-before.png` / `front-idle-after.png` (idle frame 165), plus `back-walk-before.png` / `back-walk-after.png` (walk frame 30).
 
 ## Scale and orientation
 
