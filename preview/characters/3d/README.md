@@ -5,7 +5,11 @@ Stylised apprentice for *Alchimie aveugle*: a Tripo-generated model, auto-rigged
 | File | Content |
 | --- | --- |
 | `apprenti.glb` | glTF binary for three.js: +Y up, 10 skinned meshes sharing one skeleton (9,823 triangles in total), 65-bone `mixamorig:*` skeleton, 12 animation clips, one plain-colour material per mesh, no texture (about 1.4 MB). See "Colourable parts" below |
-| `apprenti.blend` | Blender 5.1 working file: `Apprenti_Rig` armature with the 10 `Apprenti_*` part meshes parented to it, one NLA track per clip (opens with `walk` in solo and a 0-31 preview range; clear the solo before exporting), preview camera and sun |
+| `apprenti.blend` | Blender 5.1 working file: `Apprenti_Rig` armature with the 10 `Apprenti_*` part meshes parented to it, one NLA track per clip, preview camera and sun, plus the first-person rig `Apprenti_FP` (see "First-person arms"). It now opens in the POV set-up: `POVCam` active, `fp_idle` in solo, body meshes hidden and `Apprenti_Rig` in Rest Position. **Before re-exporting `apprenti.glb`, set `Apprenti_Rig` back to Pose Position** (Armature properties) or the full-body clips export frozen |
+| `apprenti_fp.glb` | First-person arms for three.js: 2 skinned meshes (hands, sleeves), 41 joints, 13 clips, sockets `hand_R_socket` / `hand_L_socket` (about 0.5 MB). See "First-person arms" |
+| `apprenti_fp_anim.py` | Script that rebuilds the 13 `fp_*` actions and NLA tracks of `Apprenti_FP` (run it inside Blender) |
+| `fp/fp-*.png` | One POV capture per first-person clip, seen through `POVCam` (960x540) |
+| `apprenti-fp-sheet.jpg` | The 13 POV captures on one sheet |
 | `apprenti-textured.glb`, `apprenti-textured.blend` | The previous single-mesh version with the Tripo texture (1 mesh `Apprenti_Mesh`, 12 clips, 38° arms), kept as a reference before the split |
 | `apprenti-parts.png` | Viewport capture (material preview, walk frame 0), three-quarter view of the split model in its default plain colours |
 | `apprenti-parts-colors.png` | Same view, four player variants: only `Mat_Chapeau` and `Mat_Cape` change (red, blue, green, default purple) |
@@ -195,3 +199,79 @@ renderer.setAnimationLoop(() => {
   renderer.render(scene, camera);
 });
 ```
+
+## First-person arms
+
+The game is played in first person: the local player only sees their own arms, the other players see the full `apprenti.glb`. `apprenti_fp.glb` holds just the arms, built from the apprentice's own hand and sleeve geometry.
+
+![POV captures](apprenti-fp-sheet.jpg)
+
+**Model.** Two skinned meshes on one skeleton, same plain materials as the full body (so the per-player colours apply unchanged):
+
+| Mesh | Material | Vertices | Taken from |
+| --- | --- | --- | --- |
+| `Apprenti_FP_Mains` | `Mat_Peau` | 695 | `Apprenti_Peau`, the vertices weighted to the arm and hand bones |
+| `Apprenti_FP_Manches` | `Mat_Manches` | 290 | `Apprenti_Manches` (whole sleeves) |
+
+No body, no head, no hat. The arm copy is scaled x1.5 and the sleeve radius around each forearm is reduced by 25%: with the original chibi proportions the bell sleeves hid the hands whenever an arm reached forward. Only the FP copy is changed; `apprenti.glb` and the `Apprenti_*` meshes are untouched.
+
+**Skeleton (41 joints).** `FP_Root` → `Shoulder_L/R` → `UpperArm_L/R` → `ForeArm_L/R` → `Hand_L/R` → `Thumb1-3`, `Index1-3`, `Middle1-3`, `Ring1-3`, `Pinky1-3` (`_L/_R`), plus `hand_R_socket` and `hand_L_socket` under the hands. Names use `_L/_R` without dots, so three.js keeps them as they are. The IK targets and elbow poles used for animating (`IK_Hand_*`, `Pole_*`) stay in the .blend and are not exported; the clips are baked on the joints.
+
+**Space.** The model is authored in camera space: origin at the eye, looking down -Z, +Y up (Blender: +Y forward, +Z up). Add it to the camera with no offset. The shoulders sit 29 cm in front of the eye and 50 cm below it, outside the picture, so the hands can stay in the lower corners without masking the centre.
+
+**Sockets.** `hand_R_socket` and `hand_L_socket` sit in the palm, about 4.5 cm out of the hand's centre. Local +Y runs along the fingers and +Z points out of the palm; +X is across the palm (towards the thumb on the right hand, towards the little finger on the left). Held objects are not in the file: attach your own mesh to a socket.
+
+**Clips (30 fps).** One NLA track per clip in Blender, one animation per clip in the glb:
+
+| Clip | Frames | Loop | Content | Timing for game events |
+| --- | --- | --- | --- | --- |
+| `fp_idle` | 60 | yes | slow breathing, hands low in both corners | |
+| `fp_walk` | 32 | yes | arms swing in opposition, small bob | same length as body `walk` |
+| `fp_run` | 20 | yes | loose fists, bigger swing and bob | |
+| `fp_jump` | 32 | no | crouch, hands fly up, land, settle | take-off frame 10, landing frame 23 |
+| `fp_grab` | 28 | no | right hand reaches forward open, closes, comes back as a fist | hand closes at frame 13 (0.43 s) |
+| `fp_pickup_ground` | 44 | no | lean, right hand drops out of the bottom of the frame, closes, comes back up holding | hand closes at frame 17 (0.57 s), back in frame by frame 28 |
+| `fp_hold` | 60 | yes | right hand forward, palm up, breathing | object on `hand_R_socket` |
+| `fp_hold_potion` | 60 | yes | right fist holding a vial upright, breathing | vial on `hand_R_socket` |
+| `fp_drink` | 48 | no | vial to the mouth, tilt, back to `fp_hold_potion` | at the mouth frames 16-30 |
+| `fp_throw` | 34 | no | wind-up behind the shoulder, throw, follow-through, back to idle | release at frame 14 (0.47 s): hide the held vial and spawn the projectile |
+| `fp_stir` | 48 | yes | both fists on a ladle, circular stirring | ladle on `hand_R_socket` |
+| `fp_punch` | 20 | no | right jab with an elastic return | impact frames 6-8 (0.2 s) |
+| `fp_punch_left` | 20 | no | same with the left hand, to alternate | impact frames 6-8 |
+
+The looping clips end on a copy of their first frame. `fp_grab` and `fp_pickup_ground` end on a closed fist near the rest position (cross-fade into `fp_hold` or `fp_hold_potion`); `fp_drink` and `fp_throw` start from the `fp_hold_potion` pose.
+
+**Checking in Blender.** `POVCam` is parented to the `mixamorig:Head` bone of the full body (eye height, 78° horizontal field of view, 16:9) and `Apprenti_FP` is parented to `POVCam`. Solo one `fp_*` track in the NLA editor and look through the camera (Numpad 0). The collection `FP_Preview_Props` (vial, ingredient, ladle on `hand_R_socket`) is for previews only and is not exported. `Apprenti_Rig` is left in Rest Position so the camera stays still; set it back to Pose Position before re-exporting `apprenti.glb`.
+
+**Rebuilding the clips.** Open `apprenti_fp_anim.py` in Blender's Text editor, then run `build()` (all clips) or `build({'fp_punch'})`. Each hand pose is a position, a finger direction and a palm direction in camera space, plus finger curl.
+
+**Export settings.** Select `Apprenti_FP` and its two meshes, clear the parent to `POVCam` and put the armature at the origin, then export glTF with "Selected objects", animation mode "NLA Tracks", "Deformation bones only" (keeps the sockets and drops the IK controls) and "Always sample animations". Parent it back to `POVCam` afterwards.
+
+### three.js
+
+```js
+const fp = await new GLTFLoader().loadAsync('apprenti_fp.glb');
+const arms = fp.scene;
+camera.add(arms);                  // camera-space model: no offset needed
+scene.add(camera);                 // the camera must be in the scene for its children to render
+camera.near = 0.01;                // the arms are close to the eye
+camera.updateProjectionMatrix();
+arms.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
+
+const fpMixer = new THREE.AnimationMixer(arms);
+const fpActions = Object.fromEntries(fp.animations.map((c) => [c.name, fpMixer.clipAction(c)]));
+fpActions.fp_idle.play();
+
+// Holding a vial:
+const socket = arms.getObjectByName('hand_R_socket');
+socket.add(vialMesh);
+
+// One-shots:
+const punch = fpActions.fp_punch;
+punch.setLoop(THREE.LoopOnce).clampWhenFinished = true;
+
+// Hide the local player's full body (other players still see theirs).
+localPlayerBody.visible = false;
+```
+
+Apply the player's colours to `Mat_Peau` and `Mat_Manches` exactly as for the full body (see "Per-player colours in three.js").
