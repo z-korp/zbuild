@@ -7,6 +7,7 @@ bones (not exported); this script rebuilds every fp_* action and NLA track.
 """
 import bpy
 import math
+from bpy_extras import anim_utils
 from mathutils import Matrix, Quaternion, Vector
 
 FPS = 30
@@ -388,6 +389,7 @@ def build(only=None):
         tr.name = name
         st = tr.strips.new(name, 0, act)
         st.frame_end = n
+    bake_forearm_roll(only)
     return [t.name for t in ad.nla_tracks]
 
 
@@ -545,3 +547,66 @@ def export_glb(path):
         o.select_set(False)
     if had_review:
         build_review()
+
+
+# --- forearm roll ------------------------------------------------------------
+# The IK gives each forearm the roll of its elbow plane, while the hand takes its own world rotation from
+# IK_Hand: in most poses the two disagreed by 130-180 degrees around the forearm axis, which wrung the wrist
+# like a sweet wrapper. bake_forearm_roll() measures that twist on every frame and keys it on the
+# ForeArmRoll_L/R helper bones; a "Forearm roll" Copy Rotation (local Y, after the IK) passes it to the
+# forearm, so the forearm (a round tube, where a roll does not show) takes the twist and the wrist stays straight.
+
+def twist_deg(parent_name, child_name):
+    """Twist of child relative to parent around the child's long (Y) axis, relative to the rest pose, degrees."""
+    B = fp.data.bones
+    rest_rel = (B[parent_name].matrix_local.inverted() @ B[child_name].matrix_local).to_quaternion()
+    pose_rel = (PB[parent_name].matrix.inverted() @ PB[child_name].matrix).to_quaternion()
+    q = rest_rel.inverted() @ pose_rel
+    t = Quaternion((q.w, 0, q.y, 0))
+    if t.magnitude < 1e-8:
+        return 180.0
+    t.normalize()
+    return (2 * math.degrees(math.atan2(t.y, t.w)) + 180) % 360 - 180
+
+
+def _solo_only(name):
+    ad = fp.animation_data
+    for t in ad.nla_tracks:
+        t.is_solo = False
+    ad.nla_tracks[name].is_solo = True
+
+
+def bake_forearm_roll(only=None, sign=1.0):
+    sc = bpy.context.scene
+    ad = fp.animation_data
+    cons = [PB[f'ForeArm_{s}'].constraints['Forearm roll'] for s in 'LR']
+    for name, _ in CLIPS:
+        if only and name not in only:
+            continue
+        act = bpy.data.actions[name]
+        st = ad.nla_tracks[name].strips[0]
+        n = int(st.frame_end)
+        _solo_only(name)
+        for c in cons:
+            c.influence = 0
+        rolls = {'L': [], 'R': []}
+        for f in range(0, n + 1):
+            sc.frame_set(f)
+            for s in 'LR':
+                a = twist_deg(f'ForeArm_{s}', f'Hand_{s}')
+                prev = rolls[s][-1] if rolls[s] else a
+                while a - prev > 180:
+                    a -= 360
+                while a - prev < -180:
+                    a += 360
+                rolls[s].append(a)
+        for c in cons:
+            c.influence = 1
+        for s in 'LR':
+            path = f'pose.bones["ForeArmRoll_{s}"].rotation_euler'
+            bag = anim_utils.action_ensure_channelbag_for_slot(act, st.action_slot)
+            fc = bag.fcurves.find(path, index=1) or bag.fcurves.new(path, index=1, group_name=f'ForeArmRoll_{s}')
+            fc.keyframe_points.clear()
+            for f, a in enumerate(rolls[s]):
+                fc.keyframe_points.insert(f, math.radians(a) * sign, options={'FAST'})
+            fc.update()
