@@ -214,12 +214,14 @@ The game is played in first person: the local player only sees their own arms, t
 
 | Mesh | Material | Vertices | Taken from |
 | --- | --- | --- | --- |
-| `Apprenti_FP_Mains` | `Mat_Peau` | 695 | `Apprenti_Peau`, the vertices weighted to the arm and hand bones |
+| `Apprenti_FP_Mains` | `Mat_Peau` | 4,648 (9,288 triangles) | Hand-built cartoon hands (proposal B "moufles" in `fp-hands-proposals.png`): thumb + 3 fingers with rounded tips, a round palm and a wrist stub that slides into the forearm tube. Built by `apprenti_fp_hands.py` |
 | `Apprenti_FP_AvantBras` | `Mat_Peau` | 386 | Built for the FP arms: one tapered tube per forearm, from the elbow (rounded end) into the wrist opening of the hand |
 
 No body, no head, no hat and no sleeves: the bell sleeves looked wrong in first person and hid the hands, so the FP copy shows bare skin forearms instead (the full body keeps its sleeves). The arm copy is scaled x1.5. Only the FP copy is changed; `apprenti.glb` and the `Apprenti_*` meshes are untouched.
 
 **Skeleton (41 joints).** `FP_Root` → `Shoulder_L/R` → `UpperArm_L/R` → `ForeArm_L/R` → `Hand_L/R` → `Thumb1-3`, `Index1-3`, `Middle1-3`, `Ring1-3`, `Pinky1-3` (`_L/_R`), plus `hand_R_socket` and `hand_L_socket` under the hands. Names use `_L/_R` without dots, so three.js keeps them as they are. The IK targets and elbow poles used for animating (`IK_Hand_*`, `Pole_*`) stay in the .blend and are not exported; the clips are baked on the joints.
+
+**Hands.** The Tripo hands were replaced by hands built in Blender: a rounded-box palm, one capsule per finger chain (Skin modifier, an edge loop at every joint) and a wrist stub, fused with a voxel remesh, smoothed and reduced to about 4,600 vertices for both hands. Each vertex is weighted to its nearest bones (at most 4 influences). The fingers ride on the `Index`, `Middle` and `Ring` bones, which were shortened and spread evenly for the 3-finger design; the `Pinky` bones are still in the skeleton (so the joint list is unchanged) but carry no weight. Finger curl angles were softened (50/65/45° per joint at curl 1) and the thumb folds less, so fists stay round instead of folding the thick fingers into themselves. `fp-hands-proposals.png` shows the three proposals (A rondes, B moufles, C fines) open, as a fist and at rest through `POVCam`; B was kept.
 
 **Space.** The model is authored in camera space: origin at the eye, looking down -Z, +Y up (Blender: +Y forward, +Z up). Add it to the camera with no offset. The shoulders sit 29 cm in front of the eye and 50 cm below it, outside the picture, so the hands can stay in the lower corners without masking the centre.
 

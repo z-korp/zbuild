@@ -77,8 +77,8 @@ def key_hand(side, frame, pos, fingers, palm, curl=0.35, thumb=None, pole=None, 
     pl = PB[f'Pole_{side}']
     pl.location = Vector(pp) + POS_OFFSET - fp.data.bones[f'Pole_{side}'].head_local
     pl.keyframe_insert('location', frame=frame)
-    thumb = curl * 0.6 if thumb is None else thumb
-    angles = (65, 85, 60)
+    thumb = (curl * 0.6 if thumb is None else thumb) * 0.6  # the cartoon thumb is short and thick: fold it less
+    angles = (50, 65, 45)  # fat cartoon fingers: a full fist at curl 1 without folding into themselves
     for fn in FINGERS:
         for i, a in enumerate(angles, 1):
             b = PB[f'{fn}{i}_{side}']
