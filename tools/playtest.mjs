@@ -109,6 +109,64 @@ await lookAt(bob, [0, 0, 5.5]);
 await sleep(500);
 await snap(bob, 'labo-vu-par-bob');
 
+// --- 1b. First-person arms: each action plays its clip; Bob watches Alice's apprentice -----------
+{
+  const pov = async (label, act, ms) => {
+    await act();
+    await sleep(ms);
+    await snap(alice, `pov-${label}`);
+  };
+  await tp(alice, PEDESTALS[1][0] * 0.8, 0, PEDESTALS[1][2]);
+  await lookAt(alice, PEDESTALS[1]);
+  await sleep(400);
+  await snap(alice, 'pov-repos');
+  await pov('attrape', () => verb(alice, 'use'), 380);
+  await sleep(1200);
+  await snap(alice, 'pov-tient-ingredient');
+  await tp(alice, CAULDRON[0], 0, CAULDRON[2] + 1.3);
+  await lookAt(alice, CAULDRON);
+  await sleep(300);
+  await pov('verse-dans-le-chaudron', () => verb(alice, 'use'), 300);
+  await sleep(900);
+  await until(alice, () => verb(alice, 'use'), (s) => s.hand === null, 'pour');
+  for (const i of [2]) {
+    await tp(alice, PEDESTALS[i][0] * 0.8, 0, PEDESTALS[i][2]);
+    await sleep(100);
+    await until(alice, () => verb(alice, 'use'), (s) => s.hand !== null, 'take');
+    await tp(alice, CAULDRON[0], 0, CAULDRON[2] + 1.3);
+    await sleep(100);
+    await until(alice, () => verb(alice, 'use'), (s) => s.hand === null, 'pour');
+  }
+  await lookAt(alice, CAULDRON);
+  await sleep(1300);
+  const before = (await state(alice)).potions.map((p) => p.id);
+  await pov('remue', () => verb(alice, 'brew'), 500);
+  const s = await until(alice, async () => {}, (s) => s.potions.some((p) => !before.includes(p.id) && p.holder === null), 'brew');
+  const potion = s.potions.find((p) => !before.includes(p.id) && p.holder === null);
+  await sleep(1200);
+  await tp(alice, potion.p[0], 0, potion.p[2] + 0.6);
+  await lookAt(alice, potion.p);
+  await sleep(300);
+  await pov('ramasse-au-sol', () => verb(alice, 'use'), 560);
+  await sleep(1300);
+  await snap(alice, 'pov-tient-potion');
+  // Bob sees Alice's apprentice, in her colours, walking then jumping
+  await tp(bob, 1.5, 0, 9.5);
+  await tp(alice, -1, 0, 7.5);
+  await lookAt(bob, [-1, 0.9, 7.5]);
+  await alice.evaluate(() => window.__zf.keys.add('KeyD'));
+  await sleep(500);
+  await snap(bob, 'alice-marche-vue-par-bob');
+  await alice.evaluate(() => window.__zf.keys.add('Space'));
+  await sleep(250);
+  await snap(bob, 'alice-saute-vue-par-bob');
+  await alice.evaluate(() => window.__zf.keys.clear());
+  await sleep(800);
+  await lookAt(alice, [1.5, 1.2, 9.5]);
+  await pov('boit', () => verb(alice, 'drink'), 700);
+  await sleep(1500);
+}
+
 // --- 2. Discovery: Alice tries recipes until each obstacle has one -----------------------------
 const recipes = [];
 for (let a = 0; a < 8; a++) for (let b = a; b < 8; b++) recipes.push([a, b]);
@@ -180,6 +238,22 @@ await snap(bob, 'alice-touchee');
 async function cross(page, who, kit) {
   const hold = (keys) => page.evaluate((k) => k.forEach((c) => window.__zf.keys.add(c)), keys);
   const release = () => page.evaluate(() => window.__zf.keys.clear());
+  // Press Space from inside the page on the frame the take-off line is crossed (a round trip
+  // per poll would take off late when the page renders slowly)
+  const jumpAt = (z) =>
+    page.evaluate(
+      (z) =>
+        new Promise((done) => {
+          const tick = () => {
+            if (window.__zf.player.position.z < z) {
+              window.__zf.keys.add('Space');
+              done();
+            } else requestAnimationFrame(tick);
+          };
+          tick();
+        }),
+      z
+    );
   const waitFor = async (pred, ms = 8000) => {
     const end = Date.now() + ms;
     for (;;) {
@@ -196,8 +270,7 @@ async function cross(page, who, kit) {
   await sleep(600);
   // Running jump over the pit
   await hold(['KeyW', 'ShiftLeft']);
-  await waitFor((s) => s.p[2] < 0.35);
-  await hold(['Space']);
+  await jumpAt(0.35);
   await sleep(120);
   await page.evaluate(() => window.__zf.keys.delete('Space'));
   if (who === 'Alice') {
@@ -214,8 +287,7 @@ async function cross(page, who, kit) {
     await sleep(600);
   }
   await hold(['KeyW', 'ShiftLeft']);
-  await waitFor((s) => s.p[2] < -8.4);
-  await hold(['Space']);
+  await jumpAt(-8.4);
   s = await waitFor((s) => s.p[1] > 1.6, 4000);
   await page.evaluate(() => window.__zf.keys.delete('Space'));
   await waitFor((s) => s.p[2] < -11.5 && s.p[1] > 1.6);

@@ -1,75 +1,42 @@
 import * as THREE from 'three/webgpu';
-import { uv } from 'three/tsl';
 
 // Multiplayer client: sends the local player's state to the relay (server/index.js) and renders
-// everyone else as an animated alien that eases toward the latest snapshot (and toward the
+// everyone else as an animated apprentice that eases toward the latest snapshot (and toward the
 // size a potion gave them). Game messages are handed to `events.onMessage`.
 
 const SEND_HZ = 20;
 const RECONNECT_MS = 3000;
-const BEAM_LENGTH = 4;
-
-// Soft light cone so another player's flashlight reads even in daylight (where the spot can't).
-const beamGeometry = new THREE.ConeGeometry(0.5, BEAM_LENGTH, 24, 1, true).translate(0, -BEAM_LENGTH / 2, 0);
-const beamMaterial = new THREE.MeshBasicNodeMaterial({
-  color: 0xfff2d0,
-  transparent: true,
-  depthWrite: false,
-  blending: THREE.AdditiveBlending,
-  side: THREE.DoubleSide,
-});
-beamMaterial.opacityNode = uv().y.pow(2).mul(0.16); // bright at the lens, fading out
 
 // Look pitch is spread over the upper body (fractions of the camera pitch, cumulative down
-// the chain) so the held item and the flashlight beam follow where the player looks.
+// the chain) so other players see where someone looks.
 const PITCH_BONES = [
   ['mixamorigSpine2', 0.35],
-  ['mixamorigRightArm', 0.65],
-  ['mixamorigHead', 0.4],
+  ['mixamorigHead', 0.5],
 ];
 
-const _pos = new THREE.Vector3();
 const _axis = new THREE.Vector3();
 const _rot = new THREE.Quaternion();
 const _wq = new THREE.Quaternion();
 const _pq = new THREE.Quaternion();
-const _dir = new THREE.Vector3();
-const _q = new THREE.Quaternion();
 
 class RemotePlayer {
   /**
    * @param {object} state first snapshot of this player
-   * @param {(hue: number) => { root: THREE.Object3D, clips: THREE.AnimationClip[], items: Record<string, THREE.Object3D> }} spawn
+   * @param {(hue: number) => import('./apprentice.js').Apprentice} spawn
    * @param {THREE.Scene} scene
    */
   constructor(state, spawn, scene) {
     this.id = state.id;
     this.name = state.name;
-    const { root, clips, items } = spawn(state.hue);
-    this.items = items;
-    this.root = new THREE.Group();
-    this.root.add(root);
-    this.pitchBones = PITCH_BONES.map(([name, share]) => [root.getObjectByName(name), share]).filter(([b]) => b);
+    this.body = spawn(state.hue);
+    this.root = new THREE.Group(); // game position, yaw and potion scale; the model sits inside
+    this.root.add(this.body.model);
+    this.pitchBones = PITCH_BONES.map(([name, share]) => [this.body.model.getObjectByName(name), share]).filter(([b]) => b);
     this.pitch = state.pitch;
     this.targetPitch = state.pitch;
     this.root.position.fromArray(state.p);
-    this.mixer = new THREE.AnimationMixer(root);
-    this.actions = Object.fromEntries(clips.map((c) => [c.name, this.mixer.clipAction(c)]));
-    this.current = null;
-    this.hold = null; // right-arm pose for the held item, layered over locomotion
-
-    // Flashlight: lens marker in the hand drives a world spot light, a visible beam and the glass glow.
-    // Blender's -Z on the marker becomes local -Y after the glTF axis conversion.
-    this.lens = items.flashlight?.getObjectByName('Flashlight_Light') ?? null;
-    const glass = items.flashlight?.getObjectByName('Flashlight_Glass');
-    if (glass) glass.material = glass.material.clone(); // per player, the asset's is shared
-    this.glass = glass?.material ?? null;
-    this.beam = new THREE.Mesh(beamGeometry, beamMaterial);
-    this.beam.raycast = () => {};
-    this.lens?.add(this.beam);
-    this.light = new THREE.SpotLight(0xfff2d0, 60, 30, Math.PI / 7, 0.4, 1.5);
-    this.scene = scene;
-    scene.add(this.light, this.light.target);
+    this.anim = 'idle';
+    this.back = false;
 
     this.nameTag = null;
     this.setNameTag(state.name);
@@ -126,41 +93,19 @@ class RemotePlayer {
       this.lastSnap.p.copy(this.target);
       this.lastSnap.t = now;
     }
-    const anim = this.speed < 0.15 ? 'idle' : state.anim;
+    // Airborne beats the speed test: a standing jump still reads as a jump
+    this.anim = state.anim === 'jump' ? 'jump' : this.speed < 0.15 ? 'idle' : state.anim;
+    this.back = !!state.back;
     this.targetYaw = state.yaw;
     this.targetPitch = state.pitch;
     this.targetScale = state.fx?.scale ?? 1;
-    for (const [key, o] of Object.entries(this.items)) o.visible = key === state.item;
-
-    const lit = state.light && state.item === 'flashlight' && !!this.lens;
-    this.light.visible = lit;
-    this.beam.visible = lit;
-    if (this.glass) this.glass.emissiveIntensity = lit ? 1 : 0;
-
-    const next = this.actions[anim] ?? this.actions.idle;
-    if (next && next !== this.current) {
-      next.reset().play();
-      if (this.current) next.crossFadeFrom(this.current, 0.2, true);
-      this.current = next;
-    }
-    if (this.current) this.current.timeScale = state.back ? -1 : 1;
-
-    const hold = this.actions[`hold_${state.item}`];
-    if (hold && hold !== this.hold) {
-      hold.reset().play();
-      if (this.hold) hold.crossFadeFrom(this.hold, 0.25, true);
-      this.hold = hold;
-    }
   }
 
   update(dt) {
     // No snapshot for a while (sender throttled or lagging): settle to idle
-    if (performance.now() - this.lastSnap.t > 300 && this.current !== this.actions.idle) {
+    if (performance.now() - this.lastSnap.t > 300) {
       this.speed = 0;
-      const idle = this.actions.idle;
-      idle.reset().play();
-      if (this.current) idle.crossFadeFrom(this.current, 0.2, true);
-      this.current = idle;
+      this.anim = 'idle';
     }
     const k = 1 - Math.exp(-12 * dt);
     this.root.position.lerp(this.target, k);
@@ -168,16 +113,9 @@ class RemotePlayer {
     d = Math.atan2(Math.sin(d), Math.cos(d));
     this.root.rotation.y += d * k;
     this.root.scale.setScalar(THREE.MathUtils.lerp(this.root.scale.x, this.targetScale, 1 - Math.exp(-6 * dt)));
-    this.mixer.update(dt);
+    this.body.update(this.anim, this.speed, this.back, this.root.scale.x, dt);
     this.pitch += (this.targetPitch - this.pitch) * k;
     this.applyPitch();
-
-    if (this.light.visible) {
-      this.lens.getWorldPosition(_pos);
-      _dir.set(0, -1, 0).applyQuaternion(this.lens.getWorldQuaternion(_q));
-      this.light.position.copy(_pos);
-      this.light.target.position.copy(_pos).addScaledVector(_dir, 10);
-    }
   }
 
   /** Tilt the upper body around the character's lateral axis (camera pitch > 0 looks up). */
@@ -195,8 +133,6 @@ class RemotePlayer {
 
   dispose() {
     this.root.removeFromParent();
-    this.light.removeFromParent();
-    this.light.target.removeFromParent();
   }
 }
 
@@ -204,7 +140,7 @@ export class Net {
   /**
    * @param {string} url wss://host/room/<name>
    * @param {THREE.Scene} scene
-   * @param {(hue: number) => { root: THREE.Object3D, clips: THREE.AnimationClip[], items: Record<string, THREE.Object3D> }} spawn
+   * @param {(hue: number) => import('./apprentice.js').Apprentice} spawn
    * @param {(status: string) => void} onStatus
    * @param {{ onJoin?: (r: RemotePlayer) => void, onLeave?: (r: RemotePlayer) => void,
    *   onState?: (r: RemotePlayer, state: object) => void, onMessage?: (msg: object) => void, name?: string }} [events]

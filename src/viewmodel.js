@@ -1,164 +1,196 @@
 import * as THREE from 'three/webgpu';
 
-// First-person arms (Lethal Company / Satisfactory style).
-// coolalien_fp.glb is authored in Blender (assets/blender/coolalien_fp.blend): the arm and
-// hand poses are baked into clips, the held item is parented to the hand bone, and an
-// exported FP_Camera marks the eye. We align that camera with the game camera, play the
-// clip, and only add procedural walk bob / look sway on top.
-// The viewmodel renders in its own scene after the world (depth cleared), so arms and
-// items never clip into walls.
+// First-person arms: public/models/apprenti_fp.glb (README in preview/characters/3d on the
+// characters branch). The model is authored in camera space (origin at the eye, looking down
+// -Z), so it sits on a group that copies the game camera. The player never steers the arms:
+// a key or click starts an action and its clip plays by itself, with the reach turned toward
+// the object being taken. The arms render in their own scene after the world (depth cleared),
+// so they never clip into walls.
 
-/**
- * Held items: object in coolalien_fp.glb (parented to the right hand), its pose clip, and an
- * in-game framing tweak in camera space (metres; x right, y up, z back) on top of the Blender pose.
- */
-export const ITEMS = {
-  flashlight: { object: 'Flashlight', clip: 'fp_flashlight_idle', viewOffset: new THREE.Vector3(0.07, -0.03, -0.03) },
-  scanner: { object: 'Scanner', clip: 'fp_scanner_idle', viewOffset: new THREE.Vector3(0, 0, 0) },
+/** One-shot actions: clip, and the time (s) of the moment that matters in it. */
+const ACTIONS = {
+  grab: { clip: 'fp_grab', at: 0.43 }, // hand closes on the object
+  pickup: { clip: 'fp_pickup_ground', at: 0.53 }, // hand closes on the ground
+  throw: { clip: 'fp_throw', at: 0.47 }, // release
+  drink: { clip: 'fp_drink', at: 1.1 }, // vial emptied
+  stir: { clip: 'fp_stir', at: 0.8 },
+  punch: { clip: 'fp_punch', at: 0.2 },
+  punchLeft: { clip: 'fp_punch_left', at: 0.2 },
 };
+const FADE = 0.18;
+const PICKUP_PITCH = THREE.MathUtils.degToRad(25);
+const MAX_AIM = THREE.MathUtils.degToRad(30);
 
-/** Names of the items present in the asset (a clip and an object both exist). */
-export function availableItems(gltf) {
-  return Object.keys(ITEMS).filter(
-    (k) => gltf.scene.getObjectByName(ITEMS[k].object) && gltf.animations.some((c) => c.name === ITEMS[k].clip)
-  );
-}
-
-/** Show only `item`'s object under `root` and return its clip. */
-export function showItem(root, animations, item) {
-  for (const [key, { object }] of Object.entries(ITEMS)) {
-    const o = root.getObjectByName(object);
-    if (o) o.visible = key === item;
-  }
-  return animations.find((c) => c.name === ITEMS[item].clip);
-}
-
-import { ScannerScreen } from './scannerScreen.js';
-
-const _pos = new THREE.Vector3();
-const _dir = new THREE.Vector3();
+const _v = new THREE.Vector3();
 const _q = new THREE.Quaternion();
+const _inv = new THREE.Quaternion();
+const _x = new THREE.Vector3(1, 0, 0);
+
+/** 0 before `a`, 1 between `b` and `c`, 0 after `d`, smooth in between. */
+function envelope(t, a, b, c, d) {
+  if (t <= a || t >= d) return 0;
+  if (t < b) return THREE.MathUtils.smoothstep(t, a, b);
+  if (t > c) return 1 - THREE.MathUtils.smoothstep(t, c, d);
+  return 1;
+}
 
 export class Viewmodel {
-  /**
-   * @param {{ scene: THREE.Object3D, animations: THREE.AnimationClip[] }} gltf coolalien_fp.glb
-   * @param {THREE.Scene} worldScene receives the flashlight's SpotLight
-   */
-  constructor(gltf, worldScene) {
+  /** @param {{ scene: THREE.Object3D, animations: THREE.AnimationClip[] }} gltf apprenti_fp.glb */
+  constructor(gltf) {
     this.scene = new THREE.Scene();
-    this.hemi = new THREE.HemisphereLight(0xffffff, 0x8a8f99, 1.8);
-    this.key = new THREE.DirectionalLight(0xffffff, 1.6);
-    this.key.position.set(1, 2, 1);
-    this.scene.add(this.hemi, this.key);
+    this.scene.add(new THREE.HemisphereLight(0xffeedd, 0x6a5a80, 1.8));
+    const key = new THREE.DirectionalLight(0xfff0dd, 1.6);
+    key.position.set(1, 2, 1);
+    this.scene.add(key);
 
     this.root = new THREE.Group(); // follows the game camera
     this.scene.add(this.root);
-    this.offset = new THREE.Group(); // bob / sway, in camera space
+    this.offset = new THREE.Group(); // bob, sway and reach aim, in camera space
     this.root.add(this.offset);
 
     const model = gltf.scene;
-    for (const name of ['mixamorigHead', 'mixamorigLeftUpLeg', 'mixamorigRightUpLeg']) {
-      model.getObjectByName(name)?.scale.setScalar(1e-4);
-    }
     model.traverse((o) => {
       if (o.isMesh) {
         o.castShadow = o.receiveShadow = false;
         o.frustumCulled = false;
       }
     });
-
-    // Express the model in FP_Camera space so the authored framing matches the game camera.
-    model.updateMatrixWorld(true);
-    const fpCamera = model.getObjectByName('FP_Camera');
-    model.applyMatrix4(fpCamera.matrixWorld.clone().invert());
     this.offset.add(model);
-
-    /** Camera-space anchor for loot carried in both hands (arms and tool are hidden meanwhile). */
-    this.carrySocket = new THREE.Group();
-    this.carrySocket.position.set(0, -0.42, -0.62);
-    this.carrySocket.rotation.y = Math.PI / 6;
-    this.offset.add(this.carrySocket);
-
-    // Own camera: keeps the authored horizontal FOV so narrow windows don't crop the arms.
-    this.camera = new THREE.PerspectiveCamera(fpCamera.fov, fpCamera.aspect, 0.01, 10);
-    this.authoredTanHalfH = Math.tan(THREE.MathUtils.degToRad(fpCamera.fov) / 2) * fpCamera.aspect;
-
     this.model = model;
-    this.animations = gltf.animations;
-    this.items = availableItems(gltf);
+
+    /** Right palm: the held ingredient or potion hangs here. */
+    this.socket = model.getObjectByName('hand_R_socket');
+
+    // Own camera with the authored 78° horizontal field of view, so narrow windows don't crop the arms
+    this.camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.01, 10);
+    this.authoredTanHalfH = Math.tan(THREE.MathUtils.degToRad(78) / 2);
+
     this.mixer = new THREE.AnimationMixer(model);
-    this.action = null;
-    this.item = null;
+    this.actions = Object.fromEntries(gltf.animations.map((c) => [c.name, this.mixer.clipAction(c)]));
+    for (const name of ['fp_jump', ...Object.values(ACTIONS).map((a) => a.clip)]) {
+      this.actions[name].setLoop(THREE.LoopOnce, 1);
+      this.actions[name].clampWhenFinished = true;
+    }
+    this.current = null;
+    this.held = null; // null | 'ingredient' | 'potion'
+    this.oneShot = null; // { name, def, action, aim: Quaternion | null, at: callback | null }
+    this.punchLeft = false;
+    this.wasGrounded = true;
+    this.cameraPitch = 0; // extra downward pitch for the ground pick-up (radians)
 
-    // Flashlight: Flashlight_Light marks the lens (beam direction: see update()).
-    this.lightMarker = model.getObjectByName('Flashlight_Light');
-    // Own copy: NPC clones share the asset's materials, so toggling the shared one lit their lenses.
-    const glassMesh = model.getObjectByName('Flashlight_Glass');
-    if (glassMesh) glassMesh.material = glassMesh.material.clone();
-    this.glass = glassMesh?.material;
-
-    const screenMarker = model.getObjectByName('Scanner_Screen');
-    /** Player-facing readout on the held scanner, or null if the asset has no scanner. */
-    this.scannerScreen = screenMarker ? new ScannerScreen(screenMarker) : null;
-    this.light = new THREE.SpotLight(0xfff2d0, 60, 30, Math.PI / 7, 0.4, 1.5);
-    this.light.castShadow = true;
-    this.light.shadow.mapSize.set(512, 512); // walls only need to block it; 1024 cost ~20 fps
-    this.light.shadow.camera.far = 20;
-    worldScene.add(this.light, this.light.target);
-    this.lightOn = false;
-
-    this.equip(this.items[0]);
+    // Where the right palm is at each reach's closing frame, to aim it at the real object
+    this.reachDir = {};
+    for (const name of ['grab', 'pickup']) {
+      const action = this.actions[ACTIONS[name].clip];
+      action.reset().play();
+      action.time = ACTIONS[name].at;
+      this.mixer.update(0);
+      model.updateMatrixWorld(true);
+      this.reachDir[name] = this.socket.getWorldPosition(new THREE.Vector3()).normalize();
+      action.stop();
+    }
+    // Socket rotation that keeps a held object upright on screen in each resting pose
+    this.socket.userData.upright = {};
+    for (const [kind, clip] of [['ingredient', 'fp_hold'], ['potion', 'fp_hold_potion']]) {
+      const action = this.actions[clip];
+      action.reset().play();
+      this.mixer.update(0);
+      model.updateMatrixWorld(true);
+      this.socket.userData.upright[kind] = this.socket.getWorldQuaternion(new THREE.Quaternion()).invert();
+      action.stop();
+    }
+    // Ladle, in the right fist only while stirring: handle upright on screen, bowl down in the pot
+    this.ladle = new THREE.Group();
+    const wood = new THREE.MeshStandardNodeMaterial({ color: 0x8d5a3b, roughness: 0.8 });
+    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.015, 0.7, 8), wood);
+    handle.position.y = -0.12;
+    const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), wood);
+    bowl.position.y = -0.47;
+    this.ladle.add(handle, bowl);
+    const stir = this.actions.fp_stir;
+    stir.reset().play();
+    this.mixer.update(0);
+    model.updateMatrixWorld(true);
+    this.ladle.quaternion.copy(this.socket.getWorldQuaternion(new THREE.Quaternion()).invert());
+    this.ladle.rotateX(-0.35); // bowl a little ahead of the hand
+    stir.stop();
+    this.ladle.visible = false;
+    this.socket.add(this.ladle);
+    this.play('fp_idle', 0);
 
     this.bobPhase = 0;
     this.sway = new THREE.Vector2();
     this.lookVelocity = new THREE.Vector2(); // filtered camera angular velocity (rad/s)
-    this.framing = new THREE.Vector3(); // eases toward the held item's viewOffset
     this.prevYaw = 0;
     this.prevPitch = 0;
   }
 
-  /** Switch the held item: show its object and crossfade to its pose clip. */
-  equip(item) {
-    if (!this.items.includes(item) || item === this.item) return;
-    this.item = item;
-    const next = this.mixer.clipAction(showItem(this.model, this.animations, item));
+  play(clip, fade = FADE) {
+    const next = this.actions[clip];
+    if (!next || next === this.current) return next;
     next.reset().play();
-    if (this.action) next.crossFadeFrom(this.action, 0.25, true);
-    this.action = next;
-    this.applyLight();
+    if (this.current) next.crossFadeFrom(this.current, fade, true);
+    this.current = next;
+    return next;
   }
 
-  /** Equip the next (+1) or previous (-1) available item, wrapping around. */
-  cycle(direction) {
-    const n = this.items.length;
-    if (n < 2) return;
-    const i = this.items.indexOf(this.item);
-    this.equip(this.items[(i + direction + n) % n]);
+  /** What the right hand holds between actions; sets the resting pose. */
+  setHeld(kind) {
+    this.held = kind;
   }
 
-  /** Match the arms' own lighting to the world (0 = night, 1 = day). */
-  setDaylight(amount) {
-    this.hemi.intensity = THREE.MathUtils.lerp(0.25, 1.8, amount);
-    this.key.intensity = THREE.MathUtils.lerp(0.15, 1.6, amount);
+  /**
+   * Play a one-shot action.
+   * @param {'grab' | 'pickup' | 'throw' | 'drink' | 'stir' | 'punch'} name
+   * @param {{ target?: THREE.Vector3, at?: () => void }} [opts] world point the hand reaches
+   *   for; callback run at the clip's key moment (or right away if the action is cut short)
+   */
+  act(name, { target = null, at = null } = {}) {
+    if (name === 'punch') {
+      name = this.punchLeft ? 'punchLeft' : 'punch';
+      this.punchLeft = !this.punchLeft;
+    }
+    this.flush(); // a pending callback of a cut-short action still runs
+    const def = ACTIONS[name];
+    const action = this.actions[def.clip];
+    const prev = this.current;
+    action.reset().play();
+    if (prev && prev !== action) action.crossFadeFrom(prev, FADE * 0.6, true);
+    this.current = action;
+    this.oneShot = { name, def, action, aim: target ? this.aimAt(name, target) : null, at };
   }
 
-  setCarrying(carrying) {
-    this.model.visible = !carrying;
+  /** Rotation of the arms (camera space) that moves the palm's closing point onto `target`. */
+  aimAt(name, target) {
+    const from = this.reachDir[name];
+    if (!from) return null;
+    _inv.copy(this.root.quaternion).invert();
+    _v.copy(target).sub(this.root.position).applyQuaternion(_inv); // camera space
+    // The ground pick-up pitches the camera down by the time the hand closes
+    if (name === 'pickup') _v.applyAxisAngle(_x, PICKUP_PITCH);
+    const aim = new THREE.Quaternion().setFromUnitVectors(from, _v.normalize());
+    const angle = 2 * Math.acos(Math.min(1, Math.abs(aim.w)));
+    if (angle > MAX_AIM) aim.slerp(_q.identity(), 1 - MAX_AIM / angle);
+    return aim;
   }
 
-  /** Primary action of the held item. */
-  useItem() {
-    if (this.item === 'flashlight') this.toggleFlashlight();
+  /** Run the pending key-moment callback now. */
+  flush() {
+    const s = this.oneShot;
+    if (s?.at) {
+      const fn = s.at;
+      s.at = null;
+      fn();
+    }
   }
 
-  toggleFlashlight() {
-    this.lightOn = !this.lightOn;
-    this.applyLight();
-  }
-
-  applyLight() {
-    this.light.visible = this.lightOn && this.item === 'flashlight';
-    if (this.glass) this.glass.emissiveIntensity = this.lightOn ? 1 : 0;
+  /** Resting clip for the current state. */
+  restClip(speed, running, grounded) {
+    if (this.held === 'ingredient') return 'fp_hold';
+    if (this.held === 'potion') return 'fp_hold_potion';
+    if (!grounded) return 'fp_jump';
+    if (speed > 0.3) return running ? 'fp_run' : 'fp_walk';
+    return 'fp_idle';
   }
 
   /**
@@ -166,8 +198,9 @@ export class Viewmodel {
    * @param {number} dt
    * @param {number} speed horizontal speed (m/s)
    * @param {boolean} grounded
+   * @param {boolean} running
    */
-  update(camera, dt, speed, grounded) {
+  update(camera, dt, speed, grounded, running) {
     this.root.position.copy(camera.position);
     this.root.quaternion.copy(camera.quaternion);
     this.camera.position.copy(camera.position);
@@ -177,15 +210,36 @@ export class Viewmodel {
     this.camera.aspect = camera.aspect;
     this.camera.updateProjectionMatrix();
 
+    // One-shot: key moment, then fade back to the resting clip near its end
+    this.ladle.visible = this.oneShot?.name === 'stir';
+    let aimWeight = 0;
+    this.cameraPitch = 0;
+    const s = this.oneShot;
+    if (s) {
+      const t = s.action.time;
+      if (s.at && t >= s.def.at) this.flush();
+      if (s.aim) aimWeight = envelope(t, 0, s.def.at * 0.7, s.def.at, s.def.at + 0.35);
+      if (s.name === 'pickup') this.cameraPitch = PICKUP_PITCH * envelope(t, 0.2, 0.67, 0.8, 1.35);
+      if (t >= s.action.getClip().duration - FADE) {
+        this.flush();
+        this.oneShot = null;
+      }
+    }
+    if (!this.oneShot) {
+      const rest = this.restClip(speed, running, grounded);
+      if (rest === 'fp_jump' && this.wasGrounded) this.current = null; // replay at each take-off
+      this.play(rest);
+    }
+    this.wasGrounded = grounded;
+
     // Walk bob + look sway (arms lag behind mouse motion)
     this.bobPhase += dt * (speed > 0.1 && grounded ? 3 + speed * 2.2 : 0);
-    const bobAmp = Math.min(speed, 4) * 0.006;
+    const bobAmp = this.held ? Math.min(speed, 4) * 0.006 : 0; // locomotion clips already bob
     const dYaw = Math.atan2(Math.sin(camera.rotation.y - this.prevYaw), Math.cos(camera.rotation.y - this.prevYaw));
     const dPitch = camera.rotation.x - this.prevPitch;
     this.prevYaw = camera.rotation.y;
     this.prevPitch = camera.rotation.x;
-    // Mouse events don't land once per frame, so the raw per-frame delta jumps between 0 and
-    // spikes. Low-pass the angular velocity first, then ease the arms toward the lag it implies.
+    // Mouse events don't land once per frame: low-pass the angular velocity, then ease the arms
     if (dt > 0) {
       const v = 1 - Math.exp(-dt / 0.08);
       this.lookVelocity.x += (dYaw / dt - this.lookVelocity.x) * v;
@@ -195,24 +249,11 @@ export class Viewmodel {
     const maxSway = 0.04;
     this.sway.x += (THREE.MathUtils.clamp(this.lookVelocity.x * 0.012, -maxSway, maxSway) - this.sway.x) * k;
     this.sway.y += (THREE.MathUtils.clamp(this.lookVelocity.y * 0.012, -maxSway, maxSway) - this.sway.y) * k;
-    if (this.item) this.framing.lerp(ITEMS[this.item].viewOffset, 1 - Math.exp(-8 * dt));
-    this.offset.position.set(
-      Math.cos(this.bobPhase) * bobAmp + this.sway.x,
-      -Math.abs(Math.sin(this.bobPhase)) * bobAmp + this.sway.y,
-      0
-    ).add(this.framing);
+    this.offset.position.set(Math.cos(this.bobPhase) * bobAmp + this.sway.x, -Math.abs(Math.sin(this.bobPhase)) * bobAmp + this.sway.y, 0);
+    this.offset.quaternion.identity();
+    if (aimWeight > 0) this.offset.quaternion.slerp(s.aim, aimWeight);
 
     this.mixer.update(dt);
     this.root.updateMatrixWorld(true);
-
-    // Viewmodel space coincides with world space, so the marker drives the world light.
-    if (this.lightMarker) {
-      this.lightMarker.getWorldPosition(_pos);
-      // Blender authored the beam along the empty's local -Z; the glTF exporter's Z-up to
-      // Y-up conversion turns that into local -Y.
-      _dir.set(0, -1, 0).applyQuaternion(this.lightMarker.getWorldQuaternion(_q));
-      this.light.position.copy(_pos);
-      this.light.target.position.copy(_pos).addScaledVector(_dir, 10);
-    }
   }
 }

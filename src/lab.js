@@ -77,7 +77,7 @@ export class LabView {
     this.byId = new Map();
     this.potions = new Map(); // id -> { state, root }
     this.myId = null;
-    this.carrySocket = null; // camera-space anchor (viewmodel)
+    this.carrySocket = null; // right palm of the first-person arms
     this.hand = null; // ingredient id in the local player's hand
     this.belt = []; // potion ids in the local player's satchel
     this.selected = 0; // satchel slot used by drink / throw / drop
@@ -189,14 +189,27 @@ export class LabView {
     this.hand = hand;
     this.belt = belt;
     this.selected = Math.min(this.selected, Math.max(0, belt.length - 1));
+  }
+
+  /** What the right hand should show: 'ingredient', 'potion' or null. */
+  heldKind() {
+    return this.hand ? 'ingredient' : this.belt.length ? 'potion' : null;
+  }
+
+  /** Put the held ingredient, else the selected potion, in the first-person palm. */
+  showHeld() {
     this.held?.removeFromParent();
     this.held = null;
-    if ((!hand && !belt.length) || !this.carrySocket) return;
-    // In hand: the ingredient, else the selected potion
-    this.held = hand ? ingredientMesh(this.byId.get(hand)) : potionMesh();
-    this.held.scale.setScalar(hand ? 0.9 : 0.6);
-    this.held.position.set(0.28, 0.12, 0.05);
+    const kind = this.heldKind();
+    if (!kind || !this.carrySocket) return kind;
+    this.held = kind === 'ingredient' ? ingredientMesh(this.byId.get(this.hand)) : potionMesh();
+    // Upright on screen in the resting pose; a potion sinks into the fist up to its lower half
+    const upright = this.carrySocket.userData.upright?.[kind];
+    if (upright) this.held.quaternion.copy(upright);
+    this.held.scale.setScalar(kind === 'ingredient' ? 0.45 : 0.55);
+    this.held.position.set(0, kind === 'ingredient' ? -0.02 : -0.05, 0).applyQuaternion(this.held.quaternion);
     this.carrySocket.add(this.held);
+    return kind;
   }
 
   /** What a remote player holds (from snapshots), shown in front of their chest. */

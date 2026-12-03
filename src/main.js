@@ -1,18 +1,16 @@
 import * as THREE from 'three/webgpu';
-import { hue, texture } from 'three/tsl';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import Stats from 'three/addons/libs/stats.module.js';
 import { Viewmodel } from './viewmodel.js';
 import { buildWorld, collide } from './world.js';
 import { Net } from './net.js';
-import { extractHeldItems, createRemoteKit } from './heldItems.js';
+import { ApprenticeKit } from './apprentice.js';
 import { LabView } from './lab.js';
 import { Notebook, describeEffect, showReveal } from './notebook.js';
 import { GameAudio } from './audio.js';
 import { body, NEUTRAL } from '../shared/physics.js';
-import { inPit, PIT_RESPAWN, SPAWN } from '../shared/level.js';
+import { inPit, PIT_RESPAWN, SPAWN, PEDESTALS } from '../shared/level.js';
 
 // Alchimie aveugle: a co-op party game. A secret grimoire, drawn by the server, gives every
 // ingredient hidden properties; potions brewed from them change your body when drunk. Find the
@@ -57,41 +55,21 @@ const lab = new LabView(scene);
 const notebook = new Notebook(document.getElementById('notebook'));
 const audio = new GameAudio(camera);
 
-// --- Character asset --------------------------------------------------------
-// coolalien.glb: Mixamo-rigged CoolAlien (100Avatars, CC0) with in-place Mixamo clips.
-const MODEL_HEIGHT = 9.93;
-const MODEL_SCALE = 1.6 / MODEL_HEIGHT;
-const CLIP_SPEED = {
-  walk: 7.49 * MODEL_SCALE,
-  run: 19.64 * MODEL_SCALE,
-  strafeLeftWalk: 7.77 * MODEL_SCALE,
-  strafeRightWalk: 7.77 * MODEL_SCALE,
-  strafeLeft: 20.28 * MODEL_SCALE,
-  strafeRight: 19.32 * MODEL_SCALE,
+// --- Movement -----------------------------------------------------------------
+/** Ground speed of each move (m/s); the level and the grimoire's solvability check rely on them. */
+const MOVE_SPEED = {
+  walk: 1.207,
+  run: 3.165,
+  strafeLeftWalk: 1.252,
+  strafeRightWalk: 1.252,
+  strafeLeft: 3.268,
+  strafeRight: 3.113,
 };
-const BODY_OFFSET = 0.18; // body sits behind the eye so looking down shows feet, not the torso inside
-
-/** Skinned copy of an alien asset whose textured skin is hue-rotated. */
-function createAlien(source, hueShift, scale = 1) {
-  const model = cloneSkinned(source);
-  model.scale.setScalar(scale);
-  model.traverse((o) => {
-    if (!o.isMesh) return;
-    o.castShadow = true;
-    o.frustumCulled = false;
-    const source = o.material;
-    if (!source.map) return;
-    const material = new THREE.MeshStandardNodeMaterial({ roughness: source.roughness, metalness: source.metalness });
-    material.colorNode = hueShift ? hue(texture(source.map), hueShift) : texture(source.map);
-    o.material = material;
-  });
-  return model;
-}
+const BODY_OFFSET = 0.18; // shadow body sits behind the eye
 
 // --- Player (first person) --------------------------------------------------
 const player = new THREE.Group(); // feet position; body yaw follows the camera
 scene.add(player);
-let bodyModel = null;
 
 const fps = new PointerLockControls(camera, renderer.domElement);
 const overlay = document.getElementById('overlay');
@@ -113,69 +91,46 @@ fps.addEventListener('unlock', () => {
 let scripted = false;
 const active = () => fps.isLocked || scripted;
 
-let mixer = null;
+let localBody = null; // full-body apprentice, seen only by the sun's shadow camera
 let net = null;
 const localAnim = { name: 'idle', back: false };
 let viewmodel = null;
-const actions = {};
-let current = null;
 
 /** Potion effect on the local player, as the server applied it. */
 const effect = { fx: NEUTRAL, until: 0 };
 let effectMs = 30_000;
 let commitment = null;
 
-function play(name, fade = 0.2) {
-  const next = actions[name];
-  if (!next || next === current) return;
-  next.reset().play();
-  if (current) next.crossFadeFrom(current, fade, true);
-  current = next;
-}
-
-let resolveHeldItems;
-const heldItemsReady = new Promise((r) => (resolveHeldItems = r));
-
-new GLTFLoader().load('/models/coolalien_fp.glb', (gltf) => {
-  resolveHeldItems(extractHeldItems(gltf)); // before the viewmodel re-parents the scene
-  viewmodel = new Viewmodel(gltf, scene);
-  lab.carrySocket = viewmodel.carrySocket;
-  lab.setInventory(lab.hand, lab.belt);
+new GLTFLoader().load('/models/apprenti_fp.glb', (gltf) => {
+  viewmodel = new Viewmodel(gltf);
+  lab.carrySocket = viewmodel.socket;
+  refreshHeld();
 });
 
-new GLTFLoader().load('/models/coolalien.glb', async (gltf) => {
-  // Player body lives on its own layer: only the sun's shadow camera sees it
-  bodyModel = createAlien(gltf.scene, 0, MODEL_SCALE);
-  bodyModel.position.z = -BODY_OFFSET;
-  bodyModel.traverse((o) => {
-    if (o.isMesh) o.layers.set(PLAYER_BODY_LAYER);
-  });
-  player.add(bodyModel);
-
-  mixer = new THREE.AnimationMixer(bodyModel);
-  for (const c of gltf.animations) actions[c.name] = mixer.clipAction(c);
-  play('idle', 0);
-
+new GLTFLoader().load('/models/apprenti.glb', (gltf) => {
+  const kit = new ApprenticeKit(gltf);
   const room = new URLSearchParams(location.search).get('room') ?? 'lobby';
   const base = import.meta.env.VITE_ROOM_URL ?? `ws://${location.hostname || 'localhost'}:8790`;
   const status = document.getElementById('net-status');
-  const remoteKit = createRemoteKit(await heldItemsReady, gltf.scene, MODEL_SCALE, gltf.animations);
-  net = new Net(
-    `${base}/room/${room}`,
-    scene,
-    (hue) => {
-      const root = createAlien(gltf.scene, hue, MODEL_SCALE);
-      return { root, clips: remoteKit.clips, items: remoteKit.attach(root) };
-    },
-    (text) => (status.textContent = text),
-    {
-      name: playerName(),
-      onState: (remote, state) => lab.setRemoteHand(remote.id, remote.root, state.hand, state.potions),
-      onLeave: (remote) => lab.setRemoteHand(remote.id, remote.root, null, 0),
-      onMessage: receive,
-    }
-  );
+  net = new Net(`${base}/room/${room}`, scene, (hue) => kit.create(hue), (text) => (status.textContent = text), {
+    name: playerName(),
+    onState: (remote, state) => lab.setRemoteHand(remote.id, remote.root, state.hand, state.potions),
+    onLeave: (remote) => lab.setRemoteHand(remote.id, remote.root, null, 0),
+    onMessage: receive,
+  });
+  // Own body on its own layer: only the sun's shadow camera sees it
+  localBody = kit.create(net.hue);
+  localBody.model.position.z = -BODY_OFFSET;
+  localBody.model.traverse((o) => {
+    if (o.isMesh) o.layers.set(PLAYER_BODY_LAYER);
+  });
+  player.add(localBody.model);
 });
+
+/** Show the inventory in the first-person hand and pick the matching resting pose. */
+function refreshHeld() {
+  viewmodel?.setHeld(lab.showHeld());
+}
 
 /** Game messages from the server (net.js handles presence and snapshots). */
 function receive(msg) {
@@ -200,11 +155,13 @@ function receive(msg) {
       const gained = (msg.hand && !lab.hand) || msg.belt.length > lab.belt.length;
       audio.blip(poured ? 'pour' : gained ? 'pickup' : 'drop');
       lab.setInventory(msg.hand, msg.belt);
-      viewmodel?.setCarrying(msg.hand !== null || msg.belt.length > 0);
+      // An action in progress swaps the hand's content at its key moment (release, grab)
+      if (!viewmodel?.oneShot?.at) refreshHeld();
       renderBelt();
       break;
     }
     case 'brewed':
+      viewmodel?.act('stir'); // only the brewer gets this message
       notebook.brewed(msg.id, msg.recipe);
       renderBelt();
       break;
@@ -230,7 +187,7 @@ function receive(msg) {
       player.position.fromArray(msg.spawn);
       setEffect(NEUTRAL, 0);
       lab.setInventory(null, []);
-      viewmodel?.setCarrying(false);
+      refreshHeld();
       notebook.clear();
       renderBelt();
       banner('<b>Nouvelle partie · nouveau grimoire</b><br>Les anciennes recettes ne marchent plus !', 5);
@@ -290,30 +247,51 @@ const verbs = {
   /** E: context action (take an ingredient / pour it / pick up a potion / drop the ingredient). */
   use() {
     if (lab.hand) {
+      viewmodel?.act('throw', { at: refreshHeld });
       net?.send({ t: lab.nearCauldron(player.position) ? 'pour' : 'discard' });
       return;
     }
     const potion = lab.aimedPotion(camera, player.position);
-    if (potion !== null) return net?.send({ t: 'pick', id: potion });
+    if (potion !== null) {
+      if (lab.belt.length < 3) viewmodel?.act('pickup', { target: lab.potions.get(potion)?.root.position, at: refreshHeld });
+      return net?.send({ t: 'pick', id: potion });
+    }
     const shelf = lab.nearestShelf(player.position);
-    if (shelf >= 0) net?.send({ t: 'take', i: shelf });
+    if (shelf >= 0) {
+      const [x, , z] = PEDESTALS[shelf];
+      viewmodel?.act('grab', { target: new THREE.Vector3(x, 1, z), at: refreshHeld });
+      net?.send({ t: 'take', i: shelf });
+    }
   },
   brew: () => net?.send({ t: 'brew' }),
   empty: () => net?.send({ t: 'empty' }),
   select(slot) {
     if (slot < lab.belt.length) lab.selected = slot;
+    if (!viewmodel?.oneShot?.at) refreshHeld();
     renderBelt();
   },
-  drink: () => lab.belt.length && net?.send({ t: 'drink', slot: lab.selected }),
+  drink() {
+    if (!lab.belt.length) return;
+    viewmodel?.act('drink', { at: refreshHeld });
+    net?.send({ t: 'drink', slot: lab.selected });
+  },
   /** Q: put the selected potion down in front of you. */
-  drop: () => lab.belt.length && net?.send({ t: 'drop', p: ahead(0.9), slot: lab.selected }),
+  drop() {
+    if (!lab.belt.length) return;
+    const p = ahead(0.9);
+    viewmodel?.act('pickup', { target: new THREE.Vector3(...p), at: refreshHeld });
+    net?.send({ t: 'drop', p, slot: lab.selected });
+  },
   /** G: throw the selected potion at the teammate under the crosshair, or lob it forward. */
   throw() {
     if (!lab.belt.length) return;
+    viewmodel?.act('throw', { at: refreshHeld });
     const target = aimedTeammate();
     if (target !== null) net?.send({ t: 'drink', target, slot: lab.selected });
     else net?.send({ t: 'drop', p: ahead(6), slot: lab.selected });
   },
+  /** Click with empty hands: a playful punch (no effect on the game). */
+  punch: () => viewmodel?.act('punch'),
   home() {
     player.position.set((SPAWN.minX + SPAWN.maxX) / 2, 0, (SPAWN.minZ + SPAWN.maxZ) / 2);
     velocity.set(0, 0, 0);
@@ -363,7 +341,7 @@ window.addEventListener('keyup', (e) => keys.delete(e.code));
 renderer.domElement.addEventListener('mousedown', (e) => {
   if (!fps.isLocked || e.button !== 0) return;
   if (lab.belt.length && !lab.hand) verbs.drink();
-  else if (!lab.hand) viewmodel?.useItem();
+  else if (!lab.hand) verbs.punch();
 });
 window.addEventListener('blur', () => keys.clear());
 
@@ -399,7 +377,7 @@ function updatePlayer(dt) {
   if (f !== 0 && Math.abs(f) >= Math.abs(r)) clipName = running ? 'run' : 'walk';
   else if (r > 0) clipName = running ? 'strafeRight' : 'strafeRightWalk';
   else if (r < 0) clipName = running ? 'strafeLeft' : 'strafeLeftWalk';
-  const clipSpeed = CLIP_SPEED[clipName] ?? 0;
+  const clipSpeed = MOVE_SPEED[clipName] ?? 0;
 
   // Steer on the ground, keep momentum in the air (so a running jump carries)
   wish.set(0, 0, 0).addScaledVector(forward, f).addScaledVector(right, r);
@@ -428,16 +406,13 @@ function updatePlayer(dt) {
     banner('<b>Plouf ! L’acide te renvoie au bord.</b>', 2);
   }
 
-  if (mixer) {
-    play(clipName);
-    const speed = Math.hypot(velocity.x, velocity.z);
-    const backward = f < 0 && (clipName === 'walk' || clipName === 'run');
-    localAnim.name = clipName;
-    localAnim.back = backward;
-    current.timeScale = clipSpeed ? Math.max(speed / (clipSpeed * b.moveFactor), 0.3) * (backward ? -1 : 1) : 1;
-    mixer.update(dt);
-  }
-  bodyModel?.scale.setScalar(MODEL_SCALE * effect.fx.scale);
+  const speed = Math.hypot(velocity.x, velocity.z);
+  airTime = grounded ? 0 : airTime + dt;
+  localAnim.name = airTime > 0.12 ? 'jump' : clipName; // ignore stepping off a stair
+  localAnim.back = f < 0 && (clipName === 'walk' || clipName === 'run');
+  localAnim.running = running;
+  localBody?.update(localAnim.name, speed, localAnim.back, effect.fx.scale, dt);
+  player.scale.setScalar(effect.fx.scale);
 
   // Eye height eases toward the new body size, so growing reads as growing
   eye = THREE.MathUtils.lerp(eye, b.eye, 1 - Math.exp(-5 * dt));
@@ -450,6 +425,7 @@ function updatePlayer(dt) {
   );
 }
 let eye = body().eye;
+let airTime = 0;
 
 // --- Name & chat ---------------------------------------------------------------
 const nameInput = document.getElementById('name-input');
@@ -571,14 +547,15 @@ renderer.setAnimationLoop((t) => {
     p: [player.position.x, player.position.y, player.position.z].map((v) => Math.round(v * 100) / 100),
     yaw: player.rotation.y,
     pitch: camera.rotation.x,
-    item: viewmodel?.item ?? 'flashlight',
-    light: !!viewmodel?.light.visible,
     anim: localAnim.name,
     back: localAnim.back,
   }));
   sun.position.set(player.position.x + 6, 14, player.position.z + 4);
   sun.target.position.copy(player.position);
-  viewmodel?.update(camera, dt, Math.hypot(velocity.x, velocity.z), grounded);
+  // Ground pick-up tilts the view down for the length of the reach (not kept by the mouse look)
+  const tilt = viewmodel?.cameraPitch ?? 0;
+  camera.rotation.x -= tilt;
+  viewmodel?.update(camera, dt, Math.hypot(velocity.x, velocity.z), grounded, localAnim.running);
 
   renderer.clear();
   renderer.render(scene, camera);
@@ -586,6 +563,7 @@ renderer.setAnimationLoop((t) => {
     renderer.clearDepth();
     renderer.render(viewmodel.scene, viewmodel.camera);
   }
+  camera.rotation.x += tilt;
   stats.update();
 });
 
@@ -600,6 +578,7 @@ if (import.meta.env.DEV) {
     notebook,
     effect,
     net: () => net,
+    viewmodel: () => viewmodel,
     set scripted(v) {
       scripted = v;
     },

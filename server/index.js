@@ -14,8 +14,7 @@ const MAX_PLAYERS_PER_ROOM = 8;
 const MAX_MESSAGE_BYTES = 1024;
 const MAX_MESSAGES_PER_SECOND = 60;
 const RESTART_MS = 25_000;
-const ITEMS = new Set(['flashlight', 'scanner']);
-const ANIMS = new Set(['idle', 'walk', 'run', 'strafeLeftWalk', 'strafeRightWalk', 'strafeLeft', 'strafeRight']);
+const ANIMS = new Set(['idle', 'walk', 'run', 'strafeLeftWalk', 'strafeRightWalk', 'strafeLeft', 'strafeRight', 'jump']);
 
 /** @type {Map<string, { players: Map<number, Player>, lab: Lab }>} */
 const rooms = new Map();
@@ -23,7 +22,7 @@ let nextId = 1;
 
 /**
  * @typedef {import('./lab.js').LabPlayer & { ws: import('ws').WebSocket, hue: number, yaw: number, pitch: number,
- *   item: string, light: boolean, anim: string, back: boolean, budget: number }} Player
+ *   anim: string, back: boolean, budget: number }} Player
  */
 
 const finite = (v, lim = 1e4) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= lim;
@@ -36,8 +35,6 @@ const publicState = (pl) => ({
   p: pl.p,
   yaw: pl.yaw,
   pitch: pl.pitch,
-  item: pl.item,
-  light: pl.light,
   anim: pl.anim,
   back: pl.back,
   hand: pl.hand,
@@ -100,8 +97,6 @@ wss.on('connection', (ws, req) => {
     p: spawnPoint(),
     yaw: 0,
     pitch: 0,
-    item: 'flashlight',
-    light: false,
     anim: 'idle',
     back: false,
     hand: null,
@@ -141,8 +136,6 @@ wss.on('connection', (ws, req) => {
         if (p) pl.p = p;
         if (finite(msg.yaw, 100)) pl.yaw = msg.yaw;
         if (finite(msg.pitch, 10)) pl.pitch = msg.pitch;
-        if (ITEMS.has(msg.item)) pl.item = msg.item;
-        if (typeof msg.light === 'boolean') pl.light = msg.light;
         if (ANIMS.has(msg.anim)) pl.anim = msg.anim;
         if (typeof msg.back === 'boolean') pl.back = msg.back;
         break;
