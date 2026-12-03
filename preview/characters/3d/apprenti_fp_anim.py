@@ -44,7 +44,6 @@ def _curl_axis(bone_name, palm_rest=REST_PALM):
         axis = palm_rest * (1 if bone_name.endswith('_R') else -1)
     return (b.matrix_local.to_3x3().inverted() @ axis).normalized()
 
-
 _LAST_Q = {}  # last IK_Hand key per side, reset for each clip
 
 
@@ -105,7 +104,6 @@ def key_root(frame, loc=(0, 0, 0), rot=(0, 0, 0)):
 def mirror(v):
     return (-v[0], v[1], v[2])
 
-
 # Default hand poses (camera space, metres)
 REST_R = dict(pos=(0.17, 0.34, -0.15), fingers=(-0.25, 1, 0.35), palm=(-1, 0, -0.4))
 
@@ -116,7 +114,6 @@ def rest(side, **over):
         d = dict(pos=mirror(d['pos']), fingers=mirror(d['fingers']), palm=mirror(d['palm']))
     d.update(over)
     return d
-
 
 # wrists bent up so the hands rise out of the bell sleeves; fingers point forward and up
 REST_R.update(pos=(0.26, 0.36, -0.20), fingers=(-0.3, 0.8, 0.6), palm=(-0.9, 0.1, -0.4))
@@ -143,7 +140,6 @@ def both(frame, dr=(0, 0, 0), dl=None, root=((0, 0, 0), (0, 0, 0)), **kw):
 
 def S(t, n, phase=0.0):
     return math.sin(2 * math.pi * (t / n + phase))
-
 
 # --- clips ---------------------------------------------------------------
 def clip_idle():
@@ -193,40 +189,41 @@ def clip_jump():
         both(f, dr=dr, root=root, curl=c)
     return n
 
-
 HOLD_POTION = dict(pos=(0.25, 0.36, -0.18), fingers=(-1, 0.25, 0.35), palm=(-0.2, -1, 0), curl=0.8, thumb=0.35)
 HOLD = dict(pos=(0.20, 0.37, -0.16), fingers=(-0.3, 1, 0.35), palm=(-0.4, 0.1, 1), curl=0.45, thumb=0.3)
-# open hand reaching for something: palm turned towards the centre and down, fingers forward
-REACH = dict(fingers=(-0.3, 1, 0.3), palm=(-0.7, 0, -0.7))
+
+# Physical-arm feel (soft, a little late, elastic): the hand goes TO the target with the arm stretched,
+# palm facing the object on the approach, fingers close on contact, then an elastic return that
+# overshoots the hold pose and settles. Rest hands stay in the bottom corners.
+MID = dict(fingers=(-0.3, 1, 0.35), palm=(-1, -0.1, 0.15))  # palm to the centre, halfway through the turn
 
 
 def clip_grab():
-    """Reach, close on the ingredient, then turn the palm up to show it (ends on the fp_hold pose)."""
-    n = 28
+    """Arm stretches to the front centre, palm towards the object, closes on it, springs back palm up (fp_hold pose)."""
+    n = 30
     L = rest('L')
     r = REST_R
     h = HOLD
-    seq = [  # frame, pos, fingers, palm, curl
-        (0, r['pos'], r['fingers'], r['palm'], 0.35),
-        (7, (0.15, 0.44, -0.13), REACH['fingers'], REACH['palm'], 0.0),
-        (10, (0.13, 0.47, -0.15), REACH['fingers'], REACH['palm'], 0.0),
-        (13, (0.13, 0.46, -0.155), REACH['fingers'], REACH['palm'], 0.6),
-        # palm turns up through the inside (supination, thumb outwards): without this key the
-        # shortest rotation from palm-down to palm-up went over the outside of the wrist
-        (16, (0.155, 0.425, -0.15), (-0.3, 1, 0.35), (-1, -0.1, 0.15), 0.55),
-        (20, (0.18, 0.39, -0.15), h['fingers'], h['palm'], 0.5),
-        (24, add(h['pos'], (0, 0, -0.008)), h['fingers'], h['palm'], 0.45),
-        (28, h['pos'], h['fingers'], h['palm'], 0.45),
+    toward = dict(fingers=(-0.2, 0.85, 0.5), palm=(-0.3, 0.5, -0.8))  # palm faces the object ahead
+    seq = [  # frame, pos, fingers, palm, curl, shoulder lift, reaching
+        (0, r['pos'], r['fingers'], r['palm'], 0.35, (0, 0, 0), False),
+        (3, add(r['pos'], (0.01, -0.02, -0.01)), r['fingers'], r['palm'], 0.3, (0, 0, 0), False),  # small wind-up
+        (9, (0.06, 0.50, -0.10), toward['fingers'], toward['palm'], 0.0, (0, 0.05, 0.10), True),
+        (11, (0.05, 0.515, -0.105), toward['fingers'], toward['palm'], 0.0, (0, 0.06, 0.10), True),  # overshoot
+        (13, (0.055, 0.505, -0.105), toward['fingers'], toward['palm'], 0.9, (0, 0.05, 0.10), True),  # contact
+        (17, (0.13, 0.44, -0.14), MID['fingers'], MID['palm'], 0.6, (0, 0.02, 0.04), False),
+        (22, (0.22, 0.355, -0.18), h['fingers'], h['palm'], 0.5, (0, 0, 0), False),  # springs past the hold pose
+        (26, (0.19, 0.38, -0.15), h['fingers'], h['palm'], 0.45, (0, 0, 0), False),
+        (30, h['pos'], h['fingers'], h['palm'], 0.45, (0, 0, 0), False),
     ]
-    for f, p, fi, pa, c in seq:
-        sh = (0, 0.04, 0.08) if 7 <= f <= 13 else (0, 0, 0)
+    for f, p, fi, pa, c, sh, reach in seq:
         key_hand('R', f, pos=p, fingers=fi, palm=pa, curl=c, thumb=c * 0.7, shoulder=sh,
-                 pole=(0.9, 0.35, -0.15) if 7 <= f <= 13 else None)
-        reach = 5 < f < 20
-        key_hand('L', f, pos=add(L['pos'], (0, -0.01 if reach else 0, -0.01 if reach else 0)),
+                 pole=(0.9, 0.35, -0.15) if reach else None)
+        # the left hand follows a few frames late, as if the body leaned in
+        lean = 9 <= f <= 17
+        key_hand('L', f + (2 if 0 < f < n else 0), pos=add(L['pos'], (0.01 if lean else 0, 0.01 if lean else 0, -0.01 if lean else 0)),
                  fingers=L['fingers'], palm=L['palm'])
-        lean = 7 <= f <= 13
-        key_root(f, (0, 0.01 if lean else 0, 0), (-2 if lean else 0, 0, 0))
+        key_root(f, (0, 0.012 if reach else 0, 0), (-2.5 if reach else 0, 0, 1.5 if reach else 0))
     return n
 
 
@@ -317,28 +314,34 @@ def clip_stir():
 
 
 def clip_pickup_ground():
-    """Lean, right hand down out of the frame to the ground, close, come back up palm up with the ingredient."""
+    """Arm stretches down to the lower centre of the frame, palm to the ground, closes, springs back palm up (fp_hold pose).
+
+    The hand stays in the lower centre of the picture: the game pitches the camera down (about 25 degrees)
+    so that this point lands on the ground.
+    """
     n = 44
     L = rest('L')
     r = REST_R
     h = HOLD
-    seq = [  # frame, pos, fingers, palm, curl, root loc, root rot
-        (0, r['pos'], r['fingers'], r['palm'], 0.35, (0, 0, 0), (0, 0, 0)),
-        (8, (0.20, 0.42, -0.40), (-0.2, 0.6, -1), (-0.6, 0, -0.8), 0.0, (0, 0.02, -0.02), (-6, 0, 0)),
-        (13, (0.17, 0.44, -0.56), (-0.1, 0.3, -1), (-0.6, 0.2, -0.8), 0.0, (0, 0.03, -0.03), (-9, 0, 0)),
-        (17, (0.17, 0.44, -0.57), (-0.1, 0.3, -1), (-0.6, 0.2, -0.8), 0.6, (0, 0.03, -0.03), (-9, 0, 0)),
-        (28, (0.18, 0.39, -0.16), h['fingers'], h['palm'], 0.5, (0, 0.005, 0.005), (2, 0, 0)),
-        (36, h['pos'], h['fingers'], h['palm'], 0.45, (0, 0, 0), (0, 0, 0)),
-        (44, h['pos'], h['fingers'], h['palm'], 0.45, (0, 0, 0), (0, 0, 0)),
+    down = dict(fingers=(-0.1, 0.6, -0.8), palm=(-0.2, 0.3, -1))  # palm faces the ground
+    seq = [  # frame, pos, fingers, palm, curl, root loc, root rot, reaching
+        (0, r['pos'], r['fingers'], r['palm'], 0.35, (0, 0, 0), (0, 0, 0), False),
+        (4, add(r['pos'], (0.01, -0.01, 0.015)), r['fingers'], r['palm'], 0.3, (0, 0, 0.005), (1, 0, 0), False),
+        (10, (0.10, 0.46, -0.16), down['fingers'], down['palm'], 0.0, (0, 0.02, -0.02), (-3, 0, 0), True),
+        (13, (0.08, 0.48, -0.19), down['fingers'], down['palm'], 0.0, (0, 0.03, -0.03), (-4, 0, 0), True),  # overshoot
+        (16, (0.08, 0.475, -0.18), down['fingers'], down['palm'], 0.9, (0, 0.03, -0.025), (-4, 0, 0), True),  # contact
+        (21, (0.12, 0.43, -0.20), MID['fingers'], MID['palm'], 0.6, (0, 0.015, -0.01), (-2, 0, 0), False),
+        (28, (0.215, 0.355, -0.135), h['fingers'], h['palm'], 0.5, (0, 0, 0.006), (2, 0, 0), False),  # springs past
+        (34, (0.19, 0.38, -0.155), h['fingers'], h['palm'], 0.45, (0, 0, 0), (0, 0, 0), False),
+        (44, h['pos'], h['fingers'], h['palm'], 0.45, (0, 0, 0), (0, 0, 0), False),
     ]
-    for f, p, fi, pa, c, rl, rr in seq:
-        key_hand('R', f, pos=p, fingers=fi, palm=pa, curl=c, thumb=c * 0.7)
-        lo = (0.01, 0.0, -0.025) if 8 <= f <= 17 else (0, 0, 0)
-        key_hand('L', f, pos=add(L['pos'], lo), fingers=L['fingers'], palm=L['palm'])
+    for f, p, fi, pa, c, rl, rr, reach in seq:
+        key_hand('R', f, pos=p, fingers=fi, palm=pa, curl=c, thumb=c * 0.7,
+                 shoulder=(0, 0.03, 0.0) if reach else (0, 0, 0))
+        lo = (-0.04, 0.0, -0.015) if 10 <= f <= 21 else (0, 0, 0)  # left hand keeps out of the way
+        key_hand('L', f + (2 if 0 < f < n else 0), pos=add(L['pos'], lo), fingers=L['fingers'], palm=L['palm'])
         key_root(f, rl, rr)
     return n
-
-
 
 GUARD = dict(pos=(0.21, 0.33, -0.16), fingers=(-0.5, 0.8, 0.7), palm=(-1, 0, -0.2))
 
@@ -377,7 +380,6 @@ def clip_punch():
 
 def clip_punch_left():
     return _punch('L')
-
 
 CLIPS = [
     ('fp_idle', clip_idle), ('fp_walk', clip_walk), ('fp_run', clip_run), ('fp_jump', clip_jump),
@@ -431,7 +433,6 @@ def solo(name):
     sc.frame_preview_start = 0
     sc.frame_preview_end = int(st.frame_end) - (1 if name in LOOPS else 0)
 
-
 REVIEW = 'REVIEW_all'
 REVIEW_GAP = 10  # frames of NLA transition between two clips
 
@@ -484,7 +485,6 @@ def build_review():
     key_review_props(spans)
     return tr
 
-
 # Short French descriptions shown on the review markers ("07 fp_hold : tenir un ingrédient")
 DESCRIPTIONS = {
     'fp_idle': 'repos, respiration',
@@ -508,7 +508,7 @@ INGREDIENT = ['Prop_Ingredient']
 VIAL = ['Prop_Fiole', 'Prop_Fiole_Liquide', 'Prop_Fiole_Bouchon']
 REVIEW_PROPS = {
     'fp_grab': (INGREDIENT, 13, None),           # in the hand once it closes
-    'fp_pickup_ground': (INGREDIENT, 17, None),  # picked up when the hand closes on the ground
+    'fp_pickup_ground': (INGREDIENT, 16, None),  # picked up when the hand closes on the ground
     'fp_hold': (INGREDIENT, 0, None),
     'fp_hold_potion': (VIAL, 0, None),
     'fp_drink': (VIAL, 0, None),
@@ -574,7 +574,6 @@ def export_glb(path):
     if had_review:
         build_review()
 
-
 # --- forearm roll ------------------------------------------------------------
 # The IK gives each forearm the roll of its elbow plane, while the hand takes its own world rotation from
 # IK_Hand: in most poses the two disagreed by 130-180 degrees around the forearm axis, which wrung the wrist
@@ -636,7 +635,6 @@ def bake_forearm_roll(only=None, sign=1.0):
             for f, a in enumerate(rolls[s]):
                 fc.keyframe_points.insert(f, math.radians(a) * sign, options={'FAST'})
             fc.update()
-
 
 # --- wrist bend limit --------------------------------------------------------
 # With the forearm stopping at a bare skin tube, a wrist bent past ~40 degrees opens a visible ring
