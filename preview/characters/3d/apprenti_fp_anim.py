@@ -45,6 +45,9 @@ def _curl_axis(bone_name, palm_rest=REST_PALM):
     return (b.matrix_local.to_3x3().inverted() @ axis).normalized()
 
 
+_LAST_Q = {}  # last IK_Hand key per side, reset for each clip
+
+
 def key_hand(side, frame, pos, fingers, palm, curl=0.35, thumb=None, pole=None, shoulder=(0, 0, 0)):
     """Key one arm: IK hand target, pole, finger curl (0 open .. 1 fist) and a shoulder offset.
 
@@ -59,6 +62,14 @@ def key_hand(side, frame, pos, fingers, palm, curl=0.35, thumb=None, pole=None, 
     # relative to FP_Root (whose rest matrix is identity), so root sway moves both arms
     pos = Vector(pos) + POS_OFFSET
     pb.matrix_basis = pb.bone.matrix_local.inverted() @ hand_matrix(side, pos, fingers, palm)
+    # keep each new key in the same quaternion hemisphere as the previous one: keys are interpolated
+    # channel by channel, so a sign flip between two keys sends the wrist the long way round
+    q = pb.rotation_quaternion.copy()
+    last = _LAST_Q.get(side)
+    if last is not None and last.dot(q) < 0:
+        q.negate()
+        pb.rotation_quaternion = q
+    _LAST_Q[side] = q
     pb.keyframe_insert('location', frame=frame)
     pb.keyframe_insert('rotation_quaternion', frame=frame)
     sx = 1 if side == 'R' else -1
@@ -200,6 +211,9 @@ def clip_grab():
         (7, (0.15, 0.44, -0.13), REACH['fingers'], REACH['palm'], 0.0),
         (10, (0.13, 0.47, -0.15), REACH['fingers'], REACH['palm'], 0.0),
         (13, (0.13, 0.46, -0.155), REACH['fingers'], REACH['palm'], 0.6),
+        # palm turns up through the inside (supination, thumb outwards): without this key the
+        # shortest rotation from palm-down to palm-up went over the outside of the wrist
+        (16, (0.155, 0.425, -0.15), (-0.3, 1, 0.35), (-1, -0.1, 0.15), 0.55),
         (20, (0.18, 0.39, -0.15), h['fingers'], h['palm'], 0.5),
         (24, add(h['pos'], (0, 0, -0.008)), h['fingers'], h['palm'], 0.45),
         (28, h['pos'], h['fingers'], h['palm'], 0.45),
@@ -390,6 +404,7 @@ def build(only=None):
         act = bpy.data.actions.new(name)
         act.use_fake_user = True
         ad.action = act
+        _LAST_Q.clear()
         n = fn()
         ad.action = None
         tr = ad.nla_tracks.new()
