@@ -402,3 +402,87 @@ def solo(name):
     sc.use_preview_range = True
     sc.frame_preview_start = 0
     sc.frame_preview_end = int(st.frame_end) - (1 if name in LOOPS else 0)
+
+
+REVIEW = 'REVIEW_all'
+REVIEW_GAP = 10  # frames of NLA transition between two clips
+
+
+def build_review():
+    """Review track: the 13 clips end to end with a 10-frame transition between each, one marker per clip.
+
+    Solo it to watch every clip in one loop. It is not a game clip: export with export_glb(),
+    which takes it out of the file for the export (a muted track would still be exported).
+    """
+    ad = fp.animation_data
+    sc = bpy.context.scene
+    if REVIEW in ad.nla_tracks:
+        ad.nla_tracks.remove(ad.nla_tracks[REVIEW])
+    for m in [m for m in sc.timeline_markers if m.name in dict(CLIPS)]:
+        sc.timeline_markers.remove(m)
+    tr = ad.nla_tracks.new()
+    tr.name = REVIEW
+    t = 0
+    for i, (name, _) in enumerate(CLIPS, 1):
+        src = ad.nla_tracks[name].strips[0]
+        length = int(src.frame_end - src.frame_start)
+        st = tr.strips.new(name, t, src.action)
+        st.name = f'{i:02d} {name}'
+        st.frame_end = t + length
+        st.action_slot = src.action_slot
+        sc.timeline_markers.new(name, frame=t)
+        t += length + REVIEW_GAP
+    # transitions are only available as an operator: select the review strips and run it in an NLA editor
+    for track in ad.nla_tracks:
+        track.select = False
+        for s in track.strips:
+            s.select = track == tr
+    win = bpy.context.window_manager.windows[0]
+    area = next(a for a in win.screen.areas if a.type == 'NLA_EDITOR')
+    region = next(r for r in area.regions if r.type == 'WINDOW')
+    with bpy.context.temp_override(window=win, area=area, region=region):
+        bpy.ops.nla.transition_add()
+    clips = [s for s in tr.strips if s.type == 'CLIP']
+    for i, s in enumerate(s for s in tr.strips if s.type == 'TRANSITION'):
+        s.name = f'blend {clips[i].action.name} > {clips[i + 1].action.name}'
+    for track in ad.nla_tracks:
+        track.is_solo = False
+    tr.is_solo = True
+    sc.use_preview_range = True
+    sc.frame_preview_start = 0
+    sc.frame_preview_end = int(clips[-1].frame_end)
+    return tr
+
+
+def export_glb(path):
+    """Export Apprenti_FP to `path` with the 13 fp_* clips only, then restore the preview set-up."""
+    ad = fp.animation_data
+    had_review = REVIEW in ad.nla_tracks
+    if had_review:
+        ad.nla_tracks.remove(ad.nla_tracks[REVIEW])
+    for t in ad.nla_tracks:
+        t.is_solo = False
+    ad.action = None
+    parent, mw = fp.parent, fp.matrix_world.copy()
+    fp.parent = None
+    fp.matrix_world = Matrix.Identity(4)
+    bpy.context.view_layer.update()
+    # the preview props are also children (on hand_R_socket) and must stay out of the file
+    meshes = [o for o in fp.children if o.type == 'MESH' and not o.name.startswith('Prop_')]
+    for o in bpy.context.selected_objects:
+        o.select_set(False)
+    for o in [fp] + meshes:
+        o.hide_set(False)
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = fp
+    bpy.ops.export_scene.gltf(
+        filepath=path, export_format='GLB', use_selection=True, export_animations=True,
+        export_animation_mode='NLA_TRACKS', export_def_bones=True, export_force_sampling=True)
+    fp.parent = parent
+    fp.matrix_parent_inverse = Matrix.Identity(4)
+    bpy.context.view_layer.update()
+    fp.matrix_world = mw
+    for o in [fp] + meshes:
+        o.select_set(False)
+    if had_review:
+        build_review()
