@@ -418,11 +418,12 @@ def build_review():
     sc = bpy.context.scene
     if REVIEW in ad.nla_tracks:
         ad.nla_tracks.remove(ad.nla_tracks[REVIEW])
-    for m in [m for m in sc.timeline_markers if m.name in dict(CLIPS)]:
+    for m in [m for m in sc.timeline_markers if m.name in dict(CLIPS) or m.name[3:].split(' :')[0] in dict(CLIPS)]:
         sc.timeline_markers.remove(m)
     tr = ad.nla_tracks.new()
     tr.name = REVIEW
     t = 0
+    spans = {}
     for i, (name, _) in enumerate(CLIPS, 1):
         src = ad.nla_tracks[name].strips[0]
         length = int(src.frame_end - src.frame_start)
@@ -430,7 +431,8 @@ def build_review():
         st.name = f'{i:02d} {name}'
         st.frame_end = t + length
         st.action_slot = src.action_slot
-        sc.timeline_markers.new(name, frame=t)
+        sc.timeline_markers.new(f'{i:02d} {name} : {DESCRIPTIONS[name]}', frame=t)
+        spans[name] = (t, t + length)
         t += length + REVIEW_GAP
     # transitions are only available as an operator: select the review strips and run it in an NLA editor
     for track in ad.nla_tracks:
@@ -451,7 +453,64 @@ def build_review():
     sc.use_preview_range = True
     sc.frame_preview_start = 0
     sc.frame_preview_end = int(clips[-1].frame_end)
+    key_review_props(spans)
     return tr
+
+
+# Short French descriptions shown on the review markers ("07 fp_hold : tenir un ingrédient")
+DESCRIPTIONS = {
+    'fp_idle': 'repos, respiration',
+    'fp_walk': 'marche, bras qui balancent',
+    'fp_run': 'course, poings serrés',
+    'fp_jump': 'saut : élan, envol, réception',
+    'fp_grab': 'attraper un ingrédient devant soi',
+    'fp_pickup_ground': 'ramasser un ingrédient au sol',
+    'fp_hold': 'tenir un ingrédient',
+    'fp_hold_potion': 'tenir une fiole',
+    'fp_drink': 'boire la fiole',
+    'fp_throw': 'lancer la fiole',
+    'fp_stir': 'remuer le chaudron avec la louche',
+    'fp_punch': 'coup de poing droit',
+    'fp_punch_left': 'coup de poing gauche',
+}
+
+# Review-only stand-in objects (collection FP_Preview_Props, never exported): which props each clip
+# shows, from which clip frame and until which clip frame (None = the whole clip).
+INGREDIENT = ['Prop_Ingredient']
+VIAL = ['Prop_Fiole', 'Prop_Fiole_Liquide', 'Prop_Fiole_Bouchon']
+REVIEW_PROPS = {
+    'fp_grab': (INGREDIENT, 13, None),           # in the hand once it closes
+    'fp_pickup_ground': (INGREDIENT, 17, None),  # picked up when the hand closes on the ground
+    'fp_hold': (INGREDIENT, 0, None),
+    'fp_hold_potion': (VIAL, 0, None),
+    'fp_drink': (VIAL, 0, None),
+    'fp_throw': (VIAL, 0, 14),                   # released at frame 14
+    'fp_stir': (['Prop_Louche'], 0, None),
+}
+
+
+def key_review_props(spans):
+    """Key the stand-ins' viewport visibility on the REVIEW_all timeline so each shows only when its clip needs it."""
+    props = {n for v in REVIEW_PROPS.values() for n in v[0]}
+    for n in props:
+        o = bpy.data.objects[n]
+        o.animation_data_clear()
+        o.hide_set(False)
+        o.hide_viewport = True
+        o.hide_render = True
+        for path in ('hide_viewport', 'hide_render'):
+            o.keyframe_insert(path, frame=-1)
+    for clip, (names, on, off) in REVIEW_PROPS.items():
+        start, end = spans[clip]
+        for n in names:
+            o = bpy.data.objects[n]
+            for frame, hidden in ((start + on, False), (end if off is None else start + off, True)):
+                o.hide_viewport = o.hide_render = hidden
+                o.keyframe_insert('hide_viewport', frame=frame)
+                o.keyframe_insert('hide_render', frame=frame)
+    for n in props:
+        o = bpy.data.objects[n]
+        o.hide_viewport = o.hide_render = True
 
 
 def export_glb(path):

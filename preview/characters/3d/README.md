@@ -6,7 +6,7 @@ Stylised apprentice for *Alchimie aveugle*: a Tripo-generated model, auto-rigged
 | --- | --- |
 | `apprenti.glb` | glTF binary for three.js: +Y up, 10 skinned meshes sharing one skeleton (9,823 triangles in total), 65-bone `mixamorig:*` skeleton, 12 animation clips, one plain-colour material per mesh, no texture (about 1.4 MB). See "Colourable parts" below |
 | `apprenti.blend` | Blender 5.1 working file: `Apprenti_Rig` armature with the 10 `Apprenti_*` part meshes parented to it, one NLA track per clip, preview camera and sun, plus the first-person rig `Apprenti_FP` (see "First-person arms"). It now opens in the POV set-up: `POVCam` active, the review track `REVIEW_all` (all 13 FP clips end to end) in solo and looping, body meshes hidden and `Apprenti_Rig` in Rest Position. **Before re-exporting `apprenti.glb`, set `Apprenti_Rig` back to Pose Position** (Armature properties) or the full-body clips export frozen |
-| `apprenti_fp.glb` | First-person arms for three.js: 2 skinned meshes (hands, sleeves), 41 joints, 13 clips, sockets `hand_R_socket` / `hand_L_socket` (about 0.5 MB). See "First-person arms" |
+| `apprenti_fp.glb` | First-person arms for three.js: 2 skinned meshes (hands, bare forearms, all `Mat_Peau`), 41 joints, 13 clips, sockets `hand_R_socket` / `hand_L_socket` (about 0.5 MB). See "First-person arms" |
 | `apprenti_fp_anim.py` | Script that rebuilds the 13 `fp_*` actions and NLA tracks of `Apprenti_FP` (run it inside Blender) |
 | `fp/fp-*.png` | One POV capture per first-person clip, seen through `POVCam` (960x540) |
 | `apprenti-fp-sheet.jpg` | The 13 POV captures on one sheet |
@@ -202,7 +202,7 @@ renderer.setAnimationLoop(() => {
 
 ## First-person arms
 
-The game is played in first person: the local player only sees their own arms, the other players see the full `apprenti.glb`. `apprenti_fp.glb` holds just the arms, built from the apprentice's own hand and sleeve geometry.
+The game is played in first person: the local player only sees their own arms, the other players see the full `apprenti.glb`. `apprenti_fp.glb` holds just the arms, built from the apprentice's own hands, with bare forearms and no sleeves.
 
 ![POV captures](apprenti-fp-sheet.jpg)
 
@@ -211,9 +211,9 @@ The game is played in first person: the local player only sees their own arms, t
 | Mesh | Material | Vertices | Taken from |
 | --- | --- | --- | --- |
 | `Apprenti_FP_Mains` | `Mat_Peau` | 695 | `Apprenti_Peau`, the vertices weighted to the arm and hand bones |
-| `Apprenti_FP_Manches` | `Mat_Manches` | 290 | `Apprenti_Manches` (whole sleeves) |
+| `Apprenti_FP_AvantBras` | `Mat_Peau` | 386 | Built for the FP arms: one tapered tube per forearm, from the elbow (rounded end) into the wrist opening of the hand |
 
-No body, no head, no hat. The arm copy is scaled x1.5 and the sleeve radius around each forearm is reduced by 25%: with the original chibi proportions the bell sleeves hid the hands whenever an arm reached forward. Only the FP copy is changed; `apprenti.glb` and the `Apprenti_*` meshes are untouched.
+No body, no head, no hat and no sleeves: the bell sleeves looked wrong in first person and hid the hands, so the FP copy shows bare skin forearms instead (the full body keeps its sleeves). The arm copy is scaled x1.5. Only the FP copy is changed; `apprenti.glb` and the `Apprenti_*` meshes are untouched.
 
 **Skeleton (41 joints).** `FP_Root` → `Shoulder_L/R` → `UpperArm_L/R` → `ForeArm_L/R` → `Hand_L/R` → `Thumb1-3`, `Index1-3`, `Middle1-3`, `Ring1-3`, `Pinky1-3` (`_L/_R`), plus `hand_R_socket` and `hand_L_socket` under the hands. Names use `_L/_R` without dots, so three.js keeps them as they are. The IK targets and elbow poles used for animating (`IK_Hand_*`, `Pole_*`) stay in the .blend and are not exported; the clips are baked on the joints.
 
@@ -241,7 +241,7 @@ No body, no head, no hat. The arm copy is scaled x1.5 and the sleeve radius arou
 
 The looping clips end on a copy of their first frame. `fp_grab` and `fp_pickup_ground` end on a closed fist near the rest position (cross-fade into `fp_hold` or `fp_hold_potion`); `fp_drink` and `fp_throw` start from the `fp_hold_potion` pose.
 
-**Checking in Blender.** `POVCam` is parented to the `mixamorig:Head` bone of the full body (eye height, 78° horizontal field of view, 16:9) and `Apprenti_FP` is parented to `POVCam`. The file opens on the review track `REVIEW_all`, in solo and looping through the camera: the 13 clips end to end in the order of the table above (frames 0-626), with a 10-frame NLA transition between two clips and a timeline marker with the clip name at the start of each one. To check one clip alone, solo its own `fp_*` track instead and look through the camera (Numpad 0). The collection `FP_Preview_Props` (vial, ingredient, ladle on `hand_R_socket`) is for previews only and is not exported. `Apprenti_Rig` is left in Rest Position so the camera stays still; set it back to Pose Position before re-exporting `apprenti.glb`.
+**Checking in Blender.** `POVCam` is parented to the `mixamorig:Head` bone of the full body (eye height, 78° horizontal field of view, 16:9) and `Apprenti_FP` is parented to `POVCam`. The file opens on the review track `REVIEW_all`, in solo and looping through the camera: the 13 clips end to end in the order of the table above (frames 0-626), with a 10-frame NLA transition between two clips and a timeline marker at the start of each one with its number, name and a short French description (for example `07 fp_hold : tenir un ingrédient`). Stand-in props on `hand_R_socket` (collection `FP_Preview_Props`) appear only while the clip needs them: the ingredient in `fp_grab` (once the hand closes), `fp_pickup_ground` (once it closes on the ground) and `fp_hold`, the vial in `fp_hold_potion`, `fp_drink` and `fp_throw` (until the release), the ladle in `fp_stir`. Their visibility is keyed on the `REVIEW_all` timeline, so they do not follow a single soloed `fp_*` track. To check one clip alone, solo its own `fp_*` track instead and look through the camera (Numpad 0). The props are for previews only and are never exported. `Apprenti_Rig` is left in Rest Position so the camera stays still; set it back to Pose Position before re-exporting `apprenti.glb`.
 
 **Rebuilding the clips.** Open `apprenti_fp_anim.py` in Blender's Text editor, then run `build()` (all clips) or `build({'fp_punch'})`, then `build_review()` to lay out `REVIEW_all` again. Each hand pose is a position, a finger direction and a palm direction in camera space, plus finger curl.
 
@@ -274,4 +274,4 @@ punch.setLoop(THREE.LoopOnce).clampWhenFinished = true;
 localPlayerBody.visible = false;
 ```
 
-Apply the player's colours to `Mat_Peau` and `Mat_Manches` exactly as for the full body (see "Per-player colours in three.js").
+Apply the player's skin colour to `Mat_Peau` exactly as for the full body (see "Per-player colours in three.js").
