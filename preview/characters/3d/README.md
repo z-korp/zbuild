@@ -233,23 +233,25 @@ No body, no head, no hat and no sleeves: the bell sleeves looked wrong in first 
 | `fp_walk` | 32 | yes | arms swing in opposition, small bob | same length as body `walk` |
 | `fp_run` | 20 | yes | loose fists, bigger swing and bob | |
 | `fp_jump` | 32 | no | crouch, hands fly up, land, settle | take-off frame 10, landing frame 23 |
-| `fp_grab` | 28 | no | right hand reaches forward open, closes, comes back as a fist | hand closes at frame 13 (0.43 s) |
-| `fp_pickup_ground` | 44 | no | lean, right hand drops out of the bottom of the frame, closes, comes back up holding | hand closes at frame 17 (0.57 s), back in frame by frame 28 |
+| `fp_grab` | 28 | no | right hand reaches forward open (palm turned to the centre), closes, turns palm up to show the object, ending on the `fp_hold` pose | hand closes at frame 13 (0.43 s) |
+| `fp_pickup_ground` | 44 | no | lean, right hand drops well out of the bottom of the frame, closes, comes back up palm up holding, ending on the `fp_hold` pose | hand closes at frame 17 (0.57 s), back in frame by frame 28; pitch the game camera down about 20° over frames 8-20 so the ground shows |
 | `fp_hold` | 60 | yes | right hand forward, palm up, breathing | object on `hand_R_socket` |
-| `fp_hold_potion` | 60 | yes | right fist holding a vial upright, breathing | vial on `hand_R_socket` |
-| `fp_drink` | 48 | no | vial to the mouth, tilt, back to `fp_hold_potion` | at the mouth frames 16-30 |
-| `fp_throw` | 34 | no | wind-up behind the shoulder, throw, follow-through, back to idle | release at frame 14 (0.47 s): hide the held vial and spawn the projectile |
-| `fp_stir` | 48 | yes | both fists on a ladle, circular stirring | ladle on `hand_R_socket` |
+| `fp_hold_potion` | 60 | yes | right fist holding a vial upright by its lower half, thumb relaxed, breathing | vial on `hand_R_socket` |
+| `fp_drink` | 48 | no | vial raised and tilted, kept to the right and low so the centre stays clear, back to `fp_hold_potion` | tilted frames 16-30 |
+| `fp_throw` | 34 | no | wind-up above the right shoulder, kept inside the frame, throw, follow-through, back to idle | release at frame 14 (0.47 s): hide the held vial and spawn the projectile |
+| `fp_stir` | 48 | yes | right hand alone on the ladle, stirring in a circle to the right of centre; left hand resting apart on the left | ladle on `hand_R_socket` |
 | `fp_punch` | 20 | no | right jab with an elastic return | impact frames 6-8 (0.2 s) |
 | `fp_punch_left` | 20 | no | same with the left hand, to alternate | impact frames 6-8 |
 
-The looping clips end on a copy of their first frame. `fp_grab` and `fp_pickup_ground` end on a closed fist near the rest position (cross-fade into `fp_hold` or `fp_hold_potion`); `fp_drink` and `fp_throw` start from the `fp_hold_potion` pose.
+The looping clips end on a copy of their first frame. `fp_grab` and `fp_pickup_ground` end on the `fp_hold` pose (palm up), so they chain into it; `fp_drink` and `fp_throw` start from the `fp_hold_potion` pose.
 
 **Checking in Blender.** `POVCam` is parented to the `mixamorig:Head` bone of the full body (eye height, 78° horizontal field of view, 16:9) and `Apprenti_FP` is parented to `POVCam`. The file opens on the review track `REVIEW_all`, in solo and looping through the camera: the 13 clips end to end in the order of the table above (frames 0-626), with a 10-frame NLA transition between two clips and a timeline marker at the start of each one with its number, name and a short French description (for example `07 fp_hold : tenir un ingrédient`). Stand-in props on `hand_R_socket` (collection `FP_Preview_Props`) appear only while the clip needs them: the ingredient in `fp_grab` (once the hand closes), `fp_pickup_ground` (once it closes on the ground) and `fp_hold`, the vial in `fp_hold_potion`, `fp_drink` and `fp_throw` (until the release), the ladle in `fp_stir`. Their visibility is keyed on the `REVIEW_all` timeline, so they do not follow a single soloed `fp_*` track. To check one clip alone, solo its own `fp_*` track instead and look through the camera (Numpad 0). The props are for previews only and are never exported. `Apprenti_Rig` is left in Rest Position so the camera stays still; set it back to Pose Position before re-exporting `apprenti.glb`.
 
 **Rebuilding the clips.** Open `apprenti_fp_anim.py` in Blender's Text editor, then run `build()` (all clips) or `build({'fp_punch'})`, then `build_review()` to lay out `REVIEW_all` again. Each hand pose is a position, a finger direction and a palm direction in camera space, plus finger curl.
 
 **Wrist twist.** The IK gives each forearm the roll of its elbow plane, while the hand copies the rotation of `IK_Hand`; in most poses the two disagreed by 130-180° around the forearm axis and the wrist was wrung like a sweet wrapper. `build()` now ends with `bake_forearm_roll()`, which measures that twist on every frame and keys it on the helper bones `ForeArmRoll_L/R` (not exported). A "Forearm roll" Copy Rotation (local Y, mixed after the IK) passes it to the forearm, a round tube where the roll does not show, so the forearm-to-hand twist stays under 14° on every frame of the 13 clips (checked on the exported glb). The elbow end of `Apprenti_FP_AvantBras` is weighted to the forearm only, so the roll does not pinch it against the upper arm.
+
+**Wrist bend.** With bare forearms, a wrist bent much past 40° opens a visible ring between the forearm tube and the hand. `build()` therefore also runs `clamp_wrists()`, which limits each hand to 40° of bend against its forearm on every frame (10° on the impact frames of `fp_punch` / `fp_punch_left`, so the fist lines up with the arm), alternating with `bake_forearm_roll()` until both settle. Measured on every frame afterwards: bend at most 45°, wrist twist at most 9°. The wrist end of each forearm tube is also closed with a cap that sits inside the hand.
 
 **Export.** Run `export_glb(path)` from `apprenti_fp_anim.py`. It removes `REVIEW_all` for the export (the glTF exporter writes every NLA track as a clip, muted or not), unparents `Apprenti_FP` from `POVCam` to the origin, exports the armature and its two meshes (not the preview props) with animation mode "NLA Tracks", "Deformation bones only" (keeps the sockets and drops the IK controls) and "Always sample animations", then restores the parent and rebuilds `REVIEW_all`.
 

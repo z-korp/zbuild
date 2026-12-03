@@ -183,25 +183,30 @@ def clip_jump():
     return n
 
 
-HELD = dict(fingers=(-0.3, 0.7, 0.7), palm=(-0.9, 0.1, -0.3))  # closed fist after a grab
+HOLD_POTION = dict(pos=(0.25, 0.36, -0.18), fingers=(-1, 0.25, 0.35), palm=(-0.2, -1, 0), curl=0.8, thumb=0.35)
+HOLD = dict(pos=(0.20, 0.37, -0.16), fingers=(-0.3, 1, 0.35), palm=(-0.4, 0.1, 1), curl=0.45, thumb=0.3)
+# open hand reaching for something: palm turned towards the centre and down, fingers forward
+REACH = dict(fingers=(-0.3, 1, 0.3), palm=(-0.7, 0, -0.7))
 
 
 def clip_grab():
+    """Reach, close on the ingredient, then turn the palm up to show it (ends on the fp_hold pose)."""
     n = 28
     L = rest('L')
     r = REST_R
+    h = HOLD
     seq = [  # frame, pos, fingers, palm, curl
         (0, r['pos'], r['fingers'], r['palm'], 0.35),
-        (7, (0.15, 0.44, -0.13), (-0.3, 1, 0.5), (-0.5, 0, -1), 0.0),
-        (10, (0.13, 0.47, -0.14), (-0.3, 1, 0.45), (-0.5, 0, -1), 0.0),
-        (13, (0.13, 0.46, -0.145), (-0.3, 1, 0.45), (-0.5, 0, -1), 0.95),
-        (20, (0.22, 0.36, -0.17), HELD['fingers'], HELD['palm'], 0.95),
-        (24, (0.24, 0.355, -0.185), HELD['fingers'], HELD['palm'], 0.9),
-        (28, (0.24, 0.36, -0.18), HELD['fingers'], HELD['palm'], 0.9),
+        (7, (0.15, 0.44, -0.13), REACH['fingers'], REACH['palm'], 0.0),
+        (10, (0.13, 0.47, -0.15), REACH['fingers'], REACH['palm'], 0.0),
+        (13, (0.13, 0.46, -0.155), REACH['fingers'], REACH['palm'], 0.6),
+        (20, (0.18, 0.39, -0.15), h['fingers'], h['palm'], 0.5),
+        (24, add(h['pos'], (0, 0, -0.008)), h['fingers'], h['palm'], 0.45),
+        (28, h['pos'], h['fingers'], h['palm'], 0.45),
     ]
     for f, p, fi, pa, c in seq:
         sh = (0, 0.04, 0.08) if 7 <= f <= 13 else (0, 0, 0)
-        key_hand('R', f, pos=p, fingers=fi, palm=pa, curl=c, thumb=c * 0.8, shoulder=sh,
+        key_hand('R', f, pos=p, fingers=fi, palm=pa, curl=c, thumb=c * 0.7, shoulder=sh,
                  pole=(0.9, 0.35, -0.15) if 7 <= f <= 13 else None)
         reach = 5 < f < 20
         key_hand('L', f, pos=add(L['pos'], (0, -0.01 if reach else 0, -0.01 if reach else 0)),
@@ -209,10 +214,6 @@ def clip_grab():
         lean = 7 <= f <= 13
         key_root(f, (0, 0.01 if lean else 0, 0), (-2 if lean else 0, 0, 0))
     return n
-
-
-HOLD_POTION = dict(pos=(0.25, 0.36, -0.18), fingers=(-1, 0.25, 0.35), palm=(-0.2, -1, 0), curl=0.8, thumb=0.6)
-HOLD = dict(pos=(0.20, 0.37, -0.16), fingers=(-0.3, 1, 0.35), palm=(-0.4, 0.1, 1), curl=0.45, thumb=0.3)
 
 
 def _hold_loop(pose):
@@ -237,19 +238,20 @@ def clip_hold():
 
 
 def clip_drink():
+    """Vial to the mouth, kept to the right and low so the centre of the screen stays clear."""
     n = 48
     L = rest('L')
     hp = HOLD_POTION
     seq = [
         (0, hp['pos'], hp['fingers'], hp['palm']),
-        (10, (0.12, 0.30, -0.12), (-1, 0.1, 0.4), (-0.1, -1, 0.3)),
-        (16, (0.08, 0.30, -0.11), (-0.9, -0.1, 0.7), (0, -0.6, 1)),
-        (30, (0.08, 0.295, -0.105), (-0.8, -0.15, 0.85), (0, -0.5, 1)),
-        (38, (0.14, 0.32, -0.14), (-1, 0.2, 0.35), (-0.15, -1, 0.1)),
+        (10, (0.24, 0.31, -0.19), (-1, 0.1, 0.4), (-0.1, -1, 0.3)),
+        (16, (0.24, 0.30, -0.20), (-0.9, -0.1, 0.6), (-0.1, -0.8, 0.6)),
+        (30, (0.24, 0.295, -0.195), (-0.85, -0.15, 0.7), (-0.1, -0.75, 0.65)),
+        (38, (0.22, 0.32, -0.19), (-1, 0.2, 0.35), (-0.15, -1, 0.1)),
         (48, hp['pos'], hp['fingers'], hp['palm']),
     ]
     for f, p, fi, pa in seq:
-        key_hand('R', f, pos=p, fingers=fi, palm=pa, curl=0.8, thumb=0.6)
+        key_hand('R', f, pos=p, fingers=fi, palm=pa, curl=0.8, thumb=0.35)
         key_hand('L', f, pos=add(L['pos'], (0, 0, -0.02 if 10 <= f <= 30 else 0)), fingers=L['fingers'], palm=L['palm'])
         tilt = 6 if 16 <= f <= 30 else (2 if f in (10, 38) else 0)
         key_root(f, (0, 0, 0), (tilt, 0, 0))
@@ -257,21 +259,22 @@ def clip_drink():
 
 
 def clip_throw():
+    """Wind-up kept inside the top right of the frame, throw, follow-through, back to rest."""
     n = 34
     L = rest('L')
     hp = HOLD_POTION
     r = REST_R
     seq = [  # frame, pos, fingers, palm, curl, root rot
         (0, hp['pos'], hp['fingers'], hp['palm'], 0.8, (0, 0, 0)),
-        (8, (0.30, 0.22, 0.0), (-0.3, 0.3, 1), (-1, -0.3, 0), 0.8, (2, 0, -6)),
-        (11, (0.29, 0.24, 0.01), (-0.3, 0.35, 1), (-1, -0.3, 0), 0.8, (2, 0, -7)),
+        (8, (0.19, 0.27, -0.11), (-0.3, 0.3, 1), (-1, -0.3, 0), 0.8, (2, 0, -6)),
+        (11, (0.18, 0.29, -0.10), (-0.3, 0.35, 1), (-1, -0.3, 0), 0.8, (2, 0, -7)),
         (14, (0.12, 0.48, -0.08), (-0.1, 1, 0.2), (-0.2, 0, -1), 0.05, (-3, 0, 5)),
         (18, (0.08, 0.44, -0.22), (0, 1, -0.3), (-0.3, -0.2, -1), 0.1, (-4, 0, 6)),
         (25, (0.24, 0.36, -0.21), r['fingers'], r['palm'], 0.3, (0, 0, 1)),
         (34, r['pos'], r['fingers'], r['palm'], 0.35, (0, 0, 0)),
     ]
     for f, p, fi, pa, c, rr in seq:
-        sh = {8: (0, 0, 0.12), 11: (0, 0, 0.12), 14: (0, 0.04, 0.08), 18: (0, 0.03, 0.04)}.get(f, (0, 0, 0))
+        sh = {8: (0, 0, 0.06), 11: (0, 0, 0.06), 14: (0, 0.04, 0.08), 18: (0, 0.03, 0.04)}.get(f, (0, 0, 0))
         key_hand('R', f, pos=p, fingers=fi, palm=pa, curl=c, thumb=c * 0.75, shoulder=sh,
                  pole=(0.9, 0.35, -0.15) if 14 <= f <= 18 else None)
         if 8 <= f <= 11:
@@ -286,37 +289,41 @@ def clip_throw():
 
 
 def clip_stir():
+    """Right hand alone on the ladle, stirring in a circle; the left hand rests apart on the left."""
     n = 48
+    L = rest('L')
     for f in range(0, n + 1, 4):
         c, s = math.cos(2 * math.pi * f / n), math.sin(2 * math.pi * f / n)
-        dx, dy = 0.045 * c, 0.035 * s
-        key_hand('R', f, pos=(0.07 + dx, 0.33 + dy, -0.05), fingers=(-1, 0.3, 0.4), palm=(0, -0.3, -1),
-                 curl=0.9, thumb=0.8, pole=(0.9, 0.3, -0.2))
-        key_hand('L', f, pos=(0.04 + dx, 0.32 + dy, -0.11), fingers=(1, 0.3, 0.3), palm=(0, -0.3, -1),
-                 curl=0.9, thumb=0.8, pole=(-0.9, 0.3, -0.2))
-        key_root(f, (0, 0, 0), (-3, 0, 2.5 * s))
+        dx, dy = 0.05 * c, 0.04 * s
+        key_hand('R', f, pos=(0.17 + dx, 0.44 + dy, -0.14), fingers=(-1, 0.2, 0.3), palm=(0, -0.4, -1),
+                 curl=0.85, thumb=0.6, shoulder=(0, 0.04, 0.06))
+        key_hand('L', f, pos=add(L['pos'], (-0.06, 0.0, 0.0 + 0.006 * s)), fingers=L['fingers'], palm=L['palm'])
+        key_root(f, (0, 0, 0), (-3, 0, 2.0 * s))
     return n
 
 
 def clip_pickup_ground():
+    """Lean, right hand down out of the frame to the ground, close, come back up palm up with the ingredient."""
     n = 44
     L = rest('L')
     r = REST_R
+    h = HOLD
     seq = [  # frame, pos, fingers, palm, curl, root loc, root rot
         (0, r['pos'], r['fingers'], r['palm'], 0.35, (0, 0, 0), (0, 0, 0)),
-        (8, (0.20, 0.42, -0.34), (-0.2, 0.6, -1), (-0.4, 0, -1), 0.0, (0, 0.02, -0.02), (-6, 0, 0)),
-        (13, (0.17, 0.44, -0.46), (-0.1, 0.3, -1), (-0.3, 0.3, -1), 0.0, (0, 0.03, -0.03), (-9, 0, 0)),
-        (17, (0.17, 0.44, -0.47), (-0.1, 0.3, -1), (-0.3, 0.3, -1), 0.95, (0, 0.03, -0.03), (-9, 0, 0)),
-        (28, (0.22, 0.36, -0.17), HELD['fingers'], HELD['palm'], 0.92, (0, 0.005, 0.005), (2, 0, 0)),
-        (36, (0.24, 0.36, -0.18), HELD['fingers'], HELD['palm'], 0.9, (0, 0, 0), (0, 0, 0)),
-        (44, (0.24, 0.36, -0.18), HELD['fingers'], HELD['palm'], 0.9, (0, 0, 0), (0, 0, 0)),
+        (8, (0.20, 0.42, -0.40), (-0.2, 0.6, -1), (-0.6, 0, -0.8), 0.0, (0, 0.02, -0.02), (-6, 0, 0)),
+        (13, (0.17, 0.44, -0.56), (-0.1, 0.3, -1), (-0.6, 0.2, -0.8), 0.0, (0, 0.03, -0.03), (-9, 0, 0)),
+        (17, (0.17, 0.44, -0.57), (-0.1, 0.3, -1), (-0.6, 0.2, -0.8), 0.6, (0, 0.03, -0.03), (-9, 0, 0)),
+        (28, (0.18, 0.39, -0.16), h['fingers'], h['palm'], 0.5, (0, 0.005, 0.005), (2, 0, 0)),
+        (36, h['pos'], h['fingers'], h['palm'], 0.45, (0, 0, 0), (0, 0, 0)),
+        (44, h['pos'], h['fingers'], h['palm'], 0.45, (0, 0, 0), (0, 0, 0)),
     ]
     for f, p, fi, pa, c, rl, rr in seq:
-        key_hand('R', f, pos=p, fingers=fi, palm=pa, curl=c, thumb=c * 0.8)
+        key_hand('R', f, pos=p, fingers=fi, palm=pa, curl=c, thumb=c * 0.7)
         lo = (0.01, 0.0, -0.025) if 8 <= f <= 17 else (0, 0, 0)
         key_hand('L', f, pos=add(L['pos'], lo), fingers=L['fingers'], palm=L['palm'])
         key_root(f, rl, rr)
     return n
+
 
 
 GUARD = dict(pos=(0.21, 0.33, -0.16), fingers=(-0.5, 0.8, 0.7), palm=(-1, 0, -0.2))
@@ -389,6 +396,10 @@ def build(only=None):
         tr.name = name
         st = tr.strips.new(name, 0, act)
         st.frame_end = n
+    # the roll changes how far the wrist bends, so alternate the two passes until both settle
+    for _ in range(3):
+        bake_forearm_roll(only)
+        clamp_wrists(only)
     bake_forearm_roll(only)
     return [t.name for t in ad.nla_tracks]
 
@@ -524,7 +535,7 @@ def export_glb(path):
     for t in ad.nla_tracks:
         t.is_solo = False
     ad.action = None
-    parent, mw = fp.parent, fp.matrix_world.copy()
+    parent, basis = fp.parent, fp.matrix_basis.copy()
     fp.parent = None
     fp.matrix_world = Matrix.Identity(4)
     bpy.context.view_layer.update()
@@ -542,7 +553,7 @@ def export_glb(path):
     fp.parent = parent
     fp.matrix_parent_inverse = Matrix.Identity(4)
     bpy.context.view_layer.update()
-    fp.matrix_world = mw
+    fp.matrix_basis = basis  # camera-relative; a world matrix would go stale if the head moved meanwhile
     for o in [fp] + meshes:
         o.select_set(False)
     if had_review:
@@ -610,3 +621,74 @@ def bake_forearm_roll(only=None, sign=1.0):
             for f, a in enumerate(rolls[s]):
                 fc.keyframe_points.insert(f, math.radians(a) * sign, options={'FAST'})
             fc.update()
+
+
+# --- wrist bend limit --------------------------------------------------------
+# With the forearm stopping at a bare skin tube, a wrist bent past ~40 degrees opens a visible ring
+# between forearm and hand. clamp_wrists() measures, on every frame, how far each hand bends away from
+# its forearm (the swing part, twist excluded) and, past the limit, re-keys IK_Hand's rotation so the
+# hand stays within it. The punch impact frames get a tighter limit so the fist lines up with the arm.
+WRIST_LIMIT = 40.0
+WRIST_TIGHT = {'fp_punch': ('R', 5, 10, 10.0), 'fp_punch_left': ('L', 5, 10, 10.0)}
+
+
+def _swing_twist(q):
+    t = Quaternion((q.w, 0, q.y, 0))
+    if t.magnitude < 1e-8:
+        t = Quaternion()
+    t.normalize()
+    return q @ t.inverted(), t
+
+
+def clamp_wrists(only=None):
+    sc = bpy.context.scene
+    ad = fp.animation_data
+    B = fp.data.bones
+    for name, _ in CLIPS:
+        if only and name not in only:
+            continue
+        st = ad.nla_tracks[name].strips[0]
+        n = int(st.frame_end)
+        _solo_only(name)
+        new = {'L': {}, 'R': {}}
+        for f in range(0, n + 1):
+            sc.frame_set(f)
+            for s in 'LR':
+                lim = WRIST_LIMIT
+                tight = WRIST_TIGHT.get(name)
+                if tight and tight[0] == s and tight[1] <= f <= tight[2]:
+                    lim = tight[3]
+                rest_rel = (B[f'ForeArm_{s}'].matrix_local.inverted() @ B[f'Hand_{s}'].matrix_local).to_quaternion()
+                F = PB[f'ForeArm_{s}'].matrix.to_quaternion()
+                q = rest_rel.inverted() @ F.inverted() @ PB[f'Hand_{s}'].matrix.to_quaternion()
+                sw, tw = _swing_twist(q)
+                ang = math.degrees(sw.angle)
+                if ang <= lim:
+                    continue
+                sw = Quaternion().slerp(sw, lim / ang)
+                hand_rot = F @ rest_rel @ sw @ tw  # wanted world (armature) rotation of the hand
+                ik = PB[f'IK_Hand_{s}']
+                root = PB['FP_Root'].matrix
+                m = (ik.bone.matrix_local.inverted() @ root.inverted()
+                     @ (Matrix.Translation(ik.matrix.translation) @ hand_rot.to_matrix().to_4x4()))
+                new[s][f] = m.to_quaternion()
+        act = st.action
+        bag = anim_utils.action_ensure_channelbag_for_slot(act, st.action_slot)
+        for s in 'LR':
+            if not new[s]:
+                continue
+            path = f'pose.bones["IK_Hand_{s}"].rotation_quaternion'
+            fcs = sorted([fc for fc in bag.fcurves if fc.data_path == path], key=lambda fc: fc.array_index)
+            # key every frame of the clip so the clamped frames blend without overshoot
+            vals = {f: Quaternion([fc.evaluate(f) for fc in fcs]) for f in range(0, n + 1)}
+            vals.update(new[s])
+            prev = None
+            for f in range(0, n + 1):
+                q = vals[f]
+                if prev is not None and prev.dot(q) < 0:
+                    q = -q
+                prev = q
+                for i, fc in enumerate(fcs):
+                    fc.keyframe_points.insert(f, q[i], options={'REPLACE', 'FAST'})
+            for fc in fcs:
+                fc.update()
