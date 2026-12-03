@@ -299,18 +299,36 @@ def clip_throw():
     return n
 
 
+# Stirring: a hammer grip on a tilted ladle whose bowl stays at the bottom of the cauldron and acts
+# as the pivot, while the fist draws a horizontal circle above it (one turn over 44 frames, keys at
+# 0, 11, 22, 33, 44). The handle runs through the grip_R bone (crease between palm and curled
+# fingers), thumb side up, palm facing the player's left; the hand does not turn around the handle.
+STIR_CENTRE = Vector((0.05, 0.60, -0.01))          # fist centre in camera space (middle of the picture)
+STIR_BOWL = STIR_CENTRE + Vector((-0.07, 0.24, -0.32))   # ladle bowl / pivot, below and further: ~20 deg tilt
+STIR_RADIUS = 0.07
+
+
 def clip_stir():
-    """Right hand alone on the ladle, stirring in a circle; the left hand rests apart on the left."""
-    n = 48
+    n = 44
     L = rest('L')
-    for f in range(0, n + 1, 4):
-        c, s = math.cos(2 * math.pi * f / n), math.sin(2 * math.pi * f / n)
-        dx, dy = 0.05 * c, 0.04 * s
-        # fist around a vertical handle: fingers forward, palm facing left, thumb side up (socket X = up)
-        key_hand('R', f, pos=(0.17 + dx, 0.44 + dy, -0.14), fingers=(0, 1, 0.1), palm=(-1, 0, 0),
-                 curl=0.85, thumb=0.6, shoulder=(0, 0.04, 0.06))
-        key_hand('L', f, pos=add(L['pos'], (-0.06, 0.0, 0.0 + 0.006 * s)), fingers=L['fingers'], palm=L['palm'])
-        key_root(f, (0, 0, 0), (-3, 0, 2.0 * s))
+    B_ = fp.data.bones
+    hand_rest = B_['IK_Hand_R'].matrix_local.to_3x3()
+    grip_off = B_['grip_R'].head_local - B_['Hand_R'].head_local
+    for k in range(5):
+        f = k * 11
+        ang = 2 * math.pi * k / 4
+        grip = STIR_CENTRE + Vector((math.cos(ang), math.sin(ang), 0)) * STIR_RADIUS
+        x = (grip - STIR_BOWL).normalized()            # handle axis, bowl -> top
+        y = Vector((-0.5, 0.8, 0.0))                   # wrist -> knuckles: the forearm comes in from the right
+        y = (y - y.project(x)).normalized()
+        z = x.cross(y)                                 # palm faces the player's left
+        rot = hand_matrix('R', (0, 0, 0), y, z).to_3x3() @ hand_rest.inverted()
+        wrist = grip - rot @ grip_off
+        key_hand('R', f, pos=wrist - POS_OFFSET, fingers=y, palm=z, curl=1.0, thumb=0.9,
+                 shoulder=(0, 0.10, 0.25), pole=(0.9, 0.2, -0.3))
+        key_hand('L', f, pos=add(L['pos'], (-0.06, 0.0, 0.006 * math.sin(ang))), fingers=L['fingers'],
+                 palm=L['palm'])
+        key_root(f, (0, 0, 0), (0, 0, 0))
     return n
 
 
@@ -515,7 +533,7 @@ REVIEW_PROPS = {
     'fp_hold_potion': (VIAL, 0, None),
     'fp_drink': (VIAL, 0, None),
     'fp_throw': (VIAL, 0, 14),                   # released at frame 14
-    'fp_stir': (['Prop_Louche'], 0, None),
+    'fp_stir': (['Prop_Louche', 'Prop_Chaudron'], 0, None),
 }
 
 
@@ -655,6 +673,8 @@ def bake_forearm_roll(only=None, sign=1.0):
 # hand stays within it. The punch impact frames get a tighter limit so the fist lines up with the arm.
 WRIST_LIMIT = 40.0
 WRIST_TIGHT = {'fp_punch': ('R', 5, 10, 10.0), 'fp_punch_left': ('L', 5, 10, 10.0)}
+# clips whose hand orientation is dictated by a held object (the ladle axis in fp_stir): no clamp
+WRIST_FREE = {'fp_stir'}
 
 
 def _swing_twist(q):
@@ -670,7 +690,7 @@ def clamp_wrists(only=None):
     ad = fp.animation_data
     B = fp.data.bones
     for name, _ in CLIPS:
-        if only and name not in only:
+        if (only and name not in only) or name in WRIST_FREE:
             continue
         st = ad.nla_tracks[name].strips[0]
         n = int(st.frame_end)

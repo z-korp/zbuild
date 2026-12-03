@@ -13,7 +13,7 @@ from mathutils import Matrix, Vector
 
 OUT = os.path.dirname(os.path.abspath(bpy.path.abspath('//stir-review/x')))
 SIZE = 1024
-FRAMES = [('debut', 0), ('milieu', 24), ('fin', 44)]   # fp_stir is a 48-frame loop
+FRAMES = [('debut', 0), ('milieu', 22), ('fin', 43)]   # fp_stir: one turn over 44 frames (44 = 0)
 
 main = bpy.context.scene
 fp = bpy.data.objects['Apprenti_FP']
@@ -92,15 +92,16 @@ def run():
             bpy.context.view_layer.update()
             hand = world_copy(mains, f'SR_hand_{label}', keep)
             stick = world_copy(ladle, f'SR_ladle_{label}')
-            sock = fp.matrix_world @ fp.pose.bones['hand_R_socket'].matrix
-            axis = sock.to_3x3().col[0].normalized()        # ladle axis (socket X)
-            palm = sock.to_3x3().col[2].normalized()        # out of the palm
-            fingers = sock.to_3x3().col[1].normalized()
-            center = sock.translation + fingers * 0.03
+            pot = world_copy(bpy.data.objects['Prop_Chaudron'], f'SR_pot_{label}')
+            sock = fp.matrix_world @ fp.pose.bones['grip_R'].matrix
+            axis = sock.to_3x3().col[1].normalized()        # ladle axis (grip_R Y)
+            palm = sock.to_3x3().col[2].normalized()        # grip_R Z points out of the palm
+            fingers = palm.cross(axis).normalized()
+            center = sock.translation
             cam_up = (pov.matrix_world.to_3x3() @ Vector((0, 1, 0))).normalized()
             thumb_side = axis  # thumb is on the top of the fist, along the handle
             bpy.context.window.scene = sc
-            for o in (hand, stick):
+            for o in (hand, stick, pot):
                 sc.collection.objects.link(o)
             views = {
                 'profil_pouce': (-palm.cross(cam_up)).normalized() if abs(palm.dot(cam_up)) < 0.95 else fingers,
@@ -126,7 +127,7 @@ def run():
             sc.render.filepath = os.path.join(OUT, f'{label}_povcam.png')
             bpy.ops.render.render(write_still=True, scene=sc.name)
             made.append(sc.render.filepath)
-            for o in (hand, stick):
+            for o in (hand, stick, pot):
                 m = o.data
                 bpy.data.objects.remove(o)
                 bpy.data.meshes.remove(m)
