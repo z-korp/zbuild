@@ -306,7 +306,8 @@ def clip_stir():
     for f in range(0, n + 1, 4):
         c, s = math.cos(2 * math.pi * f / n), math.sin(2 * math.pi * f / n)
         dx, dy = 0.05 * c, 0.04 * s
-        key_hand('R', f, pos=(0.17 + dx, 0.44 + dy, -0.14), fingers=(-1, 0.2, 0.3), palm=(0, -0.4, -1),
+        # fist around a vertical handle: fingers forward, palm facing left, thumb side up (socket X = up)
+        key_hand('R', f, pos=(0.17 + dx, 0.44 + dy, -0.14), fingers=(0, 1, 0.1), palm=(-1, 0, 0),
                  curl=0.85, thumb=0.6, shoulder=(0, 0.04, 0.06))
         key_hand('L', f, pos=add(L['pos'], (-0.06, 0.0, 0.0 + 0.006 * s)), fingers=L['fingers'], palm=L['palm'])
         key_root(f, (0, 0, 0), (-3, 0, 2.0 * s))
@@ -443,6 +444,7 @@ def build_review():
     Solo it to watch every clip in one loop. It is not a game clip: export with export_glb(),
     which takes it out of the file for the export (a muted track would still be exported).
     """
+    align_clip_continuity()
     ad = fp.animation_data
     sc = bpy.context.scene
     if REVIEW in ad.nla_tracks:
@@ -715,3 +717,47 @@ def clamp_wrists(only=None):
                     fc.keyframe_points.insert(f, q[i], options={'REPLACE', 'FAST'})
             for fc in fcs:
                 fc.update()
+
+
+# --- continuity between clips -----------------------------------------------------------
+# NLA transitions blend the channels of two clips linearly. q and -q are the same rotation, but
+# blending from q to -q spins the hand all the way round, and the forearm roll helper can end one
+# clip at +244 degrees and start the next at -116 (the same roll): both made the wrist spin in the
+# REVIEW_all transitions (fp_pickup_ground -> fp_hold, fp_throw -> fp_stir). In CLIPS order, each
+# clip's IK_Hand quaternion keys are flipped into the hemisphere of the previous clip's last key,
+# and its roll keys are shifted by whole turns to meet the previous clip's last roll. The poses
+# do not change (and the exported glb is the same, three.js slerps the shortest way anyway).
+
+def align_clip_continuity():
+    ad = fp.animation_data
+
+    def curves(name, path):
+        st = ad.nla_tracks[name].strips[0]
+        bag = anim_utils.action_get_channelbag_for_slot(st.action, st.action_slot)
+        return sorted([fc for fc in bag.fcurves if fc.data_path == path], key=lambda f: f.array_index), int(st.frame_end)
+
+    names = [n for n, _ in CLIPS]
+    for prev, cur in zip(names, names[1:]):
+        for s in 'LR':
+            qa, na = curves(prev, f'pose.bones["IK_Hand_{s}"].rotation_quaternion')
+            qb, _ = curves(cur, f'pose.bones["IK_Hand_{s}"].rotation_quaternion')
+            q_end = Quaternion([f.evaluate(na) for f in qa])
+            q_start = Quaternion([f.evaluate(0) for f in qb])
+            if q_end.dot(q_start) < 0:
+                for f in qb:
+                    for kp in f.keyframe_points:
+                        kp.co.y = -kp.co.y
+                        kp.handle_left.y = -kp.handle_left.y
+                        kp.handle_right.y = -kp.handle_right.y
+                    f.update()
+            ra, _ = curves(prev, f'pose.bones["ForeArmRoll_{s}"].rotation_euler')
+            rb, _ = curves(cur, f'pose.bones["ForeArmRoll_{s}"].rotation_euler')
+            ra = [f for f in ra if f.array_index == 1][0]
+            rb = [f for f in rb if f.array_index == 1][0]
+            turns = round((ra.evaluate(na) - rb.evaluate(0)) / (2 * math.pi))
+            if turns:
+                for kp in rb.keyframe_points:
+                    kp.co.y += turns * 2 * math.pi
+                    kp.handle_left.y += turns * 2 * math.pi
+                    kp.handle_right.y += turns * 2 * math.pi
+                rb.update()
