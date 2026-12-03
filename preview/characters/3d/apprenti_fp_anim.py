@@ -77,8 +77,8 @@ def key_hand(side, frame, pos, fingers, palm, curl=0.35, thumb=None, pole=None, 
     pl = PB[f'Pole_{side}']
     pl.location = Vector(pp) + POS_OFFSET - fp.data.bones[f'Pole_{side}'].head_local
     pl.keyframe_insert('location', frame=frame)
-    thumb = (curl * 0.6 if thumb is None else thumb) * 0.6  # the cartoon thumb is short and thick: fold it less
-    angles = (50, 65, 45)  # fat cartoon fingers: a full fist at curl 1 without folding into themselves
+    thumb = curl * 0.6 if thumb is None else thumb
+    angles = (70, 90, 65)  # short box-modelled fingers: a compact fist at curl 1
     for fn in FINGERS:
         for i, a in enumerate(angles, 1):
             b = PB[f'{fn}{i}_{side}']
@@ -562,9 +562,19 @@ def export_glb(path):
         o.hide_set(False)
         o.select_set(True)
     bpy.context.view_layer.objects.active = fp
+    # the toon node tree does not survive glTF: export the plain Mat_Peau (same base colour, per-player tint)
+    # and rebuild the toon look in three.js with a MeshToonMaterial (see the README)
+    swapped = []
+    for o in meshes:
+        for slot in o.material_slots:
+            if slot.material and slot.material.name == 'Mat_Peau_Toon':
+                slot.material = bpy.data.materials['Mat_Peau']
+                swapped.append(slot)
     bpy.ops.export_scene.gltf(
         filepath=path, export_format='GLB', use_selection=True, export_animations=True,
         export_animation_mode='NLA_TRACKS', export_def_bones=True, export_force_sampling=True)
+    for slot in swapped:
+        slot.material = bpy.data.materials['Mat_Peau_Toon']
     fp.parent = parent
     fp.matrix_parent_inverse = Matrix.Identity(4)
     bpy.context.view_layer.update()

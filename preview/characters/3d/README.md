@@ -6,7 +6,7 @@ Stylised apprentice for *Alchimie aveugle*: a Tripo-generated model, auto-rigged
 | --- | --- |
 | `apprenti.glb` | glTF binary for three.js: +Y up, 10 skinned meshes sharing one skeleton (9,823 triangles in total), 65-bone `mixamorig:*` skeleton, 12 animation clips, one plain-colour material per mesh, no texture (about 1.4 MB). See "Colourable parts" below |
 | `apprenti.blend` | Blender 5.1 working file: `Apprenti_Rig` armature with the 10 `Apprenti_*` part meshes parented to it, one NLA track per clip, preview camera and sun, plus the first-person rig `Apprenti_FP` (see "First-person arms"). It now opens in the POV set-up: `POVCam` active, the review track `REVIEW_all` (all 13 FP clips end to end) in solo and looping, body meshes hidden and `Apprenti_Rig` in Rest Position. **Before re-exporting `apprenti.glb`, set `Apprenti_Rig` back to Pose Position** (Armature properties) or the full-body clips export frozen |
-| `apprenti_fp.glb` | First-person arms for three.js: 2 skinned meshes (hands, bare forearms, all `Mat_Peau`), 41 joints, 13 clips, sockets `hand_R_socket` / `hand_L_socket` (about 0.5 MB). See "First-person arms" |
+| `apprenti_fp.glb` | First-person arms for three.js: 1 skinned mesh (both hands and bare forearms, `Mat_Peau`), 41 joints, 13 clips, sockets `hand_R_socket` / `hand_L_socket` (about 0.5 MB). See "First-person arms" |
 | `apprenti_fp_anim.py` | Script that rebuilds the 13 `fp_*` actions and NLA tracks of `Apprenti_FP` (run it inside Blender) |
 | `fp/fp-*.png` | One POV capture per first-person clip, seen through `POVCam` (960x540) |
 | `apprenti-fp-sheet.jpg` | The 13 POV captures on one sheet |
@@ -210,18 +210,17 @@ The game is played in first person: the local player only sees their own arms, t
 
 ![POV captures](apprenti-fp-sheet.jpg)
 
-**Model.** Two skinned meshes on one skeleton, same plain materials as the full body (so the per-player colours apply unchanged):
+**Model.** One skinned mesh on one skeleton, with the same plain skin material as the full body (so the per-player colour applies unchanged):
 
 | Mesh | Material | Vertices | Taken from |
 | --- | --- | --- | --- |
-| `Apprenti_FP_Mains` | `Mat_Peau` | 4,648 (9,288 triangles) | Hand-built cartoon hands (proposal B "moufles" in `fp-hands-proposals.png`): thumb + 3 fingers with rounded tips, a round palm and a wrist stub that slides into the forearm tube. Built by `apprenti_fp_hands.py` |
-| `Apprenti_FP_AvantBras` | `Mat_Peau` | 386 | Built for the FP arms: one tapered tube per forearm, from the elbow (rounded end) into the wrist opening of the hand |
+| `Apprenti_FP_Mains` | `Mat_Peau` (`Mat_Peau_Toon` in Blender) | 2,272 triangles for both hands and forearms | Box-modelled cartoon hands, thumb + 3 fingers, with the bare forearm up to the elbow. Built by `apprenti_fp_hands.py` |
 
 No body, no head, no hat and no sleeves: the bell sleeves looked wrong in first person and hid the hands, so the FP copy shows bare skin forearms instead (the full body keeps its sleeves). The arm copy is scaled x1.5. Only the FP copy is changed; `apprenti.glb` and the `Apprenti_*` meshes are untouched.
 
 **Skeleton (41 joints).** `FP_Root` → `Shoulder_L/R` → `UpperArm_L/R` → `ForeArm_L/R` → `Hand_L/R` → `Thumb1-3`, `Index1-3`, `Middle1-3`, `Ring1-3`, `Pinky1-3` (`_L/_R`), plus `hand_R_socket` and `hand_L_socket` under the hands. Names use `_L/_R` without dots, so three.js keeps them as they are. The IK targets and elbow poles used for animating (`IK_Hand_*`, `Pole_*`) stay in the .blend and are not exported; the clips are baked on the joints.
 
-**Hands.** The Tripo hands were replaced by hands built in Blender: a rounded-box palm, one capsule per finger chain (Skin modifier, an edge loop at every joint) and a wrist stub, fused with a voxel remesh, smoothed and reduced to about 4,600 vertices for both hands. Each vertex is weighted to its nearest bones (at most 4 influences). The fingers ride on the `Index`, `Middle` and `Ring` bones, which were shortened and spread evenly for the 3-finger design; the `Pinky` bones are still in the skeleton (so the joint list is unchanged) but carry no weight. Finger curl angles were softened (50/65/45° per joint at curl 1) and the thumb folds less, so fists stay round instead of folding the thick fingers into themselves. `fp-hands-proposals.png` shows the three proposals (A rondes, B moufles, C fines) open, as a fist and at rest through `POVCam`; B was kept.
+**Hands.** Clean polygonal modelling, no remesh or sculpt (`apprenti_fp_hands.py`): each hand is a low cage built vertex by vertex, a rounded-box palm (width 1, length 0.92, thickness 0.46) with a nearly flat back and a light pad on the thumb side, three fingers extruded from the knuckle faces with an edge loop at every joint, a 0.85 taper and rounded tips (lengths middle 1.0, index 0.9, last finger 0.75), a thumb set low on the side of the palm and turned into opposition, and the wrist (0.7 x the palm width) extruded into a bare forearm that runs to the elbow, out of the picture. The cage is weighted bone by bone (joint loops split 50/50 between the two phalanges) and one Subdivision Surface level is applied: about 570 vertices and 1,140 triangles per hand and forearm. The finger, thumb and socket bones were moved onto the new joints (sockets now 1.2 cm off the palm surface); the `Pinky` bones carry no weight. In Blender the hands use `Mat_Peau_Toon`, a flat toon shader (Diffuse -> Shader to RGB -> 3-step constant ramp, multiplied by one skin colour node); `export_glb()` swaps it for the plain `Mat_Peau` during the export. `hands-review/` holds the review renders (6 views and the POV view, open hand and fist) made by `hands-review/render_hands_review.py`.
 
 **Space.** The model is authored in camera space: origin at the eye, looking down -Z, +Y up (Blender: +Y forward, +Z up). Add it to the camera with no offset. The shoulders sit 29 cm in front of the eye and 50 cm below it, outside the picture, so the hands can stay in the lower corners without masking the centre.
 
@@ -288,4 +287,15 @@ punch.setLoop(THREE.LoopOnce).clampWhenFinished = true;
 localPlayerBody.visible = false;
 ```
 
-Apply the player's skin colour to `Mat_Peau` exactly as for the full body (see "Per-player colours in three.js").
+Apply the player's skin colour to `Mat_Peau` exactly as for the full body (see "Per-player colours in three.js"). For the flat toon look of the hands, swap it for a `MeshToonMaterial` with a 3-step gradient:
+
+```js
+const steps = new Uint8Array([140, 200, 255]);           // 3 constant light levels
+const gradientMap = new THREE.DataTexture(steps, steps.length, 1, THREE.RedFormat);
+gradientMap.needsUpdate = true;
+arms.traverse((o) => {
+  if (o.isMesh && o.material.name === 'Mat_Peau') {
+    o.material = new THREE.MeshToonMaterial({ color: playerSkinColour, gradientMap });
+  }
+});
+```
