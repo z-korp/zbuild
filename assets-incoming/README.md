@@ -11,6 +11,7 @@ dans le jeu.
 | `manifest.json` | Pour chaque fichier : source, URL, licence et preuve de licence, auteur, modifications, dimensions, triangles, sha256 ; palette ; objets manquants avec leur brief. |
 | `boards/` | Planches avant/après par objet (`<id>.png`, rendu three.js, fond neutre, après en ombrage toon), `overview.png`, et deux planches d'échelle commune `lineup_*.png`. |
 | `briefs/BRIEFS.md` | Briefs de modélisation pour les 8 objets sans CC0 satisfaisant. |
+| `blender/` | Ces 8 objets modélisés dans Blender d'après les briefs : un `.glb` par objet, `planche.png` (planche commune), `alchimie_props.blend` et les scripts `build_props.py` / `render_board.py`. Dans le manifest : `source: "blender"`. |
 
 Régénérer (depuis la racine du dépôt) : `cd tools/asset-pipeline && npm i && cd ../.. && node tools/asset-pipeline/normalize.mjs && node tools/asset-pipeline/boards.mjs`. La sélection, les tailles cibles et la palette sont dans `tools/asset-pipeline/selection.json`.
 

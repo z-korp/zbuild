@@ -801,15 +801,31 @@
       ],
       "triangles": 128,
       "sha256": "62385972ea36cd4b08b983c8e1d4b091362b653b226e2f04891ddda24c8a5bc6"
-    }
-  ],
-  "missing": [
+    },
     {
       "id": "ing_mandrake",
       "label": "Mandragore",
+      "file": "blender/ing_mandrake.glb",
       "replaces": "ingredientMesh shape 'root' (mandrake)",
-      "before": "mandrake",
-      "why": "Aucune mandragore CC0 stylisée ; seules des carottes/radis (lecture « légume », pas « racine magique »).",
+      "decor": false,
+      "source": "blender",
+      "author": "modélisé pour le projet (script blender/build_props.py)",
+      "license": "CC0-1.0",
+      "license_evidence": "création originale pour ce dépôt, aucun asset tiers",
+      "modifications": [
+        "modélisé d'après briefs/BRIEFS.md",
+        "low poly, une couleur unie mate par matériau (roughness 1, metalness 0), palette commune",
+        "mètres, Y en haut"
+      ],
+      "note": null,
+      "dimensions_m": [
+        0.163,
+        0.322,
+        0.13
+      ],
+      "triangles": 556,
+      "sha256": "fa3b63510d2b96a9b9c94c6802ec08f7a3cca9aaafc9cd5d0580ba327e231616",
+      "board": "blender/planche.png",
       "brief": {
         "forme": "Racine humanoïde trapue : corps en navet allongé, deux « bras » et deux « jambes » racines courtes, visage simple (2 trous d'yeux, bouche ouverte en O), touffe de 3-4 feuilles larges sur la tête.",
         "taille": "0.32 m de haut (feuilles comprises), 0.14 m de large.",
@@ -820,9 +836,27 @@
     {
       "id": "ing_newt_eye",
       "label": "Œil de triton",
+      "file": "blender/ing_newt_eye.glb",
       "replaces": "ingredientMesh shape 'orb' (newt)",
-      "before": "newt",
-      "why": "Les yeux CC0 trouvés sont des personnages (Eye Wizard) ou sous CC-BY.",
+      "decor": false,
+      "source": "blender",
+      "author": "modélisé pour le projet (script blender/build_props.py)",
+      "license": "CC0-1.0",
+      "license_evidence": "création originale pour ce dépôt, aucun asset tiers",
+      "modifications": [
+        "modélisé d'après briefs/BRIEFS.md",
+        "low poly, une couleur unie mate par matériau (roughness 1, metalness 0), palette commune",
+        "mètres, Y en haut"
+      ],
+      "note": null,
+      "dimensions_m": [
+        0.19,
+        0.211,
+        0.206
+      ],
+      "triangles": 208,
+      "sha256": "6fe69f819d425667f48b86a0163678c4e6243c6b2698af0d464db1660db6d1fb",
+      "board": "blender/planche.png",
       "brief": {
         "forme": "Globe oculaire légèrement aplati posé sur une petite coupelle de verre ou un petit tas de gelée ; iris fendu vertical (pupille de reptile), 2-3 veinules en relief optionnelles.",
         "taille": "Diamètre 0.2 m, hauteur totale 0.22 m.",
@@ -833,9 +867,27 @@
     {
       "id": "ing_phoenix_feather",
       "label": "Plume de phénix",
+      "file": "blender/ing_phoenix_feather.glb",
       "replaces": "ingredientMesh shape 'feather' (phoenix)",
-      "before": "phoenix",
-      "why": "Plumes Poly Pizza uniquement sous CC-BY ou trop réalistes ; rien en CC0.",
+      "decor": false,
+      "source": "blender",
+      "author": "modélisé pour le projet (script blender/build_props.py)",
+      "license": "CC0-1.0",
+      "license_evidence": "création originale pour ce dépôt, aucun asset tiers",
+      "modifications": [
+        "modélisé d'après briefs/BRIEFS.md",
+        "low poly, une couleur unie mate par matériau (roughness 1, metalness 0), palette commune",
+        "mètres, Y en haut"
+      ],
+      "note": null,
+      "dimensions_m": [
+        0.129,
+        0.407,
+        0.1
+      ],
+      "triangles": 278,
+      "sha256": "b9bc7dec7b054a37aea60e294b2981b11478b0024882798f2dbe0f386823b7df",
+      "board": "blender/planche.png",
       "brief": {
         "forme": "Grande plume courbée en S léger, tige visible, barbes découpées en 4-5 « flammes » arrondies, pointe enroulée ; plantée debout ou posée en biais sur une petite base.",
         "taille": "0.4 m de long, 0.12 m de large, épaisseur 0.02 m (volume, pas un plan).",
@@ -846,9 +898,27 @@
     {
       "id": "ing_toad_slime",
       "label": "Bave de crapaud",
+      "file": "blender/ing_toad_slime.glb",
       "replaces": "ingredientMesh shape 'blob' (toadslime)",
-      "before": "toadslime",
-      "why": "Les slimes CC0 (Quaternius) sont des créatures avec des yeux, pas une matière.",
+      "decor": false,
+      "source": "blender",
+      "author": "modélisé pour le projet (script blender/build_props.py)",
+      "license": "CC0-1.0",
+      "license_evidence": "création originale pour ce dépôt, aucun asset tiers",
+      "modifications": [
+        "modélisé d'après briefs/BRIEFS.md",
+        "low poly, une couleur unie mate par matériau (roughness 1, metalness 0), palette commune",
+        "mètres, Y en haut"
+      ],
+      "note": "Gelée sur une soucoupe de pierre, matériaux mats : la transparence est à faire en jeu.",
+      "dimensions_m": [
+        0.318,
+        0.157,
+        0.3
+      ],
+      "triangles": 308,
+      "sha256": "ee2cd52ef289a61438c75b9cc733f5b92eae3667994b6b49dca0e00a1e99b86b",
+      "board": "blender/planche.png",
       "brief": {
         "forme": "Flaque gélatineuse en goutte épaisse dans une petite fiole ouverte ou sur une soucoupe : 2-3 lobes, une coulure qui déborde, 3 bulles en relief.",
         "taille": "0.3 m de large, 0.15 m de haut.",
@@ -859,9 +929,27 @@
     {
       "id": "obstacle_acid_pit",
       "label": "Fosse acide",
+      "file": "blender/obstacle_acid_pit.glb",
       "replaces": "src/world.js pit (PlaneGeometry verte)",
-      "before": "pit",
-      "why": "Aucune fosse/bordure modulaire CC0 au gabarit 10 × 4 m ; les kits Kenney n'ont pas de bord de bassin.",
+      "decor": false,
+      "source": "blender",
+      "author": "modélisé pour le projet (script blender/build_props.py)",
+      "license": "CC0-1.0",
+      "license_evidence": "création originale pour ce dépôt, aucun asset tiers",
+      "modifications": [
+        "modélisé d'après briefs/BRIEFS.md",
+        "low poly, une couleur unie mate par matériau (roughness 1, metalness 0), palette commune",
+        "mètres, Y en haut"
+      ],
+      "note": "Origine au niveau du sol, au centre de la fosse (fosse 10 × 4 m, bord 0.15 m, fond à -0.6 m). Nœud séparé Acid_Surface : plan 10 × 4 m, 40 × 16 quads, UV 0-1, à y = -0.15, pour le shader TSL de l'acide.",
+      "dimensions_m": [
+        10.671,
+        0.75,
+        4.671
+      ],
+      "triangles": 2750,
+      "sha256": "50b3a692fc4bad14dcbe93947bf3bd49ae88dece07e8d3b0173c0a9a2c4f8f29",
+      "board": "blender/planche.png",
       "brief": {
         "forme": "Kit modulaire : bordure de pierres arrondies (module droit 2 m, coin), parois intérieures descendant de 0.6 m, surface d'acide séparée (plan subdivisé 10 × 4 m pour le shader existant), quelques bulles et os qui dépassent.",
         "taille": "Fosse 10 m (X) × 4 m (Z), bord haut de 0.15 m au-dessus du sol, profondeur visuelle 0.6 m.",
@@ -872,9 +960,27 @@
     {
       "id": "obstacle_ledge",
       "label": "Haut rebord",
+      "file": "blender/obstacle_ledge.glb",
       "replaces": "src/world.js LEDGE (boîte 10 × 1.7 × 13 m)",
-      "before": "ledge",
-      "why": "Pas de plateforme CC0 avec une face d'escalade au bon gabarit (1.7 m) ; les murs Kenney font 4 m.",
+      "decor": false,
+      "source": "blender",
+      "author": "modélisé pour le projet (script blender/build_props.py)",
+      "license": "CC0-1.0",
+      "license_evidence": "création originale pour ce dépôt, aucun asset tiers",
+      "modifications": [
+        "modélisé d'après briefs/BRIEFS.md",
+        "low poly, une couleur unie mate par matériau (roughness 1, metalness 0), palette commune",
+        "mètres, Y en haut"
+      ],
+      "note": "Module 2 m répétable (5 modules = 10 m), hauteur exacte 1.7 m ; origine au centre-bas de la face avant, le bloc s'étend vers -Z (derrière la face), prises et mousse dépassent de 0.12 m devant.",
+      "dimensions_m": [
+        2,
+        1.7,
+        0.527
+      ],
+      "triangles": 1032,
+      "sha256": "f61287e17ca758a355c62f4ad232f9c762760495f91f42aa748d953d62e3b248",
+      "board": "blender/planche.png",
       "brief": {
         "forme": "Face avant d'un promontoire de pierre : blocs maçonnés irréguliers, corniche arrondie en haut, 2-3 prises (pierres saillantes) qui suggèrent l'escalade, lierre ou racines optionnels. Module répétable de 2 m de large.",
         "taille": "1.7 m de haut exactement (collision), module 2 m (X) × 0.4 m d'épaisseur ; 5 modules couvrent 10 m.",
@@ -885,9 +991,27 @@
     {
       "id": "obstacle_tunnel",
       "label": "Tunnel bas",
+      "file": "blender/obstacle_tunnel.glb",
       "replaces": "src/world.js tunnel (3 boîtes)",
-      "before": "tunnel",
-      "why": "Les arches CC0 (castle-kit, fantasy-town) sont à hauteur d'homme ; il faut un passage de 0.95 m qu'on ne peut pas mettre à l'échelle sans déformer.",
+      "decor": false,
+      "source": "blender",
+      "author": "modélisé pour le projet (script blender/build_props.py)",
+      "license": "CC0-1.0",
+      "license_evidence": "création originale pour ce dépôt, aucun asset tiers",
+      "modifications": [
+        "modélisé d'après briefs/BRIEFS.md",
+        "low poly, une couleur unie mate par matériau (roughness 1, metalness 0), palette commune",
+        "mètres, Y en haut"
+      ],
+      "note": "Ouverture 1.2 × 0.95 m (côtés droits 0.35 m + demi-cercle r 0.6 m), mur 10 × 3 m d'épaisseur × 3 m ; voussoirs et briques dépassent de 0.07 m sur chaque face.",
+      "dimensions_m": [
+        10,
+        3,
+        3.14
+      ],
+      "triangles": 700,
+      "sha256": "5464d8cdf65bb4c5b0b38f2d4d94cbacee5c0770357d985452993e1abd0bb02f",
+      "board": "blender/planche.png",
       "brief": {
         "forme": "Mur épais percé d'une petite arche ronde (trou de souris géant) : encadrement de pierres en voussoir, clé de voûte marquée, quelques briques manquantes autour.",
         "taille": "Ouverture 1.2 m de large × 0.95 m de haut (gabarit de collision), mur 10 m × 3 m d'épaisseur, hauteur visible 3 m.",
@@ -898,9 +1022,27 @@
     {
       "id": "exit_portal",
       "label": "Portail de sortie",
+      "file": "blender/exit_portal.glb",
       "replaces": "src/world.js portal (Torus) + pad",
-      "before": "portal",
-      "why": "Les portails trouvés sont sous CC-BY 3.0 (Poly by Google, etc.), aucun en CC0.",
+      "decor": false,
+      "source": "blender",
+      "author": "modélisé pour le projet (script blender/build_props.py)",
+      "license": "CC0-1.0",
+      "license_evidence": "création originale pour ce dépôt, aucun asset tiers",
+      "modifications": [
+        "modélisé d'après briefs/BRIEFS.md",
+        "low poly, une couleur unie mate par matériau (roughness 1, metalness 0), palette commune",
+        "mètres, Y en haut"
+      ],
+      "note": "Nœud séparé Portal_Ring (tore r 1.54 m, tube 0.07 m) pour le shader lumineux ; runes et cristaux en matériau jaune (émissif à faire en jeu). Diamètre intérieur 3.2 m, dalle 4 m à 2 marches.",
+      "dimensions_m": [
+        4,
+        3.76,
+        4
+      ],
+      "triangles": 1004,
+      "sha256": "687b9aab5aaf49f15ab82ba9eeb96d4921ca7be530f5351958d18adfa2d89aec",
+      "board": "blender/planche.png",
       "brief": {
         "forme": "Arche circulaire de pierre runique posée sur une dalle ronde à 2 marches ; anneau intérieur séparé pour le shader lumineux existant ; 4 cristaux sur l'arche.",
         "taille": "Diamètre intérieur 3.2 m, dalle 4 m de diamètre, hauteur totale 3.8 m.",
@@ -908,5 +1050,6 @@
         "style": "Low-poly cohérent avec les murs Kenney, runes en relief simple, origine au centre-bas de la dalle."
       }
     }
-  ]
+  ],
+  "missing": []
 }
