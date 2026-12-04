@@ -59,13 +59,16 @@ def render_all():
     made = []
     for name in NAMES:
         ob = bpy.data.objects[name]
+        parts = [o for o in [ob] + list(ob.children_recursive) if o.type == 'MESH']
         for o in bpy.data.objects:
             if o.type == 'MESH' and o.name != 'Board_Floor':
-                show = o == ob or o.parent == ob
+                show = o in parts
                 o.hide_render = not show
                 o.hide_set(not show)
         ob.location = (0, 0, 0)
-        corners = [ob.matrix_world @ Vector(c) for c in ob.bound_box]
+        bpy.context.view_layer.update()
+        # the object is an Empty with one mesh per part: frame the parts' bounding boxes
+        corners = [o.matrix_world @ Vector(c) for o in parts for c in o.bound_box]
         lo = Vector([min(c[i] for c in corners) for i in range(3)])
         hi = Vector([max(c[i] for c in corners) for i in range(3)])
         size = (hi - lo).length

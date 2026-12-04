@@ -76,16 +76,17 @@
       "modifications": [
         "textures embarquées, transforms appliqués, origine au centre-bas",
         "mis à l'échelle (y = 0.75 m)",
-        "matériaux mats (roughness 1, metalness 0, sans émissif)"
+        "matériaux mats (roughness 1, metalness 0, sans émissif)",
+        "blender/fix_cc0.py : bol 20 % plus étroit (0.31 -> 0.25 m) pour dégager le bord du chaudron pendant fp_stir"
       ],
       "note": null,
       "dimensions_m": [
-        0.311,
+        0.248,
         0.75,
         0.153
       ],
       "triangles": 392,
-      "sha256": "33dfe5ed5b8bed402ec42ee09238209a467b5b21626cff2ffb7bbf38a27fd0ba"
+      "sha256": "05d333ae84c28e5c63cd3276526c305b54fa6d2ba3a590ef6f1a130a54bc12da"
     },
     {
       "id": "potion_flask",
@@ -158,7 +159,8 @@
       "modifications": [
         "textures embarquées, transforms appliqués, origine au centre-bas",
         "mis à l'échelle (y = 0.3 m)",
-        "matériaux mats (roughness 1, metalness 0, sans émissif)"
+        "matériaux mats (roughness 1, metalness 0, sans émissif)",
+        "blender/fix_cc0.py : pot séparé en MoonDust_Glass (M_glass), MoonDust_Lid (M_wood_dark) et poudre MoonDust_Powder (M_moondust) à l'intérieur"
       ],
       "note": null,
       "dimensions_m": [
@@ -166,8 +168,8 @@
         0.3,
         0.212
       ],
-      "triangles": 308,
-      "sha256": "7bf3da3dd6530c8c39015792a1a223ae84b711218b9ba4df41aae96e6db5ebb6"
+      "triangles": 736,
+      "sha256": "dc00e990efa4085ae27500a84941b01330cf7b54926c59b227d65de9c6623f2a"
     },
     {
       "id": "ing_bluecap",
@@ -296,16 +298,17 @@
       "modifications": [
         "textures embarquées, transforms appliqués, origine au centre-bas",
         "mis à l'échelle (x = 4 m)",
-        "matériaux mats (roughness 1, metalness 0, sans émissif)"
+        "matériaux mats (roughness 1, metalness 0, sans émissif)",
+        "blender/fix_cc0.py : pierres biseautées en relief sur la face côté pièce (Wall_Stones / Wall_StonesLight), même rythme que le tunnel et le rebord"
       ],
       "note": null,
       "dimensions_m": [
         4,
         4.15,
-        1.994
+        2.044
       ],
-      "triangles": 448,
-      "sha256": "d1f87080bd123d7de88c8b25d6da5efbc197be1996f7061c6ac093cebbdcfe11"
+      "triangles": 2824,
+      "sha256": "14d11d5587deb28d9c84ae3fb161f7df0f19da83565f76881c79dac9f36e6355"
     },
     {
       "id": "floor_stone",
@@ -323,16 +326,17 @@
       "modifications": [
         "textures embarquées, transforms appliqués, origine au centre-bas",
         "mis à l'échelle (x = 4 m)",
-        "matériaux mats (roughness 1, metalness 0, sans émissif)"
+        "matériaux mats (roughness 1, metalness 0, sans émissif)",
+        "blender/fix_cc0.py : plan marchable à y=0, pierres en relief ramenées à 2 cm (elles dépassaient de 5-10 cm)"
       ],
       "note": null,
       "dimensions_m": [
         4,
-        0.1,
+        0.02,
         4
       ],
       "triangles": 204,
-      "sha256": "ebe9af784c21b9fabbcb4d4b458dd0106c05810c9a5dc7afb1989c3c30a3c495"
+      "sha256": "f94c80b0590069af79e04cae5aaebbb2073731a7e09018544a592c36ef1ab111"
     },
     {
       "id": "door_arch",
@@ -378,7 +382,8 @@
         "textures embarquées, transforms appliqués, origine au centre-bas",
         "mis à l'échelle (xz = 1.3 m)",
         "matériaux mats (roughness 1, metalness 0, sans émissif)",
-        "recoloré palette : Wood→wood_dark, WoodSide→wood_light, Stone_Dark→stone_dark, Stone_Light→stone"
+        "recoloré palette : Wood→wood_dark, WoodSide→wood_light, Stone_Dark→stone_dark, Stone_Light→stone",
+        "blender/fix_cc0.py : un objet par matériau et nouveau sous-objet FirePit_Embers (lit de braises, M_embers) pour le shader de foyer"
       ],
       "note": null,
       "dimensions_m": [
@@ -386,8 +391,8 @@
         0.359,
         1.159
       ],
-      "triangles": 602,
-      "sha256": "abf0d7141904e0e02e52089203f644fb24829728b77a1be5ed7beef82bf12b2c"
+      "triangles": 2774,
+      "sha256": "c9272bfdd244936aa8184c23a729c18e277afb847bccbbba3877e9607f938227"
     },
     {
       "id": "sign_post",
@@ -406,7 +411,8 @@
         "textures embarquées, transforms appliqués, origine au centre-bas",
         "mis à l'échelle (y = 1.8 m)",
         "matériaux mats (roughness 1, metalness 0, sans émissif)",
-        "recoloré palette : wood→wood_light, woodDark→wood"
+        "recoloré palette : wood→wood_light, woodDark→wood",
+        "blender/fix_cc0.py : face parasite _defaultMat à y=0 supprimée, poteau et panneau séparés, UV 0-1 sur le panneau (texte de jeu)"
       ],
       "note": null,
       "dimensions_m": [
@@ -414,8 +420,8 @@
         1.8,
         0.308
       ],
-      "triangles": 44,
-      "sha256": "42a2baeef3b5509c0fbc12aec87df197f6716b7245c8ae627c743dfdd3bbc597"
+      "triangles": 42,
+      "sha256": "f044f6a6d70fd4d0f6a88308a4cadcbc83d28cc3da601f2b2a2b8c8cecba1ca0"
     },
     {
       "id": "decor_bookcase",
@@ -815,16 +821,17 @@
       "modifications": [
         "modélisé d'après briefs/BRIEFS.md",
         "low poly, une couleur unie mate par matériau (roughness 1, metalness 0), palette commune",
-        "mètres, Y en haut"
+        "mètres, Y en haut",
+        "passe DA Peak (2026-12-04, build_props.py) : un sous-objet par partie colorisable sous un Empty racine, UV 0-1 sur chaque partie, ombrage lisse coupé à 40°, chanfreins arrondis"
       ],
       "note": null,
       "dimensions_m": [
-        0.163,
-        0.322,
-        0.13
+        0.186,
+        0.33,
+        0.146
       ],
-      "triangles": 556,
-      "sha256": "fa3b63510d2b96a9b9c94c6802ec08f7a3cca9aaafc9cd5d0580ba327e231616",
+      "triangles": 1868,
+      "sha256": "2fd9c5a6309248dfe656c22ff0bc476b0b353fc863e77f982dafc951c13b864d",
       "board": "blender/planche.png",
       "brief": {
         "forme": "Racine humanoïde trapue : corps en navet allongé, deux « bras » et deux « jambes » racines courtes, visage simple (2 trous d'yeux, bouche ouverte en O), touffe de 3-4 feuilles larges sur la tête.",
@@ -846,16 +853,17 @@
       "modifications": [
         "modélisé d'après briefs/BRIEFS.md",
         "low poly, une couleur unie mate par matériau (roughness 1, metalness 0), palette commune",
-        "mètres, Y en haut"
+        "mètres, Y en haut",
+        "passe DA Peak (2026-12-04, build_props.py) : un sous-objet par partie colorisable sous un Empty racine, UV 0-1 sur chaque partie, ombrage lisse coupé à 40°, chanfreins arrondis"
       ],
       "note": null,
       "dimensions_m": [
-        0.19,
-        0.211,
+        0.2,
+        0.212,
         0.206
       ],
-      "triangles": 208,
-      "sha256": "6fe69f819d425667f48b86a0163678c4e6243c6b2698af0d464db1660db6d1fb",
+      "triangles": 1248,
+      "sha256": "7f77fcf21a5a17023ad1c2d758a24e01b008f16955e949007ae58e71d8e84221",
       "board": "blender/planche.png",
       "brief": {
         "forme": "Globe oculaire légèrement aplati posé sur une petite coupelle de verre ou un petit tas de gelée ; iris fendu vertical (pupille de reptile), 2-3 veinules en relief optionnelles.",
@@ -877,16 +885,17 @@
       "modifications": [
         "modélisé d'après briefs/BRIEFS.md",
         "low poly, une couleur unie mate par matériau (roughness 1, metalness 0), palette commune",
-        "mètres, Y en haut"
+        "mètres, Y en haut",
+        "passe DA Peak (2026-12-04, build_props.py) : un sous-objet par partie colorisable sous un Empty racine, UV 0-1 sur chaque partie, ombrage lisse coupé à 40°, chanfreins arrondis"
       ],
       "note": null,
       "dimensions_m": [
-        0.129,
+        0.132,
         0.407,
-        0.1
+        0.101
       ],
-      "triangles": 278,
-      "sha256": "b9bc7dec7b054a37aea60e294b2981b11478b0024882798f2dbe0f386823b7df",
+      "triangles": 1116,
+      "sha256": "778de41817ff8cb42b806ae93a53e32a224861ff046acbafe8a11b72983a9492",
       "board": "blender/planche.png",
       "brief": {
         "forme": "Grande plume courbée en S léger, tige visible, barbes découpées en 4-5 « flammes » arrondies, pointe enroulée ; plantée debout ou posée en biais sur une petite base.",
@@ -908,16 +917,17 @@
       "modifications": [
         "modélisé d'après briefs/BRIEFS.md",
         "low poly, une couleur unie mate par matériau (roughness 1, metalness 0), palette commune",
-        "mètres, Y en haut"
+        "mètres, Y en haut",
+        "passe DA Peak (2026-12-04, build_props.py) : un sous-objet par partie colorisable sous un Empty racine, UV 0-1 sur chaque partie, ombrage lisse coupé à 40°, chanfreins arrondis"
       ],
       "note": "Gelée sur une soucoupe de pierre, matériaux mats : la transparence est à faire en jeu.",
       "dimensions_m": [
-        0.318,
-        0.157,
+        0.319,
+        0.162,
         0.3
       ],
-      "triangles": 308,
-      "sha256": "ee2cd52ef289a61438c75b9cc733f5b92eae3667994b6b49dca0e00a1e99b86b",
+      "triangles": 1096,
+      "sha256": "9a69e9247b324e9679a35a9f2fa25b95611ee6c9bb41651eeb9407cce0d8b732",
       "board": "blender/planche.png",
       "brief": {
         "forme": "Flaque gélatineuse en goutte épaisse dans une petite fiole ouverte ou sur une soucoupe : 2-3 lobes, une coulure qui déborde, 3 bulles en relief.",
@@ -939,16 +949,17 @@
       "modifications": [
         "modélisé d'après briefs/BRIEFS.md",
         "low poly, une couleur unie mate par matériau (roughness 1, metalness 0), palette commune",
-        "mètres, Y en haut"
+        "mètres, Y en haut",
+        "passe DA Peak (2026-12-04, build_props.py) : un sous-objet par partie colorisable sous un Empty racine, UV 0-1 sur chaque partie, ombrage lisse coupé à 40°, chanfreins arrondis"
       ],
       "note": "Origine au niveau du sol, au centre de la fosse (fosse 10 × 4 m, bord 0.15 m, fond à -0.6 m). Nœud séparé Acid_Surface : plan 10 × 4 m, 40 × 16 quads, UV 0-1, à y = -0.15, pour le shader TSL de l'acide.",
       "dimensions_m": [
-        10.671,
+        10.79,
         0.75,
-        4.671
+        4.79
       ],
-      "triangles": 2750,
-      "sha256": "50b3a692fc4bad14dcbe93947bf3bd49ae88dece07e8d3b0173c0a9a2c4f8f29",
+      "triangles": 6998,
+      "sha256": "9cfb50b345984fc9927e523253448766b11e7bd93163bae0b833f7ff3b4e0770",
       "board": "blender/planche.png",
       "brief": {
         "forme": "Kit modulaire : bordure de pierres arrondies (module droit 2 m, coin), parois intérieures descendant de 0.6 m, surface d'acide séparée (plan subdivisé 10 × 4 m pour le shader existant), quelques bulles et os qui dépassent.",
@@ -970,16 +981,17 @@
       "modifications": [
         "modélisé d'après briefs/BRIEFS.md",
         "low poly, une couleur unie mate par matériau (roughness 1, metalness 0), palette commune",
-        "mètres, Y en haut"
+        "mètres, Y en haut",
+        "passe DA Peak (2026-12-04, build_props.py) : un sous-objet par partie colorisable sous un Empty racine, UV 0-1 sur chaque partie, ombrage lisse coupé à 40°, chanfreins arrondis"
       ],
       "note": "Module 2 m répétable (5 modules = 10 m), hauteur exacte 1.7 m ; origine au centre-bas de la face avant, le bloc s'étend vers -Z (derrière la face), prises et mousse dépassent de 0.12 m devant.",
       "dimensions_m": [
         2,
         1.7,
-        0.527
+        0.539
       ],
-      "triangles": 1032,
-      "sha256": "f61287e17ca758a355c62f4ad232f9c762760495f91f42aa748d953d62e3b248",
+      "triangles": 1684,
+      "sha256": "2899a599a1eecbd0d82015df54fda1277d40b2f887cb94c84f66143abc7d0bd5",
       "board": "blender/planche.png",
       "brief": {
         "forme": "Face avant d'un promontoire de pierre : blocs maçonnés irréguliers, corniche arrondie en haut, 2-3 prises (pierres saillantes) qui suggèrent l'escalade, lierre ou racines optionnels. Module répétable de 2 m de large.",
@@ -1001,16 +1013,18 @@
       "modifications": [
         "modélisé d'après briefs/BRIEFS.md",
         "low poly, une couleur unie mate par matériau (roughness 1, metalness 0), palette commune",
-        "mètres, Y en haut"
+        "mètres, Y en haut",
+        "passe DA Peak (2026-12-04, build_props.py) : un sous-objet par partie colorisable sous un Empty racine, UV 0-1 sur chaque partie, ombrage lisse coupé à 40°, chanfreins arrondis",
+        "briques en relief sur les deux faces (assises décalées, quelques trous sombres)"
       ],
       "note": "Ouverture 1.2 × 0.95 m (côtés droits 0.35 m + demi-cercle r 0.6 m), mur 10 × 3 m d'épaisseur × 3 m ; voussoirs et briques dépassent de 0.07 m sur chaque face.",
       "dimensions_m": [
         10,
         3,
-        3.14
+        3.18
       ],
-      "triangles": 700,
-      "sha256": "5464d8cdf65bb4c5b0b38f2d4d94cbacee5c0770357d985452993e1abd0bb02f",
+      "triangles": 9332,
+      "sha256": "e62275dc1341e4a3c6d23f0398fe040a2dce7842a46f12c73baf2643a0814106",
       "board": "blender/planche.png",
       "brief": {
         "forme": "Mur épais percé d'une petite arche ronde (trou de souris géant) : encadrement de pierres en voussoir, clé de voûte marquée, quelques briques manquantes autour.",
@@ -1032,16 +1046,18 @@
       "modifications": [
         "modélisé d'après briefs/BRIEFS.md",
         "low poly, une couleur unie mate par matériau (roughness 1, metalness 0), palette commune",
-        "mètres, Y en haut"
+        "mètres, Y en haut",
+        "passe DA Peak (2026-12-04, build_props.py) : un sous-objet par partie colorisable sous un Empty racine, UV 0-1 sur chaque partie, ombrage lisse coupé à 40°, chanfreins arrondis",
+        "Portal_Ring avec UV analytiques (u le long de l'anneau, v autour du tube)"
       ],
       "note": "Nœud séparé Portal_Ring (tore r 1.54 m, tube 0.07 m) pour le shader lumineux ; runes et cristaux en matériau jaune (émissif à faire en jeu). Diamètre intérieur 3.2 m, dalle 4 m à 2 marches.",
       "dimensions_m": [
         4,
-        3.76,
+        3.797,
         4
       ],
-      "triangles": 1004,
-      "sha256": "687b9aab5aaf49f15ab82ba9eeb96d4921ca7be530f5351958d18adfa2d89aec",
+      "triangles": 4668,
+      "sha256": "57caa8cc185458fc28e87c5f25e2a727b2fc9e82fd92585e3dd476fa8df9d787",
       "board": "blender/planche.png",
       "brief": {
         "forme": "Arche circulaire de pierre runique posée sur une dalle ronde à 2 marches ; anneau intérieur séparé pour le shader lumineux existant ; 4 cristaux sur l'arche.",
