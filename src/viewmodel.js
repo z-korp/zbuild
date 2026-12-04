@@ -281,26 +281,15 @@ export class Viewmodel {
     this.camera.updateProjectionMatrix();
 
     // One-shot: key moment, then fade back to the resting clip near its end
-    const stirring = this.oneShot?.name === 'stir';
-    this.ladle.visible = stirring;
-    // The grimoire only shows while open, opening, flipping, or actively playing fp_book_close
-    // (unplayed AnimationActions report getEffectiveWeight() === 1, so isRunning() is required).
+    this.ladle.visible = this.oneShot?.name === 'stir';
+    // The grimoire only shows in its own clips (others leave its bones in their last pose);
+    // the held ingredient or potion hides meanwhile. A clip never played reports an effective
+    // weight of 1, hence the isRunning() check on the close clip
     const closing = this.actions.fp_book_close;
-    const closingActive = closing.isRunning() && closing.getEffectiveWeight() > 0.01 && closing.time < ACTIONS.bookClose.at;
-    const book = this.bookOpen || !!this.oneShot?.def.clip.startsWith('fp_book') || closingActive;
-    const flipping = this.oneShot?.name === 'bookFlip';
-    for (const m of this.bookMeshes) if (m) m.visible = book;
-    for (const m of this.flipMeshes) if (m) m.visible = book && flipping;
-    this.socket.visible = !book && !stirring;
-    if (this.socket.visible && this.socket.children.length) {
-      // Ensure asynchronously dressed held props never frustum-cull or cast shadow artifacts in POV scene
-      this.socket.traverse((o) => {
-        if (o.isMesh && (o.frustumCulled || o.castShadow)) {
-          o.frustumCulled = false;
-          o.castShadow = o.receiveShadow = false;
-        }
-      });
-    }
+    const book =
+      this.bookOpen || !!this.oneShot?.def.clip.startsWith('fp_book') || (closing.isRunning() && closing.getEffectiveWeight() > 0 && closing.time < 1.33);
+    for (const m of this.bookMeshes) m.visible = book;
+    this.socket.visible = !book;
     let aimWeight = 0;
     this.cameraPitch = 0;
     const s = this.oneShot;
