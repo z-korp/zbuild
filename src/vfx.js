@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { CAULDRON } from '../shared/level.js';
 import { BREW_RADIUS, BREW_SURFACE } from './assets.js';
+import { TOON_GRADIENT } from './materials.js';
 
 // Stylized 3D VFX system (Peak-inspired): chunky cartoon puffs, crisp 4-point sparkles,
 // luminous shockwave rings, cauldron steam/bubbles/splash/stir-vortex, potion explosions &
@@ -118,6 +119,18 @@ export class VfxSystem {
     this.particles = []; // transient animated entries: { update(dt) -> alive }
     this.clock = 0;
 
+    // Pooled burst particles (see _acquire) and a fixed set of flash lights
+    this.root = new THREE.Group();
+    this.root.name = 'vfx';
+    scene.add(this.root);
+    this.pools = Object.fromEntries(Object.keys(KINDS).map((k) => [k, []]));
+    this.flashLights = [0, 1].map(() => {
+      const light = new THREE.PointLight(0xffffff, 0, 8, 2);
+      scene.add(light);
+      return light;
+    });
+    this._prewarm();
+
     // Camera & screen feedback read by main.js
     this.trauma = 0; // 0..1 damped camera shake trauma
     this.flash = { color: '#ff6e40', alpha: 0 };
@@ -192,12 +205,8 @@ export class VfxSystem {
     // 10 rising stylized 3D brew bubbles
     const bubbles = [];
     for (let i = 0; i < 10; i++) {
-      const mat = new THREE.MeshBasicNodeMaterial({
-        color: 0xffffff,
-        transparent: true,
-        opacity: 0.72,
-        depthWrite: false,
-      });
+      // Opaque toon bubbles: they pop by scale, so no alpha sorting against the steam
+      const mat = new THREE.MeshToonNodeMaterial({ color: 0xffffff, gradientMap: TOON_GRADIENT });
       const mesh = new THREE.Mesh(GEO.bubble, mat);
       mesh.scale.setScalar(0.01);
       mesh.raycast = () => {};
@@ -276,7 +285,7 @@ export class VfxSystem {
       const sc = b.maxScale * pop * (u > 0.96 ? 0.01 : 1);
       b.mesh.scale.setScalar(sc);
       b.mat.color.copy(bubbleColor);
-      b.mat.opacity = u > 0.92 ? (1 - u) * 10 : 0.65;
+      b.mat.emissive.copy(brewColor).multiplyScalar(0.45);
     }
 
     // Glowing vortex halo + swirling sparkles while stirring
@@ -311,7 +320,8 @@ export class VfxSystem {
         // Occasional brew droplet kicked off the ladle
         if (Math.random() < 0.6) {
           const vel = new THREE.Vector3(Math.cos(angle) * (0.4 + Math.random() * 0.5), 1.0 + Math.random() * 0.7, Math.sin(angle) * (0.4 + Math.random() * 0.5));
-          this._spawnDroplet(origin.clone(), vel, brewColor.getHex(), 0.024, 0.42);
+          // Lifted toward white so even a black-salt brew throws readable, juicy droplets
+          this._spawnDroplet(origin.clone(), vel, _c.copy(brewColor).lerp(_white, 0.3).getHex(), 0.02, 0.42);
         }
       }
     }
@@ -379,9 +389,9 @@ export class VfxSystem {
     this._spawnRing(pos, 0xffab40, 0.2, 3.1, 0.55, 0.95, true);
     this._spawnRing(pos, 0xff3d00, 0.15, 2.5, 0.42, 0.85, true, new THREE.Euler(0.65, 0.3, 0.45));
 
-    // 3. 14 chunky Peak-style cartoon blast/smoke puffs
-    const fireColors = [0xffea00, 0xff9100, 0xff3d00, 0x5c3c58, 0x3b2840];
-    for (let i = 0; i < 14; i++) {
+    // 3. 16 chunky Peak-style toon fireball puffs cooling into smoke
+    const fireColors = [0xffea00, 0xff9100, 0xff3d00, 0x6a4a66, 0x4a3550];
+    for (let i = 0; i < 16; i++) {
       const theta = Math.random() * Math.PI * 2;
       const phi = Math.acos(2 * Math.random() - 1);
       const spd = 2.0 + Math.random() * 3.4;
@@ -392,7 +402,20 @@ export class VfxSystem {
       );
       const startCol = fireColors[i % 3];
       const endCol = fireColors[3 + (i % 2)];
-      this._spawnBlastPuff(pos.clone(), vel, startCol, endCol, 0.22 + Math.random() * 0.22, 0.72 + Math.random() * 0.35);
+      this._spawnBlastPuff(pos.clone(), vel, startCol, endCol, 0.24 + Math.random() * 0.24, 0.72 + Math.random() * 0.35);
+    }
+
+    // 3b. Lingering mushroom of soft violet-grey smoke billowing up after the fireball
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2 + Math.random() * 0.4;
+      const r = 0.25 + Math.random() * 0.35;
+      const p = pos.clone().add(new THREE.Vector3(Math.cos(a) * r, 0.1 + Math.random() * 0.4, Math.sin(a) * r));
+      const vel = new THREE.Vector3(Math.cos(a) * 0.7, 1.1 + Math.random() * 0.9, Math.sin(a) * 0.7);
+      this._spawnBlastPuff(p, vel, 0x8a7590, 0x5a4a66, 0.3 + Math.random() * 0.22, 1.25 + Math.random() * 0.5, {
+        delay: 0.08 + Math.random() * 0.14,
+        buoyancy: 0.9,
+        heat: 0,
+      });
     }
 
     // 4. 16 crisp sparks + cartoon stars shooting outward
@@ -752,35 +775,80 @@ export class VfxSystem {
     }
   }
 
-  // --- Internal primitive particle spawners ---------------------------------------------------
+  // --- Pooled particle primitives -------------------------------------------------------------
+  //
+  // Every burst draws from per-kind pools of meshes/sprites that live under `this.root` for the
+  // whole session: a burst only toggles visibility and uniforms, so no material is built, no
+  // pipeline compiled and nothing is garbage-collected mid-game. Smoke, puffs and droplets are
+  // opaque toon meshes that pop in and shrink out (Peak-style), so they never need alpha sorting;
+  // only additive glows (order-independent) and the faint cauldron steam stay transparent.
+
+  _acquire(kind) {
+    const obj = this.pools[kind].pop() ?? this._make(kind);
+    obj.visible = true;
+    obj.rotation.set(0, 0, 0);
+    return obj;
+  }
+
+  _release(obj) {
+    obj.visible = false;
+    this.pools[obj.userData.kind].push(obj);
+  }
+
+  _make(kind) {
+    const spec = KINDS[kind];
+    const obj = spec.sprite ? new THREE.Sprite(spec.material()) : new THREE.Mesh(spec.geo, spec.material());
+    obj.userData.kind = kind;
+    obj.raycast = () => {};
+    obj.castShadow = obj.receiveShadow = false;
+    obj.visible = false;
+    this.root.add(obj);
+    return obj;
+  }
+
+  /** Build every pool up front and draw it once (invisible) so all pipelines compile at load. */
+  _prewarm() {
+    const warm = [];
+    for (const [kind, spec] of Object.entries(KINDS)) {
+      for (let i = 0; i < spec.prewarm; i++) {
+        const obj = this._make(kind);
+        obj.visible = true;
+        obj.frustumCulled = false;
+        obj.scale.setScalar(1e-4);
+        obj.position.set(CAULDRON[0], -2, CAULDRON[2]);
+        if (obj.material.transparent) obj.material.opacity = 0;
+        warm.push(obj);
+      }
+    }
+    let frames = 3;
+    this.particles.push({
+      update: () => {
+        if (--frames > 0) return true;
+        for (const obj of warm) {
+          obj.frustumCulled = true;
+          this._release(obj);
+        }
+        return false;
+      },
+    });
+  }
 
   _spawnRing(pos, hex, r0, r1, duration, maxOpacity, additive = true, euler = null) {
-    const mat = new THREE.MeshBasicNodeMaterial({
-      color: hex,
-      transparent: true,
-      opacity: maxOpacity,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-    });
-    const mesh = new THREE.Mesh(GEO.torus, mat);
+    const mesh = this._acquire(additive ? 'ring' : 'ringSoft');
+    const mat = mesh.material;
+    mat.color.set(hex);
     mesh.position.copy(pos);
     mesh.scale.setScalar(r0);
     if (euler) mesh.rotation.copy(euler);
-    mesh.raycast = () => {};
-    this.scene.add(mesh);
     let t = 0;
     this.particles.push({
       update: (dt) => {
         t += dt / duration;
-        if (t >= 1) {
-          mesh.removeFromParent();
-          mat.dispose();
-          return false;
-        }
+        if (t >= 1) return this._release(mesh), false;
         const ease = 1 - Math.pow(1 - t, 3);
         const r = THREE.MathUtils.lerp(r0, r1, ease);
-        mesh.scale.set(r, Math.max(0.25, 1 - t * 0.75), r);
+        // Thick at birth, thinning as it races outward
+        mesh.scale.set(r, Math.max(0.25, 1.6 - t * 1.35), r);
         mat.opacity = maxOpacity * (1 - t) * (1 - t);
         return true;
       },
@@ -790,162 +858,118 @@ export class VfxSystem {
   _spawnCoreFlash(pos, startHex, endHex, r0, r1, duration) {
     const startCol = new THREE.Color(startHex);
     const endCol = new THREE.Color(endHex);
-    const mat = new THREE.MeshBasicNodeMaterial({
-      color: startCol.clone(),
-      transparent: true,
-      opacity: 0.9,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    });
-    const mesh = new THREE.Mesh(GEO.puff, mat);
+    const mesh = this._acquire('core');
+    const mat = mesh.material;
     mesh.position.copy(pos);
     mesh.scale.setScalar(r0);
-    mesh.raycast = () => {};
-    this.scene.add(mesh);
     let t = 0;
     this.particles.push({
       update: (dt) => {
         t += dt / duration;
-        if (t >= 1) {
-          mesh.removeFromParent();
-          mat.dispose();
-          return false;
-        }
+        if (t >= 1) return this._release(mesh), false;
         const ease = 1 - Math.pow(1 - t, 2.4);
         mesh.scale.setScalar(THREE.MathUtils.lerp(r0, r1, ease));
         mat.color.copy(startCol).lerp(endCol, t);
-        mat.opacity = 0.88 * (1 - t);
+        mat.opacity = 0.95 * (1 - t);
         return true;
       },
     });
   }
 
-  _spawnBlastPuff(pos, vel, startHex, endHex, maxScale, duration) {
+  /**
+   * Chunky opaque toon blast puff: hot emissive core colour cooling into lit smoke, then shrinking
+   * out. `delay` holds it hidden for a moment so secondary smoke billows after the fireball.
+   */
+  _spawnBlastPuff(pos, vel, startHex, endHex, maxScale, duration, { delay = 0, buoyancy = 1.4, heat = 1 } = {}) {
     const c0 = new THREE.Color(startHex);
     const c1 = new THREE.Color(endHex);
-    const mat = new THREE.MeshBasicNodeMaterial({
-      color: c0.clone(),
-      transparent: true,
-      opacity: 0.92,
-      depthWrite: false,
-    });
-    const mesh = new THREE.Mesh(GEO.puff, mat);
+    const mesh = this._acquire('blast');
+    const mat = mesh.material;
     mesh.position.copy(pos);
-    mesh.scale.setScalar(0.02);
+    mesh.scale.setScalar(1e-3);
     mesh.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
-    mesh.raycast = () => {};
-    this.scene.add(mesh);
-    let t = 0;
+    mat.color.copy(c0);
+    mat.emissive.setRGB(0, 0, 0);
+    let t = -delay / duration;
+    const spinX = (Math.random() - 0.5) * 3;
+    const spinY = (Math.random() - 0.5) * 3;
     this.particles.push({
       update: (dt) => {
         t += dt / duration;
-        if (t >= 1) {
-          mesh.removeFromParent();
-          mat.dispose();
-          return false;
-        }
-        // Fast drag + slight upward buoyancy like cartoon explosion clouds
-        const drag = Math.exp(-3.4 * dt);
-        vel.multiplyScalar(drag);
-        vel.y += 1.4 * dt;
+        if (t >= 1) return this._release(mesh), false;
+        if (t < 0) return true;
+        vel.multiplyScalar(Math.exp(-3.4 * dt));
+        vel.y += buoyancy * dt;
         mesh.position.addScaledVector(vel, dt);
-        mesh.rotation.x += dt * 1.4;
-        mesh.rotation.y += dt * 1.1;
-        const sc = maxScale * (t < 0.22 ? THREE.MathUtils.smoothstep(t, 0, 0.22) * 1.15 : (1.15 - (t - 0.22) * 1.15));
-        mesh.scale.setScalar(Math.max(0.01, sc));
-        mat.color.copy(c0).lerp(c1, Math.min(1, t * 1.45));
-        mat.opacity = 0.9 * (1 - THREE.MathUtils.smoothstep(t, 0.45, 1));
+        mesh.rotation.x += dt * spinX;
+        mesh.rotation.y += dt * spinY;
+        mesh.scale.setScalar(maxScale * puffScale(t));
+        const cool = Math.min(1, t * 1.6);
+        mat.color.copy(c0).lerp(c1, cool);
+        // Self-lit while hot so the fireball reads in shadow; plain toon-lit smoke afterwards
+        mat.emissive.copy(c0).multiplyScalar(heat * Math.max(0, 1 - cool * 1.25) * 0.9);
         return true;
       },
     });
   }
 
+  /** Opaque toon puff (dust, mist, trail beads) that pops in and shrinks out. */
   _spawnPuff(pos, vel, hex, s0, s1, duration, maxOpacity = 0.65) {
-    const mat = new THREE.MeshBasicNodeMaterial({
-      color: hex,
-      transparent: true,
-      opacity: maxOpacity,
-      depthWrite: false,
-    });
-    const mesh = new THREE.Mesh(GEO.puff, mat);
+    const mesh = this._acquire('puff');
+    const mat = mesh.material;
+    mat.color.set(hex);
+    // Pastel puffs glow a touch so they stay luminous under the neutral tone map
+    mat.emissive.set(hex).multiplyScalar(0.18 + maxOpacity * 0.2);
     mesh.position.copy(pos);
-    mesh.scale.setScalar(Math.max(0.01, s0));
+    mesh.scale.setScalar(1e-3);
     mesh.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
-    mesh.raycast = () => {};
-    this.scene.add(mesh);
     let t = 0;
     this.particles.push({
       update: (dt) => {
         t += dt / duration;
-        if (t >= 1) {
-          mesh.removeFromParent();
-          mat.dispose();
-          return false;
-        }
+        if (t >= 1) return this._release(mesh), false;
         vel.multiplyScalar(Math.exp(-2.6 * dt));
         mesh.position.addScaledVector(vel, dt);
-        const sc = THREE.MathUtils.lerp(s0, s1, t);
-        mesh.scale.setScalar(Math.max(0.005, sc));
-        mat.opacity = maxOpacity * popCurve(t);
+        mesh.scale.setScalar(Math.max(1e-3, THREE.MathUtils.lerp(Math.max(s0, 0.02), s1, t) * 0.8 * puffScale(t)));
         return true;
       },
     });
   }
 
   _spawnDroplet(pos, vel, hex, scale, duration) {
-    const mat = new THREE.MeshBasicNodeMaterial({
-      color: hex,
-      transparent: true,
-      opacity: 0.95,
-      depthWrite: false,
-    });
-    const mesh = new THREE.Mesh(GEO.droplet, mat);
+    const mesh = this._acquire('droplet');
+    const mat = mesh.material;
+    mat.color.set(hex);
+    mat.emissive.set(hex).multiplyScalar(0.35);
     mesh.position.copy(pos);
-    mesh.scale.setScalar(scale);
-    mesh.raycast = () => {};
-    this.scene.add(mesh);
+    mesh.scale.setScalar(1e-3);
     let t = 0;
     this.particles.push({
       update: (dt) => {
         t += dt / duration;
-        if (t >= 1) {
-          mesh.removeFromParent();
-          mat.dispose();
-          return false;
-        }
+        if (t >= 1) return this._release(mesh), false;
         vel.y -= 7.5 * dt;
         mesh.position.addScaledVector(vel, dt);
-        // Stretch slightly along velocity for cartoon liquid feel
-        const s = scale * (1 - t * 0.65);
+        // Stretched along its fall for a cartoon liquid feel, shrinking away at the end
+        const s = scale * (1 - THREE.MathUtils.smoothstep(t, 0.5, 1));
         mesh.scale.set(s * 0.85, s * 1.45, s * 0.85);
-        mat.opacity = 1 - THREE.MathUtils.smoothstep(t, 0.55, 1);
         return true;
       },
     });
   }
 
   _spawnSpark(pos, vel, hex, scale, duration, gravity = 6.5) {
-    const mat = new THREE.MeshBasicNodeMaterial({
-      color: hex,
-      transparent: true,
-      opacity: 1,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    });
-    const mesh = new THREE.Mesh(GEO.spark, mat);
+    const mesh = this._acquire('spark');
+    const mat = mesh.material;
+    mat.color.set(hex);
+    mat.opacity = 0;
     mesh.position.copy(pos);
-    mesh.scale.setScalar(scale * 0.35);
-    mesh.raycast = () => {};
-    this.scene.add(mesh);
+    mesh.scale.setScalar(1e-3);
     let t = 0;
     this.particles.push({
       update: (dt) => {
         t += dt / duration;
-        if (t >= 1) {
-          mesh.removeFromParent();
-          mat.dispose();
-          return false;
-        }
+        if (t >= 1) return this._release(mesh), false;
         vel.y -= gravity * dt;
         vel.multiplyScalar(Math.exp(-1.6 * dt));
         mesh.position.addScaledVector(vel, dt);
@@ -960,28 +984,18 @@ export class VfxSystem {
   }
 
   _spawnStar(pos, vel, hex, scale, duration) {
-    const mat = new THREE.SpriteNodeMaterial({
-      map: TEX.star,
-      color: hex,
-      transparent: true,
-      opacity: 0.9,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    });
-    const sprite = new THREE.Sprite(mat);
+    const sprite = this._acquire('star');
+    const mat = sprite.material;
+    mat.color.set(hex);
+    mat.opacity = 0;
+    mat.rotation = Math.random() * 0.6 - 0.3;
     sprite.position.copy(pos);
-    sprite.scale.set(scale * 0.35, scale * 0.35, 1);
-    sprite.raycast = () => {};
-    this.scene.add(sprite);
+    sprite.scale.setScalar(1e-3);
     let t = 0;
     this.particles.push({
       update: (dt) => {
         t += dt / duration;
-        if (t >= 1) {
-          sprite.removeFromParent();
-          mat.dispose();
-          return false;
-        }
+        if (t >= 1) return this._release(sprite), false;
         vel.multiplyScalar(Math.exp(-2.2 * dt));
         sprite.position.addScaledVector(vel, dt);
         const s = scale * popCurve(t);
@@ -993,33 +1007,23 @@ export class VfxSystem {
   }
 
   _spawnBubbleMote(pos, vel, hex, scale, duration) {
-    const mat = new THREE.MeshBasicNodeMaterial({
-      color: hex,
-      transparent: true,
-      opacity: 0.7,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    });
-    const mesh = new THREE.Mesh(GEO.bubble, mat);
+    const mesh = this._acquire('bubble');
+    const mat = mesh.material;
+    mat.color.set(hex);
+    mat.opacity = 0;
     mesh.position.copy(pos);
-    mesh.scale.setScalar(scale * 0.25);
-    mesh.raycast = () => {};
-    this.scene.add(mesh);
+    mesh.scale.setScalar(1e-3);
     let t = 0;
     const seed = Math.random() * 10;
     this.particles.push({
       update: (dt) => {
         t += dt / duration;
-        if (t >= 1) {
-          mesh.removeFromParent();
-          mat.dispose();
-          return false;
-        }
+        if (t >= 1) return this._release(mesh), false;
         mesh.position.addScaledVector(vel, dt);
         mesh.position.x += Math.sin(this.clock * 4 + seed) * 0.16 * dt;
         mesh.position.z += Math.cos(this.clock * 3.6 + seed) * 0.16 * dt;
         const sc = scale * (t < 0.2 ? t / 0.2 : t > 0.88 ? 1.25 : 1);
-        mesh.scale.setScalar(sc);
+        mesh.scale.setScalar(Math.max(1e-3, sc));
         mat.opacity = 0.72 * (t > 0.85 ? (1 - t) / 0.15 : 1);
         return true;
       },
@@ -1027,56 +1031,87 @@ export class VfxSystem {
   }
 
   _spawnSwirlSpark(pos, startAngle, startRadius, hex) {
-    const mat = new THREE.SpriteNodeMaterial({
-      map: TEX.star,
-      color: hex,
-      transparent: true,
-      opacity: 0.85,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    });
-    const sprite = new THREE.Sprite(mat);
+    const sprite = this._acquire('star');
+    const mat = sprite.material;
+    mat.color.set(hex);
+    mat.opacity = 0;
+    mat.rotation = 0;
     sprite.position.copy(pos);
-    sprite.scale.set(0.04, 0.04, 1);
-    sprite.raycast = () => {};
-    this.scene.add(sprite);
+    sprite.scale.setScalar(1e-3);
     let t = 0;
     const duration = 0.56;
     const y0 = pos.y;
     this.particles.push({
       update: (dt) => {
         t += dt / duration;
-        if (t >= 1) {
-          sprite.removeFromParent();
-          mat.dispose();
-          return false;
-        }
+        if (t >= 1) return this._release(sprite), false;
         const a = startAngle + t * 5.2;
         const r = startRadius * (1 - t * 0.45);
         sprite.position.set(CAULDRON[0] + Math.cos(a) * r, y0 + t * 0.82, CAULDRON[2] + Math.sin(a) * r);
-        const s = 0.12 * popCurve(t);
+        const s = 0.1 * popCurve(t);
         sprite.scale.set(s, s, 1);
-        mat.opacity = 0.85 * popCurve(t);
+        mat.opacity = 0.8 * popCurve(t);
         return true;
       },
     });
   }
 
+  /**
+   * Flash one of the fixed pool of point lights. The lights always exist (intensity 0 when idle):
+   * adding or removing a light changes the lighting setup and recompiles every lit material.
+   */
   _spawnLightFlash(pos, hex, intensity, distance, duration) {
-    const light = new THREE.PointLight(hex, intensity, distance);
+    const light = this.flashLights.reduce((a, b) => (b.intensity < a.intensity ? b : a));
+    const token = (light.userData.token = (light.userData.token ?? 0) + 1);
+    light.color.set(hex);
+    light.distance = distance;
     light.position.copy(pos);
-    this.scene.add(light);
+    light.intensity = intensity;
     let t = 0;
     this.particles.push({
       update: (dt) => {
+        if (light.userData.token !== token) return false; // taken over by a newer flash
         t += dt / duration;
-        if (t >= 1) {
-          light.removeFromParent();
-          return false;
-        }
-        light.intensity = intensity * (1 - t) * (1 - t);
-        return true;
+        light.intensity = t >= 1 ? 0 : intensity * (1 - t) * (1 - t);
+        return t < 1;
       },
     });
   }
 }
+
+/** Opaque puff scale curve: snappy overshoot pop-in, hold, then shrink to nothing. */
+function puffScale(t) {
+  if (t < 0.18) {
+    const u = t / 0.18 - 1;
+    return 1 + 2.70158 * u * u * u + 1.70158 * u * u; // ease-out-back
+  }
+  return 1 - THREE.MathUtils.smoothstep(t, 0.5, 1);
+}
+
+const additive =
+  (opts = {}) =>
+  () =>
+    new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, ...opts });
+const toon = () => new THREE.MeshToonNodeMaterial({ color: 0xffffff, gradientMap: TOON_GRADIENT });
+
+/** Pooled particle kinds: geometry, material factory, and how many to build and compile at load. */
+const KINDS = {
+  ring: { geo: GEO.torus, material: additive({ side: THREE.DoubleSide }), prewarm: 6 },
+  ringSoft: {
+    geo: GEO.torus,
+    material: () => new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide }),
+    prewarm: 2,
+  },
+  core: { geo: GEO.puff, material: additive(), prewarm: 3 },
+  blast: { geo: GEO.puff, material: toon, prewarm: 30 },
+  puff: { geo: GEO.puff, material: toon, prewarm: 24 },
+  droplet: { geo: GEO.droplet, material: toon, prewarm: 24 },
+  spark: { geo: GEO.spark, material: additive(), prewarm: 24 },
+  bubble: { geo: GEO.bubble, material: additive(), prewarm: 12 },
+  star: {
+    sprite: true,
+    material: () =>
+      new THREE.SpriteNodeMaterial({ map: TEX.star, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
+    prewarm: 40,
+  },
+};

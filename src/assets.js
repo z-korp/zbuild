@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { fract, sin, cos, time, vec2, vec3, PI } from 'three/tsl';
+import { fract, sin, cos, time, vec2, vec3, PI, texture } from 'three/tsl';
 import { CAULDRON, PIT, LEDGE, TUNNEL, EXIT } from '../shared/level.js';
 import {
   toPeakToon,
@@ -482,18 +482,19 @@ function addPortalMotes(scene, exitZ) {
   g.addColorStop(1, 'rgba(255, 205, 80, 0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 32, 32);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
+  const moteMap = new THREE.CanvasTexture(canvas);
+  moteMap.colorSpace = THREE.SRGBColorSpace;
 
   for (let i = 0; i < 14; i++) {
     const seed = i * 1.91 + 0.2;
     const angle = (i / 14) * Math.PI * 2;
     const radius = 0.7 + (i % 4) * 0.38;
     const speed = 0.18 + (i % 5) * 0.03;
-    const mat = new THREE.SpriteNodeMaterial({ map: texture, transparent: true, depthWrite: false });
+    const mat = new THREE.SpriteNodeMaterial({ map: moteMap, transparent: true, depthWrite: false });
     const phase = fract(time.mul(speed).add(seed));
     mat.positionNode = vec3(sin(time.mul(1.1).add(seed)).mul(0.22), phase.mul(1.9), cos(time.mul(0.9).add(seed)).mul(0.18));
-    mat.opacityNode = sin(phase.mul(PI)).mul(0.85);
+    // opacityNode replaces the map's alpha: multiply it back in, or the mote draws as a square
+    mat.opacityNode = texture(moteMap).a.mul(sin(phase.mul(PI)).mul(0.85));
     mat.scaleNode = vec2(sin(phase.mul(PI)).mul(0.12).add(0.06));
     const mote = new THREE.Sprite(mat);
     mote.position.set(Math.cos(angle) * radius, LEDGE.max[1] + 0.8 + (i % 3) * 0.55, exitZ + Math.sin(angle) * 0.45);

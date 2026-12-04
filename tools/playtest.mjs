@@ -14,7 +14,8 @@ const GAME_URL = process.argv[3] ?? 'http://localhost:5173';
 const ROOM = `demo${Date.now() % 100000}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Headless WebGPU is unreliable: let three.js fall back to its WebGL2 backend
-const browser = await chromium.launch({ headless: true, args: ['--use-angle=metal'] });
+const ANGLE = { darwin: 'metal', win32: 'd3d11' }[process.platform] ?? 'swiftshader';
+const browser = await chromium.launch({ headless: true, args: [`--use-angle=${ANGLE}`] });
 
 async function join(name) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });

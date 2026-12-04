@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { Fn, uv, vec2, vec3, float, sin, cos, fract, floor, dot, length, step, smoothstep, mix, time, uniform, positionLocal, max, min, abs, PI } from 'three/tsl';
+import { Fn, uv, vec2, vec3, float, sin, cos, fract, floor, dot, length, step, smoothstep, mix, time, uniform, positionLocal, max, min, abs, PI, texture } from 'three/tsl';
 
 // Toon liquids in TSL: the cauldron brew (colour of what's inside, simmering waves, bubbles,
 // reactive glow and a vortex that follows the ladle while stirring) and the acid pit
@@ -185,15 +185,16 @@ export function acidSmoke(scene, area, count = 16) {
   g.addColorStop(1, 'rgba(130, 235, 110, 0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 64, 64);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
+  const texture2d = new THREE.CanvasTexture(canvas);
+  texture2d.colorSpace = THREE.SRGBColorSpace;
   for (let i = 0; i < count; i++) {
     const seed = (i * 1.618 + 0.3) * 3.1;
     const speed = 0.14 + (i % 5) * 0.024;
-    const material = new THREE.SpriteNodeMaterial({ map: texture, transparent: true, depthWrite: false });
+    const material = new THREE.SpriteNodeMaterial({ map: texture2d, transparent: true, depthWrite: false });
     const phase = fract(time.mul(speed).add(seed));
     material.positionNode = vec3(sin(time.mul(0.8).add(seed)).mul(0.28), phase.mul(1.65), cos(time.mul(0.6).add(seed)).mul(0.15));
-    material.opacityNode = sin(phase.mul(PI)).mul(0.16);
+    // opacityNode replaces the map's alpha: multiply it back in, or the sprite draws as a square
+    material.opacityNode = texture(texture2d).a.mul(sin(phase.mul(PI)).mul(0.16));
     material.scaleNode = vec2(phase.mul(0.65).add(0.32));
     const puff = new THREE.Sprite(material);
     const rx = ((i * 37) % 100) / 100;
@@ -222,8 +223,8 @@ export function cauldronSteam(scene, [cx, cy, cz], brewUniforms, count = 8) {
   g.addColorStop(1, 'rgba(255, 255, 255, 0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 64, 64);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
+  const texture2d = new THREE.CanvasTexture(canvas);
+  texture2d.colorSpace = THREE.SRGBColorSpace;
 
   for (let i = 0; i < count; i++) {
     const seed = i * 2.17 + 0.4;
@@ -231,7 +232,7 @@ export function cauldronSteam(scene, [cx, cy, cz], brewUniforms, count = 8) {
     const rad = 0.08 + (i % 3) * 0.085;
     const speed = 0.24 + (i % 4) * 0.035;
 
-    const material = new THREE.SpriteNodeMaterial({ map: texture, transparent: true, depthWrite: false });
+    const material = new THREE.SpriteNodeMaterial({ map: texture2d, transparent: true, depthWrite: false });
     const phase = fract(time.mul(speed).add(seed));
     const swirlWobble = float(0.12).add(brewUniforms.swirl.mul(0.08));
     material.positionNode = vec3(
@@ -239,8 +240,10 @@ export function cauldronSteam(scene, [cx, cy, cz], brewUniforms, count = 8) {
       phase.mul(1.25),
       cos(time.mul(1.1).add(seed)).mul(swirlWobble)
     );
-    material.colorNode = mix(vec3(1.0, 0.98, 0.94), vec3(brewUniforms.colour), float(0.42).add(brewUniforms.murk.mul(0.25)));
-    material.opacityNode = sin(phase.mul(PI)).mul(float(0.18).add(brewUniforms.murk.mul(0.08)).add(brewUniforms.swirl.mul(0.1)));
+    // colorNode and opacityNode replace the map: sample it back in, or the wisp draws as a square
+    const sprite = texture(texture2d);
+    material.colorNode = sprite.rgb.mul(mix(vec3(1.0, 0.98, 0.94), vec3(brewUniforms.colour), float(0.42).add(brewUniforms.murk.mul(0.25))));
+    material.opacityNode = sprite.a.mul(sin(phase.mul(PI)).mul(float(0.18).add(brewUniforms.murk.mul(0.08)).add(brewUniforms.swirl.mul(0.1))));
     material.scaleNode = vec2(phase.mul(0.45).add(0.18));
 
     const wisp = new THREE.Sprite(material);
