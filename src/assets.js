@@ -52,6 +52,9 @@ const blackSaltCrystal = toPeakToon(
   { color: new THREE.Color(0x332d4a), name: 'Atlas' },
   { rim: 0.36, warmStone: false, emissive: 0x453a6e, emissiveIntensity: 0.2 }
 );
+// Named glow materials of the Blender pass (26984b6): moon dust and the fire pit's embers
+const moondustGlow = createWarmGlowMaterial(0xc6dcff, 1.15, 2.6);
+const hearthEmbers = createEmberMaterial();
 const moondustStyle = {
   rim: 0.34,
   warmStone: false,
@@ -83,7 +86,12 @@ const MODELS = {
   pedestal: { file: 'pedestal.glb', at: [0, -0.45, 0], style: PEDESTAL_STYLE, receiveShadow: false },
   potion: { file: 'potion_flask.glb', style: ITEM_STYLE, receiveShadow: false },
   ladle: { file: 'ladle.glb', at: [0, 0.13, 0], rot: [Math.PI, 0, 0], style: ITEM_STYLE, receiveShadow: false },
-  'ingredient:moondust': { file: 'ing_moondust.glb', style: moondustStyle, receiveShadow: false },
+  'ingredient:moondust': {
+    file: 'ing_moondust.glb',
+    style: moondustStyle,
+    receiveShadow: false,
+    materials: { M_moondust: moondustGlow, M_glass: jarGlass },
+  },
   'ingredient:bluecap': { file: 'ing_bluecap.glb', style: ITEM_STYLE, receiveShadow: false },
   'ingredient:blacksalt': { file: 'ing_blacksalt.glb', style: ITEM_STYLE, receiveShadow: false, materials: { Atlas: blackSaltCrystal } },
   'ingredient:emberroot': {
@@ -113,7 +121,7 @@ const MODELS = {
   wall: { file: 'wall_stone.glb', style: ARCH_STYLE },
   floor: { file: 'floor_stone.glb', style: ARCH_STYLE },
   door: { file: 'door_arch.glb', style: { ...ARCH_STYLE, liftDark: 0.14 }, receiveShadow: false },
-  fire: { file: 'fire_pit.glb', style: PROP_STYLE, receiveShadow: false },
+  fire: { file: 'fire_pit.glb', style: PROP_STYLE, receiveShadow: false, materials: { M_embers: hearthEmbers } },
   sign: { file: 'sign_post.glb', style: PROP_STYLE, receiveShadow: false },
   bookcase: { file: 'decor_bookcase.glb', style: PROP_STYLE, receiveShadow: false },
   book: { file: 'decor_book.glb', style: PROP_STYLE, receiveShadow: false },
