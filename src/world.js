@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { color, mix, positionWorld, smoothstep, step, fract, sin, time, uniform } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { acidMaterial, acidSmoke } from './liquids.js';
+import { dress } from './assets.js';
 import { BLOCKS, CYLINDERS, PIT, EXIT, TUNNEL, LEDGE } from '../shared/level.js';
 
 // The lab level (shared/level.js) as meshes, and the player's box colliders.
@@ -39,6 +40,7 @@ export function buildWorld(scene) {
   acidSmoke(scene, PIT);
   pit.rotation.x = -Math.PI / 2;
   pit.position.set((PIT.minX + PIT.maxX) / 2, 0.012, (PIT.minZ + PIT.maxZ) / 2);
+  dress(pit, 'acid_pit', { Acid_Surface: pit.material });
   scene.add(pit);
 
   // Exit portal: a pulsing ring of light on the platform
@@ -48,6 +50,7 @@ export function buildWorld(scene) {
   portalMat.opacityNode = sin(time.mul(3)).mul(0.1).add(0.45);
   const portal = new THREE.Mesh(new THREE.TorusGeometry(1.6, 0.12, 12, 48), portalMat);
   portal.position.set(0, EXIT.minY + 1.9, (EXIT.minZ + EXIT.maxZ) / 2);
+  dress(portal, 'portal', { Portal_Ring: portalMat });
   const pad = new THREE.Mesh(
     new THREE.PlaneGeometry(EXIT.maxX - EXIT.minX, EXIT.maxZ - EXIT.minZ),
     new THREE.MeshStandardNodeMaterial({ color: 0xffe082, emissive: 0x8d6e00, roughness: 0.6 })

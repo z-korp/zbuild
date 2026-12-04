@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { color, sin, time, uniform } from 'three/tsl';
 import { CAULDRON, PEDESTALS, PEDESTAL_RANGE, CAULDRON_RANGE } from '../shared/level.js';
 import { cauldronLiquid } from './liquids.js';
+import { BREW_RADIUS, BREW_SURFACE, dress, dressIngredient } from './assets.js';
 
 // Client view of the lab: ingredient shelves, the cauldron and its (public) contents, potions
 // lying around, what each player holds, and the throw / splash / explosion effects. It only
@@ -48,7 +49,7 @@ export function ingredientMesh(ing) {
     default:
       add(new THREE.BoxGeometry(0.2, 0.2, 0.2), 0.1);
   }
-  return g;
+  return dressIngredient(g, ing.id);
 }
 
 // Every potion looks the same: what's inside is the secret
@@ -67,7 +68,7 @@ export function potionMesh() {
   cork.position.y = 0.37;
   for (const m of [body, neck, cork]) m.castShadow = true;
   g.add(body, neck, cork);
-  return g;
+  return dress(g, 'potion', { Glass: flaskGlass });
 }
 
 export class LabView {
@@ -105,6 +106,7 @@ export class LabView {
       const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.42, 0.9, 16), pedestalMat);
       stand.position.set(x, 0.45, z);
       stand.castShadow = stand.receiveShadow = true;
+      dress(stand, 'pedestal');
       const item = ingredientMesh(ing);
       item.position.set(x, 0.9, z);
       item.userData.spin = true;
@@ -128,14 +130,15 @@ export class LabView {
     pot.material.side = THREE.DoubleSide;
     pot.position.set(x, 0.05, z);
     pot.castShadow = pot.receiveShadow = true;
+    dress(pot, 'cauldron');
     // Toon brew (src/liquids.js): colour and murk follow the contents, swirl follows the ladle
-    const { material, uniforms } = cauldronLiquid(0.72);
+    const { material, uniforms } = cauldronLiquid(BREW_RADIUS);
     this.brew = uniforms;
     this.brewTarget = { colour: uniforms.colour.value.clone(), murk: 0, swirl: 0 };
     this.stirPoint = null; // world position of the ladle's bowl while the local player stirs
-    const liquid = new THREE.Mesh(new THREE.CircleGeometry(0.72, 48, 0, Math.PI * 2), material);
+    const liquid = new THREE.Mesh(new THREE.CircleGeometry(BREW_RADIUS, 48, 0, Math.PI * 2), material);
     liquid.rotation.x = -Math.PI / 2;
-    liquid.position.set(x, 0.9, z);
+    liquid.position.set(x, BREW_SURFACE, z);
     this.liquid = liquid;
     const fire = new THREE.PointLight(0xff8a50, 6, 5);
     fire.position.set(x, 0.3, z);
@@ -337,7 +340,7 @@ export class LabView {
     if (stirring) {
       // Disc space: x east, y = -z (the circle lies rotated -90° about X)
       const v = this.brew.vortex.value;
-      v.set((this.stirPoint.x - CAULDRON[0]) / 0.72, -(this.stirPoint.z - CAULDRON[2]) / 0.72);
+      v.set((this.stirPoint.x - CAULDRON[0]) / BREW_RADIUS, -(this.stirPoint.z - CAULDRON[2]) / BREW_RADIUS);
       if (v.length() > 0.8) v.setLength(0.8);
     }
     this.fx = this.fx.filter((f) => f.update(dt));

@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { dress } from './assets.js';
 
 // First-person arms: public/models/apprenti_fp.glb (README in preview/characters/3d on the
 // characters branch). The model is authored in camera space (origin at the eye, looking down
@@ -124,6 +125,7 @@ export class Viewmodel {
     const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), wood);
     bowl.position.y = -0.57;
     this.ladle.add(handle, bowl);
+    dress(this.ladle, 'ladle');
     this.ladle.visible = false;
     model.getObjectByName('grip_R').add(this.ladle);
     this.ladleBowl = bowl;
