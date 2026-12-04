@@ -12,7 +12,7 @@ import { Notebook, describeEffect, showReveal } from './notebook.js';
 import { GameAudio } from './audio.js';
 import { GAME_NAME } from '../shared/game.js';
 import { body, NEUTRAL } from '../shared/physics.js';
-import { inPit, PIT_RESPAWN, SPAWN, PEDESTALS } from '../shared/level.js';
+import { inPit, PIT_RESPAWN, SPAWN, PEDESTALS, CAULDRON } from '../shared/level.js';
 
 // The game: a co-op party game. A secret grimoire, drawn by the server, gives every
 // ingredient hidden properties; potions brewed from them change your body when drunk. Find the
@@ -169,7 +169,7 @@ function receive(msg) {
       break;
     }
     case 'brewed':
-      viewmodel?.act('stir'); // only the brewer gets this message
+      startStir(); // only the brewer gets this message
       notebook.brewed(msg.id, msg.recipe);
       renderBelt();
       break;
@@ -271,7 +271,10 @@ const verbs = {
       net?.send({ t: 'take', i: shelf });
     }
   },
-  brew: () => net?.send({ t: 'brew' }),
+  brew() {
+    if (!lab.nearCauldron(player.position)) return banner('<b>Get closer to the cauldron to stir</b>', 2);
+    net?.send({ t: 'brew' });
+  },
   empty: () => net?.send({ t: 'empty' }),
   select(slot) {
     if (slot < lab.belt.length) lab.selected = slot;
@@ -305,6 +308,57 @@ const verbs = {
     velocity.set(0, 0, 0);
   },
 };
+
+/**
+ * Stirring: line the player up in front of the cauldron so the ladle's bowl, which sits at a
+ * fixed point in camera space mid-stir, lands in the brew. Movement and look ease there and are
+ * held for the length of fp_stir.
+ */
+let stirAlign = null; // { x, z, yaw, pitch }
+function startStir() {
+  if (!viewmodel) return;
+  const b = viewmodel.stirBowl; // camera space: x right, y up, -z ahead
+  const eyeY = player.position.y + body(effect.fx).eye;
+  const target = 0.84; // bowl centre just under the surface (0.9)
+  // Pitch that brings the bowl to the surface height
+  let pitch = 0;
+  let best = Infinity;
+  for (let a = -1.3; a <= 0.4; a += 0.01) {
+    const y = b.y * Math.cos(a) - b.z * Math.sin(a); // rotation about X by the pitch
+    const err = Math.abs(eyeY + y - target);
+    if (err < best) {
+      best = err;
+      pitch = a;
+    }
+  }
+  const ahead = -(b.y * Math.sin(pitch) + b.z * Math.cos(pitch)); // horizontal reach in front of the eye
+  const [cx, , cz] = CAULDRON;
+  const yaw = Math.atan2(-(cx - player.position.x), -(cz - player.position.z)); // face the cauldron
+  const f = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+  const r = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+  // Aim the bowl at the middle, or as far in as standing outside the pot allows
+  const minStand = 0.88 + body(effect.fx).radius + 0.02;
+  const inset = Math.max(0, Math.min(0.5, minStand - ahead));
+  const x = cx - f.x * (ahead + inset) - r.x * b.x;
+  const z = cz - f.z * (ahead + inset) - r.z * b.x;
+  stirAlign = { x, z, yaw, pitch };
+  viewmodel.act('stir');
+}
+
+function updateStir(dt) {
+  if (stirAlign && viewmodel?.oneShot?.name !== 'stir') stirAlign = null;
+  lab.stirPoint = stirAlign ? viewmodel.ladleBowl.getWorldPosition(new THREE.Vector3()) : null;
+  if (!stirAlign) return false;
+  const k = 1 - Math.exp(-10 * dt);
+  player.position.x += (stirAlign.x - player.position.x) * k;
+  player.position.z += (stirAlign.z - player.position.z) * k;
+  velocity.set(0, 0, 0);
+  let dy = stirAlign.yaw - camera.rotation.y;
+  dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+  camera.rotation.y += dy * k;
+  camera.rotation.x += (stirAlign.pitch - camera.rotation.x) * k;
+  return true;
+}
 
 /** Point on the floor `d` meters ahead (kept at the player's floor height). */
 function ahead(d) {
@@ -373,7 +427,8 @@ function updatePlayer(dt) {
 
   let f = 0;
   let r = 0;
-  if (active()) {
+  const stirring = updateStir(dt);
+  if (active() && !stirring) {
     if (keys.has('KeyW') || keys.has('ArrowUp')) f += 1;
     if (keys.has('KeyS') || keys.has('ArrowDown')) f -= 1;
     if (keys.has('KeyD') || keys.has('ArrowRight')) r += 1;

@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { color, mix, positionWorld, smoothstep, step, fract, sin, time, uniform } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { acidMaterial, acidSmoke } from './liquids.js';
 import { BLOCKS, CYLINDERS, PIT, EXIT, TUNNEL, LEDGE } from '../shared/level.js';
 
 // The lab level (shared/level.js) as meshes, and the player's box colliders.
@@ -33,12 +34,9 @@ export function buildWorld(scene) {
   walls.castShadow = walls.receiveShadow = true;
   scene.add(walls);
 
-  // Acid pit: glowing, rippling green
-  const acid = new THREE.MeshStandardNodeMaterial({ roughness: 0.3 });
-  const ripple = sin(positionWorld.x.mul(3).add(time.mul(2))).mul(sin(positionWorld.z.mul(4).sub(time.mul(1.5))));
-  acid.colorNode = mix(color(0x2e7d32), color(0xb2ff59), ripple.mul(0.5).add(0.5));
-  acid.emissiveNode = color(0x4caf50).mul(ripple.mul(0.3).add(0.6));
-  const pit = new THREE.Mesh(new THREE.PlaneGeometry(PIT.maxX - PIT.minX, PIT.maxZ - PIT.minZ), acid);
+  // Acid pit: toon acid with bubbles, a sizzling edge and light smoke (src/liquids.js)
+  const pit = new THREE.Mesh(new THREE.PlaneGeometry(PIT.maxX - PIT.minX, PIT.maxZ - PIT.minZ), acidMaterial(PIT.maxX - PIT.minX, PIT.maxZ - PIT.minZ));
+  acidSmoke(scene, PIT);
   pit.rotation.x = -Math.PI / 2;
   pit.position.set((PIT.minX + PIT.maxX) / 2, 0.012, (PIT.minZ + PIT.maxZ) / 2);
   scene.add(pit);

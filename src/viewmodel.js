@@ -115,6 +115,15 @@ export class Viewmodel {
     this.ladle.add(handle, bowl);
     this.ladle.visible = false;
     model.getObjectByName('grip_R').add(this.ladle);
+    this.ladleBowl = bowl;
+    // Where the bowl sits in camera space mid-stir: the game lines the player up so it lands in the pot
+    const stir = this.actions.fp_stir;
+    stir.reset().play();
+    stir.time = 0.8;
+    this.mixer.update(0);
+    model.updateMatrixWorld(true);
+    this.stirBowl = bowl.getWorldPosition(new THREE.Vector3());
+    stir.stop();
     this.play('fp_idle', 0);
 
     this.bobPhase = 0;

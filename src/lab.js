@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { color, sin, time, uniform } from 'three/tsl';
 import { CAULDRON, PEDESTALS, PEDESTAL_RANGE, CAULDRON_RANGE } from '../shared/level.js';
+import { cauldronLiquid } from './liquids.js';
 
 // Client view of the lab: ingredient shelves, the cauldron and its (public) contents, potions
 // lying around, what each player holds, and the throw / splash / explosion effects. It only
@@ -127,11 +128,12 @@ export class LabView {
     pot.material.side = THREE.DoubleSide;
     pot.position.set(x, 0.05, z);
     pot.castShadow = pot.receiveShadow = true;
-    const liquidMat = new THREE.MeshStandardNodeMaterial({ roughness: 0.2 });
-    this.liquidUniform = uniform(new THREE.Color(0x5e4b7a));
-    liquidMat.colorNode = this.liquidUniform;
-    liquidMat.emissiveNode = this.liquidUniform.mul(sin(time.mul(5)).mul(0.15).add(0.45));
-    const liquid = new THREE.Mesh(new THREE.CircleGeometry(0.72, 32), liquidMat);
+    // Toon brew (src/liquids.js): colour and murk follow the contents, swirl follows the ladle
+    const { material, uniforms } = cauldronLiquid(0.72);
+    this.brew = uniforms;
+    this.brewTarget = { colour: uniforms.colour.value.clone(), murk: 0, swirl: 0 };
+    this.stirPoint = null; // world position of the ladle's bowl while the local player stirs
+    const liquid = new THREE.Mesh(new THREE.CircleGeometry(0.72, 48, 0, Math.PI * 2), material);
     liquid.rotation.x = -Math.PI / 2;
     liquid.position.set(x, 0.9, z);
     this.liquid = liquid;
@@ -152,7 +154,8 @@ export class LabView {
       for (const id of msg.cauldron) c.add(new THREE.Color(this.byId.get(id)?.color ?? '#888'));
       c.multiplyScalar(1 / msg.cauldron.length);
     }
-    this.liquidUniform.value.copy(c);
+    this.brewTarget.colour.copy(c);
+    this.brewTarget.murk = Math.min(msg.cauldron.length / 3, 1);
     this.contents.clear();
     msg.cauldron.forEach((id, i) => {
       const m = ingredientMesh(this.byId.get(id) ?? { color: '#888' });
@@ -322,6 +325,21 @@ export class LabView {
     this.shelves.children.forEach(spin);
     this.contents.children.forEach(spin);
     this.contents.position.y = 1.6 + Math.sin(performance.now() / 400) * 0.06;
+    // Brew eases toward its contents; the vortex follows the ladle while stirring
+    const k = 1 - Math.exp(-2.5 * dt);
+    const stirring = this.stirPoint !== null;
+    // The brew keeps its colour while it is stirred, then fades back to the empty pot's
+    if (!stirring && this.brew.swirl.value < 0.3) {
+      this.brew.colour.value.lerp(this.brewTarget.colour, k);
+      this.brew.murk.value += (this.brewTarget.murk - this.brew.murk.value) * k;
+    }
+    this.brew.swirl.value += ((stirring ? 1 : 0) - this.brew.swirl.value) * (1 - Math.exp(-(stirring ? 6 : 1.2) * dt));
+    if (stirring) {
+      // Disc space: x east, y = -z (the circle lies rotated -90° about X)
+      const v = this.brew.vortex.value;
+      v.set((this.stirPoint.x - CAULDRON[0]) / 0.72, -(this.stirPoint.z - CAULDRON[2]) / 0.72);
+      if (v.length() > 0.8) v.setLength(0.8);
+    }
     this.fx = this.fx.filter((f) => f.update(dt));
   }
 }
