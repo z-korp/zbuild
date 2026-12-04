@@ -679,7 +679,10 @@ renderer.setAnimationLoop((t) => {
   // Ground pick-up tilts the view down for the length of the reach (not kept by the mouse look)
   const tilt = viewmodel?.cameraPitch ?? 0;
   camera.rotation.x -= tilt;
-  viewmodel?.update(camera, dt, Math.hypot(velocity.x, velocity.z), grounded, localAnim.running);
+  viewmodel?.update(camera, dt, Math.hypot(velocity.x, velocity.z), grounded, localAnim.running, {
+    verticalSpeed,
+    strafe: velocity.dot(right) / MOVE_SPEED.strafeRight,
+  });
 
   renderer.clear();
   renderer.render(scene, camera);
