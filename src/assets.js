@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { fract, sin, cos, time, vec2, vec3, PI } from 'three/tsl';
+import { fract, sin, cos, time, vec2, vec3, PI, texture } from 'three/tsl';
 import { CAULDRON, PIT, LEDGE, TUNNEL, EXIT } from '../shared/level.js';
 import {
   toPeakToon,
@@ -32,8 +32,8 @@ export const BREW_SURFACE = 1.24 * CAULDRON_SCALE;
 export const BREW_RADIUS = 0.48 * CAULDRON_SCALE;
 
 // Harmonized stylized material overrides bridging CC0 & Blender assets seamlessly
-const cauldronBody = createCauldronIronMaterial(0x343244);
-const cauldronRim = createCauldronIronMaterial(0x48445c);
+const cauldronBody = createCauldronIronMaterial(0x3a3542);
+const cauldronRim = createCauldronIronMaterial(0x504858);
 const portalRunes = toPeakToon(
   { color: new THREE.Color(0xf7c948), name: 'M_yellow' },
   { rim: 0.25, warmStone: false, emissive: 0xffc83b, emissiveIntensity: 0.7 }
@@ -63,8 +63,8 @@ const moondustStyle = {
 
 // Style presets: finely sculpted / fluted props skip receiveShadow to stay 100% free of shadow acne
 const ARCH_STYLE = { rim: 0.08, warmStone: true, tint: 0xfbf3e6 };
-const BLENDER_ARCH_STYLE = { rim: 0.09, warmStone: true, liftDark: 0.12 };
-const PEDESTAL_STYLE = { rim: 0.16, warmStone: true, liftDark: 0.38 };
+const BLENDER_ARCH_STYLE = { rim: 0.09, warmStone: true, liftDark: 0.1, tint: 0xfff0da };
+const PEDESTAL_STYLE = { rim: 0.16, warmStone: true, liftDark: 0.3, tint: 0xf8e9d0 };
 const PROP_STYLE = { rim: 0.14, warmStone: true };
 const ITEM_STYLE = { rim: 0.26, warmStone: false };
 
@@ -80,7 +80,7 @@ const MODELS = {
     receiveShadow: false,
     materials: { DarkMetal: cauldronBody, Stone: cauldronRim },
   },
-  pedestal: { file: 'pedestal.glb', at: [0, -0.45, 0], style: PEDESTAL_STYLE, receiveShadow: false },
+  pedestal: { file: 'pedestal.glb', at: [0, -0.45, 0], style: PEDESTAL_STYLE, receiveShadow: true },
   potion: { file: 'potion_flask.glb', style: ITEM_STYLE, receiveShadow: false },
   ladle: { file: 'ladle.glb', at: [0, 0.13, 0], rot: [Math.PI, 0, 0], style: ITEM_STYLE, receiveShadow: false },
   'ingredient:moondust': { file: 'ing_moondust.glb', style: moondustStyle, receiveShadow: false },
@@ -101,7 +101,7 @@ const MODELS = {
   },
   'ingredient:toadslime': { file: 'ing_toad_slime.glb', style: ITEM_STYLE, receiveShadow: false, materials: { M_green: jelly } },
   acid_pit: { file: 'obstacle_acid_pit.glb', at: [0, 0, -0.012], rot: [Math.PI / 2, 0, 0], style: BLENDER_ARCH_STYLE },
-  ledge: { file: 'obstacle_ledge.glb', style: BLENDER_ARCH_STYLE, receiveShadow: false },
+  ledge: { file: 'obstacle_ledge.glb', style: BLENDER_ARCH_STYLE, receiveShadow: true },
   tunnel: { file: 'obstacle_tunnel.glb', style: BLENDER_ARCH_STYLE, receiveShadow: false },
   portal: {
     file: 'exit_portal.glb',
@@ -112,20 +112,20 @@ const MODELS = {
   },
   wall: { file: 'wall_stone.glb', style: ARCH_STYLE },
   floor: { file: 'floor_stone.glb', style: ARCH_STYLE },
-  door: { file: 'door_arch.glb', style: { ...ARCH_STYLE, liftDark: 0.14 }, receiveShadow: false },
-  fire: { file: 'fire_pit.glb', style: PROP_STYLE, receiveShadow: false },
-  sign: { file: 'sign_post.glb', style: PROP_STYLE, receiveShadow: false },
-  bookcase: { file: 'decor_bookcase.glb', style: PROP_STYLE, receiveShadow: false },
+  door: { file: 'door_arch.glb', style: { ...ARCH_STYLE, liftDark: 0.32, tint: 0xf6dcc0 }, receiveShadow: true },
+  fire: { file: 'fire_pit.glb', style: PROP_STYLE, receiveShadow: true },
+  sign: { file: 'sign_post.glb', style: PROP_STYLE, receiveShadow: true },
+  bookcase: { file: 'decor_bookcase.glb', style: PROP_STYLE, receiveShadow: true },
   book: { file: 'decor_book.glb', style: PROP_STYLE, receiveShadow: false },
   grimoire: { file: 'decor_grimoire_open.glb', style: PROP_STYLE, receiveShadow: false },
   candles: { file: 'decor_candles.glb', style: PROP_STYLE, receiveShadow: false },
   lantern: { file: 'decor_lantern.glb', style: PROP_STYLE, receiveShadow: false },
-  table: { file: 'decor_table.glb', style: PROP_STYLE, receiveShadow: false },
-  barrel: { file: 'decor_barrel.glb', style: PROP_STYLE, receiveShadow: false },
-  chest: { file: 'decor_chest.glb', style: PROP_STYLE, receiveShadow: false },
-  crate: { file: 'decor_crate.glb', style: PROP_STYLE, receiveShadow: false },
-  banner: { file: 'decor_banner.glb', style: PROP_STYLE, receiveShadow: false },
-  cobweb: { file: 'decor_cobweb.glb', style: { rim: 0.08, warmStone: false }, receiveShadow: false },
+  table: { file: 'decor_table.glb', style: PROP_STYLE, receiveShadow: true },
+  barrel: { file: 'decor_barrel.glb', style: PROP_STYLE, receiveShadow: true },
+  chest: { file: 'decor_chest.glb', style: PROP_STYLE, receiveShadow: true },
+  crate: { file: 'decor_crate.glb', style: PROP_STYLE, receiveShadow: true },
+  banner: { file: 'decor_banner.glb', style: PROP_STYLE, receiveShadow: true },
+  cobweb: { file: 'decor_cobweb.glb', style: { rim: 0.08, warmStone: false }, receiveShadow: false, castShadow: false },
   skull: { file: 'decor_skull.glb', style: PROP_STYLE, receiveShadow: false },
   scroll: { file: 'decor_scroll.glb', style: PROP_STYLE, receiveShadow: false },
   rug: { file: 'decor_rug.glb', style: { rim: 0.05, warmStone: false } },
@@ -134,8 +134,8 @@ const MODELS = {
 const loader = new GLTFLoader();
 const cache = new Map();
 
-function load(file, style = PROP_STYLE, receiveShadow = true) {
-  const key = `${file}:${receiveShadow}:${JSON.stringify(style)}`;
+function load(file, style = PROP_STYLE, receiveShadow = true, castShadow = true) {
+  const key = `${file}:${receiveShadow}:${castShadow}:${JSON.stringify(style)}`;
   if (!cache.has(key))
     cache.set(
       key,
@@ -143,7 +143,7 @@ function load(file, style = PROP_STYLE, receiveShadow = true) {
         scene.traverse((o) => {
           if (!o.isMesh) return;
           o.material = toPeakToon(o.material, style);
-          o.castShadow = true;
+          o.castShadow = castShadow;
           o.receiveShadow = receiveShadow;
         });
         return scene;
@@ -154,9 +154,9 @@ function load(file, style = PROP_STYLE, receiveShadow = true) {
 
 /** A placed copy of a model; `materials` swaps materials by name (e.g. the flask's glass). */
 async function instance(name, swaps) {
-  const { file, at = [0, 0, 0], rot = [0, 0, 0], scale = 1, style = PROP_STYLE, receiveShadow = true } = MODELS[name];
+  const { file, at = [0, 0, 0], rot = [0, 0, 0], scale = 1, style = PROP_STYLE, receiveShadow = true, castShadow = true } = MODELS[name];
   const materials = { ...MODELS[name].materials, ...swaps };
-  const model = (await load(file, style, receiveShadow)).clone();
+  const model = (await load(file, style, receiveShadow, castShadow)).clone();
   model.position.fromArray(at);
   model.rotation.fromArray(rot);
   model.scale.setScalar(scale);
@@ -175,7 +175,7 @@ const hidden = new THREE.MeshBasicNodeMaterial({ visible: false });
  * Show the model `name` instead of the primitive meshes of `obj` (a Mesh or a Group). The
  * primitives stay in place, invisible, so anything that tracks them keeps working.
  */
-export function dress(obj, name, materials) {
+export function dress(obj, name, materials, onReady) {
   if (!MODELS[name]) return obj;
   instance(name, materials).then(
     (model) => {
@@ -183,6 +183,7 @@ export function dress(obj, name, materials) {
         if (o.isMesh) o.material = hidden;
       });
       obj.add(model);
+      onReady?.(model);
     },
     (err) => console.warn(`asset ${name}:`, err)
   );
@@ -270,7 +271,7 @@ function addWorkshopArchitecture(scene, lanternPositions, candlePositions) {
   const stone = createCarvedStoneMaterial(0xd8cebd);
   const stoneLight = createCarvedStoneMaterial(0xe6dfd0);
   const timber = createTimberMaterial(0x7c5032);
-  const darkIron = createCauldronIronMaterial(0x363442);
+  const darkIron = createCauldronIronMaterial(0x3d3532);
   const windowMat = createWindowGlowMaterial();
 
   const bayZ = [11.4, 7.6, 3.6, -0.4, -4.4, -8.4, -12.4, -17.4, -21.4];
@@ -293,7 +294,7 @@ function addWorkshopArchitecture(scene, lanternPositions, candlePositions) {
       const shaft = new THREE.Mesh(shaftGeo, stone);
       shaft.scale.y = h / 7.8;
       shaft.position.set(side * 4.86, baseY + h / 2, z);
-      shaft.castShadow = true;
+      shaft.castShadow = false; // walls let the sun through (no cast), so pilasters must not stripe the floor either
       shaft.receiveShadow = false;
       scene.add(shaft);
 
@@ -311,7 +312,8 @@ function addWorkshopArchitecture(scene, lanternPositions, candlePositions) {
     // Arched timber roof truss framing the bright sky overhead
     const tie = new THREE.Mesh(tieBeamGeo, timber);
     tie.position.set(0, 7.95, z);
-    tie.castShadow = true;
+    // Roof timbers cast no sun shadow: the open truss lattice would stripe the whole floor
+    tie.castShadow = false;
     tie.receiveShadow = false;
     scene.add(tie);
 
@@ -323,7 +325,7 @@ function addWorkshopArchitecture(scene, lanternPositions, candlePositions) {
       const brace = new THREE.Mesh(braceGeo, timber);
       brace.position.set(side * 4.25, 7.35, z);
       brace.rotation.z = side * 0.72;
-      brace.castShadow = true;
+      brace.castShadow = false;
       scene.add(brace);
 
       const rafter = new THREE.Mesh(rafterGeo, timber);
@@ -451,18 +453,18 @@ function addPortalMotes(scene, exitZ) {
   g.addColorStop(1, 'rgba(255, 205, 80, 0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 32, 32);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
+  const moteTexture = new THREE.CanvasTexture(canvas);
+  moteTexture.colorSpace = THREE.SRGBColorSpace;
 
   for (let i = 0; i < 14; i++) {
     const seed = i * 1.91 + 0.2;
     const angle = (i / 14) * Math.PI * 2;
     const radius = 0.7 + (i % 4) * 0.38;
     const speed = 0.18 + (i % 5) * 0.03;
-    const mat = new THREE.SpriteNodeMaterial({ map: texture, transparent: true, depthWrite: false });
+    const mat = new THREE.SpriteNodeMaterial({ map: moteTexture, transparent: true, depthWrite: false });
     const phase = fract(time.mul(speed).add(seed));
     mat.positionNode = vec3(sin(time.mul(1.1).add(seed)).mul(0.22), phase.mul(1.9), cos(time.mul(0.9).add(seed)).mul(0.18));
-    mat.opacityNode = sin(phase.mul(PI)).mul(0.85);
+    mat.opacityNode = texture(moteTexture).a.mul(sin(phase.mul(PI)).mul(0.85));
     mat.scaleNode = vec2(sin(phase.mul(PI)).mul(0.12).add(0.06));
     const mote = new THREE.Sprite(mat);
     mote.position.set(Math.cos(angle) * radius, LEDGE.max[1] + 0.8 + (i % 3) * 0.55, exitZ + Math.sin(angle) * 0.45);

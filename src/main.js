@@ -2,6 +2,8 @@ import * as THREE from 'three/webgpu';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import Stats from 'three/addons/libs/stats.module.js';
+import { pass, mix } from 'three/tsl';
+import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { Viewmodel } from './viewmodel.js';
 import { buildWorld, collide } from './world.js';
 import { BREW_SURFACE, furnishLevel } from './assets.js';
@@ -29,7 +31,6 @@ const renderer = new THREE.WebGPURenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
-renderer.autoClear = false; // world, then first-person arms on top
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
@@ -39,6 +40,20 @@ camera.rotation.order = 'YXZ';
 
 const PLAYER_BODY_LAYER = 1;
 const atmosphere = setupAtmosphere(renderer, scene, PLAYER_BODY_LAYER);
+
+// World pass + soft bloom on what glows (portal, acid, flames, lanterns); the first-person arms
+// are a second pass composited on top (transparent clear), so they never catch the bloom
+renderer.setClearColor(0x000000, 0);
+const pipeline = new THREE.RenderPipeline(renderer);
+const worldColour = pass(scene, camera).getTextureNode('output');
+const worldGraded = worldColour.add(bloom(worldColour, 0.32, 0.3, 1.08));
+pipeline.outputNode = worldGraded;
+/** Composite the arms over the world once the viewmodel exists. */
+function addViewmodelPass(vm) {
+  const arms = pass(vm.scene, vm.camera).getTextureNode('output');
+  pipeline.outputNode = mix(worldGraded, arms, arms.a);
+  pipeline.needsUpdate = true;
+}
 
 const floor = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardNodeMaterial({ color: 0x5b5068, roughness: 0.95 }));
 floor.rotation.x = -Math.PI / 2;
@@ -105,6 +120,7 @@ let commitment = null;
 
 new GLTFLoader().load('/models/apprenti_fp.glb', (gltf) => {
   viewmodel = new Viewmodel(gltf);
+  addViewmodelPass(viewmodel);
   lab.carrySocket = viewmodel.socket;
   refreshHeld();
   showSpread(spread);
@@ -658,12 +674,7 @@ renderer.setAnimationLoop((t) => {
   camera.rotation.x -= tilt;
   viewmodel?.update(camera, dt, Math.hypot(velocity.x, velocity.z), grounded, localAnim.running);
 
-  renderer.clear();
-  renderer.render(scene, camera);
-  if (viewmodel) {
-    renderer.clearDepth();
-    renderer.render(viewmodel.scene, viewmodel.camera);
-  }
+  pipeline.render();
   camera.rotation.x += tilt;
   stats.update();
 });
