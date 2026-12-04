@@ -312,9 +312,19 @@ def clip_throw():
 # as the pivot, while the fist draws a horizontal circle above it (one turn over 44 frames, keys at
 # 0, 11, 22, 33, 44). The handle runs through the grip_R bone (crease between palm and curled
 # fingers), thumb side up, palm facing the player's left; the hand does not turn around the handle.
-STIR_CENTRE = Vector((0.05, 0.60, -0.01))          # fist centre in camera space (middle of the picture)
+# The fist sits 8 cm closer to the eye than in the first version (y 0.60 -> 0.52) so the hand reads
+# bigger in the picture, and the elbow pole is pulled back (y 0.2 -> -0.15) so the elbow rides above
+# the wrist: the forearm meets the handle at 103-110 degrees (natural hammer grip, ulnar side down)
+# instead of 79-92, for a wrist bend of 38-42 degrees. grip_R / grip_L were also moved 2 cm towards
+# the wrist and 1 cm into the palm (grip_R in Hand_R space: y 0.099 -> 0.080, z 0.056 -> 0.046;
+# grip_L the same offsets mirrored: y 0.093 -> 0.074, z -0.069 -> -0.058), so the handle
+# lies in the palm-finger crease with the fingers wrapped over it, not across the phalanges.
+STIR_CENTRE = Vector((0.06, 0.52, -0.03))          # fist centre in camera space (middle of the picture)
 STIR_BOWL = STIR_CENTRE + Vector((-0.07, 0.24, -0.32))   # ladle bowl / pivot, below and further: ~20 deg tilt
 STIR_RADIUS = 0.07
+STIR_KNUCKLES = Vector((-0.5, 0.8, 0.0))           # wrist -> knuckles hint, made perpendicular to the handle
+STIR_SHOULDER = (0, 0.10, 0.25)
+STIR_POLE = (0.9, -0.15, -0.3)
 
 
 def clip_stir():
@@ -328,13 +338,13 @@ def clip_stir():
         ang = 2 * math.pi * k / 4
         grip = STIR_CENTRE + Vector((math.cos(ang), math.sin(ang), 0)) * STIR_RADIUS
         x = (grip - STIR_BOWL).normalized()            # handle axis, bowl -> top
-        y = Vector((-0.5, 0.8, 0.0))                   # wrist -> knuckles: the forearm comes in from the right
+        y = STIR_KNUCKLES.copy()                       # wrist -> knuckles: the forearm comes in from the right
         y = (y - y.project(x)).normalized()
         z = x.cross(y)                                 # palm faces the player's left
         rot = hand_matrix('R', (0, 0, 0), y, z).to_3x3() @ hand_rest.inverted()
         wrist = grip - rot @ grip_off
         key_hand('R', f, pos=wrist - POS_OFFSET, fingers=y, palm=z, curl=1.0, thumb=0.9,
-                 shoulder=(0, 0.10, 0.25), pole=(0.9, 0.2, -0.3))
+                 shoulder=STIR_SHOULDER, pole=STIR_POLE)
         key_hand('L', f, pos=add(L['pos'], (-0.06, 0.0, 0.006 * math.sin(ang))), fingers=L['fingers'],
                  palm=L['palm'])
         key_root(f, (0, 0, 0), (0, 0, 0))
@@ -419,8 +429,8 @@ BOOK_REST = Matrix.Translation((0, 0.30, -0.62)) @ Matrix(((1, 0, 0, 0), (0, 0, 
 BOOK_KEYS = ('p', 'pitch', 'yaw', 'roll', 'L', 'R', 'C1', 'C2', 'F1', 'F2', 'FS')
 # grips: (bone, contact point of hand_<side>_socket, finger direction, palm normal), in book space at rest
 BOOK_GRIPS = {
-    'edgeR': ('Grimoire_CoverR', (0.168, -0.035, -0.038), (-0.55, 0.85, 0.0), (0.1, 0.0, 1.0)),
-    'edgeL': ('Grimoire_CoverL', (-0.168, -0.035, -0.038), (0.55, 0.85, 0.0), (-0.1, 0.0, 1.0)),
+    'edgeR': ('Grimoire_CoverR', (0.125, -0.035, -0.020), (-0.55, 0.85, 0.0), (0.1, 0.0, 1.0)),
+    'edgeL': ('Grimoire_CoverL', (-0.125, -0.035, -0.020), (0.55, 0.85, 0.0), (-0.1, 0.0, 1.0)),
     'spineL': ('Grimoire_CoverR', (0.022, -0.035, -0.038), (0.55, 0.85, 0.0), (-0.1, 0.0, 1.0)),
 }
 # open book held in front of the eye: about 65 % of the picture, top tilted away a little,
@@ -525,6 +535,7 @@ def key_book_clip(n, keys, hands):
     hands(f) -> {side: (grip_a, grip_b, t, curl, thumb, (du, dv, dw) offset in camera space)}
     """
     for f in range(n + 1):
+        bpy.context.scene.frame_set(f)    # the thumb pass reads the evaluated pose of this frame
         s = book_track(keys, f)
         bases = book_bases(s)
         for name, m in bases.items():
@@ -543,7 +554,54 @@ def key_book_clip(n, keys, hands):
             pos, fi, pa = _blend_grip(side, ga, gb, t, bases)
             key_hand(side, f, pos=pos + Vector(off) - POS_OFFSET, fingers=fi, palm=pa, curl=curl, thumb=thumb)
         key_root(f)
+        # thumbs over the page margin: needs the IK result of this frame, so evaluate it first
+        bpy.context.view_layer.update()
+        for side, (ga, gb, t, curl, thumb, off) in hands(f).items():
+            k = min(max(thumb / HOLD_THUMB, 0.0), 1.0)
+            ta, tb = BOOK_THUMB.get(ga), BOOK_THUMB.get(gb)
+            te = _ease(min(t, 1.0))
+            if gb is None or t <= 0:
+                path, w = ta, 1.0
+            elif ta is not None and tb is not None:
+                path, w = [Vector(a).lerp(Vector(b), te) for a, b in zip(ta, tb)], 1.0
+            else:                                   # one grip has no thumb path: fade the wrap out / in
+                path, w = (ta, 1 - te) if ta is not None else (tb, te)
+            if path is not None:
+                bone = BOOK_GRIPS[ga if ta is not None else gb][0]
+                key_book_thumb(side, f, bone, path, k * w, bases)
     return n
+
+
+# Thumb wrap per grip (book space at rest, like BOOK_GRIPS): one way-point per thumb bone. The thumb
+# root sits behind the cover (palm and fingers flat on its back), so Thumb1 goes round the cover edge
+# (u = +-0.182), Thumb2 comes up past the page surface (w = 0.024 at the edge) and Thumb3 lays the tip
+# on the margin, about 1 cm inside the page edge. The spine grip (closed book) has none: its thumb
+# keeps the plain curl.
+_THUMB_PATH = ((0.188, -0.02, -0.004), (0.172, -0.022, 0.042), (0.130, -0.026, 0.034))
+BOOK_THUMB = {
+    'edgeR': _THUMB_PATH,
+    'edgeL': tuple((-u, v, w) for u, v, w in _THUMB_PATH),
+}
+
+
+def key_book_thumb(side, frame, bone, path, k, bases):
+    """Aim Thumb1-3 in turn at their way-points on the book, so the thumb wraps round the page edge; k
+    blends between key_hand's plain curl (0) and the full wrap (1), so a thumb that lets go unwraps."""
+    if k <= 0:
+        return
+    m = bone_pose_matrix(bone, bases) @ fp.data.bones[bone].matrix_local.inverted() @ BOOK_REST
+    for i, p in enumerate(path, 1):
+        pb = PB[f'Thumb{i}_{side}']
+        cur = (pb.tail - pb.head).normalized()
+        want = (m @ Vector(p) - pb.head).normalized()
+        d = Quaternion().slerp(cur.rotation_difference(want), k)
+        # armature-space turn about the bone's head, moved into the bone's local frame (rotation only:
+        # setting pb.matrix would also bake a scale into the thumb)
+        m3 = pb.matrix.to_3x3().normalized()
+        pb.rotation_quaternion = pb.rotation_quaternion @ (m3.inverted() @ d.to_matrix() @ m3).to_quaternion()
+        # key before re-evaluating: an update replays the action and would drop the unkeyed change
+        pb.keyframe_insert('rotation_quaternion', frame=frame)
+        bpy.context.view_layer.update()
 
 
 def _bk(base, **over):
@@ -576,8 +634,10 @@ def clip_book_open():
     ]
 
     def hands(f):
-        t = _ramp(f, 17, 28)       # left hand: from the spine to under the landing cover
-        lift = 0.035 * math.sin(math.pi * t)   # it passes a little behind the book
+        # left hand: stays behind the spine while the front cover swings over (frames 18-31: it would
+        # pass in front of the cover otherwise), then slides out behind the landed cover to its edge
+        t = _ramp(f, 28, 37)
+        lift = 0.05 * math.sin(math.pi * t)    # it passes behind the book
         return {
             'R': ('edgeR', None, 0, HOLD_CURL, HOLD_THUMB - (0.35 * math.sin(math.pi * _ramp(f, 14, 21))), (0, 0, 0)),
             'L': ('spineL', 'edgeL', t, HOLD_CURL, HOLD_THUMB, (0, lift, 0)),
