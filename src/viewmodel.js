@@ -16,7 +16,11 @@ const ACTIONS = {
   stir: { clip: 'fp_stir', at: 0.8 },
   punch: { clip: 'fp_punch', at: 0.2 },
   punchLeft: { clip: 'fp_punch_left', at: 0.2 },
+  bookOpen: { clip: 'fp_book_open', at: 1.1 }, // grimoire open
+  bookFlip: { clip: 'fp_book_flip', at: 1.0 }, // frame 30: the turning page has landed
+  bookClose: { clip: 'fp_book_close', at: 1.33 }, // frame 40: out of frame
 };
+const PAGES = ['Grimoire_PageL', 'Grimoire_PageR', 'Grimoire_PageFlip', 'Grimoire_PageFlipBack'];
 const FADE = 0.18;
 const PICKUP_PITCH = THREE.MathUtils.degToRad(25);
 const MAX_AIM = THREE.MathUtils.degToRad(30);
@@ -58,8 +62,15 @@ export class Viewmodel {
       if (!o.isMesh) return;
       o.castShadow = o.receiveShadow = false;
       o.frustumCulled = false;
-      if (o.material.name === 'Mat_Peau') o.material = new THREE.MeshToonNodeMaterial({ color: o.material.color, gradientMap });
+      // Toon for the skin and the grimoire; each page gets its own material for its canvas
+      o.material = new THREE.MeshToonNodeMaterial({ color: o.material.color, gradientMap });
     });
+    /** Grimoire page materials by mesh name; their `map` is a page canvas (see main.js). */
+    this.pageMaterials = Object.fromEntries(PAGES.map((n) => [n, model.getObjectByName(n).material]));
+    for (const m of Object.values(this.pageMaterials)) m.color.set(0xffffff);
+    this.bookMeshes = ['Grimoire', ...PAGES].map((n) => model.getObjectByName(n));
+    this.bookOpen = false;
+    this.zoom = 1; // arms camera zoom, < 1 while reading
     this.offset.add(model);
     this.model = model;
 
@@ -192,8 +203,29 @@ export class Viewmodel {
     }
   }
 
+  /** Take the grimoire out and open it. */
+  openBook() {
+    if (this.bookOpen) return;
+    this.bookOpen = true;
+    this.act('bookOpen');
+  }
+
+  /** Close the grimoire and put it away. */
+  closeBook() {
+    if (!this.bookOpen) return;
+    this.bookOpen = false;
+    this.zoom = 1; // arms camera zoom, < 1 while reading
+    this.act('bookClose');
+  }
+
+  /** Turn the right page over; `landed` runs on the frame the turning page settles. */
+  flipPage(landed) {
+    if (this.bookOpen) this.act('bookFlip', { at: landed });
+  }
+
   /** Resting clip for the current state. */
   restClip(speed, running, grounded) {
+    if (this.bookOpen) return 'fp_book_idle';
     if (this.held === 'ingredient') return 'fp_hold';
     if (this.held === 'potion') return 'fp_hold_potion';
     if (!grounded) return 'fp_jump';
@@ -213,13 +245,22 @@ export class Viewmodel {
     this.root.quaternion.copy(camera.quaternion);
     this.camera.position.copy(camera.position);
     this.camera.quaternion.copy(camera.quaternion);
-    const tanHalfV = Math.max(this.authoredTanHalfH / camera.aspect, Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
+    // Lean in on the open grimoire so its handwriting reads at any window size
+    this.zoom += ((this.bookOpen ? 0.62 : 1) - this.zoom) * (1 - Math.exp(-6 * dt));
+    const tanHalfV = Math.max(this.authoredTanHalfH / camera.aspect, Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) * this.zoom;
     this.camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(tanHalfV));
     this.camera.aspect = camera.aspect;
     this.camera.updateProjectionMatrix();
 
     // One-shot: key moment, then fade back to the resting clip near its end
     this.ladle.visible = this.oneShot?.name === 'stir';
+    // The grimoire only shows in its own clips (others leave its bones in their last pose);
+    // the held ingredient or potion hides meanwhile
+    const closing = this.actions.fp_book_close;
+    const book =
+      this.bookOpen || !!this.oneShot?.def.clip.startsWith('fp_book') || (closing.getEffectiveWeight() > 0 && closing.time < 1.33);
+    for (const m of this.bookMeshes) m.visible = book;
+    this.socket.visible = !book;
     let aimWeight = 0;
     this.cameraPitch = 0;
     const s = this.oneShot;

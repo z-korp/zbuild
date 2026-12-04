@@ -9,6 +9,7 @@ import { ApprenticeKit } from './apprentice.js';
 import { DemoBots } from './bots.js';
 import { LabView } from './lab.js';
 import { Notebook, describeEffect, showReveal } from './notebook.js';
+import { GrimoirePages } from './grimoirePages.js';
 import { GameAudio } from './audio.js';
 import { GAME_NAME } from '../shared/game.js';
 import { body, NEUTRAL } from '../shared/physics.js';
@@ -57,7 +58,9 @@ scene.add(grid);
 buildWorld(scene);
 
 const lab = new LabView(scene);
-const notebook = new Notebook(document.getElementById('notebook'));
+const pages = new GrimoirePages(); // the notebook, handwritten in the POV grimoire
+const notebook = new Notebook(pages);
+let spread = 0; // open pages: (2 * spread, 2 * spread + 1)
 const audio = new GameAudio(camera);
 
 // --- Movement -----------------------------------------------------------------
@@ -111,6 +114,7 @@ new GLTFLoader().load('/models/apprenti_fp.glb', (gltf) => {
   viewmodel = new Viewmodel(gltf);
   lab.carrySocket = viewmodel.socket;
   refreshHeld();
+  showSpread(spread);
 });
 
 new GLTFLoader().load('/models/apprenti.glb', (gltf) => {
@@ -135,6 +139,17 @@ new GLTFLoader().load('/models/apprenti.glb', (gltf) => {
   player.add(localBody.model);
 });
 
+/** Put pages (2s, 2s + 1) on the open grimoire. */
+function setPage(mesh, i) {
+  const m = viewmodel.pageMaterials[mesh];
+  m.map = pages.texture(i);
+  m.needsUpdate = true;
+}
+function showSpread(s) {
+  setPage('Grimoire_PageL', 2 * s);
+  setPage('Grimoire_PageR', 2 * s + 1);
+}
+
 /** Show the inventory in the first-person hand and pick the matching resting pose. */
 function refreshHeld() {
   viewmodel?.setHeld(lab.showHeld());
@@ -147,6 +162,7 @@ function receive(msg) {
       lab.myId = msg.id;
       effectMs = msg.effectMs;
       lab.setIngredients(msg.ingredients);
+      pages.title = net?.name ? `${net.name}'s grimoire` : 'My grimoire';
       notebook.setIngredients(msg.ingredients);
       ingredientNames = new Map(msg.ingredients.map((i) => [i.id, i.name]));
       player.position.fromArray(msg.spawn);
@@ -301,6 +317,28 @@ const verbs = {
     if (target !== null) net?.send({ t: 'drink', target, slot: lab.selected });
     else net?.send({ t: 'drop', p: ahead(6), slot: lab.selected });
   },
+  /** N: take the grimoire out (open on the latest pages) or put it away. */
+  book() {
+    if (!viewmodel) return;
+    if (viewmodel.bookOpen) return viewmodel.closeBook();
+    spread = pages.spreads - 1;
+    showSpread(spread);
+    viewmodel.openBook();
+  },
+  /** Click with the grimoire open: turn the right page (back to the start after the last one). */
+  flip() {
+    if (!viewmodel?.bookOpen || viewmodel.oneShot?.name === 'bookFlip') return;
+    const next = (spread + 1) % pages.spreads;
+    // The turning page shows the current right page, its back the new left page; the new right
+    // page is already underneath. The left page changes once the turning page has landed.
+    setPage('Grimoire_PageFlip', 2 * spread + 1);
+    setPage('Grimoire_PageFlipBack', 2 * next);
+    setPage('Grimoire_PageR', 2 * next + 1);
+    viewmodel.flipPage(() => {
+      setPage('Grimoire_PageL', 2 * next);
+      spread = next;
+    });
+  },
   /** Click with empty hands: a playful punch (no effect on the game). */
   punch: () => viewmodel?.act('punch'),
   home() {
@@ -391,6 +429,8 @@ function aimedTeammate() {
 window.addEventListener('keydown', (e) => {
   keys.add(e.code);
   if (e.repeat || !active()) return;
+  if (e.code === 'KeyN') verbs.book();
+  if (viewmodel?.bookOpen) return; // hands busy with the grimoire
   if (e.code === 'KeyE') verbs.use();
   if (e.code === 'KeyR') verbs.brew();
   if (e.code === 'KeyX') verbs.empty();
@@ -402,6 +442,7 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => keys.delete(e.code));
 renderer.domElement.addEventListener('mousedown', (e) => {
   if (!fps.isLocked || e.button !== 0) return;
+  if (viewmodel?.bookOpen) return verbs.flip();
   if (lab.belt.length && !lab.hand) verbs.drink();
   else if (!lab.hand) verbs.punch();
 });
@@ -556,22 +597,26 @@ function banner(html, seconds = 5) {
 function updateHud() {
   const hand = lab.hand;
   const parts = [];
-  if (hand) {
-    parts.push(lab.nearCauldron(player.position) ? `[E] pour ${ingredientNames.get(hand)} into the cauldron` : `[E] drop ${ingredientNames.get(hand)}`);
-  } else {
-    if (lab.aimedPotion(camera, player.position) !== null) parts.push(lab.belt.length < 3 ? '[E] pick up the potion' : 'satchel full');
-    else {
-      const shelf = lab.nearestShelf(player.position);
-      if (shelf >= 0) parts.push(`[E] take ${lab.ingredients[shelf].name}`);
+  if (viewmodel?.bookOpen) parts.push('[click] turn the page · [N] close the grimoire');
+  else {
+    if (hand) {
+      parts.push(lab.nearCauldron(player.position) ? `[E] pour ${ingredientNames.get(hand)} into the cauldron` : `[E] drop ${ingredientNames.get(hand)}`);
+    } else {
+      if (lab.aimedPotion(camera, player.position) !== null) parts.push(lab.belt.length < 3 ? '[E] pick up the potion' : 'satchel full');
+      else {
+        const shelf = lab.nearestShelf(player.position);
+        if (shelf >= 0) parts.push(`[E] take ${lab.ingredients[shelf].name}`);
+      }
+      if (lab.belt.length) parts.push(aimedTeammate() !== null ? '[click] drink · [G] throw at this teammate' : '[click] drink · [G] throw · [Q] put down');
     }
-    if (lab.belt.length) parts.push(aimedTeammate() !== null ? '[click] drink · [G] throw at this teammate' : '[click] drink · [G] throw · [Q] put down');
-  }
-  if (lab.nearCauldron(player.position) && lab.cauldron?.length) {
-    const inside = lab.cauldron.map((id) => ingredientNames.get(id) ?? id).join(' + ');
-    parts.push(`Cauldron: ${inside}${lab.cauldron.length >= 2 ? ' · [R] brew' : ''} · [X] empty`);
+    if (lab.nearCauldron(player.position) && lab.cauldron?.length) {
+      const inside = lab.cauldron.map((id) => ingredientNames.get(id) ?? id).join(' + ');
+      parts.push(`Cauldron: ${inside}${lab.cauldron.length >= 2 ? ' · [R] brew' : ''} · [X] empty`);
+    }
   }
   const text = parts.join('   ');
   if (hud.hint.textContent !== text) hud.hint.textContent = text;
+  hud.hint.classList.toggle('low', !!viewmodel?.bookOpen); // under the open grimoire
 
   const left = effect.until ? Math.max(0, Math.ceil((effect.until - performance.now()) / 1000)) : 0;
   const fxText = left ? `EFFECT · ${describeEffect({ ...effect.fx, backfire: false })} · ${left} s` : '';

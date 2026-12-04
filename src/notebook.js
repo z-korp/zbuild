@@ -1,6 +1,6 @@
-// The player's private notebook (recipes they brewed and what those potions did) and the
-// end-of-game grimoire reveal, with the check of the reveal against the commitment the server
-// published when the game started.
+// The player's private notebook (recipes they brewed and what those potions did, written on the
+// pages of the POV grimoire by grimoirePages.js) and the end-of-game grimoire reveal, with the
+// check of the reveal against the commitment the server published when the game started.
 
 /** Human-readable effect. */
 export function describeEffect(e) {
@@ -16,9 +16,9 @@ export function describeEffect(e) {
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 export class Notebook {
-  /** @param {HTMLElement} el */
-  constructor(el) {
-    this.el = el;
+  /** @param {import('./grimoirePages.js').GrimoirePages} pages where the notebook is written */
+  constructor(pages) {
+    this.pages = pages;
     this.ingredients = new Map();
     this.entries = new Map(); // recipe key -> { recipe, effects: [], pending }
     this.mine = new Map(); // potion id -> recipe key (potions this player brewed)
@@ -58,26 +58,8 @@ export class Notebook {
     return entry.recipe;
   }
 
-  chips(recipe) {
-    return recipe
-      .map((id) => {
-        const ing = this.ingredients.get(id);
-        return `<span class="chip" style="--c:${esc(ing?.color ?? '#888')}">${esc(ing?.name ?? id)}</span>`;
-      })
-      .join('');
-  }
-
   render() {
-    const rows = [...this.entries.values()]
-      .reverse() // newest first: the panel clips the oldest
-      .map((e) => {
-        const status = e.effects.length ? e.effects.map(esc).join(' / ') : '';
-        const pending = e.pending ? `<span class="pending">${e.pending} potion${e.pending > 1 ? 's' : ''} not drunk yet</span>` : '';
-        const cls = e.effects.includes('EXPLOSION') ? 'boom' : '';
-        return `<li><div>${this.chips(e.recipe)}</div><div class="fx ${cls}">${status}${status && pending ? ' · ' : ''}${pending}</div></li>`;
-      })
-      .join('');
-    this.el.innerHTML = `<h3>NOTEBOOK <small>private</small></h3>${rows ? `<ul>${rows}</ul>` : '<p>No recipe tried yet.<br>Put 2-3 ingredients in the cauldron, [R] to brew.</p>'}`;
+    this.pages.update([...this.entries.values()], this.ingredients);
   }
 }
 

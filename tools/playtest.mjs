@@ -186,8 +186,11 @@ for (const recipe of recipes) {
     // Mid-discovery: holding a fresh potion next to the cauldron, notebook filling up
     await tp(alice, 0, 0, 7.6);
     await look(alice, 0, -0.35);
-    await sleep(400);
+    await verb(alice, 'book');
+    await sleep(1800);
     await snap(alice, 'alice-notebook');
+    await verb(alice, 'book');
+    await sleep(1500);
   }
   const s = await drinkSlot(alice, id);
   const fresh = s.until > 0;
@@ -217,8 +220,16 @@ for (const recipe of recipes) {
 console.log(`discovery: ${tried.length} potions, explosions ${tried.filter((t) => !t.fx).length}`, JSON.stringify(found), 'combo', combo);
 await tp(alice, 0, 0, 7.6);
 await look(alice, 0, -0.3);
-await sleep(600);
+await verb(alice, 'book');
+await sleep(1800);
 await snap(alice, 'alice-notebook-full');
+await verb(alice, 'flip');
+await sleep(500);
+await snap(alice, 'pov-book-flip');
+await sleep(800);
+await snap(alice, 'alice-notebook-page-2');
+await verb(alice, 'book');
+await sleep(1500);
 
 // Alice shares her recipes with the team in chat
 const names = await alice.evaluate(() => window.__zf.lab.ingredients.map((i) => i.name));

@@ -16,7 +16,8 @@ npm run dev                        # http://localhost:5173/?room=<room>
 
 Every player opens the same URL with the same `?room=`. Keys: WASD, Shift, Space,
 E take / pour / pick up, R brew, X empty the cauldron, 1-3 pick a potion, click drink,
-G throw at a teammate, Q put down, K back to the lab, Enter chat.
+G throw at a teammate, Q put down, N grimoire (click turns the page), K back to the lab,
+Enter chat.
 
 Add `&bots=3` to the URL to fill the lab with three demo apprentices (bots driven by your
 page) that wander, brew, pick up potions and drink them. They are not needed to win.
@@ -39,7 +40,8 @@ npm run playtest   # with the relay and `npm run dev` running
   gravity `×(1 + 0.2 G)`, speed `×(1 + 0.25 V)` for 30 s; instability ≥ 3: explosion.
 - Level: an acid pit (long jump), a high ledge (high jump), a low tunnel (be small). No
   potion clears everything: the team needs several recipes, and everyone must reach the exit.
-- A private notebook per player: their recipes and the effects they saw.
+- A private notebook per player, handwritten in the grimoire the apprentice takes out with N:
+  their recipes and the effects they saw.
 - End: the grimoire is revealed, and the client checks that its SHA-256 equals the seal from
   the start.
 
