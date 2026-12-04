@@ -207,3 +207,45 @@ export function acidSmoke(scene, area, count = 16) {
     scene.add(puff);
   }
 }
+
+/**
+ * Stylized rising steam & alchemy wisps curling up from the cauldron brew (all in TSL).
+ * Tints dynamically with `brewUniforms.colour` and rises faster when stirring.
+ */
+export function cauldronSteam(scene, [cx, cy, cz], brewUniforms, count = 8) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  const g = ctx.createRadialGradient(32, 32, 4, 32, 32, 30);
+  g.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
+  g.addColorStop(0.55, 'rgba(255, 255, 255, 0.42)');
+  g.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  for (let i = 0; i < count; i++) {
+    const seed = i * 2.17 + 0.4;
+    const angle = (i / count) * Math.PI * 2;
+    const rad = 0.08 + (i % 3) * 0.085;
+    const speed = 0.24 + (i % 4) * 0.035;
+
+    const material = new THREE.SpriteNodeMaterial({ map: texture, transparent: true, depthWrite: false });
+    const phase = fract(time.mul(speed).add(seed));
+    const swirlWobble = float(0.12).add(brewUniforms.swirl.mul(0.08));
+    material.positionNode = vec3(
+      sin(time.mul(1.3).add(seed)).mul(swirlWobble),
+      phase.mul(1.25),
+      cos(time.mul(1.1).add(seed)).mul(swirlWobble)
+    );
+    material.colorNode = mix(vec3(1.0, 0.98, 0.94), vec3(brewUniforms.colour), float(0.42).add(brewUniforms.murk.mul(0.25)));
+    material.opacityNode = sin(phase.mul(PI)).mul(float(0.18).add(brewUniforms.murk.mul(0.08)).add(brewUniforms.swirl.mul(0.1)));
+    material.scaleNode = vec2(phase.mul(0.45).add(0.18));
+
+    const wisp = new THREE.Sprite(material);
+    wisp.position.set(cx + Math.cos(angle) * rad, cy + 0.06, cz + Math.sin(angle) * rad);
+    wisp.raycast = () => {};
+    scene.add(wisp);
+  }
+}

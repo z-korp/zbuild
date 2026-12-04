@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { acidMaterial, acidSmoke } from './liquids.js';
 import { dress } from './assets.js';
 import {
+  createPeakFlagstoneFloorMaterial,
   createWorkshopStoneMaterial,
   createPortalRingMaterial,
   createPortalVortexMaterial,
@@ -15,8 +16,10 @@ import { BLOCKS, CYLINDERS, PIT, EXIT, TUNNEL, LEDGE } from '../shared/level.js'
 /** Axis-aligned boxes the player collides with and can stand on. */
 export const colliders = BLOCKS.map(({ min, max }) => new THREE.Box3(new THREE.Vector3(...min), new THREE.Vector3(...max)));
 
-// Warm stylized Peak stone walls for the structural gameplay boxes
+// Warm sunlit Peak plaster & sandstone masonry for structural boxes
 const wallMaterial = createWorkshopStoneMaterial();
+// Hand-painted Peak limestone flagstone floor (zero overlapping tiles, clean acid pit cutout)
+const floorMaterial = createPeakFlagstoneFloorMaterial();
 
 const boxGeometry = ({ min, max }) =>
   new THREE.BoxGeometry(max[0] - min[0], max[1] - min[1], max[2] - min[2]).translate(
@@ -25,11 +28,30 @@ const boxGeometry = ({ min, max }) =>
     (min[2] + max[2]) / 2
   );
 
+/** Add a flat flagstone floor slab covering [minX..maxX] x [minZ..maxZ] at height `y`. */
+function floorSlab(scene, minX, maxX, minZ, maxZ, y) {
+  const geo = new THREE.PlaneGeometry(maxX - minX, maxZ - minZ);
+  const mesh = new THREE.Mesh(geo, floorMaterial);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.set((minX + maxX) / 2, y, (minZ + maxZ) / 2);
+  mesh.receiveShadow = true;
+  mesh.castShadow = false;
+  scene.add(mesh);
+  return mesh;
+}
+
 /** Build the static level into `scene`. */
 export function buildWorld(scene) {
+  // Structural walls receive crisp architectural shadows without casting a dark blanket over half the room
   const walls = new THREE.Mesh(mergeGeometries(BLOCKS.map(boxGeometry)), wallMaterial);
-  walls.castShadow = walls.receiveShadow = true;
+  walls.castShadow = false;
+  walls.receiveShadow = true;
   scene.add(walls);
+
+  // Clean segmented Peak flagstone floor with a physical cutout for the recessed acid pit
+  floorSlab(scene, -5.05, 5.05, PIT.maxZ, 12.1, 0); // Main alchemy workshop
+  floorSlab(scene, -5.05, 5.05, LEDGE.max[2], PIT.minZ, 0); // Landing before High Ledge
+  floorSlab(scene, -5.05, 5.05, LEDGE.min[2], LEDGE.max[2], LEDGE.max[1] + 0.004); // High Ledge & Exit deck
 
   // Acid pit: recessed basin with animated toon Acid_Surface (waves, bubbles, sizzling edge, smoke)
   const pitW = PIT.maxX - PIT.minX;
@@ -56,7 +78,7 @@ export function buildWorld(scene) {
 
   const runePad = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 5.2), createExitRunePadMaterial());
   runePad.rotation.x = -Math.PI / 2;
-  runePad.position.set(0, LEDGE.max[1] + 0.032, exitZ);
+  runePad.position.set(0, LEDGE.max[1] + 0.018, exitZ);
   runePad.raycast = () => {};
   scene.add(portal, vortex, runePad);
 
@@ -72,14 +94,14 @@ function sign(scene, text, position) {
   canvas.width = 512;
   canvas.height = 96;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = 'rgba(34, 24, 34, 0.84)';
+  ctx.fillStyle = 'rgba(46, 32, 26, 0.88)';
   ctx.beginPath();
   ctx.roundRect(4, 4, 504, 88, 22);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(245, 198, 108, 0.72)';
+  ctx.strokeStyle = 'rgba(248, 206, 114, 0.85)';
   ctx.lineWidth = 4;
   ctx.stroke();
-  ctx.fillStyle = '#fff2d2';
+  ctx.fillStyle = '#fff5dc';
   ctx.font = '700 50px ui-monospace, Menlo, monospace';
   ctx.textAlign = 'center';
   ctx.fillText(text, 256, 65);

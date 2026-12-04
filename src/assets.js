@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { fract, sin, cos, time, vec2, vec3, PI } from 'three/tsl';
 import { CAULDRON, PIT, LEDGE, TUNNEL, EXIT } from '../shared/level.js';
 import {
   toPeakToon,
@@ -11,12 +12,15 @@ import {
   createJarGlassMaterial,
   createPortalRingMaterial,
   createTimberMaterial,
+  createCarvedStoneMaterial,
+  createWindowGlowMaterial,
+  createRunnerRugMaterial,
 } from './materials.js';
 
-// Low-poly CC0 models (public/models/lab/, sources and licences in assets-incoming/manifest.json)
-// and original Blender models harmonized under the shared Peak-style toon shader (src/materials.js).
-// Gameplay code keeps building its primitives, with the same positions, names and colliders;
-// dress() swaps their look for the model once it has loaded.
+// Low-poly CC0 models (public/models/lab/) and original Blender models harmonized under
+// our bright Peak-style toon shader (src/materials.js), plus bespoke architectural dressing
+// (stone pilasters, arched timber roof trusses, sunlit clerestory windows, sconces, wall shelves).
+// Gameplay code keeps building its primitives with the same positions, names and colliders.
 
 /**
  * The cauldron model is drawn at 82 % (1.56 m wide, 1.09 m tall) to fit its collider
@@ -28,95 +32,110 @@ export const BREW_SURFACE = 1.24 * CAULDRON_SCALE;
 export const BREW_RADIUS = 0.48 * CAULDRON_SCALE;
 
 // Harmonized stylized material overrides bridging CC0 & Blender assets seamlessly
-const cauldronBody = createCauldronIronMaterial(0x2d2838);
-const cauldronRim = createCauldronIronMaterial(0x3f384d);
+const cauldronBody = createCauldronIronMaterial(0x343244);
+const cauldronRim = createCauldronIronMaterial(0x48445c);
 const portalRunes = toPeakToon(
-  { color: new THREE.Color(0xf4c446), name: 'M_yellow' },
-  { rim: 0.25, warmStone: false, emissive: 0xffc83b, emissiveIntensity: 0.72 }
+  { color: new THREE.Color(0xf7c948), name: 'M_yellow' },
+  { rim: 0.25, warmStone: false, emissive: 0xffc83b, emissiveIntensity: 0.7 }
 );
 const jelly = createSlimeJellyMaterial();
 const jarGlass = createJarGlassMaterial();
 const phoenixTip = toPeakToon(
-  { color: new THREE.Color(0xffb830), name: 'M_yellow' },
-  { rim: 0.28, warmStone: false, emissive: 0xff8c1a, emissiveIntensity: 0.42 }
+  { color: new THREE.Color(0xffc038), name: 'M_yellow' },
+  { rim: 0.28, warmStone: false, emissive: 0xff8c1a, emissiveIntensity: 0.4 }
 );
 const phoenixMid = toPeakToon(
-  { color: new THREE.Color(0xe8581c), name: 'M_orange' },
-  { rim: 0.24, warmStone: false, emissive: 0xd94814, emissiveIntensity: 0.25 }
+  { color: new THREE.Color(0xeb5e20), name: 'M_orange' },
+  { rim: 0.24, warmStone: false, emissive: 0xd94814, emissiveIntensity: 0.24 }
 );
 const blackSaltCrystal = toPeakToon(
-  { color: new THREE.Color(0x2b263d), name: 'Atlas' },
-  { rim: 0.34, warmStone: false, emissive: 0x3a2f5c, emissiveIntensity: 0.16 }
+  { color: new THREE.Color(0x332d4a), name: 'Atlas' },
+  { rim: 0.36, warmStone: false, emissive: 0x453a6e, emissiveIntensity: 0.2 }
 );
-const moondustGlow = { rim: 0.32, warmStone: false, tint: 0xeaf0ff, emissive: 0x9bb8ff, emissiveIntensity: 0.16 };
+const moondustStyle = {
+  rim: 0.34,
+  warmStone: false,
+  liftDark: 0.24,
+  tint: 0xf0f6ff,
+  emissive: 0xb8d4ff,
+  emissiveIntensity: 0.2,
+};
 
-// Warm limestone tint for Kenney colormap stone architecture so it matches Blender stone cleanly
-const ARCH_STYLE = { rim: 0.06, warmStone: true, tint: 0xf7eee2 };
-const BLENDER_ARCH_STYLE = { rim: 0.08, warmStone: true };
+// Style presets: finely sculpted / fluted props skip receiveShadow to stay 100% free of shadow acne
+const ARCH_STYLE = { rim: 0.08, warmStone: true, tint: 0xfbf3e6 };
+const BLENDER_ARCH_STYLE = { rim: 0.09, warmStone: true, liftDark: 0.12 };
+const PEDESTAL_STYLE = { rim: 0.16, warmStone: true, liftDark: 0.38 };
 const PROP_STYLE = { rim: 0.14, warmStone: true };
-const ITEM_STYLE = { rim: 0.24, warmStone: false };
+const ITEM_STYLE = { rim: 0.26, warmStone: false };
 
 /**
- * Logical object -> model. `at` is the model's offset from the primitive it replaces (models
- * have their origin at the bottom centre, the acid pit at floor level), `rot` its Euler
- * rotation, `scale` its uniform scale, `materials` material swaps by node or material name,
- * `style` options forwarded to `toPeakToon`.
+ * Logical object -> model. `receiveShadow: false` prevents blocky self-shadowing acne on
+ * fluted pedestals, small desk props, and ingredients while keeping crisp cast shadows on the floor.
  */
 const MODELS = {
   cauldron: {
     file: 'cauldron.glb',
     at: [0, -0.05, 0],
     scale: CAULDRON_SCALE,
+    receiveShadow: false,
     materials: { DarkMetal: cauldronBody, Stone: cauldronRim },
   },
-  pedestal: { file: 'pedestal.glb', at: [0, -0.45, 0], style: PROP_STYLE },
-  potion: { file: 'potion_flask.glb', style: ITEM_STYLE },
-  ladle: { file: 'ladle.glb', at: [0, 0.13, 0], rot: [Math.PI, 0, 0], style: ITEM_STYLE },
-  'ingredient:moondust': { file: 'ing_moondust.glb', style: moondustGlow },
-  'ingredient:bluecap': { file: 'ing_bluecap.glb', style: ITEM_STYLE },
-  'ingredient:blacksalt': { file: 'ing_blacksalt.glb', style: ITEM_STYLE, materials: { Atlas: blackSaltCrystal } },
-  'ingredient:emberroot': { file: 'ing_emberroot.glb', style: { ...ITEM_STYLE, emissive: 0xb82e24, emissiveIntensity: 0.14 } },
-  'ingredient:mandrake': { file: 'ing_mandrake.glb', style: ITEM_STYLE },
-  'ingredient:newt': { file: 'ing_newt_eye.glb', style: ITEM_STYLE, materials: { M_glass: jarGlass } },
-  'ingredient:phoenix': { file: 'ing_phoenix_feather.glb', style: ITEM_STYLE, materials: { M_yellow: phoenixTip, M_orange: phoenixMid } },
-  'ingredient:toadslime': { file: 'ing_toad_slime.glb', style: ITEM_STYLE, materials: { M_green: jelly } },
-  // Child of the pit plane (rotated -90° about X, 0.012 m above the floor)
+  pedestal: { file: 'pedestal.glb', at: [0, -0.45, 0], style: PEDESTAL_STYLE, receiveShadow: false },
+  potion: { file: 'potion_flask.glb', style: ITEM_STYLE, receiveShadow: false },
+  ladle: { file: 'ladle.glb', at: [0, 0.13, 0], rot: [Math.PI, 0, 0], style: ITEM_STYLE, receiveShadow: false },
+  'ingredient:moondust': { file: 'ing_moondust.glb', style: moondustStyle, receiveShadow: false },
+  'ingredient:bluecap': { file: 'ing_bluecap.glb', style: ITEM_STYLE, receiveShadow: false },
+  'ingredient:blacksalt': { file: 'ing_blacksalt.glb', style: ITEM_STYLE, receiveShadow: false, materials: { Atlas: blackSaltCrystal } },
+  'ingredient:emberroot': {
+    file: 'ing_emberroot.glb',
+    style: { ...ITEM_STYLE, emissive: 0xc23426, emissiveIntensity: 0.16 },
+    receiveShadow: false,
+  },
+  'ingredient:mandrake': { file: 'ing_mandrake.glb', style: ITEM_STYLE, receiveShadow: false },
+  'ingredient:newt': { file: 'ing_newt_eye.glb', style: ITEM_STYLE, receiveShadow: false, materials: { M_glass: jarGlass } },
+  'ingredient:phoenix': {
+    file: 'ing_phoenix_feather.glb',
+    style: ITEM_STYLE,
+    receiveShadow: false,
+    materials: { M_yellow: phoenixTip, M_orange: phoenixMid },
+  },
+  'ingredient:toadslime': { file: 'ing_toad_slime.glb', style: ITEM_STYLE, receiveShadow: false, materials: { M_green: jelly } },
   acid_pit: { file: 'obstacle_acid_pit.glb', at: [0, 0, -0.012], rot: [Math.PI / 2, 0, 0], style: BLENDER_ARCH_STYLE },
-  ledge: { file: 'obstacle_ledge.glb', style: BLENDER_ARCH_STYLE },
-  tunnel: { file: 'obstacle_tunnel.glb', style: BLENDER_ARCH_STYLE },
-  // The torus floats 1.9 m above EXIT.minY; the model stands on the platform
+  ledge: { file: 'obstacle_ledge.glb', style: BLENDER_ARCH_STYLE, receiveShadow: false },
+  tunnel: { file: 'obstacle_tunnel.glb', style: BLENDER_ARCH_STYLE, receiveShadow: false },
   portal: {
     file: 'exit_portal.glb',
     at: [0, LEDGE.max[1] - EXIT.minY - 1.9, 0],
     style: BLENDER_ARCH_STYLE,
+    receiveShadow: false,
     materials: { M_yellow: portalRunes, Portal_Ring: createPortalRingMaterial() },
   },
   wall: { file: 'wall_stone.glb', style: ARCH_STYLE },
   floor: { file: 'floor_stone.glb', style: ARCH_STYLE },
-  door: { file: 'door_arch.glb', style: ARCH_STYLE },
-  fire: { file: 'fire_pit.glb', style: PROP_STYLE },
-  sign: { file: 'sign_post.glb', style: PROP_STYLE },
-  bookcase: { file: 'decor_bookcase.glb', style: PROP_STYLE },
-  book: { file: 'decor_book.glb', style: PROP_STYLE },
-  grimoire: { file: 'decor_grimoire_open.glb', style: PROP_STYLE },
-  candles: { file: 'decor_candles.glb', style: PROP_STYLE },
-  lantern: { file: 'decor_lantern.glb', style: PROP_STYLE },
-  table: { file: 'decor_table.glb', style: PROP_STYLE },
-  barrel: { file: 'decor_barrel.glb', style: PROP_STYLE },
-  chest: { file: 'decor_chest.glb', style: PROP_STYLE },
-  crate: { file: 'decor_crate.glb', style: PROP_STYLE },
-  banner: { file: 'decor_banner.glb', style: PROP_STYLE },
-  cobweb: { file: 'decor_cobweb.glb', style: { rim: 0.08, warmStone: false } },
-  skull: { file: 'decor_skull.glb', style: PROP_STYLE },
-  scroll: { file: 'decor_scroll.glb', style: PROP_STYLE },
+  door: { file: 'door_arch.glb', style: { ...ARCH_STYLE, liftDark: 0.14 }, receiveShadow: false },
+  fire: { file: 'fire_pit.glb', style: PROP_STYLE, receiveShadow: false },
+  sign: { file: 'sign_post.glb', style: PROP_STYLE, receiveShadow: false },
+  bookcase: { file: 'decor_bookcase.glb', style: PROP_STYLE, receiveShadow: false },
+  book: { file: 'decor_book.glb', style: PROP_STYLE, receiveShadow: false },
+  grimoire: { file: 'decor_grimoire_open.glb', style: PROP_STYLE, receiveShadow: false },
+  candles: { file: 'decor_candles.glb', style: PROP_STYLE, receiveShadow: false },
+  lantern: { file: 'decor_lantern.glb', style: PROP_STYLE, receiveShadow: false },
+  table: { file: 'decor_table.glb', style: PROP_STYLE, receiveShadow: false },
+  barrel: { file: 'decor_barrel.glb', style: PROP_STYLE, receiveShadow: false },
+  chest: { file: 'decor_chest.glb', style: PROP_STYLE, receiveShadow: false },
+  crate: { file: 'decor_crate.glb', style: PROP_STYLE, receiveShadow: false },
+  banner: { file: 'decor_banner.glb', style: PROP_STYLE, receiveShadow: false },
+  cobweb: { file: 'decor_cobweb.glb', style: { rim: 0.08, warmStone: false }, receiveShadow: false },
+  skull: { file: 'decor_skull.glb', style: PROP_STYLE, receiveShadow: false },
+  scroll: { file: 'decor_scroll.glb', style: PROP_STYLE, receiveShadow: false },
   rug: { file: 'decor_rug.glb', style: { rim: 0.05, warmStone: false } },
 };
 
 const loader = new GLTFLoader();
-const cache = new Map(); // cacheKey -> Promise<THREE.Object3D>
+const cache = new Map();
 
-function load(file, style = PROP_STYLE) {
-  const key = `${file}:${JSON.stringify(style)}`;
+function load(file, style = PROP_STYLE, receiveShadow = true) {
+  const key = `${file}:${receiveShadow}:${JSON.stringify(style)}`;
   if (!cache.has(key))
     cache.set(
       key,
@@ -124,7 +143,8 @@ function load(file, style = PROP_STYLE) {
         scene.traverse((o) => {
           if (!o.isMesh) return;
           o.material = toPeakToon(o.material, style);
-          o.castShadow = o.receiveShadow = true;
+          o.castShadow = true;
+          o.receiveShadow = receiveShadow;
         });
         return scene;
       })
@@ -134,9 +154,9 @@ function load(file, style = PROP_STYLE) {
 
 /** A placed copy of a model; `materials` swaps materials by name (e.g. the flask's glass). */
 async function instance(name, swaps) {
-  const { file, at = [0, 0, 0], rot = [0, 0, 0], scale = 1, style = PROP_STYLE } = MODELS[name];
+  const { file, at = [0, 0, 0], rot = [0, 0, 0], scale = 1, style = PROP_STYLE, receiveShadow = true } = MODELS[name];
   const materials = { ...MODELS[name].materials, ...swaps };
-  const model = (await load(file, style)).clone();
+  const model = (await load(file, style, receiveShadow)).clone();
   model.position.fromArray(at);
   model.rotation.fromArray(rot);
   model.scale.setScalar(scale);
@@ -153,8 +173,7 @@ const hidden = new THREE.MeshBasicNodeMaterial({ visible: false });
 
 /**
  * Show the model `name` instead of the primitive meshes of `obj` (a Mesh or a Group). The
- * primitives stay in place, invisible, so anything that tracks them (the ladle's bowl, pick-up
- * boxes) keeps working. Unknown names leave the primitive as it is.
+ * primitives stay in place, invisible, so anything that tracks them keeps working.
  */
 export function dress(obj, name, materials) {
   if (!MODELS[name]) return obj;
@@ -189,21 +208,19 @@ function addHearthFlames(scene, [cx, , cz]) {
   const group = new THREE.Group();
   group.position.set(cx, 0.04, cz);
 
-  // Glowing ember mound inside the fire-pit stones
   const emberMat = createEmberMaterial();
   const embers = new THREE.Mesh(new THREE.DodecahedronGeometry(0.32, 1), emberMat);
   embers.scale.set(1.15, 0.36, 1.15);
   embers.position.y = 0.06;
   group.add(embers);
 
-  // Layered stylized toon flame tongues licking up around the cauldron base & visible from POV
   const flames = [
-    { pos: [0, 0.1, 0], r: 0.2, h: 0.42, inner: 0xfff5b8, outer: 0xff7b1c, phase: 0.0 },
-    { pos: [0.22, 0.08, 0.24], r: 0.13, h: 0.34, inner: 0xffe478, outer: 0xff5a12, phase: 1.7 },
-    { pos: [-0.22, 0.08, 0.24], r: 0.13, h: 0.33, inner: 0xffe478, outer: 0xff6218, phase: 3.1 },
-    { pos: [0.0, 0.09, 0.31], r: 0.11, h: 0.31, inner: 0xfff099, outer: 0xff6814, phase: 0.9 },
-    { pos: [0.2, 0.08, -0.22], r: 0.12, h: 0.3, inner: 0xffdf7a, outer: 0xf54e12, phase: 4.5 },
-    { pos: [-0.2, 0.08, -0.22], r: 0.12, h: 0.32, inner: 0xffe88c, outer: 0xff6b1a, phase: 2.3 },
+    { pos: [0, 0.1, 0], r: 0.2, h: 0.44, inner: 0xfff5b8, outer: 0xff7b1c, phase: 0.0 },
+    { pos: [0.22, 0.08, 0.24], r: 0.13, h: 0.35, inner: 0xffe478, outer: 0xff5a12, phase: 1.7 },
+    { pos: [-0.22, 0.08, 0.24], r: 0.13, h: 0.34, inner: 0xffe478, outer: 0xff6218, phase: 3.1 },
+    { pos: [0.0, 0.09, 0.32], r: 0.11, h: 0.32, inner: 0xfff099, outer: 0xff6814, phase: 0.9 },
+    { pos: [0.2, 0.08, -0.22], r: 0.12, h: 0.31, inner: 0xffdf7a, outer: 0xf54e12, phase: 4.5 },
+    { pos: [-0.2, 0.08, -0.22], r: 0.12, h: 0.33, inner: 0xffe88c, outer: 0xff6b1a, phase: 2.3 },
   ];
   for (const f of flames) {
     const geo = new THREE.ConeGeometry(f.r, f.h, 6);
@@ -215,9 +232,9 @@ function addHearthFlames(scene, [cx, , cz]) {
   scene.add(group);
 }
 
-/** Add visible warm glowing cores to lanterns and candles so local lights feel grounded. */
-function addLightSourceAccents(scene, lanternPositions, candlePos) {
-  const lanternGlow = createWarmGlowMaterial(0xffd269, 1.35, 3.8);
+/** Visible warm glowing cores inside lanterns and flame tips on candles. */
+function addLightSourceAccents(scene, lanternPositions, candlePositions) {
+  const lanternGlow = createWarmGlowMaterial(0xffd878, 1.3, 3.8);
   const lanternGeo = new THREE.OctahedronGeometry(0.068, 0);
   for (const [x, y, z] of lanternPositions) {
     const core = new THREE.Mesh(lanternGeo, lanternGlow);
@@ -225,92 +242,253 @@ function addLightSourceAccents(scene, lanternPositions, candlePos) {
     scene.add(core);
   }
 
-  // Stylized candle flame tips sitting above decor_candles.glb (height 0.22 m)
   const flameOffsets = [
     [-0.045, 0.235, -0.02, 0.032, 0.075, 0.0],
     [0.05, 0.195, 0.035, 0.026, 0.065, 2.1],
     [-0.005, 0.175, 0.055, 0.024, 0.058, 4.0],
   ];
-  for (const [ox, oy, oz, r, h, phase] of flameOffsets) {
-    const geo = new THREE.ConeGeometry(r, h, 5);
-    geo.translate(0, h * 0.5, 0);
-    const tip = new THREE.Mesh(geo, createFlameMaterial(0xfff6c4, 0xff9424, phase));
-    tip.position.set(candlePos[0] + ox, candlePos[1] + oy, candlePos[2] + oz);
-    scene.add(tip);
-  }
-}
-
-/** Decorative timber rafters spanning the top of the tall workshop walls to frame the sky. */
-function addCeilingBeams(scene) {
-  const timber = createTimberMaterial();
-  const beamGeo = new THREE.BoxGeometry(10.2, 0.36, 0.32);
-  const bracketGeo = new THREE.BoxGeometry(0.55, 0.55, 0.28);
-  const zPositions = [10, 6, 2, -2, -6, -10, -14, -18];
-  for (const z of zPositions) {
-    const beam = new THREE.Mesh(beamGeo, timber);
-    beam.position.set(0, 8.05, z);
-    beam.castShadow = true;
-    beam.receiveShadow = true;
-    scene.add(beam);
-
-    for (const side of [-1, 1]) {
-      const corbel = new THREE.Mesh(bracketGeo, timber);
-      corbel.position.set(side * 4.75, 7.68, z);
-      corbel.rotation.z = side * 0.45;
-      scene.add(corbel);
+  for (const cPos of candlePositions) {
+    for (const [ox, oy, oz, r, h, phase] of flameOffsets) {
+      const geo = new THREE.ConeGeometry(r, h, 5);
+      geo.translate(0, h * 0.5, 0);
+      const tip = new THREE.Mesh(geo, createFlameMaterial(0xfff6c4, 0xff9424, phase + cPos[2]));
+      tip.position.set(cPos[0] + ox, cPos[1] + oy, cPos[2] + oz);
+      scene.add(tip);
     }
   }
 }
 
 /**
- * Dress the level around the gameplay primitives of src/world.js: stone wall panels on the
- * inner faces of the outer walls, floor tiles (removing the flat fallback floor so the
- * recessed acid pit basin is revealed), the lab's door, the hearth fire under the cauldron,
- * obstacle sign posts, timber rafters, and lab furniture. Decoration only: no collider changes.
+ * Peak-style medieval alchemy hall architecture:
+ * - Carved limestone wall pilasters with stepped bases & capitals along both walls
+ * - Arched honey-oak timber roof trusses (tie beams, knee braces, pitched rafters, ridge beam)
+ * - Sunlit arched clerestory windows high along both walls
+ * - Wrought-iron wall sconce brackets holding glowing lanterns
+ * - Cozy oak wall shelves populated with books, scrolls and candles
  */
-export function furnishLevel(scene, { grid, floor } = {}) {
-  // Floor: 4 m tiles flattened slightly in Y so the main surface sits flush with y = 0
-  // (every pedestal, table leg, barrel and apprentice foot lands with zero gap), aligned on
-  // the acid pit which keeps its own recessed basin.
-  load(MODELS.floor.file, MODELS.floor.style).then(() => {
-    grid?.removeFromParent();
-    floor?.removeFromParent();
-  });
-  const pitZ = (PIT.minZ + PIT.maxZ) / 2;
-  for (let x = -4; x <= 4; x += 4) for (let z = pitZ - 20; z <= 14; z += 4) if (z !== pitZ) put(scene, 'floor', [x, -0.024, z], 0, [1, 0.45, 1]);
+function addWorkshopArchitecture(scene, lanternPositions, candlePositions) {
+  const stone = createCarvedStoneMaterial(0xd8cebd);
+  const stoneLight = createCarvedStoneMaterial(0xe6dfd0);
+  const timber = createTimberMaterial(0x7c5032);
+  const darkIron = createCauldronIronMaterial(0x363442);
+  const windowMat = createWindowGlowMaterial();
 
-  // Ledge top & exit platform floor tiles (flat surface sits ~3.5 mm above LEDGE.max[1] = 1.7)
-  const ledgeTileZ = [-19.833, -15.5, -11.167];
-  const ledgeScaleZ = 13.02 / 12;
-  for (let x = -4; x <= 4; x += 4)
-    for (const z of ledgeTileZ) put(scene, 'floor', [x, LEDGE.max[1] - 0.019, z], 0, [1, 0.45, ledgeScaleZ]);
+  const bayZ = [11.4, 7.6, 3.6, -0.4, -4.4, -8.4, -12.4, -17.4, -21.4];
 
-  // High ledge: five 2 m face modules on the platform's front face (clear of box crevices)
-  for (let x = -4; x <= 4; x += 2) put(scene, 'ledge', [x, 0, LEDGE.max[2] + 0.05]);
+  // Shared geometries
+  const shaftGeo = new THREE.BoxGeometry(0.38, 7.8, 0.48);
+  const plinthGeo = new THREE.BoxGeometry(0.5, 0.55, 0.62);
+  const capGeo = new THREE.BoxGeometry(0.52, 0.32, 0.64);
+  const tieBeamGeo = new THREE.BoxGeometry(10.1, 0.34, 0.3);
+  const braceGeo = new THREE.BoxGeometry(1.55, 0.24, 0.24);
+  const rafterGeo = new THREE.BoxGeometry(5.55, 0.26, 0.26);
+  const kingPostGeo = new THREE.BoxGeometry(0.28, 1.55, 0.28);
 
-  // Low tunnel: arched wall over the tunnel's boxes + stone panels cleanly tucked above the arch
-  put(scene, 'tunnel', [0, LEDGE.max[1], (TUNNEL.minZ + TUNNEL.maxZ) / 2], 0, [1, 1, 1.02]);
-  for (const x of [-4, 0, 4]) {
-    put(scene, 'wall', [x, LEDGE.max[1] + 2.35, TUNNEL.maxZ - 1.06], 0);
-    put(scene, 'wall', [x, LEDGE.max[1] + 2.35, TUNNEL.minZ + 1.06], Math.PI);
+  for (const z of bayZ) {
+    const baseY = z < LEDGE.max[2] ? LEDGE.max[1] : 0;
+    const h = 7.9 - baseY;
+
+    // Stone wall pilasters (both sides)
+    for (const side of [-1, 1]) {
+      const shaft = new THREE.Mesh(shaftGeo, stone);
+      shaft.scale.y = h / 7.8;
+      shaft.position.set(side * 4.86, baseY + h / 2, z);
+      shaft.castShadow = true;
+      shaft.receiveShadow = false;
+      scene.add(shaft);
+
+      const plinth = new THREE.Mesh(plinthGeo, stoneLight);
+      plinth.position.set(side * 4.84, baseY + 0.275, z);
+      plinth.receiveShadow = false;
+      scene.add(plinth);
+
+      const cap = new THREE.Mesh(capGeo, stoneLight);
+      cap.position.set(side * 4.84, 7.85, z);
+      cap.receiveShadow = false;
+      scene.add(cap);
+    }
+
+    // Arched timber roof truss framing the bright sky overhead
+    const tie = new THREE.Mesh(tieBeamGeo, timber);
+    tie.position.set(0, 7.95, z);
+    tie.castShadow = true;
+    tie.receiveShadow = false;
+    scene.add(tie);
+
+    const king = new THREE.Mesh(kingPostGeo, timber);
+    king.position.set(0, 8.75, z);
+    scene.add(king);
+
+    for (const side of [-1, 1]) {
+      const brace = new THREE.Mesh(braceGeo, timber);
+      brace.position.set(side * 4.25, 7.35, z);
+      brace.rotation.z = side * 0.72;
+      brace.castShadow = true;
+      scene.add(brace);
+
+      const rafter = new THREE.Mesh(rafterGeo, timber);
+      rafter.position.set(side * 2.55, 8.75, z);
+      rafter.rotation.z = -side * 0.28;
+      scene.add(rafter);
+    }
   }
 
-  // Walls: 4 m wide, 4.15 m high, 2 m deep modules centred 1 m behind the inner faces, two rows
-  const rows = (base) => [base, base + 4.15];
-  for (let z = -21; z <= 11; z += 4)
-    for (const y of rows(0)) {
-      put(scene, 'wall', [-5.98, y, z], Math.PI / 2);
-      put(scene, 'wall', [5.98, y, z], -Math.PI / 2);
+  // Continuous timber ridge beam & upper wall cornice plates connecting all trusses
+  const ridge = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.34, 34.4), timber);
+  ridge.position.set(0, 9.5, -5.0);
+  scene.add(ridge);
+
+  const wallPlateGeo = new THREE.BoxGeometry(0.32, 0.28, 34.4);
+  for (const side of [-1, 1]) {
+    const plate = new THREE.Mesh(wallPlateGeo, timber);
+    plate.position.set(side * 4.88, 7.92, -5.0);
+    scene.add(plate);
+  }
+
+  // Sunlit arched clerestory windows along both upper side walls (cleanly above banners & shelves)
+  const windowZ = [9.5, 5.6, 1.6, -2.4, -6.4, -10.4, -19.4];
+  const paneGeo = new THREE.PlaneGeometry(1.1, 1.75);
+  const frameSideGeo = new THREE.BoxGeometry(0.18, 1.9, 0.16);
+  const sillGeo = new THREE.BoxGeometry(0.28, 0.18, 1.44);
+  const archTopGeo = new THREE.TorusGeometry(0.55, 0.1, 8, 16, Math.PI);
+
+  for (const z of windowZ) {
+    for (const side of [-1, 1]) {
+      const wx = side * 4.95;
+      const wy = 5.75;
+
+      const pane = new THREE.Mesh(paneGeo, windowMat);
+      pane.position.set(wx, wy, z);
+      pane.rotation.y = side * -Math.PI / 2;
+      scene.add(pane);
+
+      const sill = new THREE.Mesh(sillGeo, stoneLight);
+      sill.position.set(wx - side * 0.08, wy - 0.92, z);
+      scene.add(sill);
+
+      for (const dz of [-0.58, 0.58]) {
+        const jamb = new THREE.Mesh(frameSideGeo, stoneLight);
+        jamb.position.set(wx - side * 0.04, wy, z + dz);
+        scene.add(jamb);
+      }
+
+      const arch = new THREE.Mesh(archTopGeo, stoneLight);
+      arch.position.set(wx - side * 0.04, wy + 0.86, z);
+      arch.rotation.y = Math.PI / 2;
+      scene.add(arch);
     }
-  for (const x of [-4, 4]) for (const y of rows(0)) put(scene, 'wall', [x, y, 12.98], Math.PI);
-  for (const x of [-4, 0, 4]) for (const y of rows(LEDGE.max[1])) put(scene, 'wall', [x, y, -22.98]);
+  }
 
-  // Lab end: arched door in the back wall, wall above it
-  put(scene, 'door', [0, 0, 11.35], Math.PI);
-  put(scene, 'wall', [0, 4.15, 12.98], Math.PI);
+  // Wall-mounted iron sconce brackets + glowing lanterns anchored cleanly onto the stone pilasters
+  const sconceZ = [7.6, 3.6, -4.4, -12.4, -17.4];
+  const bracketGeo = new THREE.BoxGeometry(0.46, 0.08, 0.1);
+  const plateGeo = new THREE.BoxGeometry(0.08, 0.34, 0.2);
 
-  // Overhead timber rafters framing the dusk sky
-  addCeilingBeams(scene);
+  for (const z of sconceZ) {
+    const baseY = z < LEDGE.max[2] ? LEDGE.max[1] : 0;
+    const sy = baseY + 2.65;
+    for (const side of [-1, 1]) {
+      const mount = new THREE.Mesh(plateGeo, darkIron);
+      mount.position.set(side * 4.67, sy, z);
+      scene.add(mount);
+
+      const arm = new THREE.Mesh(bracketGeo, darkIron);
+      arm.position.set(side * 4.48, sy + 0.08, z);
+      scene.add(arm);
+
+      const lPos = [side * 4.38, sy + 0.12, z];
+      put(scene, 'lantern', lPos, side > 0 ? -0.4 : 0.4, [0.9, 0.9, 0.9]);
+      lanternPositions.push(lPos);
+    }
+  }
+
+  // Warm oak wall shelves between the lab pedestals holding books, scrolls & candles
+  const shelfGeo = new THREE.BoxGeometry(0.42, 0.08, 1.5);
+  const shelfBracketGeo = new THREE.BoxGeometry(0.32, 0.24, 0.1);
+  const shelfZ = [5.75, 8.25];
+
+  for (const z of shelfZ) {
+    for (const side of [-1, 1]) {
+      const sy = 2.08;
+      const sx = side * 4.77;
+      const plank = new THREE.Mesh(shelfGeo, timber);
+      plank.position.set(sx, sy, z);
+      plank.castShadow = true;
+      scene.add(plank);
+
+      for (const dz of [-0.55, 0.55]) {
+        const b = new THREE.Mesh(shelfBracketGeo, timber);
+        b.position.set(side * 4.82, sy - 0.15, z + dz);
+        scene.add(b);
+      }
+
+      // Cozy shelf props (books, scrolls, candles)
+      put(scene, 'book', [sx - side * 0.02, sy + 0.04, z - 0.42], side > 0 ? -Math.PI / 2 : Math.PI / 2);
+      put(scene, 'book', [sx - side * 0.02, sy + 0.04, z - 0.28], side > 0 ? -Math.PI / 2 + 0.12 : Math.PI / 2 - 0.12);
+      put(scene, 'scroll', [sx - side * 0.02, sy + 0.04, z + 0.1], Math.PI / 2 + 0.2, [0.85, 0.85, 0.85]);
+      const scPos = [sx - side * 0.02, sy + 0.04, z + 0.46];
+      put(scene, 'candles', scPos, 0, [0.85, 0.85, 0.85]);
+      candlePositions.push(scPos);
+    }
+  }
+
+  // Cozy woven runner carpet seated cleanly between the entry rug (z=9.0..11.2) and cauldron hearth
+  const runner = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 2.1), createRunnerRugMaterial());
+  runner.rotation.x = -Math.PI / 2;
+  runner.position.set(0, 0.005, 7.82);
+  runner.receiveShadow = true;
+  scene.add(runner);
+}
+
+/** Floating golden arcane dust motes drifting gently around the Exit Portal. */
+function addPortalMotes(scene, exitZ) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 32;
+  const ctx = canvas.getContext('2d');
+  const g = ctx.createRadialGradient(16, 16, 1, 16, 16, 15);
+  g.addColorStop(0, 'rgba(255, 245, 190, 1)');
+  g.addColorStop(0.5, 'rgba(255, 205, 80, 0.65)');
+  g.addColorStop(1, 'rgba(255, 205, 80, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 32, 32);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  for (let i = 0; i < 14; i++) {
+    const seed = i * 1.91 + 0.2;
+    const angle = (i / 14) * Math.PI * 2;
+    const radius = 0.7 + (i % 4) * 0.38;
+    const speed = 0.18 + (i % 5) * 0.03;
+    const mat = new THREE.SpriteNodeMaterial({ map: texture, transparent: true, depthWrite: false });
+    const phase = fract(time.mul(speed).add(seed));
+    mat.positionNode = vec3(sin(time.mul(1.1).add(seed)).mul(0.22), phase.mul(1.9), cos(time.mul(0.9).add(seed)).mul(0.18));
+    mat.opacityNode = sin(phase.mul(PI)).mul(0.85);
+    mat.scaleNode = vec2(sin(phase.mul(PI)).mul(0.12).add(0.06));
+    const mote = new THREE.Sprite(mat);
+    mote.position.set(Math.cos(angle) * radius, LEDGE.max[1] + 0.8 + (i % 3) * 0.55, exitZ + Math.sin(angle) * 0.45);
+    mote.raycast = () => {};
+    scene.add(mote);
+  }
+}
+
+/**
+ * Dress the level around the gameplay primitives of src/world.js: architectural stone pilasters,
+ * arched timber roof trusses, clerestory windows, wall sconces, shelves, door, hearth fire,
+ * obstacle modules and lab furniture. Decoration only: no collider changes.
+ */
+export function furnishLevel(scene, { grid, floor } = {}) {
+  // Remove the fallback flat floor plane & dev grid immediately (world.js provides Peak flagstones)
+  grid?.removeFromParent();
+  floor?.removeFromParent();
+
+  // High ledge: five 2 m sculpted stone face modules on the platform's front face
+  for (let x = -4; x <= 4; x += 2) put(scene, 'ledge', [x, 0, LEDGE.max[2] + 0.05]);
+
+  // Low tunnel: arched stone wall over the tunnel's boxes
+  put(scene, 'tunnel', [0, LEDGE.max[1], (TUNNEL.minZ + TUNNEL.maxZ) / 2], 0, [1, 1, 1.02]);
+
+  // Lab end: grand arched wooden door centred in the back wall
+  put(scene, 'door', [0, 0, 11.42], Math.PI);
 
   // Cauldron: fire pit + glowing embers & animated toon flames under it
   put(scene, 'fire', [CAULDRON[0], 0, CAULDRON[2]]);
@@ -323,42 +501,49 @@ export function furnishLevel(scene, { grid, floor } = {}) {
   put(scene, 'sign', [-4.35, LEDGE.max[1], TUNNEL.maxZ + 0.55], 0.2, signScale);
   put(scene, 'sign', [-4.35, LEDGE.max[1], EXIT.maxZ + 0.55], 0.2, signScale);
 
-  // Lab furniture: grounded cleanly against walls, clear of walking lanes, pedestals & pit rim
+  // Lab furniture: grounded flush on y = 0 flagstones, clear of walking lanes, pedestals & pit rim
   put(scene, 'bookcase', [-3.1, 0, 11.72], Math.PI);
   put(scene, 'bookcase', [3.1, 0, 11.72], Math.PI);
-  put(scene, 'chest', [4.4, 0, 11.35], Math.PI);
-  put(scene, 'barrel', [-4.4, 0, 11.35]);
-  put(scene, 'rug', [0, 0.025, 9.8]);
+  put(scene, 'chest', [4.35, 0, 11.35], Math.PI);
+  put(scene, 'barrel', [-4.35, 0, 11.35]);
+  put(scene, 'rug', [0, 0.008, 10.1]);
 
-  // West alchemy worktable (scaled cleanly to sit between pit rim z=0.34 and pedestal z=1.58)
+  // West alchemy worktable (cleanly placed between pit rim z=0.34 and Mandrake pedestal z=1.58)
   const tableY = 0.76;
   put(scene, 'table', [-3.22, 0, 1.04], Math.PI / 2, [0.76, 0.95, 0.82]);
   put(scene, 'grimoire', [-3.48, tableY, 1.04], Math.PI / 2 + 0.15);
-  const candlePos = [-4.05, tableY, 0.98];
-  put(scene, 'candles', candlePos);
+  const candlePositions = [[-4.05, tableY, 0.98]];
+  put(scene, 'candles', candlePositions[0]);
   put(scene, 'skull', [-2.82, tableY, 1.12], 2.4);
-  // Lay the closed book flat on the table surface (half-thickness 0.054 m)
   put(scene, 'book', [-3.04, tableY + 0.054, 0.82], [0, 0.35, Math.PI / 2]);
   put(scene, 'scroll', [-2.52, tableY, 0.96], 0.7);
 
-  // East storage cluster (shifted back cleanly from the acid pit stone rim)
+  // East storage cluster (clear of the acid pit stone rim)
   const cratePos = [3.5, 0, 0.92];
   const barrelPos = [4.42, 0, 1.02];
   put(scene, 'crate', cratePos, 0.26);
   put(scene, 'barrel', barrelPos, 0, [0.92, 0.94, 0.92]);
-  const lantern1 = [cratePos[0], 0.6, cratePos[2]];
-  const lantern2 = [barrelPos[0], 0.9 * 0.94, barrelPos[2]];
-  put(scene, 'lantern', lantern1, 0.2);
-  put(scene, 'lantern', lantern2, 0.7);
-  addLightSourceAccents(scene, [lantern1, lantern2], candlePos);
+  const lanternPositions = [
+    [cratePos[0], 0.6, cratePos[2]],
+    [barrelPos[0], 0.9 * 0.94, barrelPos[2]],
+  ];
+  put(scene, 'lantern', lanternPositions[0], 0.2);
+  put(scene, 'lantern', lanternPositions[1], 0.7);
 
-  // Banners & cobwebs adding vertical rhythm along the workshop walls
-  put(scene, 'banner', [-4.98, 3.2, CAULDRON[2]], Math.PI / 2);
-  put(scene, 'banner', [4.98, 3.2, CAULDRON[2]], -Math.PI / 2);
-  put(scene, 'banner', [-4.98, 3.2, 9.5], Math.PI / 2);
-  put(scene, 'banner', [4.98, 3.2, 9.5], -Math.PI / 2);
-  put(scene, 'banner', [-4.98, 3.4, -6.5], Math.PI / 2);
-  put(scene, 'banner', [4.98, 3.4, -6.5], -Math.PI / 2);
-  put(scene, 'cobweb', [-4.6, 7.6, 11.6], Math.PI * 0.75);
-  put(scene, 'cobweb', [4.6, 7.6, 11.6], -Math.PI * 0.75);
+  // Architectural pilasters, arched timber roof trusses, clerestory windows, sconces & wall shelves
+  addWorkshopArchitecture(scene, lanternPositions, candlePositions);
+  addLightSourceAccents(scene, lanternPositions, candlePositions);
+
+  // Banners & cobwebs adding warm colour and height rhythm
+  put(scene, 'banner', [-4.95, 2.9, CAULDRON[2]], Math.PI / 2);
+  put(scene, 'banner', [4.95, 2.9, CAULDRON[2]], -Math.PI / 2);
+  put(scene, 'banner', [-4.95, 2.9, 9.5], Math.PI / 2);
+  put(scene, 'banner', [4.95, 2.9, 9.5], -Math.PI / 2);
+  put(scene, 'banner', [-4.95, 3.0, -6.5], Math.PI / 2);
+  put(scene, 'banner', [4.95, 3.0, -6.5], -Math.PI / 2);
+  put(scene, 'cobweb', [-4.6, 7.3, 11.6], Math.PI * 0.75);
+  put(scene, 'cobweb', [4.6, 7.3, 11.6], -Math.PI * 0.75);
+
+  // Floating golden dust motes around the Exit Portal
+  addPortalMotes(scene, (EXIT.minZ + EXIT.maxZ) / 2);
 }

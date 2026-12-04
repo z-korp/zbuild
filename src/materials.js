@@ -1,6 +1,5 @@
 import * as THREE from 'three/webgpu';
 import {
-  Fn,
   color,
   vec2,
   vec3,
@@ -15,29 +14,28 @@ import {
   dot,
   max,
   min,
+  abs,
   length,
   fract,
   floor,
   time,
-  uniform,
   normalView,
   normalWorld,
   positionViewDirection,
   positionLocal,
   positionWorld,
-  PI,
 } from 'three/tsl';
 
 // Shared Peak-style stylized toon material system and procedural TSL shaders.
-// Keeps CC0 textured assets and original Blender flat-colour assets visually unified
-// with crisp cel bands, subtle warm/cool Fresnel rim light, and grounded contact shading.
+// Bright, luminous shadow floor (no muddy dark purple), warm sunlit plaster & flagstones,
+// cohesive rim highlights, and unified shading across CC0 and Blender assets.
 
 /**
- * Anti-aliased 4-band toon ramp: crisp cel plateaus with 1-texel smooth borders so curved
- * low-poly surfaces (cauldron, barrels, arches) stay sharp without jagged stair-stepping.
+ * Anti-aliased 3-band Peak toon ramp: keeps shadow sides bright, colourful and crisp
+ * (floor ~0.60, matching the POV hands) with smooth 1-texel band borders.
  */
 function createToonGradientMap() {
-  const bands = [96, 96, 96, 96, 152, 152, 152, 152, 212, 212, 212, 212, 255, 255, 255, 255];
+  const bands = [154, 154, 154, 154, 206, 206, 206, 206, 255, 255, 255, 255];
   const data = new Uint8Array(bands);
   const tex = new THREE.DataTexture(data, bands.length, 1, THREE.RedFormat);
   tex.minFilter = THREE.LinearFilter;
@@ -50,34 +48,43 @@ function createToonGradientMap() {
 export const TOON_GRADIENT = createToonGradientMap();
 
 /**
- * Subtle stylized Fresnel rim node tinted warm gold on sky-facing edges and soft twilight
- * violet on lower grazing angles, matching a warm sunlit/candlelit workshop aesthetic.
+ * Subtle stylized Fresnel rim node tinted warm sunlit cream on sky-facing edges and soft
+ * airy sky-blue on lower grazing angles.
  */
-export function rimLightNode(strength = 0.14, power = 3.2, warmTint = 0xffe2b3, coolTint = 0x9aa8e8) {
+export function rimLightNode(strength = 0.14, power = 3.0, warmTint = 0xfff0cc, coolTint = 0xb8d6ff) {
   const ndotv = dot(normalView, positionViewDirection).clamp(0, 1);
   const fresnel = pow(ndotv.oneMinus(), float(power));
-  const skyFactor = smoothstep(-0.25, 0.75, normalWorld.y);
+  const skyFactor = smoothstep(-0.2, 0.75, normalWorld.y);
   const tint = mix(color(coolTint), color(warmTint), skyFactor);
-  // Subtle cel-stepped softness so the rim feels hand-painted rather than glossy PBR
-  const stepped = smoothstep(0.18, 0.65, fresnel);
+  const stepped = smoothstep(0.2, 0.68, fresnel);
   return tint.mul(stepped).mul(float(strength));
 }
 
-// Gentle warm-limestone harmonizer applied to cool slate/grey stone across CC0 and Blender assets
-const STONE_WARMTH = new THREE.Color(1.07, 1.01, 0.9);
+// Harmonize cool slate/purple stone in CC0 and Blender assets toward bright sunlit limestone
+const STONE_WARMTH = new THREE.Color(1.22, 1.15, 0.96);
 const STONE_NAME_RE = /(stone|marble|wall|floor|template|gate|door)/i;
 
 /**
  * Convert any loaded GLTF material into our unified Peak-style MeshToonNodeMaterial.
  * Preserves textures, vertex colours, transparency and double-sidedness while harmonizing
- * cel bands, stone warmth, and subtle Fresnel rim highlights.
+ * cel bands, stone warmth, and clean Fresnel rim highlights.
  */
-export function toPeakToon(source, { rim = 0.13, warmStone = true, tint = null, emissive = null, emissiveIntensity = 0 } = {}) {
+export function toPeakToon(
+  source,
+  { rim = 0.13, warmStone = true, tint = null, emissive = null, emissiveIntensity = 0, liftDark = 0 } = {}
+) {
   const baseColor = source?.color ? source.color.clone() : new THREE.Color(0xffffff);
   const matName = source?.name ?? '';
 
   if (warmStone && STONE_NAME_RE.test(matName)) {
     baseColor.multiply(STONE_WARMTH);
+    // Keep stone airy and readable, never muddy purple-grey
+    baseColor.r = Math.min(baseColor.r, 0.92);
+    baseColor.g = Math.min(baseColor.g, 0.9);
+    baseColor.b = Math.min(baseColor.b, 0.86);
+  }
+  if (liftDark > 0) {
+    baseColor.lerp(new THREE.Color(0xf4ece0), liftDark);
   }
   if (tint) {
     baseColor.multiply(tint instanceof THREE.Color ? tint : new THREE.Color(tint));
@@ -106,70 +113,183 @@ export function toPeakToon(source, { rim = 0.13, warmStone = true, tint = null, 
 }
 
 /**
- * Structural stone shader for gameplay walls / blocks (matches wall_stone.glb & obstacle stone
- * seamlessly, replacing raw hazard stripes with stylized hand-painted masonry + grounded AO).
+ * Hand-painted Peak flagstone floor shader (replaces the flat orange floor_stone.glb tiles).
+ * Neutral warm cream-limestone flagstones with soft mortar joints and subtle per-stone tint
+ * so orange hands, dark cauldron, green acid pit, oak furniture and ingredients all pop cleanly.
  */
-export function createWorkshopStoneMaterial() {
+export function createPeakFlagstoneFloorMaterial() {
   const mat = new THREE.MeshToonNodeMaterial({ gradientMap: TOON_GRADIENT });
-  const y = positionWorld.y;
   const x = positionWorld.x;
   const z = positionWorld.z;
 
-  // Stylized warm-slate masonry courses with staggered vertical mortar joints
-  const row = floor(y.mul(1.35));
-  const stagger = fract(row.mul(0.5));
-  const mortarH = smoothstep(0.03, 0.08, fract(y.mul(1.35)));
-  const mortarV = smoothstep(0.025, 0.065, fract(x.add(z).mul(0.65).add(stagger)));
-  const mortar = min(mortarH, mortarV);
+  // Staggered flagstone courses (approx 1.15m x 0.95m stones)
+  const scaleX = float(0.86);
+  const scaleZ = float(1.05);
+  const row = floor(z.mul(scaleZ));
+  const stagger = fract(row.mul(0.5)).mul(0.5);
+  const gx = x.mul(scaleX).add(stagger);
+  const gz = z.mul(scaleZ);
 
-  // Subtle colour variation per block + warm height gradient + darker grounded base
-  const blockHash = fract(sin(row.mul(12.9898).add(floor(x.add(z).mul(0.65).add(stagger)).mul(78.233))).mul(43758.5453));
-  const stoneWarm = color(0x7c7484);
-  const stoneCool = color(0x635d72);
-  const stoneUpper = color(0x524c63);
-  const grout = color(0x3f394e);
+  const cellX = floor(gx);
+  const cellZ = row;
+  const fx = fract(gx);
+  const fz = fract(gz);
 
-  const blockTint = mix(stoneCool, stoneWarm, blockHash.mul(0.75));
-  const heightBlend = mix(blockTint, stoneUpper, smoothstep(2.0, 9.0, y).mul(0.45));
-  const grounded = mix(color(0x463e52), heightBlend, smoothstep(0.0, 0.45, y));
+  // Subtle organic edge wobble so stones look hand-cut rather than rigid grid squares
+  const wobbleX = sin(gz.mul(3.1)).mul(0.018);
+  const wobbleZ = cos(gx.mul(2.9)).mul(0.018);
+  const edgeX = min(fx.add(wobbleX), fx.oneMinus().sub(wobbleX));
+  const edgeZ = min(fz.add(wobbleZ), fz.oneMinus().sub(wobbleZ));
+  const mortar = smoothstep(0.025, 0.065, min(edgeX, edgeZ));
 
-  mat.colorNode = mix(grout, grounded, mortar);
+  // Per-flagstone warm limestone colour variation
+  const h1 = fract(sin(cellX.mul(127.1).add(cellZ.mul(311.7))).mul(43758.5453));
+  const h2 = fract(sin(cellX.mul(269.5).add(cellZ.mul(183.3))).mul(43758.5453));
+
+  const stoneCream = color(0xdfd3be);
+  const stoneSand = color(0xd2c2a8);
+  const stoneWarmGrey = color(0xc4b8a6);
+  const stoneAccent = color(0xc9b398);
+  const grout = color(0x8e8070);
+
+  let tile = mix(stoneSand, stoneCream, step(0.45, h1));
+  tile = mix(tile, stoneWarmGrey, step(0.74, h2).mul(0.75));
+  tile = mix(tile, stoneAccent, step(0.86, h1).mul(0.55));
+
+  // Subtle hand-painted centre highlight on each flagstone + gentle wall-contact AO
+  const innerBevel = smoothstep(0.06, 0.22, min(edgeX, edgeZ));
+  tile = tile.mul(mix(float(0.93), float(1.02), innerBevel));
+  const wallAO = smoothstep(5.05, 4.15, abs(x));
+  tile = tile.mul(mix(float(0.84), float(1.0), wallAO));
+
+  mat.colorNode = mix(grout, tile, mortar);
+  mat.emissiveNode = rimLightNode(0.04, 4.0);
+  return mat;
+}
+
+/**
+ * Warm Peak sunlit workshop wall shader: sculpted sandstone ashlar wainscot at the bottom,
+ * carved stone rail, and bright sunlit cream-parchment plaster above with subtle painted blocks.
+ */
+export function createWorkshopStoneMaterial() {
+  const mat = new THREE.MeshToonNodeMaterial({ gradientMap: TOON_GRADIENT });
+  const x = positionWorld.x;
+  const y = positionWorld.y;
+  const z = positionWorld.z;
+  const u = x.add(z);
+
+  // Lower stone wainscot (y < 1.38m)
+  const wainscotRow = floor(y.mul(2.1));
+  const wainscotStagger = fract(wainscotRow.mul(0.5));
+  const wU = u.mul(0.9).add(wainscotStagger);
+  const wCell = floor(wU);
+  const wHash = fract(sin(wainscotRow.mul(41.7).add(wCell.mul(97.3))).mul(43758.5453));
+  const wMortarH = smoothstep(0.03, 0.08, fract(y.mul(2.1)));
+  const wMortarV = smoothstep(0.025, 0.065, fract(wU));
+  const wMortar = min(wMortarH, wMortarV);
+
+  const wainscotA = color(0xbdb09e);
+  const wainscotB = color(0xcfc2ae);
+  const wainscotGrout = color(0x887b6d);
+  const wainscot = mix(wainscotGrout, mix(wainscotA, wainscotB, step(0.48, wHash)), wMortar);
+
+  // Upper warm sunlit plaster with subtle stylized stone-course texture
+  const upRow = floor(y.mul(1.05));
+  const upStagger = fract(upRow.mul(0.5));
+  const upU = u.mul(0.55).add(upStagger);
+  const upCell = floor(upU);
+  const upHash = fract(sin(upRow.mul(19.3).add(upCell.mul(63.1))).mul(43758.5453));
+  const upMortar = min(smoothstep(0.02, 0.055, fract(y.mul(1.05))), smoothstep(0.018, 0.048, fract(upU)));
+
+  const plasterBase = color(0xe7dcc9);
+  const plasterWarm = color(0xdfd0b8);
+  const plasterStone = color(0xd3c4ae);
+  const plasterGrout = color(0xc4b49e);
+
+  let upper = mix(plasterBase, plasterWarm, smoothstep(1.5, 8.5, y).mul(0.6));
+  // Occasional exposed hand-painted stone blocks embedded in the plaster
+  upper = mix(upper, plasterStone, step(0.76, upHash).mul(0.7));
+  upper = mix(plasterGrout, upper, mix(float(0.72), float(1.0), upMortar));
+
+  // Carved light-limestone chair rail separating wainscot from plaster (y = 1.32..1.48)
+  const railMask = smoothstep(1.3, 1.34, y).mul(smoothstep(1.5, 1.46, y));
+  const wallBody = mix(wainscot, upper, smoothstep(1.36, 1.42, y));
+  const withRail = mix(wallBody, color(0xede3d2), railMask);
+
+  // Gentle grounded base contact shadow near y = 0
+  const floorAO = smoothstep(0.0, 0.28, y);
+  mat.colorNode = withRail.mul(mix(float(0.84), float(1.0), floorAO));
   mat.emissiveNode = rimLightNode(0.05, 3.8);
   return mat;
 }
 
-/** Rich dark forged-iron material for the cauldron body (stays dark & crisp under firelight). */
-export function createCauldronIronMaterial(hex = 0x2f2a38) {
+/** Sunlit carved limestone for architectural pilasters, capitals, arch frames & shelves. */
+export function createCarvedStoneMaterial(hex = 0xd9cfbe) {
   const mat = new THREE.MeshToonNodeMaterial({
     color: hex,
     gradientMap: TOON_GRADIENT,
   });
-  // Subtle warm ember under-bounce on lower-facing normals + crisp rim on the pot silhouette
-  const underBounce = smoothstep(0.15, -0.85, normalWorld.y).mul(smoothstep(1.1, 0.05, positionWorld.y));
-  const flicker = sin(time.mul(6.5)).mul(0.08).add(sin(time.mul(11.3)).mul(0.05)).add(0.92);
-  const emberGlow = color(0xff7728).mul(underBounce).mul(flicker).mul(0.42);
-  mat.emissiveNode = rimLightNode(0.16, 3.0, 0xffd7a3, 0x8e9ad8).add(emberGlow);
+  mat.emissiveNode = rimLightNode(0.11, 3.2);
   return mat;
 }
 
-/** Animated stylized toon flame material for the hearth fire under the cauldron. */
-export function createFlameMaterial(innerHex = 0xfff099, outerHex = 0xff6b1a, phaseOffset = 0) {
+/** Warm honey-walnut oak timber for arched roof trusses, wall posts & shelves. */
+export function createTimberMaterial(hex = 0x7b4f32) {
+  const mat = new THREE.MeshToonNodeMaterial({
+    color: hex,
+    gradientMap: TOON_GRADIENT,
+  });
+  mat.emissiveNode = rimLightNode(0.09, 3.4, 0xffe0b2, 0x9bb6de);
+  return mat;
+}
+
+/** Sunlit clerestory arched window pane shader (warm daylight glow + dark lead mullions). */
+export function createWindowGlowMaterial() {
+  const mat = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide });
+  // Local plane coords: x in [-0.55, 0.55], y in [-0.95, 0.95]
+  const ny = positionLocal.y.add(0.95).div(1.9).clamp(0, 1);
+  const skyTint = mix(color(0xffebb8), color(0xbfe4ff), smoothstep(0.15, 0.88, ny));
+
+  // Crisp medieval diamond / cross lead muntin bars
+  const barV = smoothstep(0.025, 0.055, abs(positionLocal.x));
+  const barH1 = smoothstep(0.025, 0.055, abs(positionLocal.y.sub(0.15)));
+  const barH2 = smoothstep(0.025, 0.055, abs(positionLocal.y.add(0.4)));
+  const lead = min(barV, min(barH1, barH2));
+
+  mat.colorNode = mix(color(0x473a35), skyTint.mul(1.08), lead);
+  return mat;
+}
+
+/** Rich dark forged-iron material for the cauldron body (crisp cel bands + warm hearth bounce). */
+export function createCauldronIronMaterial(hex = 0x353344) {
+  const mat = new THREE.MeshToonNodeMaterial({
+    color: hex,
+    gradientMap: TOON_GRADIENT,
+  });
+  const underBounce = smoothstep(0.2, -0.8, normalWorld.y).mul(smoothstep(1.15, 0.05, positionWorld.y));
+  const flicker = sin(time.mul(6.2)).mul(0.07).add(sin(time.mul(10.7)).mul(0.04)).add(0.94);
+  const emberGlow = color(0xff7e2e).mul(underBounce).mul(flicker).mul(0.36);
+  mat.emissiveNode = rimLightNode(0.2, 2.8, 0xffe0b2, 0xa8c6f0).add(emberGlow);
+  return mat;
+}
+
+/** Animated stylized toon flame material for the hearth fire & candles. */
+export function createFlameMaterial(innerHex = 0xfff5b5, outerHex = 0xff6e1a, phaseOffset = 0) {
   const mat = new THREE.MeshBasicNodeMaterial({
     transparent: true,
-    opacity: 0.94,
+    opacity: 0.95,
     side: THREE.DoubleSide,
   });
   const t = time.mul(5.8).add(float(phaseOffset));
   const h = positionLocal.y.clamp(0, 1);
-  // Gentle tip sway + licking pulse
-  const swayX = sin(t.mul(1.3).add(h.mul(4.0))).mul(0.055).mul(h);
-  const swayZ = cos(t.mul(1.1).add(h.mul(3.5))).mul(0.055).mul(h);
+  const swayX = sin(t.mul(1.3).add(h.mul(4.0))).mul(0.05).mul(h);
+  const swayZ = cos(t.mul(1.1).add(h.mul(3.5))).mul(0.05).mul(h);
   const stretch = sin(t.mul(1.9)).mul(0.08).add(1.0);
   mat.positionNode = vec3(positionLocal.x.add(swayX), positionLocal.y.mul(stretch), positionLocal.z.add(swayZ));
 
   const band = smoothstep(0.12, 0.85, h);
   const c = mix(color(innerHex), color(outerHex), step(0.42, band).mul(0.65).add(band.mul(0.35)));
-  mat.colorNode = c.mul(sin(t.mul(2.1)).mul(0.1).add(1.12));
+  mat.colorNode = c.mul(sin(t.mul(2.1)).mul(0.08).add(1.08));
   return mat;
 }
 
@@ -177,15 +297,15 @@ export function createFlameMaterial(innerHex = 0xfff099, outerHex = 0xff6b1a, ph
 export function createEmberMaterial() {
   const mat = new THREE.MeshBasicNodeMaterial();
   const pulse = sin(time.mul(3.7).add(positionLocal.x.mul(7.0))).mul(cos(time.mul(2.9).add(positionLocal.z.mul(6.0))));
-  const c = mix(color(0xd93814), color(0xffaa33), smoothstep(-0.6, 0.7, pulse));
-  mat.colorNode = c.mul(1.15);
+  const c = mix(color(0xd93c14), color(0xffad38), smoothstep(-0.6, 0.7, pulse));
+  mat.colorNode = c.mul(1.1);
   return mat;
 }
 
-/** Warm lantern/candle flame glow material. */
-export function createWarmGlowMaterial(hex = 0xffcf6b, intensity = 1.25, speed = 4.2) {
+/** Warm lantern/candle core glow material. */
+export function createWarmGlowMaterial(hex = 0xffd778, intensity = 1.25, speed = 4.0) {
   const mat = new THREE.MeshBasicNodeMaterial();
-  const flicker = sin(time.mul(speed)).mul(0.07).add(sin(time.mul(speed * 1.73)).mul(0.04)).add(1.0);
+  const flicker = sin(time.mul(speed)).mul(0.06).add(sin(time.mul(speed * 1.73)).mul(0.03)).add(1.0);
   mat.colorNode = color(hex).mul(float(intensity)).mul(flicker);
   return mat;
 }
@@ -193,49 +313,48 @@ export function createWarmGlowMaterial(hex = 0xffcf6b, intensity = 1.25, speed =
 /** Translucent juicy toad-slime jelly material. */
 export function createSlimeJellyMaterial() {
   const mat = new THREE.MeshToonNodeMaterial({
-    color: 0x62cc52,
+    color: 0x56d147,
     transparent: true,
-    opacity: 0.84,
+    opacity: 0.86,
     gradientMap: TOON_GRADIENT,
   });
-  mat.emissiveNode = color(0x2f7d24).mul(0.25).add(rimLightNode(0.3, 2.4, 0xc8ff88, 0x56d66b));
+  mat.emissiveNode = color(0x2d8724).mul(0.24).add(rimLightNode(0.34, 2.3, 0xd4ff96, 0x62e078));
   return mat;
 }
 
-/** Translucent crystal jar glass (e.g. Newt Eye) so the eye inside reads cleanly. */
+/** Translucent crystal jar glass (e.g. Newt Eye) so the golden eye inside reads cleanly. */
 export function createJarGlassMaterial() {
   const mat = new THREE.MeshToonNodeMaterial({
-    color: 0xd8eef8,
+    color: 0xdcf2ff,
     transparent: true,
-    opacity: 0.36,
+    opacity: 0.34,
     depthWrite: false,
     gradientMap: TOON_GRADIENT,
   });
-  mat.emissiveNode = rimLightNode(0.45, 2.2, 0xffffff, 0xb8dcff);
+  mat.emissiveNode = rimLightNode(0.48, 2.1, 0xffffff, 0xb8e0ff);
   return mat;
 }
 
 /**
  * Animated energy ring material for exit_portal.glb's `Portal_Ring` mesh.
- * Uses 3D local coordinates (since Portal_Ring has no UVs) to sweep golden runes & pulses around the arch.
+ * Uses 3D local coordinates (Portal_Ring has no UVs) to sweep golden runes around the arch.
  */
 export function createPortalRingMaterial() {
   const mat = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide });
-  // Portal_Ring spans x=[-1.61, 1.61], y=[0.39, 3.61] -> centre at (0, 2.0)
   const relX = positionLocal.x;
   const relY = positionLocal.y.sub(2.0);
   const angle = atan(relY, relX);
   const wave1 = sin(angle.mul(6.0).sub(time.mul(3.2))).mul(0.5).add(0.5);
   const wave2 = sin(angle.mul(12.0).add(time.mul(2.1))).mul(0.5).add(0.5);
-  const pulse = sin(time.mul(2.8)).mul(0.12).add(1.0);
+  const pulse = sin(time.mul(2.8)).mul(0.1).add(1.0);
 
-  const deepGold = color(0xd98a16);
-  const brightGold = color(0xffe066);
-  const whiteGold = color(0xfff7cc);
+  const deepGold = color(0xd98714);
+  const brightGold = color(0xffe05c);
+  const whiteGold = color(0xfff9d6);
 
   let c = mix(deepGold, brightGold, smoothstep(0.25, 0.7, wave1));
-  c = mix(c, whiteGold, step(0.76, wave1.mul(0.6).add(wave2.mul(0.4))));
-  mat.colorNode = c.mul(pulse).mul(1.18);
+  c = mix(c, whiteGold, step(0.75, wave1.mul(0.6).add(wave2.mul(0.4))));
+  mat.colorNode = c.mul(pulse).mul(1.12);
   return mat;
 }
 
@@ -248,79 +367,84 @@ export function createPortalVortexMaterial() {
     depthWrite: false,
     side: THREE.DoubleSide,
   });
-  const p = positionLocal.xy; // disc of radius 1.48 centred at (0, 0)
+  const p = positionLocal.xy;
   const r = length(p).div(1.48).clamp(0, 1);
   const angle = atan(p.y, p.x);
 
-  // Swirling stylized golden-amber & soft arcane-violet ribbons
-  const spiralAngle = angle.add(r.oneMinus().mul(4.2)).sub(time.mul(1.85));
+  const spiralAngle = angle.add(r.oneMinus().mul(4.5)).sub(time.mul(1.9));
   const spiral = sin(spiralAngle.mul(4.0)).mul(0.5).add(0.5);
   const ripple = sin(r.mul(14.0).sub(time.mul(3.4))).mul(0.5).add(0.5);
   const bandVal = spiral.mul(0.62).add(ripple.mul(0.38));
 
-  const core = color(0xfff1a8);
-  const mid = color(0xffbd2e);
-  const outer = color(0xd96214);
-  const rimGlow = color(0xffe066);
+  const core = color(0xfff7c8);
+  const mid = color(0xffc233);
+  const outer = color(0xe06d1b);
+  const arcaneAccent = color(0x6be8d4);
+  const rimGlow = color(0xffe678);
 
-  let c = mix(outer, mid, step(0.36, bandVal));
-  c = mix(c, core, step(0.74, bandVal));
-  // Bright serene core + luminous ring edge
-  c = mix(core, c, smoothstep(0.06, 0.38, r));
+  let c = mix(outer, mid, step(0.34, bandVal));
+  c = mix(c, core, step(0.72, bandVal));
+  // Subtle shimmering teal-magic sparkle ribbon near the outer swirl
+  const sparkle = step(0.88, sin(spiralAngle.mul(8.0).add(time.mul(2.5))).mul(0.5).add(0.5)).mul(smoothstep(0.35, 0.82, r));
+  c = mix(c, arcaneAccent, sparkle.mul(0.45));
+  c = mix(core, c, smoothstep(0.06, 0.36, r));
   c = mix(c, rimGlow, smoothstep(0.78, 0.96, r));
 
   const fadeEdge = smoothstep(1.0, 0.86, r);
-  const shimmer = sin(time.mul(3.0).add(r.mul(6.0))).mul(0.06).add(0.88);
-  mat.colorNode = c.mul(1.08);
+  const shimmer = sin(time.mul(3.0).add(r.mul(6.0))).mul(0.05).add(0.9);
+  mat.colorNode = c.mul(1.06);
   mat.opacityNode = fadeEdge.mul(shimmer);
   return mat;
 }
 
-/**
- * Tasteful glowing golden rune circle on the exit platform floor (replaces the flat neon yellow slab).
- */
+/** Glowing golden arcane rune circle on the exit platform floor. */
 export function createExitRunePadMaterial() {
   const mat = new THREE.MeshBasicNodeMaterial({
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
-  const p = positionLocal.xy; // plane centred at 0
+  const p = positionLocal.xy;
   const r = length(p);
   const angle = atan(p.y, p.x);
 
-  const ringOuter = smoothstep(0.06, 0.0, r.sub(2.35).abs());
-  const ringInner = smoothstep(0.05, 0.0, r.sub(1.95).abs());
-  const ticks = step(0.55, sin(angle.mul(16.0).add(time.mul(0.6)))).mul(smoothstep(0.14, 0.02, r.sub(2.15).abs()));
-  const softFill = smoothstep(2.4, 0.6, r).mul(0.18);
+  const ringOuter = smoothstep(0.06, 0.0, abs(r.sub(2.35)));
+  const ringInner = smoothstep(0.05, 0.0, abs(r.sub(1.95)));
+  const ticks = step(0.55, sin(angle.mul(16.0).add(time.mul(0.6)))).mul(smoothstep(0.14, 0.02, abs(r.sub(2.15))));
+  const softFill = smoothstep(2.4, 0.6, r).mul(0.16);
 
   const mask = max(max(ringOuter, ringInner), ticks).add(softFill).clamp(0, 1);
-  const pulse = sin(time.mul(2.4)).mul(0.14).add(0.88);
-  mat.colorNode = color(0xffd45c).mul(pulse);
-  mat.opacityNode = mask.mul(0.72);
+  const pulse = sin(time.mul(2.4)).mul(0.12).add(0.88);
+  mat.colorNode = color(0xffd452).mul(pulse);
+  mat.opacityNode = mask.mul(0.78);
   return mat;
 }
 
 /**
- * Stylized warm sky dome gradient (replaces flat dark void above the open workshop walls).
- * Warm golden-apricot horizon fading gracefully into rich dusk-periwinkle twilight overhead.
+ * Cheerful Peak golden-afternoon sky dome: crisp cerulean zenith, airy sky-blue mid,
+ * warm sunlit peach-gold horizon, and drifting stylized cel cumulus clouds.
  */
 export function createSkyDome() {
   const geo = new THREE.SphereGeometry(120, 32, 20);
   const mat = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false, fog: false });
   const dirY = positionLocal.y.div(120).clamp(-0.2, 1.0);
 
-  const horizon = color(0xf2b580);
-  const midSky = color(0x6e5f96);
-  const zenith = color(0x2d3258);
+  const horizon = color(0xffe1b5);
+  const midSky = color(0x8bc2f0);
+  const zenith = color(0x4b7fd4);
 
-  const lower = mix(horizon, midSky, smoothstep(0.02, 0.36, dirY));
-  const sky = mix(lower, zenith, smoothstep(0.32, 0.85, dirY));
-  // Subtle stylized clouds/glow band near the horizon
-  const angle = atan(positionLocal.z, positionLocal.x);
-  const cloudBand = smoothstep(0.06, 0.22, dirY).mul(smoothstep(0.38, 0.16, dirY));
-  const cloudWave = sin(angle.mul(5.0).add(time.mul(0.04))).mul(cos(angle.mul(3.0).sub(time.mul(0.03)))).mul(0.5).add(0.5);
-  const withClouds = mix(sky, color(0xffd7a8), cloudBand.mul(step(0.58, cloudWave)).mul(0.24));
+  const lower = mix(horizon, midSky, smoothstep(0.0, 0.34, dirY));
+  const sky = mix(lower, zenith, smoothstep(0.28, 0.85, dirY));
+
+  // Fluffy organic Peak-style cel clouds projected on the upper sky plane (no radial seams)
+  const skyUV = positionLocal.xz.div(positionLocal.y.max(float(18.0))).mul(2.4);
+  const drift = skyUV.add(vec2(time.mul(0.015), time.mul(-0.01)));
+  const c1 = sin(drift.x.mul(1.7).add(cos(drift.y.mul(1.4)))).mul(0.5).add(0.5);
+  const c2 = cos(drift.y.mul(2.3).sub(sin(drift.x.mul(1.9)).mul(0.8))).mul(0.5).add(0.5);
+  const c3 = sin(drift.x.add(drift.y).mul(3.1)).mul(0.5).add(0.5);
+  const cloudVal = c1.mul(0.45).add(c2.mul(0.35)).add(c3.mul(0.2));
+  const cloudMask = smoothstep(0.16, 0.34, dirY).mul(smoothstep(0.62, 0.72, cloudVal));
+  const withClouds = mix(sky, color(0xfffaf2), cloudMask.mul(0.68));
 
   mat.colorNode = withClouds;
   const dome = new THREE.Mesh(geo, mat);
@@ -329,12 +453,25 @@ export function createSkyDome() {
   return dome;
 }
 
-/** Warm timber material for ceiling rafters & architectural framing beams. */
-export function createTimberMaterial() {
-  const mat = new THREE.MeshToonNodeMaterial({
-    color: 0x5c3c28,
-    gradientMap: TOON_GRADIENT,
-  });
-  mat.emissiveNode = rimLightNode(0.07, 3.5, 0xffd29e, 0x6c618a);
+/** Stylized cozy woven rug runner material leading from the door rug toward the cauldron. */
+export function createRunnerRugMaterial() {
+  const mat = new THREE.MeshToonNodeMaterial({ gradientMap: TOON_GRADIENT });
+  const u = positionLocal.x; // [-0.8, 0.8]
+  const v = positionLocal.y; // [-1.05, 1.05]
+  const borderX = smoothstep(0.58, 0.62, abs(u));
+  const borderY = smoothstep(0.84, 0.88, abs(v));
+  const border = max(borderX, borderY);
+  const trimX = smoothstep(0.032, 0.0, abs(abs(u).sub(0.52))).mul(step(abs(v), 0.8));
+  const trimY = smoothstep(0.032, 0.0, abs(abs(v).sub(0.78))).mul(step(abs(u), 0.54));
+  const diamond = smoothstep(0.04, 0.0, abs(abs(u).add(abs(v.mul(0.5))).sub(0.32)));
+
+  const plum = color(0x873658);
+  const terracotta = color(0xc95a38);
+  const gold = color(0xf2be54);
+
+  let c = mix(plum, terracotta, border);
+  c = mix(c, gold, max(max(trimX, trimY), diamond.mul(0.85)));
+  mat.colorNode = c;
+  mat.emissiveNode = rimLightNode(0.04, 4.0);
   return mat;
 }
