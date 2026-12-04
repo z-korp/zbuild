@@ -233,7 +233,7 @@ No body, no head, no hat and no sleeves: the bell sleeves looked wrong in first 
 | `fp_idle` | 60 | yes | slow breathing, hands low in both corners | |
 | `fp_walk` | 32 | yes | arms swing in opposition, small bob | same length as body `walk` |
 | `fp_run` | 20 | yes | loose fists, bigger swing and bob | |
-| `fp_jump` | 32 | no | crouch, hands fly up, land, settle | take-off frame 10, landing frame 23 |
+| `fp_jump` | 32 | no | crouch, arms lift a little up and out (hands rising in the bottom corners, fingers open and relaxed), soft float, hands drop on landing with a small soft bounce | take-off frame 9, landing frame 23 |
 | `fp_grab` | 30 | no | small wind-up, the arm stretches to the front centre with the open palm facing the object, fingers close on contact, then an elastic return that turns the palm up through the inside, overshoots and settles on the `fp_hold` pose; the left hand follows two frames late | hand closes at frame 13 (0.43 s) |
 | `fp_pickup_ground` | 44 | no | the arm stretches down to the lower centre of the frame, palm to the ground, closes, springs back up palm up and settles on the `fp_hold` pose; the left hand moves aside | hand closes at frame 16 (0.53 s); pitch the game camera down about 25° over frames 6-20 so that point lands on the ground |
 | `fp_hold` | 60 | yes | right hand forward, palm up, breathing | object on `hand_R_socket` |

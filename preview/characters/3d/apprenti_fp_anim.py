@@ -175,18 +175,27 @@ def clip_run():
 
 
 def clip_jump():
+    """Crouch, arms lift a little up and out (hands rising in the bottom corners, fingers open and
+    relaxed, palms down), a soft float with a slow drift, then the hands drop on landing with a
+    small soft bounce. The hands never leave their corners."""
     n = 32
-    ks = [  # frame, dr, root, curl
-        (0, (0, 0, 0), ((0, 0, 0), (0, 0, 0)), 0.35),
-        (5, (0.01, -0.03, -0.035), ((0, 0, -0.015), (-3, 0, 0)), 0.5),
-        (10, (0.07, 0.02, 0.07), ((0, 0, 0.02), (5, 0, 0)), 0.1),
-        (17, (0.08, 0.03, 0.09), ((0, 0, 0.015), (3, 0, 0)), 0.05),
-        (23, (0.04, 0.0, -0.045), ((0, 0, -0.02), (-4, 0, 0)), 0.45),
-        (27, (0.02, 0.0, 0.01), ((0, 0, 0.004), (1.5, 0, 0)), 0.38),
-        (32, (0, 0, 0), ((0, 0, 0), (0, 0, 0)), 0.35),
+    r = REST_R
+    open_ = dict(fingers=(0.0, 0.85, 0.5), palm=(-0.45, 0.1, -0.9))   # right hand; mirrored for the left
+    ks = [  # frame, offset (right hand; x mirrored for the left), hand pose, curl, root loc, root pitch
+        (0, (0, 0, 0), r, 0.35, (0, 0, 0), 0),
+        (4, (0.0, -0.01, -0.02), r, 0.42, (0, 0, -0.012), -2),
+        (9, (0.045, 0.01, 0.035), open_, 0.12, (0, 0, 0.015), 3),
+        (14, (0.055, 0.015, 0.045), open_, 0.08, (0, 0, 0.012), 2),
+        (19, (0.05, 0.012, 0.04), open_, 0.1, (0, 0, 0.008), 1),
+        (23, (0.02, -0.005, -0.03), r, 0.42, (0, 0, -0.018), -3),
+        (27, (0.01, 0.0, 0.008), r, 0.33, (0, 0, 0.004), 1),
+        (32, (0, 0, 0), r, 0.35, (0, 0, 0), 0),
     ]
-    for f, dr, root, c in ks:
-        both(f, dr=dr, root=root, curl=c)
+    for f, d, pose, c, rl, pitch in ks:
+        key_hand('R', f, pos=add(r['pos'], d), fingers=pose['fingers'], palm=pose['palm'], curl=c)
+        key_hand('L', f, pos=add(mirror(r['pos']), mirror(d)), fingers=mirror(pose['fingers']),
+                 palm=mirror(pose['palm']), curl=c)
+        key_root(f, rl, (pitch, 0, 0))
     return n
 
 HOLD_POTION = dict(pos=(0.25, 0.36, -0.18), fingers=(-1, 0.25, 0.35), palm=(-0.2, -1, 0), curl=0.8, thumb=0.35)
