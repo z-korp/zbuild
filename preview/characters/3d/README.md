@@ -4,10 +4,12 @@ Stylised apprentice for *Alchimie aveugle*: a Tripo-generated model, auto-rigged
 
 | File | Content |
 | --- | --- |
-| `apprenti.glb` | glTF binary for three.js: +Y up, 10 skinned meshes sharing one skeleton (9,823 triangles in total), 65-bone `mixamorig:*` skeleton, 12 animation clips, one plain-colour material per mesh, no texture (about 1.4 MB). See "Colourable parts" below |
-| `apprenti.blend` | Blender 5.1 working file: `Apprenti_Rig` armature with the 10 `Apprenti_*` part meshes parented to it, one NLA track per clip, preview camera and sun, plus the first-person rig `Apprenti_FP` (see "First-person arms"). It now opens in the POV set-up: `POVCam` active, the review track `REVIEW_all` (all 13 FP clips end to end) in solo and looping, body meshes hidden and `Apprenti_Rig` in Rest Position. **Before re-exporting `apprenti.glb`, set `Apprenti_Rig` back to Pose Position** (Armature properties) or the full-body clips export frozen |
+| `apprenti.glb` | glTF binary for three.js: +Y up, 10 skinned meshes sharing one skeleton (9,823 triangles in total), 70 joints (the 65 `mixamorig:*` bones and 5 sockets), 24 animation clips (12 locomotion + 12 upper-body `tp_*` actions), one plain-colour material per mesh, no texture (about 1.9 MB). See "Colourable parts" and "Upper-body action clips" below |
+| `apprenti.blend` | Blender 5.1 working file: `Apprenti_Rig` armature with the 10 `Apprenti_*` part meshes parented to it, one NLA track per clip, preview camera and sun, plus the first-person rig `Apprenti_FP` (see "First-person arms"). It now opens on the third-person review: `TPCam` (three-quarter view) active, the review track `REVIEW_tp` (the 12 `tp_*` clips end to end, frames 0-620, with stand-in props) in solo and looping, `Apprenti_Rig` in Pose Position, POV objects hidden. For the POV review, solo `REVIEW_all` on `Apprenti_FP`, look through `POVCam` and set `Apprenti_Rig` to Rest Position (back to Pose Position before re-exporting `apprenti.glb`) |
 | `apprenti_fp.glb` | First-person arms for three.js: 1 skinned mesh (both hands and bare forearms, `Mat_Peau`), 41 joints, 13 clips, sockets `hand_R_socket` / `hand_L_socket` (about 0.5 MB). See "First-person arms" |
 | `apprenti_fp_anim.py` | Script that rebuilds the 13 `fp_*` actions and NLA tracks of `Apprenti_FP` (run it inside Blender) |
+| `apprenti_tp_anim.py` | Script that rebuilds the 12 upper-body `tp_*` actions of `Apprenti_Rig`, the review track `REVIEW_tp` with its stand-in props, and exports `apprenti.glb` (run it inside Blender) |
+| `apprenti-tp-sheet.jpg` | Three-quarter captures of the `tp_*` clips from `REVIEW_tp` |
 | `fp/fp-*.png` | One POV capture per first-person clip, seen through `POVCam` (960x540) |
 | `apprenti-fp-sheet.jpg` | The 13 POV captures on one sheet |
 | `apprenti-textured.glb`, `apprenti-textured.blend` | The previous single-mesh version with the Tripo texture (1 mesh `Apprenti_Mesh`, 12 clips, 38° arms), kept as a reference before the split |
@@ -42,6 +44,32 @@ Sources live in `../source/`: `tripo-model/` (model FBX + texture) and `locomoti
 | `turn_right_90` | 29 | 0.93 | no | in place |
 
 Root motion is kept on the `mixamorig:Hips` bone. For a character driven by game code, either let the clip move the body and teleport the object back at each loop, or strip the Hips position track (`clip.tracks = clip.tracks.filter(t => t.name !== 'mixamorigHips.position')`) and move the object yourself.
+
+### Upper-body action clips (tp_*)
+
+Other players and bots see the full body, so the first-person actions also exist as third-person clips on `Apprenti_Rig`, in the same soft style (small wind-ups, elastic returns, elbows out as in the locomotion). They key only the upper body: `Spine`, `Spine1`, `Spine2`, `Neck`, `Head`, both shoulders, arms, forearms, hands and fingers (plus `book_socket` in the book clips). In the glb each `tp_*` animation keeps only those bones' channels, so in three.js play the locomotion clip on the whole body and the action clip on top: the legs keep walking. `tp_pickup_ground` is the exception: it crouches (hips down, knees bent, feet planted) and keys the hips and legs too, so play it alone (or stop the character).
+
+| Clip | Frames | Loop | Content | Timing / props |
+| --- | --- | --- | --- | --- |
+| `tp_grab` | 30 | no | reach forward at chest height, palm to the object, close, elastic return to the `tp_hold` pose | hand closes at frame 13; ingredient on `hand_R_socket` |
+| `tp_pickup_ground` | 44 | no | crouch, right hand to the ground in front, close, back up to the `tp_hold` pose (legs keyed) | hand closes at frame 18 |
+| `tp_hold` | 60 | yes | right hand forward, palm up, breathing | ingredient on `hand_R_socket` |
+| `tp_hold_potion` | 60 | yes | right fist holding a vial upright in front of the chest | vial on `hand_R_socket` |
+| `tp_drink` | 48 | no | vial to the mouth, head tipped back, back to `tp_hold_potion` | tilted frames 16-30 |
+| `tp_throw` | 34 | no | wind-up above the right shoulder with a torso twist, throw, follow-through, back to rest | release at frame 14 |
+| `tp_stir` | 44 | yes | hammer grip drawing a small horizontal circle over a cauldron in front, slight lean | ladle on `grip_R` |
+| `tp_punch` | 20 | no | right jab from a guard, torso turn, elastic return | impact frames 6-8 |
+| `tp_punch_left` | 20 | no | same with the left hand | impact frames 6-8 |
+| `tp_book_open` | 46 | no | the closed book comes up from the right hip to the chest and opens, the head bends to read | grimoire on `book_socket`, open from frame 24 |
+| `tp_book_idle` | 60 | yes | open book held by its edges at chest height, head bent, breathing | |
+| `tp_book_close` | 44 | no | the book closes and goes back down to the hip | closed from frame 16 |
+
+**Sockets** (same names and axes as the POV rig): `hand_R_socket` / `hand_L_socket` in the palm (+Y along the fingers, +Z out of the palm), `grip_R` / `grip_L` in the crease of the fingers (+Y along a handle held in a hammer grip), `book_socket` under `Spine2` (X to the reader's right, Y up the page, Z towards the reader; origin on the book's spine at mid-height, as on `Apprenti_FP`). The body's hands are smaller than the POV ones: attach the vial and ingredient at about 0.8, the ladle at 1, the grimoire at about 0.8.
+
+**How they are made** (`apprenti_tp_anim.py`). Each hand is posed with a temporary IK set-up (`tp_IK_Hand_*`, `tp_Pole_*`, and `tp_IK_Foot_*` / `tp_Pole_Knee_*` for the crouch; these control bones do not deform and are not exported), from a position, a finger direction and a palm direction in the character's frame like the POV clips; the spine and head get small bends and the fingers a curl. `build()` bakes the arms frame by frame into plain FK rotation keys, drops the control keys and mutes the IK constraints, then moves half of the forearm-to-hand twist onto the forearm, so a supinated hand (palm up, book held from behind) shares its twist between elbow and wrist. `build_review()` aligns the quaternion hemispheres from one clip to the next and lays out `REVIEW_tp`: the 12 clips end to end with 10-frame transitions, one marker per clip with a French description, and the stand-ins `TP_Prop_*` (collection `TP_Preview_Props`, never exported) shown only while their clip needs them: ingredient, vial, ladle and cauldron, closed and open grimoire. `export_glb(path)` exports the body without `REVIEW_tp` (deformation bones only, so the sockets stay and the controls go) and rewrites each `tp_*` animation down to the bones it keys.
+
+![tp clips](apprenti-tp-sheet.jpg)
+
 
 ### Elbow offset
 
