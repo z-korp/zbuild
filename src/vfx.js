@@ -617,6 +617,39 @@ export class VfxSystem {
     }
   }
 
+  /** Buoyant anti-gravity jump takeoff ring & bubble burst when jumping under low gravity. */
+  jumpBoost(feetPos, fx) {
+    if (!fx || fx.gravity >= 0.95) return;
+    const scale = fx.scale ?? 1;
+    const base = feetPos.clone().add(new THREE.Vector3(0, 0.08, 0));
+    this._spawnRing(base, 0x5ef2d6, 0.2 * scale, 1.05 * scale, 0.42, 0.78, true);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const p = base.clone().add(new THREE.Vector3(Math.cos(a) * 0.3 * scale, 0.05, Math.sin(a) * 0.3 * scale));
+      const vel = new THREE.Vector3(Math.cos(a) * 0.35, 0.9 + Math.random() * 0.5, Math.sin(a) * 0.35);
+      this._spawnBubbleMote(p, vel, 0x64ffda, 0.036 * Math.max(scale, 0.7), 0.75);
+    }
+  }
+
+  /** Stylized neon-green acid splash & sizzling bubbles when falling into the acid pit. */
+  acidSplash(pos) {
+    const p = pos.clone();
+    this._spawnRing(p, 0x9cff57, 0.22, 1.8, 0.48, 0.85, true);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + Math.random() * 0.25;
+      const spd = 1.0 + Math.random() * 1.4;
+      const vel = new THREE.Vector3(Math.cos(a) * spd, 1.8 + Math.random() * 1.4, Math.sin(a) * spd);
+      this._spawnDroplet(p.clone(), vel, i % 2 === 0 ? 0x76ff03 : 0xd4ff79, 0.045, 0.55);
+    }
+    for (let i = 0; i < 6; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const vel = new THREE.Vector3(Math.cos(a) * 0.5, 0.9 + Math.random() * 0.6, Math.sin(a) * 0.5);
+      this._spawnPuff(p.clone(), vel, 0xb2ff59, 0.09, 0.24, 0.55, 0.5);
+    }
+    this._spawnLightFlash(p.clone().add(new THREE.Vector3(0, 0.3, 0)), 0x76ff03, 18, 6, 0.45);
+    this.addTrauma(0.45, '#76ff03', 0.22);
+  }
+
   // --- Crosshair target highlight -------------------------------------------------------------
 
   _buildHighlight() {
