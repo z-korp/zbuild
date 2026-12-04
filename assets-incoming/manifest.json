@@ -1,0 +1,1055 @@
+{
+  "description": "Assets CC0 pour Alchimie aveugle (labo d'alchimiste, DA toon stylisée). Voir README.md.",
+  "units": "metres, Y up, origine au centre-bas de la boîte englobante",
+  "license_policy": "CC0 uniquement ; aucun asset de jeu existant, aucune licence NC ou attribution incertaine.",
+  "palette": {
+    "wood_dark": "#6b4a3a",
+    "wood": "#9c6b4e",
+    "wood_light": "#c99a6e",
+    "stone_dark": "#5a5872",
+    "stone": "#8a88a8",
+    "stone_light": "#b4b2cc",
+    "iron": "#3d3a4a",
+    "iron_light": "#5c586e",
+    "parchment": "#e8d6b0",
+    "gold": "#e0b04a",
+    "cork": "#b07a50",
+    "red": "#c8504a",
+    "red_dark": "#8e3a3e",
+    "pink": "#e0607e",
+    "orange": "#e8834a",
+    "ember": "#f2a03c",
+    "yellow": "#f0c850",
+    "green": "#6fbf5a",
+    "green_dark": "#3f8a4e",
+    "blue": "#4a8fd8",
+    "blue_light": "#8cc4f0",
+    "purple": "#9a6ad0",
+    "white": "#f2eee6",
+    "glass": "#dfe8ef",
+    "black_salt": "#4a5262",
+    "moon": "#cfd8dc"
+  },
+  "assets": [
+    {
+      "id": "cauldron",
+      "label": "Chaudron",
+      "file": "glb/cauldron.glb",
+      "raw": "raw/polypizza/QaWJOPa6Gt.glb",
+      "replaces": "src/lab.js buildCauldron()",
+      "decor": false,
+      "source": "Poly Pizza — Cauldron",
+      "url": "https://poly.pizza/m/QaWJOPa6Gt",
+      "download_url": "https://static.poly.pizza/8c6e4cbc-300b-4e73-b898-3ef4d0ca5672.glb",
+      "license": "CC0-1.0",
+      "license_evidence": "poly.pizza page field \"Licence\": \"CC0 1.0\" (checked 2026-12-04)",
+      "author": "Quaternius",
+      "modifications": [
+        "textures embarquées, transforms appliqués, origine au centre-bas",
+        "mis à l'échelle (xz = 1.9 m)",
+        "matériaux mats (roughness 1, metalness 0, sans émissif)",
+        "recoloré palette : DarkMetal→iron, Stone→stone_dark",
+        "matériaux retirés : Soup, Orange"
+      ],
+      "note": "Liquide et bulles retirés : le jeu garde son disque de liquide coloré (liquidUniform). Le chaudron fait 1.33 m de haut : remonter le disque de liquide vers y≈1.15.",
+      "dimensions_m": [
+        1.9,
+        1.326,
+        1.574
+      ],
+      "triangles": 1056,
+      "sha256": "17a7db37a6510a211479123c733b806b415b80016fbf31816dd4970b73af8a6b"
+    },
+    {
+      "id": "ladle",
+      "label": "Louche",
+      "file": "glb/ladle.glb",
+      "raw": "raw/polypizza/M4oByFc7tv.glb",
+      "replaces": "src/viewmodel.js ladle",
+      "decor": false,
+      "source": "Poly Pizza — Laddle",
+      "url": "https://poly.pizza/m/M4oByFc7tv",
+      "download_url": "https://static.poly.pizza/4266d3a0-79d3-4f13-a39d-e9a99e98846b.glb",
+      "license": "CC0-1.0",
+      "license_evidence": "poly.pizza page field \"Licence\": \"CC0 1.0\" (checked 2026-12-04)",
+      "author": "MilkAndBanana",
+      "modifications": [
+        "textures embarquées, transforms appliqués, origine au centre-bas",
+        "mis à l'échelle (y = 0.75 m)",
+        "matériaux mats (roughness 1, metalness 0, sans émissif)"
+      ],
+      "note": null,
+      "dimensions_m": [
+        0.311,
+        0.75,
+        0.153
+      ],
+      "triangles": 392,
+      "sha256": "33dfe5ed5b8bed402ec42ee09238209a467b5b21626cff2ffb7bbf38a27fd0ba"
+    },
+    {
+      "id": "potion_flask",
+      "label": "Fiole de potion (mystère)",
+      "file": "glb/potion_flask.glb",
+      "raw": "raw/polypizza/WJxYta4Z96.glb",
+      "replaces": "src/lab.js potionMesh()",
+      "decor": false,
+      "source": "Poly Pizza — Potion Bottle",
+      "url": "https://poly.pizza/m/WJxYta4Z96",
+      "download_url": "https://static.poly.pizza/7cee3dd7-29f1-4ec7-b57b-cecc748860f7.glb",
+      "license": "CC0-1.0",
+      "license_evidence": "poly.pizza page field \"Licence\": \"CC0 1.0\" (checked 2026-12-04)",
+      "author": "Quaternius",
+      "modifications": [
+        "textures embarquées, transforms appliqués, origine au centre-bas",
+        "mis à l'échelle (y = 0.4 m)",
+        "matériaux mats (roughness 1, metalness 0, sans émissif)",
+        "recoloré palette : Glass→glass, Brown→cork"
+      ],
+      "note": "Matériau 'Glass' à remplacer en jeu par flaskGlass (verre violet pulsant).",
+      "dimensions_m": [
+        0.278,
+        0.4,
+        0.278
+      ],
+      "triangles": 1328,
+      "sha256": "c7ae66227b49476d632b43367ffbb47ac4e641604c7ccdd241c35750edb5c357"
+    },
+    {
+      "id": "potion_flask_alt",
+      "label": "Fiole de potion (variante Kenney)",
+      "file": "glb/potion_flask_alt.glb",
+      "raw": "raw/kenney/mini-dungeon/potion.glb",
+      "replaces": null,
+      "decor": false,
+      "source": "Kenney — mini-dungeon",
+      "url": "https://kenney.nl/assets/mini-dungeon",
+      "source_file": "Models/GLB format/potion.glb",
+      "license": "CC0-1.0",
+      "license_evidence": "raw/kenney/mini-dungeon/License.txt (\"Creative Commons Zero, CC0\") + page kenney.nl \"CC0 licensed\"",
+      "author": "Kenney (www.kenney.nl)",
+      "modifications": [
+        "textures embarquées, transforms appliqués, origine au centre-bas",
+        "mis à l'échelle (y = 0.4 m)",
+        "matériaux mats (roughness 1, metalness 0, sans émissif)"
+      ],
+      "note": null,
+      "dimensions_m": [
+        0.326,
+        0.4,
+        0.326
+      ],
+      "triangles": 120,
+      "sha256": "962aab7db151682337b0aba5dda6fe3835348a42b4c893ea7d54777fd6e90b70"
+    },
+    {
+      "id": "ing_moondust",
+      "label": "Poudre de lune (pot)",
+      "file": "glb/ing_moondust.glb",
+      "raw": "raw/polypizza/XGe3q5zQ5s.glb",
+      "replaces": "ingredientMesh shape 'dust'",
+      "decor": false,
+      "source": "Poly Pizza — Jar",
+      "url": "https://poly.pizza/m/XGe3q5zQ5s",
+      "download_url": "https://static.poly.pizza/4acfeb27-62bf-46fe-b3fc-d16690adfa8b.glb",
+      "license": "CC0-1.0",
+      "license_evidence": "poly.pizza page field \"Licence\": \"CC0 1.0\" (checked 2026-12-04)",
+      "author": "CreativeTrio",
+      "modifications": [
+        "textures embarquées, transforms appliqués, origine au centre-bas",
+        "mis à l'échelle (y = 0.3 m)",
+        "matériaux mats (roughness 1, metalness 0, sans émissif)"
+      ],
+      "note": null,
+      "dimensions_m": [
+        0.212,
+        0.3,
+        0.212
+      ],
+      "triangles": 308,
+      "sha256": "7bf3da3dd6530c8c39015792a1a223ae84b711218b9ba4df41aae96e6db5ebb6"
+    },
+    {
+      "id": "ing_bluecap",
+      "label": "Champignon bleu",
+      "file": "glb/ing_bluecap.glb",
+      "raw": "raw/polypizza/db1tjMhmiA.glb",
+      "replaces": "ingredientMesh shape 'cap'",
+      "decor": false,
+      "source": "Poly Pizza — Mushroom",
+      "url": "https://poly.pizza/m/db1tjMhmiA",
+      "download_url": "https://static.poly.pizza/c30dcc3b-c43d-4ce8-9b2d-6dd942b81fd7.glb",
+      "license": "CC0-1.0",
+      "license_evidence": "poly.pizza page field \"Licence\": \"CC0 1.0\" (checked 2026-12-04)",
+      "author": "Quaternius",
+      "modifications": [
+        "textures embarquées, transforms appliqués, origine au centre-bas",
+        "mis à l'échelle (y = 0.3 m)",
+        "matériaux mats (roughness 1, metalness 0, sans émissif)",
+        "recoloré palette : White→white, LightRed→blue"
+      ],
+      "note": null,
+      "dimensions_m": [
+        0.302,
+        0.3,
+        0.295
+      ],
+      "triangles": 138,
+      "sha256": "a9ac7161b79d1f9c2c51ee13bc11eed2aaf5be91430a78c6bf681f19b1269a57"
+    },
+    {
+      "id": "ing_blacksalt",
+      "label": "Sel noir (cristal)",
+      "file": "glb/ing_blacksalt.glb",
+      "raw": "raw/polypizza/pf5lzmgr2J.glb",
+      "replaces": "ingredientMesh shape 'crystal'",
+      "decor": false,
+      "source": "Poly Pizza — Big Crystal",
+      "url": "https://poly.pizza/m/pf5lzmgr2J",
+      "download_url": "https://static.poly.pizza/f2bbae6a-f84c-493e-8a39-7498e90fbd49.glb",
+      "license": "CC0-1.0",
+      "license_evidence": "poly.pizza page field \"Licence\": \"CC0 1.0\" (checked 2026-12-04)",
+      "author": "Quaternius",
+      "modifications": [
+        "textures embarquées, transforms appliqués, origine au centre-bas",
+        "mis à l'échelle (y = 0.32 m)",
+        "matériaux mats (roughness 1, metalness 0, sans émissif)",
+        "recoloré palette : Atlas→black_salt"
+      ],
+      "note": null,
+      "dimensions_m": [
+        0.285,
+        0.32,
+        0.287
+      ],
+      "triangles": 590,
+      "sha256": "ef0dd596d6520717b435b7a9cc144f2ce13d70e3fe4c194c5a912160dc1138a8"
+    },
+    {
+      "id": "ing_emberroot",
+      "label": "Racine ardente",
+      "file": "glb/ing_emberroot.glb",
+      "raw": "raw/kenney/food-kit/beet.glb",
+      "replaces": "ingredientMesh shape 'root' (emberroot)",
+      "decor": false,
+      "source": "Kenney — food-kit",
+      "url": "https://kenney.nl/assets/food-kit",
+      "source_file": "Models/GLB format/beet.glb",
+      "license": "CC0-1.0",
+      "license_evidence": "raw/kenney/food-kit/License.txt (\"Creative Commons Zero, CC0\") + page kenney.nl \"CC0 licensed\"",
+      "author": "Kenney (www.kenney.nl)",
+      "modifications": [
+        "textures embarquées, transforms appliqués, origine au centre-bas",
+        "mis à l'échelle (y = 0.38 m)",
+        "matériaux mats (roughness 1, metalness 0, sans émissif)"
+      ],
+      "note": null,
+      "dimensions_m": [
+        0.14,
+        0.38,
+        0.14
+      ],
+      "triangles": 100,
+      "sha256": "3879e758bc07b509e216302f380c579a3b6dec859b121d1b577b0cef6d75aadb"
+    },
+    {
+      "id": "pedestal",
+      "label": "Socle d'ingrédient",
+      "file": "glb/pedestal.glb",
+      "raw": "raw/polypizza/wUeoDKnFBF.glb",
+      "replaces": "src/lab.js setIngredients() stand",
+      "decor": false,
+      "source": "Poly Pizza — Pedestal",
+      "url": "https://poly.pizza/m/wUeoDKnFBF",
+      "download_url": "https://static.poly.pizza/cc5afa7b-86ed-44d0-9521-709ade03fda3.glb",
+      "license": "CC0-1.0",
+      "license_evidence": "poly.pizza page field \"Licence\": \"CC0 1.0\" (checked 2026-12-04)",
+      "author": "Quaternius",
+      "modifications": [
+        "textures embarquées, transforms appliqués, origine au centre-bas",
+        "mis à l'échelle (y = 0.9 m)",
+        "matériaux mats (roughness 1, metalness 0, sans émissif)",
+        "recoloré palette : Marble→stone"
+      ],
+      "note": null,
+      "dimensions_m": [
+        0.678,
+        0.9,
+        0.678
+      ],
+      "triangles": 1182,
+      "sha256": "2a7582e80086d0d2fbc359503af7e49e25b2dbf255233cbb2e86538e99a2d9c0"
+    },
+    {
+      "id": "wall_stone",
+      "label": "Mur de pierre (module 4 m)",
+      "file": "glb/wall_stone.glb",
+      "raw": "raw/kenney/modular-dungeon-kit/template-wall.glb",
+      "replaces": "src/world.js walls (BLOCKS)",
+      "decor": false,
+      "source": "Kenney — modular-dungeon-kit",
+      "url": "https://kenney.nl/assets/modular-dungeon-kit",
+      "source_file": "Models/GLB format/template-wall.glb",
+      "license": "CC0-1.0",
+      "license_evidence": "raw/kenney/modular-dungeon-kit/License.txt (\"Creative Commons Zero, CC0\") + page kenney.nl \"CC0 licensed\"",
+      "author": "Kenney (www.kenney.nl)",
+      "modifications": [
+        "textures embarquées, transforms appliqués, origine au centre-bas",
+        "mis à l'échelle (x = 4 m)",
+        "matériaux mats (roughness 1, metalness 0, sans émissif)"
+      ],
+      "note": null,
+      "dimensions_m": [
+        4,
+        4.15,
+        1.994
+      ],
+      "triangles": 448,
+      "sha256": "d1f87080bd123d7de88c8b25d6da5efbc197be1996f7061c6ac093cebbdcfe11"
+    },
+    {
+      "id": "floor_stone",
+      "label": "Sol (dalle 4 m)",
+      "file": "glb/floor_stone.glb",
+      "raw": "raw/kenney/modular-dungeon-kit/template-floor-detail.glb",
+      "replaces": "src/main.js floor + GridHelper",
+      "decor": false,
+      "source": "Kenney — modular-dungeon-kit",
+      "url": "https://kenney.nl/assets/modular-dungeon-kit",
+      "source_file": "Models/GLB format/template-floor-detail.glb",
+      "license": "CC0-1.0",
+      "license_evidence": "raw/kenney/modular-dungeon-kit/License.txt (\"Creative Commons Zero, CC0\") + page kenney.nl \"CC0 licensed\"",
+      "author": "Kenney (www.kenney.nl)",
+      "modifications": [
+        "textures embarquées, transforms appliqués, origine au centre-bas",
+        "mis à l'échelle (x = 4 m)",
+        "matériaux mats (roughness 1, metalness 0, sans émissif)"
+      ],
+      "note": null,
+      "dimensions_m": [
+        4,
+        0.1,
+        4
+      ],
+      "triangles": 204,
+      "sha256": "ebe9af784c21b9fabbcb4d4b458dd0106c05810c9a5dc7afb1989c3c30a3c495"
+    },
+    {
+      "id": "door_arch",
+      "label": "Porte du labo (arche)",
+      "file": "glb/door_arch.glb",
+      "raw": "raw/kenney/modular-dungeon-kit/gate-door.glb",
+      "replaces": "absent (mur derrière le labo)",
+      "decor": false,
+      "source": "Kenney — modular-dungeon-kit",
+      "url": "https://kenney.nl/assets/modular-dungeon-kit",
+      "source_file": "Models/GLB format/gate-door.glb",
+      "license": "CC0-1.0",
+      "license_evidence": "raw/kenney/modular-dungeon-kit/License.txt (\"Creative Commons Zero, CC0\") + page kenney.nl \"CC0 licensed\"",
+      "author": "Kenney (www.kenney.nl)",
+      "modifications": [
+        "textures embarquées, transforms appliqués, origine au centre-bas",
+        "mis à l'échelle (x = 4 m)",
+        "matériaux mats (roughness 1, metalness 0, sans émissif)"
+      ],
+      "note": null,
+      "dimensions_m": [
+        4,
+        4,
+        1.273
+      ],
+      "triangles": 984,
+      "sha256": "61a1940e858327e3e9b73a85515fd8c06ec9f2ec21ed9e0e553260e0f872047a"
+    },
+    {
+      "id": "fire_pit",
+      "label": "Foyer sous le chaudron",
+      "file": "glb/fire_pit.glb",
+      "raw": "raw/polypizza/Azj9hJwwwG.glb",
+      "replaces": "PointLight seule (src/lab.js)",
+      "decor": false,
+      "source": "Poly Pizza — Bonfire",
+      "url": "https://poly.pizza/m/Azj9hJwwwG",
+      "download_url": "https://static.poly.pizza/e96d5573-fa3a-47ad-bae0-0ef9640026fa.glb",
+      "license": "CC0-1.0",
+      "license_evidence": "poly.pizza page field \"Licence\": \"CC0 1.0\" (checked 2026-12-04)",
+      "author": "Quaternius",
+      "modifications": [
+        "textures embarquées, transforms appliqués, origine au centre-bas",
+        "mis à l'échelle (xz = 1.3 m)",
+        "matériaux mats (roughness 1, metalness 0, sans émissif)",
+        "recoloré palette : Wood→wood_dark, WoodSide→wood_light, Stone_Dark→stone_dark, Stone_Light→stone"
+      ],
+      "note": null,
+      "dimensions_m": [
+        1.3,
+        0.359,
+        1.159
+      ],
+      "triangles": 602,
+      "sha256": "abf0d7141904e0e02e52089203f644fb24829728b77a1be5ed7beef82bf12b2c"
+    },
+    {
+      "id": "sign_post",
+      "label": "Panneau d'obstacle",
+      "file": "glb/sign_post.glb",
+      "raw": "raw/kenney/nature-kit/sign.glb",
+      "replaces": "src/world.js sign() sprites",
+      "decor": false,
+      "source": "Kenney — nature-kit",
+      "url": "https://kenney.nl/assets/nature-kit",
+      "source_file": "Models/GLB format/sign.glb",
+      "license": "CC0-1.0",
+      "license_evidence": "raw/kenney/nature-kit/License.txt (\"Creative Commons Zero, CC0\") + page kenney.nl \"CC0 licensed\"",
+      "author": "Kenney (www.kenney.nl)",
+      "modifications": [
+        "textures embarquées, transforms appliqués, origine au centre-bas",
+        "mis à l'échelle (y = 1.8 m)",
+        "matériaux mats (roughness 1, metalness 0, sans émissif)",
+        "recoloré palette : wood→wood_light, woodDark→wood"
+      ],
+      "note": null,
+      "dimensions_m": [
+        1.321,
+        1.8,
+        0.308
+      ],
+      "triangles": 44,
+      "sha256": "42a2baeef3b5509c0fbc12aec87df197f6716b7245c8ae627c743dfdd3bbc597"
+    },
+    {
+      "id": "decor_bookcase",
+      "label": "Bibliothèque",
+      "file": "glb/decor_bookcase.glb",
+      "raw": "raw/polypizza/tACDGJ4CGW.glb",
+      "replaces": null,
+      "decor": true,
+      "source": "Poly Pizza — Bookcase with Books",
+      "url": "https://poly.pizza/m/tACDGJ4CGW",
+      "download_url": "https://static.poly.pizza/7d59d0aa-6447-4bbb-afc7-0452e9a34353.glb",
+      "license": "CC0-1.0",
+      "license_evidence": "poly.pizza page field \"Licence\": \"CC0 1.0\" (checked 2026-12-04)",
+      "author": "Quaternius",
+      "modifications": [
+        "textures embarquées, transforms appliqués, origine au centre-bas",
+        "mis à l'échelle (y = 2.2 m)",
+        "matériaux mats (roughness 1, metalness 0, sans émissif)",
+        "recoloré palette : Wood1→wood, Wood2→wood, DarkWood→wood_dark, Cover1→red, Pages→parchment, Cover6→red_dark, Cover2→blue, Cover3→orange, Cover4→green_dark, Cover5→purple, Metal→gold"
+      ],
+      "note": null,
+      "dimensions_m": [
+        1.202,
+        2.2,
+        0.434
+      ],
+      "triangles": 10948,
+      "sha256": "d212283a4c37c024b9db8c8637353dcb0b7665b6ae981368784a71c60c02727d"
+    },
+    {
+      "id": "decor_book",
+      "label": "Livre fermé",
+      "file": "glb/decor_book.glb",
+      "raw": "raw/polypizza/h3Wh4fxSQX.glb",
+      "replaces": null,
+      "decor": true,
+      "source": "Poly Pizza — Book",
+      "url": "https://poly.pizza/m/h3Wh4fxSQX",
+      "download_url": "https://static.poly.pizza/e31bd2aa-b898-47a1-9480-9903fc207111.glb",
+      "license": "CC0-1.0",
+      "license_evidence": "poly.pizza page field \"Licence\": \"CC0 1.0\" (checked 2026-12-04)",
+      "author": "Quaternius",
+      "modifications": [
+        "textures embarquées, transforms appliqués, origine au centre-bas",
+        "mis à l'échelle (y = 0.28 m)",
+        "matériaux mats (roughness 1, metalness 0, sans émissif)",
+        "recoloré palette : DarkBrown→wood_dark, Beige→parchment, Gold→gold, Brown→red_dark"
+      ],
+      "note": null,
+      "dimensions_m": [
+        0.109,
+        0.28,
+        0.233
+      ],
+      "triangles": 1060,
+      "sha256": "d8f5670060c097734efd95c58b081571cf5c4d924402e965b0b132d0b4e93db7"
+    },
+    {
+      "id": "decor_grimoire_open",
+      "label": "Grimoire ouvert",
+      "file": "glb/decor_grimoire_open.glb",
+      "raw": "raw/polypizza/FsCIGEfTEs.glb",
+      "replaces": null,
+      "decor": true,
+      "source": "Poly Pizza — Open Book",
+      "url": "https://poly.pizza/m/FsCIGEfTEs",
+      "download_url": "https://static.poly.pizza/8127840e-d767-4dbf-89a8-1aad1fffed13.glb",
+      "license": "CC0-1.0",
+      "license_evidence": "poly.pizza page field \"Licence\": \"CC0 1.0\" (checked 2026-12-04)",
+      "author": "Quaternius",
+      "modifications": [
+        "textures embarquées, transforms appliqués, origine au centre-bas",
+        "mis à l'échelle (x = 0.5 m)",
+        "matériaux mats (roughness 1, metalness 0, sans émissif)",
+        "recoloré palette : Beige→parchment, DarkRed→purple, Golden→gold"
+      ],
+      "note": null,
+      "dimensions_m": [
+        0.5,
+        0.089,
+        0.382
+      ],
+      "triangles": 592,
+      "sha256": "239487295b7d141bdc0c8b1e9c2aa7527a39a2f4e68795e9274397c0d690ff38"
+    },
+    {
+      "id": "decor_candles",
+      "label": "Bougies",
+      "file": "glb/decor_candles.glb",
+      "raw": "raw/kenney/graveyard-kit/candle-multiple.glb",
+      "replaces": null,
+      "decor": true,
+      "source": "Kenney — graveyard-kit",
+      "url": "https://kenney.nl/assets/graveyard-kit",
+      "source_file": "Models/GLB format/candle-multiple.glb",
+      "license": "CC0-1.0",
+      "license_evidence": "raw/kenney/graveyard-kit/License.txt (\"Creative Commons Zero, CC0\") + page kenney.nl \"CC0 licensed\"",
+      "author": "Kenney (www.kenney.nl)",
+      "modifications": [
+        "textures embarquées, transforms appliqués, origine au centre-bas",
+        "mis à l'échelle (y = 0.22 m)",
+        "matériaux mats (roughness 1, metalness 0, sans émissif)"
+      ],
+      "note": null,
+      "dimensions_m": [
+        0.28,
+        0.22,
+        0.293
+      ],
+      "triangles": 162,
+      "sha256": "c39cd1760fd1ff9040108d6d00b723437dc5130df7035abad9bef26a21b822c5"
+    },
+    {
+      "id": "decor_lantern",
+      "label": "Lanterne",
+      "file": "glb/decor_lantern.glb",
+      "raw": "raw/polypizza/CtHBJ1ufeW.glb",
+      "replaces": null,
+      "decor": true,
+      "source": "Poly Pizza — Lantern",
+      "url": "https://poly.pizza/m/CtHBJ1ufeW",
+      "download_url": "https://static.poly.pizza/ecbc7b04-09ca-4068-bb3c-4e5ce1163c9a.glb",
+      "license": "CC0-1.0",
+      "license_evidence": "poly.pizza page field \"Licence\": \"CC0 1.0\" (checked 2026-12-04)",
+      "author": "Kay Lousberg",
+      "modifications": [
+        "textures embarquées, transforms appliqués, origine au centre-bas",
+        "mis à l'échelle (y = 0.45 m)",
+        "matériaux mats (roughness 1, metalness 0, sans émissif)"
+      ],
+      "note": null,
+      "dimensions_m": [
+        0.311,
+        0.45,
+        0.311
+      ],
+      "triangles": 264,
+      "sha256": "9993ca5cd10a863e53572a8f7ef5b8866b0660d13e846f6cb62156f6f8c2d863"
+    },
+    {
+      "id": "decor_table",
+      "label": "Table de travail",
+      "file": "glb/decor_table.glb",
+      "raw": "raw/polypizza/gQFkiM8PlM.glb",
+      "replaces": null,
+      "decor": true,
+      "source": "Poly Pizza — Table",
+      "url": "https://poly.pizza/m/gQFkiM8PlM",
+      "download_url": "https://static.poly.pizza/4353724c-2da2-4eb3-b370-f93726a9fb89.glb",
+      "license": "CC0-1.0",
+      "license_evidence": "poly.pizza page field \"Licence\": \"CC0 1.0\" (checked 2026-12-04)",
+      "author": "Quaternius",
+      "modifications": [
+        "textures embarquées, transforms appliqués, origine au centre-bas",
+        "mis à l'échelle (y = 0.8 m)",
+        "matériaux mats (roughness 1, metalness 0, sans émissif)",
+        "recoloré palette : DarkWood→wood_dark, Wood→wood"
+      ],
+      "note": null,
+      "dimensions_m": [
+        1.376,
+        0.8,
+        2.698
+      ],
+      "triangles": 1108,
+      "sha256": "7984ddc006691d63b76494f5baac603690a1793883a87c4d84f5579aa6fd95c5"
+    },
+    {
+      "id": "decor_barrel",
+      "label": "Tonneau",
+      "file": "glb/decor_barrel.glb",
+      "raw": "raw/kenney/mini-dungeon/barrel.glb",
+      "replaces": null,
+      "decor": true,
+      "source": "Kenney — mini-dungeon",
+      "url": "https://kenney.nl/assets/mini-dungeon",
+      "source_file": "Models/GLB format/barrel.glb",
+      "license": "CC0-1.0",
+      "license_evidence": "raw/kenney/mini-dungeon/License.txt (\"Creative Commons Zero, CC0\") + page kenney.nl \"CC0 licensed\"",
+      "author": "Kenney (www.kenney.nl)",
+      "modifications": [
+        "textures embarquées, transforms appliqués, origine au centre-bas",
+        "mis à l'échelle (y = 0.9 m)",
+        "matériaux mats (roughness 1, metalness 0, sans émissif)"
+      ],
+      "note": null,
+      "dimensions_m": [
+        0.978,
+        0.9,
+        0.978
+      ],
+      "triangles": 148,
+      "sha256": "72b7a16aea23eb5287c9be880da4fff2657696208666dc9c81fafa2d4d707525"
+    },
+    {
+      "id": "decor_chest",
+      "label": "Coffre",
+      "file": "glb/decor_chest.glb",
+      "raw": "raw/kenney/mini-dungeon/chest.glb",
+      "replaces": null,
+      "decor": true,
+      "source": "Kenney — mini-dungeon",
+      "url": "https://kenney.nl/assets/mini-dungeon",
+      "source_file": "Models/GLB format/chest.glb",
+      "license": "CC0-1.0",
+      "license_evidence": "raw/kenney/mini-dungeon/License.txt (\"Creative Commons Zero, CC0\") + page kenney.nl \"CC0 licensed\"",
+      "author": "Kenney (www.kenney.nl)",
+      "modifications": [
+        "textures embarquées, transforms appliqués, origine au centre-bas",
+        "mis à l'échelle (y = 0.55 m)",
+        "matériaux mats (roughness 1, metalness 0, sans émissif)"
+      ],
+      "note": null,
+      "dimensions_m": [
+        0.611,
+        0.55,
+        0.611
+      ],
+      "triangles": 288,
+      "sha256": "1a14bf6f08eab4731fbc85b2718b96c579e55cc0aeef669d4a76208517065e31"
+    },
+    {
+      "id": "decor_crate",
+      "label": "Caisse",
+      "file": "glb/decor_crate.glb",
+      "raw": "raw/kenney/survival-kit/box.glb",
+      "replaces": null,
+      "decor": true,
+      "source": "Kenney — survival-kit",
+      "url": "https://kenney.nl/assets/survival-kit",
+      "source_file": "Models/GLB format/box.glb",
+      "license": "CC0-1.0",
+      "license_evidence": "raw/kenney/survival-kit/License.txt (\"Creative Commons Zero, CC0\") + page kenney.nl \"CC0 licensed\"",
+      "author": "Kenney (www.kenney.nl)",
+      "modifications": [
+        "textures embarquées, transforms appliqués, origine au centre-bas",
+        "mis à l'échelle (y = 0.6 m)",
+        "matériaux mats (roughness 1, metalness 0, sans émissif)"
+      ],
+      "note": null,
+      "dimensions_m": [
+        0.6,
+        0.6,
+        0.6
+      ],
+      "triangles": 124,
+      "sha256": "e332f38705ed3ccbcea2998296edfeb36062d4a286fe4385b6cfd71ffc17e8b6"
+    },
+    {
+      "id": "decor_banner",
+      "label": "Bannière",
+      "file": "glb/decor_banner.glb",
+      "raw": "raw/kenney/mini-dungeon/banner.glb",
+      "replaces": null,
+      "decor": true,
+      "source": "Kenney — mini-dungeon",
+      "url": "https://kenney.nl/assets/mini-dungeon",
+      "source_file": "Models/GLB format/banner.glb",
+      "license": "CC0-1.0",
+      "license_evidence": "raw/kenney/mini-dungeon/License.txt (\"Creative Commons Zero, CC0\") + page kenney.nl \"CC0 licensed\"",
+      "author": "Kenney (www.kenney.nl)",
+      "modifications": [
+        "textures embarquées, transforms appliqués, origine au centre-bas",
+        "mis à l'échelle (y = 1.4 m)",
+        "matériaux mats (roughness 1, metalness 0, sans émissif)"
+      ],
+      "note": null,
+      "dimensions_m": [
+        1.299,
+        1.4,
+        0.217
+      ],
+      "triangles": 200,
+      "sha256": "a689598cd097673eb68780ecd47e8d9f8a1e741e85c1465fff921c32c2d6c3ad"
+    },
+    {
+      "id": "decor_cobweb",
+      "label": "Toile d'araignée",
+      "file": "glb/decor_cobweb.glb",
+      "raw": "raw/polypizza/EHYNWew6JK.glb",
+      "replaces": null,
+      "decor": true,
+      "source": "Poly Pizza — Cobweb",
+      "url": "https://poly.pizza/m/EHYNWew6JK",
+      "download_url": "https://static.poly.pizza/51a602a6-76c9-4552-b48d-2950f91126d4.glb",
+      "license": "CC0-1.0",
+      "license_evidence": "poly.pizza page field \"Licence\": \"CC0 1.0\" (checked 2026-12-04)",
+      "author": "Quaternius",
+      "modifications": [
+        "textures embarquées, transforms appliqués, origine au centre-bas",
+        "mis à l'échelle (x = 1 m)",
+        "matériaux mats (roughness 1, metalness 0, sans émissif)",
+        "recoloré palette : Cobweb→white"
+      ],
+      "note": null,
+      "dimensions_m": [
+        1,
+        0.626,
+        0.755
+      ],
+      "triangles": 1106,
+      "sha256": "fd50160fd3a52ccc9de9af378ddbc577ed1292e5b53d39f7a97e749bec3ebd33"
+    },
+    {
+      "id": "decor_skull",
+      "label": "Crâne",
+      "file": "glb/decor_skull.glb",
+      "raw": "raw/polypizza/7clFQGz5jH.glb",
+      "replaces": null,
+      "decor": true,
+      "source": "Poly Pizza — Skull",
+      "url": "https://poly.pizza/m/7clFQGz5jH",
+      "download_url": "https://static.poly.pizza/609fe90a-933c-437c-a883-2598b71a243d.glb",
+      "license": "CC0-1.0",
+      "license_evidence": "poly.pizza page field \"Licence\": \"CC0 1.0\" (checked 2026-12-04)",
+      "author": "Kay Lousberg",
+      "modifications": [
+        "textures embarquées, transforms appliqués, origine au centre-bas",
+        "mis à l'échelle (y = 0.18 m)",
+        "matériaux mats (roughness 1, metalness 0, sans émissif)"
+      ],
+      "note": null,
+      "dimensions_m": [
+        0.184,
+        0.18,
+        0.182
+      ],
+      "triangles": 344,
+      "sha256": "74d0e2980a2bbe07f3d2a742792d84376d74b2fbcafbf7a1cbfc39a96b3075c6"
+    },
+    {
+      "id": "decor_scroll",
+      "label": "Parchemin",
+      "file": "glb/decor_scroll.glb",
+      "raw": "raw/polypizza/MWGB9nxMIc.glb",
+      "replaces": null,
+      "decor": true,
+      "source": "Poly Pizza — Scroll",
+      "url": "https://poly.pizza/m/MWGB9nxMIc",
+      "download_url": "https://static.poly.pizza/9d78fc6e-9f9d-4abb-b165-9c3019ae4dc5.glb",
+      "license": "CC0-1.0",
+      "license_evidence": "poly.pizza page field \"Licence\": \"CC0 1.0\" (checked 2026-12-04)",
+      "author": "Quaternius",
+      "modifications": [
+        "textures embarquées, transforms appliqués, origine au centre-bas",
+        "mis à l'échelle (x = 0.4 m)",
+        "matériaux mats (roughness 1, metalness 0, sans émissif)",
+        "recoloré palette : Beige→parchment, DarkRed→red"
+      ],
+      "note": null,
+      "dimensions_m": [
+        0.4,
+        0.065,
+        0.068
+      ],
+      "triangles": 956,
+      "sha256": "eaed344c837941fb0f4ab2c8c31f8ea323e7985916e238d536171328936e3f6f"
+    },
+    {
+      "id": "decor_rug",
+      "label": "Tapis rond",
+      "file": "glb/decor_rug.glb",
+      "raw": "raw/polypizza/ZYBzMHnSbM.glb",
+      "replaces": null,
+      "decor": true,
+      "source": "Poly Pizza — Round Rug",
+      "url": "https://poly.pizza/m/ZYBzMHnSbM",
+      "download_url": "https://static.poly.pizza/e4c1f718-dd57-4542-8f06-1e00dfeb009f.glb",
+      "license": "CC0-1.0",
+      "license_evidence": "poly.pizza page field \"Licence\": \"CC0 1.0\" (checked 2026-12-04)",
+      "author": "Quaternius",
+      "modifications": [
+        "textures embarquées, transforms appliqués, origine au centre-bas",
+        "mis à l'échelle (x = 2.2 m)",
+        "matériaux mats (roughness 1, metalness 0, sans émissif)",
+        "recoloré palette : LightOrange→orange, DarkRed→purple"
+      ],
+      "note": null,
+      "dimensions_m": [
+        2.2,
+        0.014,
+        2.234
+      ],
+      "triangles": 128,
+      "sha256": "62385972ea36cd4b08b983c8e1d4b091362b653b226e2f04891ddda24c8a5bc6"
+    },
+    {
+      "id": "ing_mandrake",
+      "label": "Mandragore",
+      "file": "blender/ing_mandrake.glb",
+      "replaces": "ingredientMesh shape 'root' (mandrake)",
+      "decor": false,
+      "source": "blender",
+      "author": "modélisé pour le projet (script blender/build_props.py)",
+      "license": "CC0-1.0",
+      "license_evidence": "création originale pour ce dépôt, aucun asset tiers",
+      "modifications": [
+        "modélisé d'après briefs/BRIEFS.md",
+        "low poly, une couleur unie mate par matériau (roughness 1, metalness 0), palette commune",
+        "mètres, Y en haut"
+      ],
+      "note": null,
+      "dimensions_m": [
+        0.163,
+        0.322,
+        0.13
+      ],
+      "triangles": 556,
+      "sha256": "fa3b63510d2b96a9b9c94c6802ec08f7a3cca9aaafc9cd5d0580ba327e231616",
+      "board": "blender/planche.png",
+      "brief": {
+        "forme": "Racine humanoïde trapue : corps en navet allongé, deux « bras » et deux « jambes » racines courtes, visage simple (2 trous d'yeux, bouche ouverte en O), touffe de 3-4 feuilles larges sur la tête.",
+        "taille": "0.32 m de haut (feuilles comprises), 0.14 m de large.",
+        "couleurs": "Corps beige-brun #c99a6e, feuilles vert #6fbf5a / #3f8a4e, intérieur bouche #6b4a3a.",
+        "style": "Low-poly 300-600 tris, formes rondes et gonflées, flat shading par grandes facettes, 1 matériau par couleur (pas de texture), origine au centre-bas."
+      }
+    },
+    {
+      "id": "ing_newt_eye",
+      "label": "Œil de triton",
+      "file": "blender/ing_newt_eye.glb",
+      "replaces": "ingredientMesh shape 'orb' (newt)",
+      "decor": false,
+      "source": "blender",
+      "author": "modélisé pour le projet (script blender/build_props.py)",
+      "license": "CC0-1.0",
+      "license_evidence": "création originale pour ce dépôt, aucun asset tiers",
+      "modifications": [
+        "modélisé d'après briefs/BRIEFS.md",
+        "low poly, une couleur unie mate par matériau (roughness 1, metalness 0), palette commune",
+        "mètres, Y en haut"
+      ],
+      "note": null,
+      "dimensions_m": [
+        0.19,
+        0.211,
+        0.206
+      ],
+      "triangles": 208,
+      "sha256": "6fe69f819d425667f48b86a0163678c4e6243c6b2698af0d464db1660db6d1fb",
+      "board": "blender/planche.png",
+      "brief": {
+        "forme": "Globe oculaire légèrement aplati posé sur une petite coupelle de verre ou un petit tas de gelée ; iris fendu vertical (pupille de reptile), 2-3 veinules en relief optionnelles.",
+        "taille": "Diamètre 0.2 m, hauteur totale 0.22 m.",
+        "couleurs": "Blanc de l'œil #f2eee6, iris jaune #f0c850, pupille #3d3a4a, coupelle #dfe8ef.",
+        "style": "Low-poly 200-400 tris, sphère facettée douce, matériaux mats unis, lisible de loin (iris très large)."
+      }
+    },
+    {
+      "id": "ing_phoenix_feather",
+      "label": "Plume de phénix",
+      "file": "blender/ing_phoenix_feather.glb",
+      "replaces": "ingredientMesh shape 'feather' (phoenix)",
+      "decor": false,
+      "source": "blender",
+      "author": "modélisé pour le projet (script blender/build_props.py)",
+      "license": "CC0-1.0",
+      "license_evidence": "création originale pour ce dépôt, aucun asset tiers",
+      "modifications": [
+        "modélisé d'après briefs/BRIEFS.md",
+        "low poly, une couleur unie mate par matériau (roughness 1, metalness 0), palette commune",
+        "mètres, Y en haut"
+      ],
+      "note": null,
+      "dimensions_m": [
+        0.129,
+        0.407,
+        0.1
+      ],
+      "triangles": 278,
+      "sha256": "b9bc7dec7b054a37aea60e294b2981b11478b0024882798f2dbe0f386823b7df",
+      "board": "blender/planche.png",
+      "brief": {
+        "forme": "Grande plume courbée en S léger, tige visible, barbes découpées en 4-5 « flammes » arrondies, pointe enroulée ; plantée debout ou posée en biais sur une petite base.",
+        "taille": "0.4 m de long, 0.12 m de large, épaisseur 0.02 m (volume, pas un plan).",
+        "couleurs": "Dégradé par bandes : base rouge #c8504a, milieu orange #e8834a, pointe jaune #f0c850 ; tige #e8d6b0.",
+        "style": "Low-poly 200-500 tris, silhouette très lisible, flat shading, bandes de couleur par matériaux (pas de texture)."
+      }
+    },
+    {
+      "id": "ing_toad_slime",
+      "label": "Bave de crapaud",
+      "file": "blender/ing_toad_slime.glb",
+      "replaces": "ingredientMesh shape 'blob' (toadslime)",
+      "decor": false,
+      "source": "blender",
+      "author": "modélisé pour le projet (script blender/build_props.py)",
+      "license": "CC0-1.0",
+      "license_evidence": "création originale pour ce dépôt, aucun asset tiers",
+      "modifications": [
+        "modélisé d'après briefs/BRIEFS.md",
+        "low poly, une couleur unie mate par matériau (roughness 1, metalness 0), palette commune",
+        "mètres, Y en haut"
+      ],
+      "note": "Gelée sur une soucoupe de pierre, matériaux mats : la transparence est à faire en jeu.",
+      "dimensions_m": [
+        0.318,
+        0.157,
+        0.3
+      ],
+      "triangles": 308,
+      "sha256": "ee2cd52ef289a61438c75b9cc733f5b92eae3667994b6b49dca0e00a1e99b86b",
+      "board": "blender/planche.png",
+      "brief": {
+        "forme": "Flaque gélatineuse en goutte épaisse dans une petite fiole ouverte ou sur une soucoupe : 2-3 lobes, une coulure qui déborde, 3 bulles en relief.",
+        "taille": "0.3 m de large, 0.15 m de haut.",
+        "couleurs": "Gelée vert #6fbf5a avec reflets #3f8a4e, soucoupe #8a88a8.",
+        "style": "Low-poly 200-400 tris, formes molles et rondes, matériaux mats (la transparence sera gérée en jeu)."
+      }
+    },
+    {
+      "id": "obstacle_acid_pit",
+      "label": "Fosse acide",
+      "file": "blender/obstacle_acid_pit.glb",
+      "replaces": "src/world.js pit (PlaneGeometry verte)",
+      "decor": false,
+      "source": "blender",
+      "author": "modélisé pour le projet (script blender/build_props.py)",
+      "license": "CC0-1.0",
+      "license_evidence": "création originale pour ce dépôt, aucun asset tiers",
+      "modifications": [
+        "modélisé d'après briefs/BRIEFS.md",
+        "low poly, une couleur unie mate par matériau (roughness 1, metalness 0), palette commune",
+        "mètres, Y en haut"
+      ],
+      "note": "Origine au niveau du sol, au centre de la fosse (fosse 10 × 4 m, bord 0.15 m, fond à -0.6 m). Nœud séparé Acid_Surface : plan 10 × 4 m, 40 × 16 quads, UV 0-1, à y = -0.15, pour le shader TSL de l'acide.",
+      "dimensions_m": [
+        10.671,
+        0.75,
+        4.671
+      ],
+      "triangles": 2750,
+      "sha256": "50b3a692fc4bad14dcbe93947bf3bd49ae88dece07e8d3b0173c0a9a2c4f8f29",
+      "board": "blender/planche.png",
+      "brief": {
+        "forme": "Kit modulaire : bordure de pierres arrondies (module droit 2 m, coin), parois intérieures descendant de 0.6 m, surface d'acide séparée (plan subdivisé 10 × 4 m pour le shader existant), quelques bulles et os qui dépassent.",
+        "taille": "Fosse 10 m (X) × 4 m (Z), bord haut de 0.15 m au-dessus du sol, profondeur visuelle 0.6 m.",
+        "couleurs": "Pierres #8a88a8 / #5a5872, acide #6fbf5a (couleur pilotée par le shader), os #f2eee6.",
+        "style": "Low-poly, pierres en galets gonflés, chanfreins larges, cohérent avec modular-dungeon-kit de Kenney (déjà retenu pour murs et sol)."
+      }
+    },
+    {
+      "id": "obstacle_ledge",
+      "label": "Haut rebord",
+      "file": "blender/obstacle_ledge.glb",
+      "replaces": "src/world.js LEDGE (boîte 10 × 1.7 × 13 m)",
+      "decor": false,
+      "source": "blender",
+      "author": "modélisé pour le projet (script blender/build_props.py)",
+      "license": "CC0-1.0",
+      "license_evidence": "création originale pour ce dépôt, aucun asset tiers",
+      "modifications": [
+        "modélisé d'après briefs/BRIEFS.md",
+        "low poly, une couleur unie mate par matériau (roughness 1, metalness 0), palette commune",
+        "mètres, Y en haut"
+      ],
+      "note": "Module 2 m répétable (5 modules = 10 m), hauteur exacte 1.7 m ; origine au centre-bas de la face avant, le bloc s'étend vers -Z (derrière la face), prises et mousse dépassent de 0.12 m devant.",
+      "dimensions_m": [
+        2,
+        1.7,
+        0.527
+      ],
+      "triangles": 1032,
+      "sha256": "f61287e17ca758a355c62f4ad232f9c762760495f91f42aa748d953d62e3b248",
+      "board": "blender/planche.png",
+      "brief": {
+        "forme": "Face avant d'un promontoire de pierre : blocs maçonnés irréguliers, corniche arrondie en haut, 2-3 prises (pierres saillantes) qui suggèrent l'escalade, lierre ou racines optionnels. Module répétable de 2 m de large.",
+        "taille": "1.7 m de haut exactement (collision), module 2 m (X) × 0.4 m d'épaisseur ; 5 modules couvrent 10 m.",
+        "couleurs": "Pierre #8a88a8 / #b4b2cc, joints #5a5872, mousse #6fbf5a.",
+        "style": "Low-poly cohérent avec Kenney modular-dungeon-kit, arêtes chanfreinées, origine au centre-bas de la face avant."
+      }
+    },
+    {
+      "id": "obstacle_tunnel",
+      "label": "Tunnel bas",
+      "file": "blender/obstacle_tunnel.glb",
+      "replaces": "src/world.js tunnel (3 boîtes)",
+      "decor": false,
+      "source": "blender",
+      "author": "modélisé pour le projet (script blender/build_props.py)",
+      "license": "CC0-1.0",
+      "license_evidence": "création originale pour ce dépôt, aucun asset tiers",
+      "modifications": [
+        "modélisé d'après briefs/BRIEFS.md",
+        "low poly, une couleur unie mate par matériau (roughness 1, metalness 0), palette commune",
+        "mètres, Y en haut"
+      ],
+      "note": "Ouverture 1.2 × 0.95 m (côtés droits 0.35 m + demi-cercle r 0.6 m), mur 10 × 3 m d'épaisseur × 3 m ; voussoirs et briques dépassent de 0.07 m sur chaque face.",
+      "dimensions_m": [
+        10,
+        3,
+        3.14
+      ],
+      "triangles": 700,
+      "sha256": "5464d8cdf65bb4c5b0b38f2d4d94cbacee5c0770357d985452993e1abd0bb02f",
+      "board": "blender/planche.png",
+      "brief": {
+        "forme": "Mur épais percé d'une petite arche ronde (trou de souris géant) : encadrement de pierres en voussoir, clé de voûte marquée, quelques briques manquantes autour.",
+        "taille": "Ouverture 1.2 m de large × 0.95 m de haut (gabarit de collision), mur 10 m × 3 m d'épaisseur, hauteur visible 3 m.",
+        "couleurs": "Pierre #8a88a8, voussoir #b4b2cc, intérieur sombre #3d3a4a.",
+        "style": "Low-poly, formes rondes et généreuses, lisible depuis l'autre bout du couloir."
+      }
+    },
+    {
+      "id": "exit_portal",
+      "label": "Portail de sortie",
+      "file": "blender/exit_portal.glb",
+      "replaces": "src/world.js portal (Torus) + pad",
+      "decor": false,
+      "source": "blender",
+      "author": "modélisé pour le projet (script blender/build_props.py)",
+      "license": "CC0-1.0",
+      "license_evidence": "création originale pour ce dépôt, aucun asset tiers",
+      "modifications": [
+        "modélisé d'après briefs/BRIEFS.md",
+        "low poly, une couleur unie mate par matériau (roughness 1, metalness 0), palette commune",
+        "mètres, Y en haut"
+      ],
+      "note": "Nœud séparé Portal_Ring (tore r 1.54 m, tube 0.07 m) pour le shader lumineux ; runes et cristaux en matériau jaune (émissif à faire en jeu). Diamètre intérieur 3.2 m, dalle 4 m à 2 marches.",
+      "dimensions_m": [
+        4,
+        3.76,
+        4
+      ],
+      "triangles": 1004,
+      "sha256": "687b9aab5aaf49f15ab82ba9eeb96d4921ca7be530f5351958d18adfa2d89aec",
+      "board": "blender/planche.png",
+      "brief": {
+        "forme": "Arche circulaire de pierre runique posée sur une dalle ronde à 2 marches ; anneau intérieur séparé pour le shader lumineux existant ; 4 cristaux sur l'arche.",
+        "taille": "Diamètre intérieur 3.2 m, dalle 4 m de diamètre, hauteur totale 3.8 m.",
+        "couleurs": "Pierre #8a88a8, runes et cristaux #f0c850 (émissif géré en jeu), dalle #b4b2cc.",
+        "style": "Low-poly cohérent avec les murs Kenney, runes en relief simple, origine au centre-bas de la dalle."
+      }
+    }
+  ],
+  "missing": []
+}
