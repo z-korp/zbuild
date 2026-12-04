@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import Stats from 'three/addons/libs/stats.module.js';
 import { Viewmodel } from './viewmodel.js';
 import { buildWorld, collide } from './world.js';
+import { BREW_SURFACE, furnishLevel } from './assets.js';
 import { Net } from './net.js';
 import { ApprenticeKit } from './apprentice.js';
 import { DemoBots } from './bots.js';
@@ -56,6 +57,7 @@ const grid = new THREE.GridHelper(400, 400, 0x6d6280, 0x6d6280);
 grid.position.y = 0.002;
 scene.add(grid);
 buildWorld(scene);
+furnishLevel(scene, { grid });
 
 const lab = new LabView(scene);
 const pages = new GrimoirePages(); // the notebook, handwritten in the POV grimoire
@@ -357,7 +359,7 @@ function startStir() {
   if (!viewmodel) return;
   const b = viewmodel.stirBowl; // camera space: x right, y up, -z ahead
   const eyeY = player.position.y + body(effect.fx).eye;
-  const target = 0.84; // bowl centre just under the surface (0.9)
+  const target = BREW_SURFACE - 0.06; // bowl centre just under the surface
   // Pitch that brings the bowl to the surface height
   let pitch = 0;
   let best = Infinity;
