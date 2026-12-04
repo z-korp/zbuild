@@ -19,7 +19,7 @@ E take / pour / pick up, R brew, X empty the cauldron, 1-3 pick a potion, click 
 G throw at a teammate, Q put down, N grimoire (click turns the page), K back to the lab,
 Enter chat.
 
-Add `&bots=3` to the URL to fill the lab with three demo apprentices (bots driven by your
+Add `&bots=2` to the URL to fill the lab with two demo apprentices (two at most; bots driven by your
 page) that wander, brew, pick up potions and drink them. They are not needed to win.
 
 Automatic two-client game (bots that discover recipes, then cross the level with the real

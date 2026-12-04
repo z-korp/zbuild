@@ -68,9 +68,12 @@ export class GrimoirePages {
     g.addColorStop(1, 'rgba(120,80,30,0.18)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
-    ctx.strokeStyle = 'rgba(120, 90, 60, 0.18)';
+    ctx.strokeStyle = 'rgba(120, 90, 60, 0.24)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(24, 24, W - 48, H - 48);
+    ctx.strokeStyle = 'rgba(120, 90, 60, 0.16)';
     ctx.lineWidth = 2;
-    for (let y = 150; y < H - 50; y += 46) {
+    for (let y = 150; y < H - 56; y += 46) {
       ctx.beginPath();
       ctx.moveTo(40, y);
       ctx.lineTo(W - 40, y);
@@ -90,8 +93,19 @@ export class GrimoirePages {
 
   drawTitle(ctx) {
     ctx.textAlign = 'center';
-    ctx.font = `bold 58px ${HAND}`;
+    ctx.font = `bold 56px ${HAND}`;
     ctx.fillText(this.title, W / 2, 110);
+    // Small decorative alchemy divider under title
+    ctx.strokeStyle = 'rgba(90, 56, 28, 0.45)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(110, 134);
+    ctx.lineTo(W / 2 - 22, 134);
+    ctx.moveTo(W / 2 + 22, 134);
+    ctx.lineTo(W - 110, 134);
+    ctx.stroke();
+    ctx.font = `26px ${HAND}`;
+    ctx.fillText('✦', W / 2, 143);
     ctx.font = `34px ${HAND}`;
     const lines = [
       'Every ingredient hides',
@@ -153,12 +167,15 @@ export class GrimoirePages {
   }
 }
 
-/** Ingredient colours darkened enough to read as ink on cream paper. */
+/** Ingredient colours darkened enough to read crisply as ink on cream paper. */
 function darken(hex) {
   const c = new THREE.Color(hex);
   const hsl = {};
   c.getHSL(hsl);
-  c.setHSL(hsl.h, Math.min(1, hsl.s + 0.1), Math.min(hsl.l, 0.3));
+  // Yellow / bright-green hues look much lighter perceptually on cream parchment: darken further
+  const brightHue = hsl.h > 0.09 && hsl.h < 0.42;
+  const maxL = brightHue ? 0.24 : 0.3;
+  c.setHSL(hsl.h, Math.min(1, hsl.s + 0.12), Math.min(hsl.l, maxL));
   return `#${c.getHexString()}`;
 }
 

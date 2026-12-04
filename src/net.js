@@ -43,6 +43,7 @@ class RemotePlayer {
 
     this.target = new THREE.Vector3().fromArray(state.p);
     this.targetYaw = state.yaw;
+    this.fx = state.fx ?? null;
     this.lastSnap = { p: this.target.clone(), t: performance.now() };
     this.speed = 0; // measured from snapshots, m/s
     this.apply(state);
@@ -99,6 +100,11 @@ class RemotePlayer {
     this.targetYaw = state.yaw;
     this.targetPitch = state.pitch;
     this.targetScale = state.fx?.scale ?? 1;
+    this.fx = state.fx ?? null;
+    // Upper body: replay a new action, hold what they carry in between
+    if (this.actSeq !== undefined && state.actSeq !== this.actSeq && state.act) this.body.action(state.act);
+    this.actSeq = state.actSeq;
+    this.body.setPose(state.book ? 'book' : state.hand ? 'ingredient' : state.potions ? 'potion' : null);
   }
 
   update(dt) {

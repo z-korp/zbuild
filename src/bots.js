@@ -30,6 +30,8 @@ class Bot {
     this.target = null; // where it walks to
     this.wait = rand(0.5, 2); // seconds before the next step
     this.sendTimer = 0;
+    this.actName = null;
+    this.actSeq = 0;
     this.url = url;
     this.connect();
   }
@@ -102,6 +104,12 @@ class Bot {
   }
 
   act(step) {
+    // Shown on the bot's body like a player's action (see Apprentice.action)
+    const shown = { take: 'grab', pour: 'throw', brew: 'stir', pick: 'pickup', drink: 'drink' }[step.do];
+    if (shown) {
+      this.actName = shown;
+      this.actSeq += 1;
+    }
     switch (step.do) {
       case 'take':
         if (this.hand) this.send({ t: 'discard' });
@@ -155,7 +163,7 @@ class Bot {
     if (this.sendTimer > 0) return;
     this.sendTimer = 1 / SEND_HZ;
     const r = (v) => Math.round(v * 100) / 100;
-    this.send({ t: 'state', p: [r(this.p.x), r(this.p.y), r(this.p.z)], yaw: this.yaw, pitch: -0.2, anim: this.anim, back: false });
+    this.send({ t: 'state', p: [r(this.p.x), r(this.p.y), r(this.p.z)], yaw: this.yaw, pitch: -0.2, anim: this.anim, back: false, act: this.actName, actSeq: this.actSeq });
   }
 }
 
