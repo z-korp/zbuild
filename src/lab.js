@@ -72,9 +72,13 @@ export function potionMesh() {
 }
 
 export class LabView {
-  /** @param {THREE.Scene} scene */
-  constructor(scene) {
+  /**
+   * @param {THREE.Scene} scene
+   * @param {import('./vfx.js').VfxSystem | null} [vfx]
+   */
+  constructor(scene, vfx = null) {
     this.scene = scene;
+    this.vfx = vfx;
     this.ingredients = [];
     this.byId = new Map();
     this.potions = new Map(); // id -> { state, root }
@@ -87,6 +91,8 @@ export class LabView {
     this.remoteOf = () => null; // player id -> remote root
     this.remoteHeld = new Map(); // player id -> { key, mesh }
     this.fx = []; // transient effects: { update(dt) -> alive }
+    this._prevCauldronLen = 0;
+    this._localPourUntil = 0;
     this.shelves = new THREE.Group();
     scene.add(this.shelves);
     this.buildCauldron();
@@ -150,7 +156,13 @@ export class LabView {
   /** Server's public lab state. */
   sync(msg) {
     // Cauldron: mix the contents' public colors into the liquid, float their icons above
+    const prevLen = this._prevCauldronLen;
     this.cauldron = msg.cauldron;
+    this._prevCauldronLen = msg.cauldron.length;
+    if (msg.cauldron.length > prevLen && performance.now() > this._localPourUntil) {
+      const added = this.byId.get(msg.cauldron[msg.cauldron.length - 1]);
+      this.vfx?.cauldronSplash(added?.color ?? 0xb388ff);
+    }
     const c = new THREE.Color(0x5e4b7a);
     if (msg.cauldron.length) {
       c.setRGB(0, 0, 0);
@@ -272,9 +284,56 @@ export class LabView {
     return best;
   }
 
-  /** A flask flying from `from` to `to` (world positions), then a splash. */
-  throwFlask(from, to, burstColor) {
+  /** Toss an ingredient into the cauldron with a short colored trail and splash on landing. */
+  pourIngredient(from, ingredientId) {
+    const ing = this.byId.get(ingredientId);
+    if (!ing || !this.vfx) return;
+    this._localPourUntil = performance.now() + 900;
+    const mesh = ingredientMesh(ing);
+    mesh.scale.setScalar(0.85);
+    const to = new THREE.Vector3(CAULDRON[0], BREW_SURFACE + 0.04, CAULDRON[2]);
+    this.vfx.launchProjectile(mesh, from, to, {
+      duration: 0.26,
+      arc: 0.48,
+      colorHex: ing.color ?? '#b388ff',
+      spinSpeed: 9,
+      trailScale: 0.72,
+      onImpact: () => this.vfx.cauldronSplash(ing.color ?? 0xb388ff),
+    });
+  }
+
+  /** Lob a potion flask forward to a floor spot with a glowing comet trail. */
+  lobFlask(from, to) {
+    if (!this.vfx) return;
     const mesh = potionMesh();
+    const end = new THREE.Vector3(to[0], to[1] + 0.12, to[2]);
+    this.vfx.launchProjectile(mesh, from, end, {
+      duration: 0.42,
+      arc: 1.15,
+      colorHex: 0xb388ff,
+      spinSpeed: 10,
+      trailScale: 0.9,
+      onImpact: () => this.vfx.landingDust(end, 0.75, 0.7),
+    });
+  }
+
+  /** A flask flying from `from` to `to` (world positions), then a splash or explosion. */
+  throwFlask(from, to, burstColor, effect = null, opts = {}) {
+    const mesh = potionMesh();
+    if (this.vfx) {
+      this.vfx.launchProjectile(mesh, from, to, {
+        duration: 0.45,
+        arc: 1.2,
+        colorHex: burstColor,
+        spinSpeed: 12,
+        trailScale: 1.05,
+        onImpact: (end) => {
+          if (effect?.backfire) this.vfx.explosion(end, opts);
+          else this.vfx.potionReaction(end, effect, opts);
+        },
+      });
+      return;
+    }
     this.scene.add(mesh);
     const start = from.clone();
     const end = to.clone();
@@ -294,8 +353,14 @@ export class LabView {
     });
   }
 
-  /** Expanding sphere of light: a splash, or a big red one for an explosion. */
-  burst(at, hex, big = false) {
+  /** Stylized reaction or explosion at `at` (delegates to VfxSystem when available). */
+  burst(at, hex, big = false, effect = null, opts = {}) {
+    if (this.vfx) {
+      if (big || effect?.backfire) this.vfx.explosion(at, opts);
+      else if (effect) this.vfx.potionReaction(at, effect, opts);
+      else this.vfx.cauldronBrewComplete(hex);
+      return;
+    }
     const mat = new THREE.MeshBasicNodeMaterial({ color: hex, transparent: true, depthWrite: false });
     const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), mat);
     mesh.position.copy(at);
@@ -320,6 +385,68 @@ export class LabView {
     });
   }
 
+  /**
+   * Currently interactable target under/near the player for the 3D highlight ring.
+   * @param {THREE.Camera} camera
+   * @param {THREE.Vector3} feet
+   * @param {THREE.Object3D | null} aimedTeammateRoot
+   */
+  focusedTarget(camera, feet, aimedTeammateRoot = null) {
+    if (this.hand) {
+      if (this.nearCauldron(feet)) {
+        const ing = this.byId.get(this.hand);
+        return {
+          position: new THREE.Vector3(CAULDRON[0], BREW_SURFACE + 0.08, CAULDRON[2]),
+          radius: BREW_RADIUS * 1.18,
+          color: ing?.color ?? 0xd1b3ff,
+          haloOffsetY: 0.28,
+        };
+      }
+      return null;
+    }
+    const potionId = this.aimedPotion(camera, feet);
+    if (potionId !== null) {
+      const entry = this.potions.get(potionId);
+      if (entry) {
+        return {
+          position: entry.root.position.clone().add(new THREE.Vector3(0, 0.04, 0)),
+          radius: 0.28,
+          color: 0xc59dff,
+          haloOffsetY: 0.22,
+        };
+      }
+    }
+    const shelf = this.nearestShelf(feet);
+    if (shelf >= 0 && this.ingredients[shelf]) {
+      const [x, , z] = PEDESTALS[shelf];
+      const ing = this.ingredients[shelf];
+      return {
+        position: new THREE.Vector3(x, 0.93, z),
+        radius: 0.36,
+        color: ing.color ?? 0xe1c6ff,
+        haloOffsetY: 0.22,
+      };
+    }
+    if (this.belt.length && aimedTeammateRoot) {
+      const s = aimedTeammateRoot.scale.y;
+      return {
+        position: aimedTeammateRoot.position.clone().add(new THREE.Vector3(0, 0.06, 0)),
+        radius: 0.62 * s,
+        color: 0x64ffda,
+        haloOffsetY: 0.95 * s,
+      };
+    }
+    if (this.nearCauldron(feet) && this.cauldron?.length >= 2) {
+      return {
+        position: new THREE.Vector3(CAULDRON[0], BREW_SURFACE + 0.08, CAULDRON[2]),
+        radius: BREW_RADIUS * 1.18,
+        color: 0xffd54f,
+        haloOffsetY: 0.3,
+      };
+    }
+    return null;
+  }
+
   update(dt) {
     const spin = (o) => {
       if (o.userData.spin) o.rotation.y += dt * 1.2;
@@ -342,6 +469,7 @@ export class LabView {
       v.set((this.stirPoint.x - CAULDRON[0]) / BREW_RADIUS, -(this.stirPoint.z - CAULDRON[2]) / BREW_RADIUS);
       if (v.length() > 0.8) v.setLength(0.8);
     }
+    this.vfx?.updateCauldron(dt, this.brew.colour.value, this.brew.murk.value, this.brew.swirl.value, this.stirPoint);
     this.fx = this.fx.filter((f) => f.update(dt));
   }
 }
