@@ -218,17 +218,12 @@ export class LabView {
     return kind;
   }
 
-  /** What a remote player holds (from snapshots), shown in front of their chest. */
-  setRemoteHand(id, root, hand, potions) {
+  /** What a remote player holds (from snapshots), in their apprentice's right hand. */
+  setRemoteHand(id, body, hand, potions) {
     const key = hand ? `i:${hand}` : potions ? 'potion' : '';
-    const current = this.remoteHeld.get(id);
-    if (current?.key === key && current.mesh?.parent === root) return;
-    current?.mesh?.removeFromParent();
+    if (this.remoteHeld.get(id)?.key === key) return;
     const mesh = hand ? ingredientMesh(this.byId.get(hand)) : potions ? potionMesh() : null;
-    if (mesh) {
-      mesh.position.set(0, 0.95, 0.4);
-      root.add(mesh);
-    }
+    body.hold(mesh, hand ? 'ingredient' : 'potion');
     this.remoteHeld.set(id, { key, mesh });
   }
 

@@ -135,8 +135,8 @@ new GLTFLoader().load('/models/apprenti.glb', (gltf) => {
   if (bots) demoBots = new DemoBots(`${base}/room/${room}`, bots); // ?bots=2: demo players (2 at most)
   net = new Net(`${base}/room/${room}`, scene, (hue) => kit.create(hue), (text) => (status.textContent = text), {
     name: playerName(),
-    onState: (remote, state) => lab.setRemoteHand(remote.id, remote.root, state.hand, state.potions),
-    onLeave: (remote) => lab.setRemoteHand(remote.id, remote.root, null, 0),
+    onState: (remote, state) => lab.setRemoteHand(remote.id, remote.body, state.hand, state.potions),
+    onLeave: (remote) => lab.remoteHeld.delete(remote.id),
     onMessage: receive,
   });
   // Own body on its own layer: only the sun's shadow camera sees it

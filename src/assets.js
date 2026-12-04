@@ -131,6 +131,29 @@ export function dress(obj, name, materials) {
   return obj;
 }
 
+/**
+ * A group holding the model `name` scaled so its largest side is `size` metres and centred on
+ * the group's origin (for props held in a hand, whatever the model's own scale).
+ */
+export function fitted(name, size) {
+  const group = new THREE.Group();
+  instance(name).then(
+    (model) => {
+      const box = new THREE.Box3().setFromObject(model);
+      const dims = box.getSize(new THREE.Vector3());
+      model.scale.multiplyScalar(size / Math.max(dims.x, dims.y, dims.z));
+      box.setFromObject(model);
+      model.position.sub(box.getCenter(new THREE.Vector3()));
+      model.traverse((o) => {
+        if (o.isMesh) o.castShadow = true;
+      });
+      group.add(model);
+    },
+    (err) => console.warn(`asset ${name}:`, err)
+  );
+  return group;
+}
+
 /** Ingredient of the public catalogue, by id. */
 export const dressIngredient = (obj, id) => dress(obj, `ingredient:${id}`);
 

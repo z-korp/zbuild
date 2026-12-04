@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { dress, fitted } from './assets.js';
 
 // Full-body apprentice (public/models/apprenti.glb, see the README of
 // preview/characters/3d on the characters branch): 10 colourable parts on one Mixamo
@@ -91,9 +92,9 @@ export class ApprenticeKit {
     // Locomotion in two halves, so the upper half can give way to an action
     this.clips = gltf.animations.filter((c) => Object.values(CLIP_OF).includes(c.name)).map(inPlace).map(split);
     const tp = new Set([...Object.values(TP_ACTION), ...Object.values(TP_POSE)]);
-    this.upperClips = gltf.animations
-      .filter((c) => tp.has(c.name))
-      .map((c) => new THREE.AnimationClip(c.name, c.duration, c.tracks.filter((t) => UPPER.test(trackBone(t)))));
+    // tp_* clips only key the upper body and the book socket, except tp_pickup_ground (crouch)
+    this.upperClips = gltf.animations.filter((c) => tp.has(c.name));
+    for (const c of this.upperClips) c.userData = { full: c.tracks.some((t) => /UpLeg|Leg\./.test(t.name)) };
   }
 
   /** A new apprentice wearing `hue`'s colours. */
@@ -140,6 +141,73 @@ export class Apprentice {
     this.oneShot = null;
     this.pose = null; // 'ingredient' | 'potion' | 'book' | null
     this.upperWeight = 0;
+    this.buildProps();
+  }
+
+  /**
+   * What the body holds: the ladle on grip_R while stirring, a closed or open grimoire on
+   * book_socket (about 0.8 of the POV one), and `held` (see hold()) on hand_R_socket.
+   */
+  buildProps() {
+    const bone = (name) => this.model.getObjectByName(name);
+    this.handSocket = bone('hand_R_socket');
+    this.gripSocket = bone('grip_R');
+    this.bookSocket = bone('book_socket');
+    // Sockets inherit the rig's scale: props are sized in metres against the body
+    this.model.updateMatrixWorld(true);
+    const unit = (socket) => 1 / socket.getWorldScale(new THREE.Vector3()).x;
+    this.ladle = new THREE.Group();
+    const wood = new THREE.MeshStandardNodeMaterial({ color: 0x8d5a3b, roughness: 0.8 });
+    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.015, 0.7, 8), wood);
+    handle.position.y = -0.22;
+    this.ladle.add(handle);
+    dress(this.ladle, 'ladle');
+    this.ladle.scale.setScalar(unit(this.gripSocket));
+    this.ladle.visible = false;
+    this.gripSocket.add(this.ladle);
+    // Book space on the socket: X right, Y up the page, Z towards the reader
+    this.bookClosed = fitted('book', 0.25 * 0.8);
+    this.bookOpen = fitted('grimoire', 0.36 * 0.8);
+    this.bookOpen.rotation.x = Math.PI / 2; // lying-open model: its up becomes the page normal
+    for (const b of [this.bookClosed, this.bookOpen]) {
+      b.scale.multiplyScalar(unit(this.bookSocket));
+      b.visible = false;
+      this.bookSocket.add(b);
+    }
+    this.bookClosed.rotation.set(0, Math.PI / 2, 0);
+    this.handUnit = unit(this.handSocket);
+    this.held = null;
+  }
+
+  /** Put `mesh` (an ingredient or a potion, built in metres) in the right hand, or empty it. */
+  hold(mesh, kind) {
+    this.held?.removeFromParent();
+    this.held = mesh;
+    if (!mesh) return;
+    mesh.scale.multiplyScalar(0.8 * this.handUnit);
+    // Upright against the body, as the hold poses present it
+    mesh.quaternion.copy(this.upright(kind === 'potion' ? 'tp_hold_potion' : 'tp_hold'));
+    mesh.position.set(0, kind === 'potion' ? -0.06 : 0, 0).applyQuaternion(mesh.quaternion).multiplyScalar(this.handUnit);
+    this.handSocket.add(mesh);
+  }
+
+  /** Socket-space rotation that keeps an object upright in the body's frame in pose `clip`. */
+  upright(clip) {
+    this.uprights ??= {};
+    if (this.uprights[clip]) return this.uprights[clip];
+    const q = new THREE.Quaternion();
+    const action = this.upperActions[clip];
+    if (action) {
+      // Sample the pose on a throwaway mixer so the live animation is untouched
+      const probe = cloneSkinned(this.model);
+      const mixer = new THREE.AnimationMixer(probe);
+      mixer.clipAction(action.getClip()).play();
+      mixer.update(0);
+      probe.updateMatrixWorld(true);
+      const socket = probe.getObjectByName('hand_R_socket');
+      q.copy(socket.getWorldQuaternion(new THREE.Quaternion())).invert().multiply(probe.getWorldQuaternion(new THREE.Quaternion()));
+    }
+    return (this.uprights[clip] = q);
   }
 
   play(clip, fade = 0.2) {
@@ -200,8 +268,21 @@ export class Apprentice {
     const target = this.upper ? 1 : 0;
     this.upperWeight += (target - this.upperWeight) * (1 - Math.exp(-10 * dt));
     if (!this.upper && this.upperWeight < 0.01) for (const a of Object.values(this.upperActions)) a.stop();
-    for (const pair of Object.values(this.actions)) pair.upper.weight = 1 - this.upperWeight;
+    // A full-body action (the crouching pick-up) takes the legs too
+    const full = this.upper?.getClip().userData.full ? this.upperWeight : 0;
+    for (const pair of Object.values(this.actions)) {
+      pair.upper.weight = 1 - this.upperWeight;
+      pair.lower.weight = 1 - full;
+    }
     for (const a of Object.values(this.upperActions)) a.weight = this.upperWeight;
+    // Props: ladle while stirring; grimoire closed while it comes up or goes down, open in between
+    const act = this.upper?.getClip().name;
+    const t = this.upper?.time ?? 0;
+    this.ladle.visible = act === 'tp_stir';
+    const open = act === 'tp_book_idle' || (act === 'tp_book_open' && t > 0.8) || (act === 'tp_book_close' && t < 0.53);
+    this.bookOpen.visible = open;
+    this.bookClosed.visible = !open && (act === 'tp_book_open' || act === 'tp_book_close');
+    if (this.held) this.held.visible = !open && !this.bookClosed.visible && act !== 'tp_stir';
     this.mixer.update(dt);
   }
 }
