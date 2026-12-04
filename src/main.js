@@ -724,9 +724,10 @@ const stats = new Stats(); // FPS counter, top-left
 document.body.appendChild(stats.dom);
 
 const timer = new THREE.Timer();
+let devTimeScale = 1; // test hook: 0 freezes the game (not the rendering) for captures
 renderer.setAnimationLoop((t) => {
   timer.update(t);
-  const dt = Math.min(timer.getDelta(), 0.05);
+  const dt = Math.min(timer.getDelta(), 0.05) * devTimeScale;
   const speed = Math.hypot(velocity.x, velocity.z);
   updatePlayer(dt);
   lab.update(dt);
@@ -801,6 +802,9 @@ if (import.meta.env.DEV) {
     effect,
     net: () => net,
     viewmodel: () => viewmodel,
+    set timeScale(v) {
+      devTimeScale = v;
+    },
     set scripted(v) {
       scripted = v;
     },

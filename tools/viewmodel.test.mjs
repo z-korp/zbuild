@@ -82,3 +82,35 @@ test('envelope returns smooth [0, 1] profile with exact endpoints', () => {
   const mid = envelope(0.2, 0.1, 0.3, 0.7, 0.9);
   assert.ok(mid > 0.45 && mid < 0.55);
 });
+
+test('WeightBlend crossfades sum to 1 and never jump when a fade is interrupted', async () => {
+  const { WeightBlend } = await import('../src/viewmodel.js');
+  const b = new WeightBlend();
+  const weights = () => Object.fromEntries([...b.weights()]);
+  b.to('idle', 0);
+  assert.deepEqual(weights(), { idle: 1 });
+  b.to('punch', 0.06);
+  let prev = weights();
+  const dt = 1 / 120;
+  for (let i = 0; i < 200; i++) {
+    // Interrupt mid-fade twice: grab after 3 frames, then back to idle after 10
+    if (i === 3) b.to('grab', 0.1);
+    if (i === 10) b.to('idle', 0.28);
+    b.step(dt);
+    const w = weights();
+    const sum = Object.values(w).reduce((s, x) => s + x, 0);
+    assert.ok(Math.abs(sum - 1) < 1e-9, `weights sum to ${sum}`);
+    for (const k of new Set([...Object.keys(w), ...Object.keys(prev)])) {
+      const jump = Math.abs((w[k] ?? 0) - (prev[k] ?? 0));
+      assert.ok(jump <= (1.5 * dt) / 0.06 + 1e-9, `frame ${i}: ${k} weight jumped by ${jump.toFixed(3)}`);
+    }
+    prev = w;
+  }
+  assert.deepEqual(weights(), { idle: 1 });
+});
+
+test('softClamp is linear near 0 and bounded', async () => {
+  const { softClamp } = await import('../src/viewmodel.js');
+  assert.ok(Math.abs(softClamp(0.001, 0.05) - 0.001) < 1e-6);
+  assert.ok(softClamp(10, 0.05) <= 0.05 && softClamp(-10, 0.05) >= -0.05);
+});
