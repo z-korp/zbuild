@@ -32,6 +32,35 @@ const CLIP_OF = {
 };
 
 /**
+ * Upper-body actions over the network (see main.js `localAct`) to tp_* clips of apprenti.glb.
+ * One-shots play once over the locomotion; poses loop while their state lasts. A clip the asset
+ * does not have yet is skipped, so the body just keeps its locomotion.
+ */
+const TP_ACTION = {
+  grab: 'tp_grab',
+  pickup: 'tp_pickup_ground',
+  throw: 'tp_throw',
+  drink: 'tp_drink',
+  stir: 'tp_stir',
+  punch: 'tp_punch',
+  punchLeft: 'tp_punch_left',
+  bookOpen: 'tp_book_open',
+  bookFlip: 'tp_book_flip',
+  bookClose: 'tp_book_close',
+};
+const TP_POSE = { ingredient: 'tp_hold', potion: 'tp_hold_potion', book: 'tp_book_idle' };
+
+/** Bones driven by the upper-body layer: spine, neck, head, shoulders, arms, hands, fingers. */
+const UPPER = /^mixamorig(Spine\d?|Neck|Head|HeadTop_End|(Left|Right)(Shoulder|Arm|ForeArm|Hand\w*))$/;
+const trackBone = (t) => t.name.slice(0, t.name.lastIndexOf('.'));
+/** Split a clip into the tracks of the masked bones and the rest. */
+function split(clip) {
+  const upper = clip.tracks.filter((t) => UPPER.test(trackBone(t)));
+  const lower = clip.tracks.filter((t) => !UPPER.test(trackBone(t)));
+  return [new THREE.AnimationClip(clip.name, clip.duration, lower), new THREE.AnimationClip(`${clip.name}__upper`, clip.duration, upper)];
+}
+
+/**
  * Pin the Hips bone in place: X/Z (ground plane in the Hips' parent space) keep their first
  * key; in `jump` the rise is cut too (the game moves the body) while the crouch stays.
  */
@@ -59,7 +88,12 @@ export class ApprenticeKit {
   /** @param {{ scene: THREE.Object3D, animations: THREE.AnimationClip[] }} gltf apprenti.glb */
   constructor(gltf) {
     this.source = gltf.scene;
-    this.clips = gltf.animations.filter((c) => Object.values(CLIP_OF).includes(c.name)).map(inPlace);
+    // Locomotion in two halves, so the upper half can give way to an action
+    this.clips = gltf.animations.filter((c) => Object.values(CLIP_OF).includes(c.name)).map(inPlace).map(split);
+    const tp = new Set([...Object.values(TP_ACTION), ...Object.values(TP_POSE)]);
+    this.upperClips = gltf.animations
+      .filter((c) => tp.has(c.name))
+      .map((c) => new THREE.AnimationClip(c.name, c.duration, c.tracks.filter((t) => UPPER.test(trackBone(t)))));
   }
 
   /** A new apprentice wearing `hue`'s colours. */
@@ -83,21 +117,65 @@ export class Apprentice {
       }
     });
     this.mixer = new THREE.AnimationMixer(this.model);
-    this.actions = Object.fromEntries(kit.clips.map((c) => [c.name, this.mixer.clipAction(c)]));
-    const jump = this.actions.jump;
-    jump.setLoop(THREE.LoopOnce, 1);
-    jump.clampWhenFinished = true;
+    // Each locomotion clip plays as a pair: lower body, and upper body weighted by 1 - upperWeight
+    this.actions = Object.fromEntries(
+      kit.clips.map(([lower, upper]) => [lower.name, { lower: this.mixer.clipAction(lower), upper: this.mixer.clipAction(upper) }])
+    );
+    for (const half of Object.values(this.actions.jump)) {
+      half.setLoop(THREE.LoopOnce, 1);
+      half.clampWhenFinished = true;
+    }
     this.current = null;
     this.play('idle', 0);
+
+    // Upper-body layer: a looping pose (holding something, reading) or a one-shot action
+    this.upperActions = Object.fromEntries(kit.upperClips.map((c) => [c.name, this.mixer.clipAction(c)]));
+    for (const name of Object.values(TP_ACTION)) {
+      const a = this.upperActions[name];
+      if (!a) continue;
+      a.setLoop(THREE.LoopOnce, 1);
+      a.clampWhenFinished = true;
+    }
+    this.upper = null; // playing upper action
+    this.oneShot = null;
+    this.pose = null; // 'ingredient' | 'potion' | 'book' | null
+    this.upperWeight = 0;
   }
 
   play(clip, fade = 0.2) {
     const next = this.actions[clip];
     if (!next || next === this.current) return;
-    next.reset().play();
-    if (clip === 'jump') next.time = 0.35; // skip the wind-up: the game takes off at once
-    if (this.current) next.crossFadeFrom(this.current, fade, true);
+    for (const half of ['lower', 'upper']) {
+      next[half].reset().play();
+      if (clip === 'jump') next[half].time = 0.35; // skip the wind-up: the game takes off at once
+      if (this.current) next[half].crossFadeFrom(this.current[half], fade, true);
+    }
     this.current = next;
+  }
+
+  /** Upper body: switch to `clip` (or to nothing) with a crossfade; `restart` replays the same clip. */
+  playUpper(clip, fade = 0.2, restart = false) {
+    const next = clip ? this.upperActions[clip] : null;
+    if (next === this.upper && !restart) return;
+    if (next) {
+      next.reset().play();
+      if (this.upper && this.upper !== next) next.crossFadeFrom(this.upper, fade, true);
+    }
+    this.upper = next;
+  }
+
+  /** What the arms carry between actions (null, 'ingredient', 'potion', 'book'). */
+  setPose(pose) {
+    this.pose = pose;
+    if (!this.oneShot) this.playUpper(TP_POSE[pose] ?? null);
+  }
+
+  /** A one-shot action someone did (network name, see TP_ACTION). */
+  action(name) {
+    const clip = TP_ACTION[name];
+    if (!this.upperActions[clip]) return;
+    this.playUpper(clip, 0.15, true);
+    this.oneShot = this.upper;
   }
 
   /**
@@ -111,8 +189,19 @@ export class Apprentice {
     const clip = CLIP_OF[anim] ?? 'idle';
     this.play(clip);
     const base = CLIP_SPEED[clip];
-    if (base) this.current.timeScale = THREE.MathUtils.clamp(speed / (base * bodyScale), 0.4, 2.5) * (back ? -1 : 1);
-    else this.current.timeScale = clip === 'jump' ? 1.4 : 1;
+    const scale = base ? THREE.MathUtils.clamp(speed / (base * bodyScale), 0.4, 2.5) * (back ? -1 : 1) : clip === 'jump' ? 1.4 : 1;
+    this.current.lower.timeScale = this.current.upper.timeScale = scale;
+
+    // One-shot over: back to the pose. Then fade the upper layer in or out.
+    if (this.oneShot && this.oneShot.time >= this.oneShot.getClip().duration - 0.2) {
+      this.oneShot = null;
+      this.playUpper(TP_POSE[this.pose] ?? null);
+    }
+    const target = this.upper ? 1 : 0;
+    this.upperWeight += (target - this.upperWeight) * (1 - Math.exp(-10 * dt));
+    if (!this.upper && this.upperWeight < 0.01) for (const a of Object.values(this.upperActions)) a.stop();
+    for (const pair of Object.values(this.actions)) pair.upper.weight = 1 - this.upperWeight;
+    for (const a of Object.values(this.upperActions)) a.weight = this.upperWeight;
     this.mixer.update(dt);
   }
 }

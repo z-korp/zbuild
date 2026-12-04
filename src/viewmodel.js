@@ -170,6 +170,7 @@ export class Viewmodel {
       this.punchLeft = !this.punchLeft;
     }
     this.flush(); // a pending callback of a cut-short action still runs
+    this.onAct?.(name); // other players see it on the full body
     const def = ACTIONS[name];
     const action = this.actions[def.clip];
     const prev = this.current;

@@ -99,6 +99,10 @@ class RemotePlayer {
     this.targetYaw = state.yaw;
     this.targetPitch = state.pitch;
     this.targetScale = state.fx?.scale ?? 1;
+    // Upper body: replay a new action, hold what they carry in between
+    if (this.actSeq !== undefined && state.actSeq !== this.actSeq && state.act) this.body.action(state.act);
+    this.actSeq = state.actSeq;
+    this.body.setPose(state.book ? 'book' : state.hand ? 'ingredient' : state.potions ? 'potion' : null);
   }
 
   update(dt) {

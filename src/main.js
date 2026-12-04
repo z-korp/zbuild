@@ -103,6 +103,8 @@ let localBody = null; // full-body apprentice, seen only by the sun's shadow cam
 let net = null;
 let demoBots = null;
 const localAnim = { name: 'idle', back: false };
+/** Last upper-body action, numbered, so other players replay it (see Apprentice.action). */
+const localAct = { name: null, seq: 0 };
 let viewmodel = null;
 
 /** Potion effect on the local player, as the server applied it. */
@@ -112,6 +114,10 @@ let commitment = null;
 
 new GLTFLoader().load('/models/apprenti_fp.glb', (gltf) => {
   viewmodel = new Viewmodel(gltf);
+  viewmodel.onAct = (name) => {
+    localAct.name = name;
+    localAct.seq += 1;
+  };
   lab.carrySocket = viewmodel.socket;
   refreshHeld();
   showSpread(spread);
@@ -122,8 +128,8 @@ new GLTFLoader().load('/models/apprenti.glb', (gltf) => {
   const room = new URLSearchParams(location.search).get('room') ?? 'lobby';
   const base = import.meta.env.VITE_ROOM_URL ?? `ws://${location.hostname || 'localhost'}:8790`;
   const status = document.getElementById('net-status');
-  const bots = Math.min(Math.max(Number(new URLSearchParams(location.search).get('bots')) || 0, 0), 6);
-  if (bots) demoBots = new DemoBots(`${base}/room/${room}`, bots); // ?bots=3: demo players
+  const bots = Math.min(Math.max(Number(new URLSearchParams(location.search).get('bots')) || 0, 0), 2);
+  if (bots) demoBots = new DemoBots(`${base}/room/${room}`, bots); // ?bots=2: demo players (2 at most)
   net = new Net(`${base}/room/${room}`, scene, (hue) => kit.create(hue), (text) => (status.textContent = text), {
     name: playerName(),
     onState: (remote, state) => lab.setRemoteHand(remote.id, remote.root, state.hand, state.potions),
@@ -658,6 +664,9 @@ renderer.setAnimationLoop((t) => {
     pitch: camera.rotation.x,
     anim: localAnim.name,
     back: localAnim.back,
+    act: localAct.name,
+    actSeq: localAct.seq,
+    book: !!viewmodel?.bookOpen,
   }));
   sun.position.set(player.position.x + 6, 14, player.position.z + 4);
   sun.target.position.copy(player.position);

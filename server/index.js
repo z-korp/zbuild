@@ -15,6 +15,8 @@ const MAX_PLAYERS_PER_ROOM = 8;
 const MAX_MESSAGE_BYTES = 1024;
 const MAX_MESSAGES_PER_SECOND = 60;
 const RESTART_MS = 25_000;
+/** Upper-body actions a player shows others (one-shots, numbered so a repeat replays). */
+const ACTS = new Set(['grab', 'pickup', 'throw', 'drink', 'stir', 'punch', 'punchLeft', 'bookOpen', 'bookFlip', 'bookClose']);
 const ANIMS = new Set(['idle', 'walk', 'run', 'strafeLeftWalk', 'strafeRightWalk', 'strafeLeft', 'strafeRight', 'jump']);
 
 /** @type {Map<string, { players: Map<number, Player>, lab: Lab }>} */
@@ -23,7 +25,7 @@ let nextId = 1;
 
 /**
  * @typedef {import('./lab.js').LabPlayer & { ws: import('ws').WebSocket, hue: number, yaw: number, pitch: number,
- *   anim: string, back: boolean, budget: number }} Player
+ *   anim: string, act: string | null, actSeq: number, book: boolean, back: boolean, budget: number }} Player
  */
 
 const finite = (v, lim = 1e4) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= lim;
@@ -38,6 +40,9 @@ const publicState = (pl) => ({
   pitch: pl.pitch,
   anim: pl.anim,
   back: pl.back,
+  act: pl.act,
+  actSeq: pl.actSeq,
+  book: pl.book,
   hand: pl.hand,
   potions: pl.belt.length,
   fx: pl.fx ? { scale: pl.fx.scale, gravity: pl.fx.gravity, speed: pl.fx.speed } : null,
@@ -100,6 +105,9 @@ wss.on('connection', (ws, req) => {
     pitch: 0,
     anim: 'idle',
     back: false,
+    act: null,
+    actSeq: 0,
+    book: false,
     hand: null,
     belt: [],
     fx: null,
@@ -139,6 +147,11 @@ wss.on('connection', (ws, req) => {
         if (finite(msg.pitch, 10)) pl.pitch = msg.pitch;
         if (ANIMS.has(msg.anim)) pl.anim = msg.anim;
         if (typeof msg.back === 'boolean') pl.back = msg.back;
+        if (ACTS.has(msg.act) && Number.isInteger(msg.actSeq) && msg.actSeq >= 0) {
+          pl.act = msg.act;
+          pl.actSeq = msg.actSeq;
+        }
+        if (typeof msg.book === 'boolean') pl.book = msg.book;
         break;
       }
       case 'take':
