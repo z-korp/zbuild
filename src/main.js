@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import Stats from 'three/addons/libs/stats.module.js';
 import { Viewmodel } from './viewmodel.js';
 import { buildWorld, collide } from './world.js';
-import { BREW_SURFACE, furnishLevel } from './assets.js';
+import { BREW_SURFACE, BREW_RADIUS, furnishLevel } from './assets.js';
 import { Net } from './net.js';
 import { ApprenticeKit } from './apprentice.js';
 import { DemoBots } from './bots.js';
@@ -116,6 +116,7 @@ let commitment = null;
 
 new GLTFLoader().load('/models/apprenti_fp.glb', (gltf) => {
   viewmodel = new Viewmodel(gltf);
+  viewmodel.addLadleTo(scene);
   viewmodel.onAct = (name) => {
     localAct.name = name;
     localAct.seq += 1;
@@ -361,6 +362,7 @@ const verbs = {
  * held for the length of fp_stir.
  */
 let stirAlign = null; // { x, z, yaw, pitch }
+const STIR_RADIUS = 0.08; // body radius against the cauldron while stirring
 function startStir() {
   if (!viewmodel) return;
   const b = viewmodel.stirBowl; // camera space: x right, y up, -z ahead
@@ -383,8 +385,10 @@ function startStir() {
   const f = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
   const r = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
   // Aim the bowl at the middle, or as far in as standing outside the pot allows
-  const minStand = 0.88 + body(effect.fx).radius + 0.02;
-  const inset = Math.max(0, Math.min(0.5, minStand - ahead));
+  // The pot's mouth is narrower than its belly: while stirring the player may lean in against the
+  // pot (a thinner body radius, see updatePlayer), and the bowl stays within the mouth
+  const minStand = 0.88 + STIR_RADIUS + 0.02;
+  const inset = Math.max(0, Math.min(BREW_RADIUS * 0.6, minStand - ahead));
   const x = cx - f.x * (ahead + inset) - r.x * b.x;
   const z = cz - f.z * (ahead + inset) - r.z * b.x;
   stirAlign = { x, z, yaw, pitch };
@@ -503,7 +507,7 @@ function updatePlayer(dt) {
   }
   verticalSpeed -= b.gravity * dt;
   player.position.y += verticalSpeed * dt;
-  const ground = collide(player.position, b.radius, b.height, b.step);
+  const ground = collide(player.position, stirring ? STIR_RADIUS : b.radius, b.height, b.step);
   if (player.position.y <= ground) {
     player.position.y = ground;
     verticalSpeed = 0;

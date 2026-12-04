@@ -127,7 +127,10 @@ export class Viewmodel {
     this.ladle.add(handle, bowl);
     dress(this.ladle, 'ladle');
     this.ladle.visible = false;
-    model.getObjectByName('grip_R').add(this.ladle);
+    // The ladle lives in the world scene (call addLadleTo), so the brew hides the part that dips
+    // under its surface; it copies grip_R's pose every frame (arms space equals world space)
+    this.grip = model.getObjectByName('grip_R');
+    this.grip.add(this.ladle); // until addLadleTo, for the measurements below
     this.ladleBowl = bowl;
     // Where the bowl sits in camera space mid-stir: the game lines the player up so it lands in the pot
     const stir = this.actions.fp_stir;
@@ -204,6 +207,12 @@ export class Viewmodel {
       s.at = null;
       fn();
     }
+  }
+
+  /** Move the ladle into the world scene (see the constructor). */
+  addLadleTo(scene) {
+    scene.add(this.ladle);
+    this.ladle.matrixAutoUpdate = false;
   }
 
   /** Take the grimoire out and open it. */
@@ -307,5 +316,9 @@ export class Viewmodel {
 
     this.mixer.update(dt);
     this.root.updateMatrixWorld(true);
+    if (this.ladle.parent !== this.grip) {
+      this.ladle.matrix.copy(this.grip.matrixWorld);
+      this.ladle.matrixWorldNeedsUpdate = true;
+    }
   }
 }
