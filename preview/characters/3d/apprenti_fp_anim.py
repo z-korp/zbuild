@@ -409,12 +409,265 @@ def clip_punch():
 def clip_punch_left():
     return _punch('L')
 
+# --- grimoire (the player's notebook) ----------------------------------------------------------
+# The book (apprenti_fp_grimoire.py) hangs on the book_socket bone; its covers, turning page and strap
+# have hinge bones. Each book clip describes the book as a few keyed parameters (position, pitch / yaw /
+# roll, hinge angles), eased between keys and baked on every frame; on every frame both hands are then
+# placed on grips fixed to the book's bones, so they hold its edges whatever the book does: thumb over
+# the page margin, palm and fingers behind the cover. Book space: u right, v up, w towards the reader.
+BOOK_REST = Matrix.Translation((0, 0.30, -0.62)) @ Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
+BOOK_KEYS = ('p', 'pitch', 'yaw', 'roll', 'L', 'R', 'C1', 'C2', 'F1', 'F2', 'FS')
+# grips: (bone, contact point of hand_<side>_socket, finger direction, palm normal), in book space at rest
+BOOK_GRIPS = {
+    'edgeR': ('Grimoire_CoverR', (0.168, -0.035, -0.038), (-0.55, 0.85, 0.0), (0.1, 0.0, 1.0)),
+    'edgeL': ('Grimoire_CoverL', (-0.168, -0.035, -0.038), (0.55, 0.85, 0.0), (-0.1, 0.0, 1.0)),
+    'spineL': ('Grimoire_CoverR', (0.022, -0.035, -0.038), (0.55, 0.85, 0.0), (-0.1, 0.0, 1.0)),
+}
+# open book held in front of the eye: about 65 % of the picture, top tilted away a little,
+# covers in a shallow V so each page turns towards the eye
+BOOK_IDLE = dict(p=(0.0, 0.41, -0.012), pitch=14, yaw=0, roll=0, L=8, R=-8, C1=70, C2=10, F1=-8, F2=0, FS=0)
+# closed book out of frame below the camera (start of fp_book_open, end of fp_book_close)
+BOOK_LOW = dict(BOOK_IDLE, p=(-0.06, 0.30, -0.44), pitch=55, roll=-8, L=180, R=0, C1=-90, C2=-90)
+CLOSED_DX = -0.09  # a closed book is held centred: shift it left by half a cover
+
+
+def _ease(t):
+    return t * t * (3 - 2 * t)
+
+
+def book_track(keys, f):
+    """keys: [(frame, {param: value})], each key complete. Eased value of every parameter at frame f."""
+    for (f0, a), (f1, b) in zip(keys, keys[1:]):
+        if f0 <= f <= f1:
+            t = _ease((f - f0) / (f1 - f0)) if f1 > f0 else 1.0
+            out = {}
+            for k in BOOK_KEYS:
+                if k == 'p':
+                    out[k] = Vector(a[k]).lerp(Vector(b[k]), t)
+                else:
+                    out[k] = a[k] + (b[k] - a[k]) * t
+            return out
+    return book_track(keys, keys[-1][0]) if f > keys[-1][0] else book_track(keys, keys[0][0])
+
+
+def book_matrix(s):
+    R = (Matrix.Rotation(math.radians(s['yaw']), 4, 'Z') @ Matrix.Rotation(math.radians(-s['pitch']), 4, 'X')
+         @ Matrix.Rotation(math.radians(s['roll']), 4, 'Y'))
+    return Matrix.Translation(Vector(s['p'])) @ R @ BOOK_REST.to_3x3().to_4x4()
+
+
+def _hinge(a):
+    return Quaternion((0, 1, 0), math.radians(a))
+
+
+def book_bases(s):
+    """Pose (matrix_basis) of every book bone for book state s."""
+    sock = BOOK_REST.inverted() @ book_matrix(s)
+    fs = max(s['FS'], 1e-4)
+    return {
+        'book_socket': sock,
+        'Grimoire_CoverL': _hinge(s['L']).to_matrix().to_4x4(),
+        'Grimoire_CoverR': _hinge(s['R']).to_matrix().to_4x4(),
+        'Grimoire_Spine': _hinge((s['L'] + s['R']) / 2).to_matrix().to_4x4(),
+        'Grimoire_Flip1': _hinge(s['F1']).to_matrix().to_4x4() @ Matrix.Diagonal((fs, fs, fs, 1)),
+        'Grimoire_Flip2': _hinge(s['F2']).to_matrix().to_4x4(),
+        'Grimoire_Clasp1': _hinge(s['C1']).to_matrix().to_4x4(),
+        'Grimoire_Clasp2': _hinge(s['C2']).to_matrix().to_4x4(),
+    }
+
+
+def bone_pose_matrix(name, bases, cache=None):
+    """Armature-space pose matrix of a book bone (FP_Root at rest, as in the book clips)."""
+    cache = {} if cache is None else cache
+    if name in cache:
+        return cache[name]
+    b = fp.data.bones[name]
+    basis = bases.get(name, Matrix.Identity(4))
+    if b.parent is None or b.parent.name == 'FP_Root':
+        m = b.matrix_local @ basis
+    else:
+        m = (bone_pose_matrix(b.parent.name, bases, cache) @ b.parent.matrix_local.inverted()
+             @ b.matrix_local @ basis)
+    cache[name] = m
+    return m
+
+
+def grip_target(side, grip, bases):
+    """(wrist position for key_hand, fingers, palm) holding the book with grip `grip`."""
+    bone, p, fi, pa = BOOK_GRIPS[grip]
+    m = bone_pose_matrix(bone, bases) @ fp.data.bones[bone].matrix_local.inverted() @ BOOK_REST
+    r3 = m.to_3x3()
+    fingers = (r3 @ Vector(fi)).normalized()
+    palm = (r3 @ Vector(pa)).normalized()
+    contact = m @ Vector(p)
+    B_ = fp.data.bones
+    rot = hand_matrix(side, (0, 0, 0), fingers, palm).to_3x3() @ B_[f'IK_Hand_{side}'].matrix_local.to_3x3().inverted()
+    off = B_[f'hand_{side}_socket'].head_local - B_[f'Hand_{side}'].head_local
+    return contact - rot @ off, fingers, palm
+
+
+def _blend_grip(side, a, b, t, bases):
+    pa, fa, na = grip_target(side, a, bases)
+    if b is None or t <= 0:
+        return pa, fa, na
+    pb, fb, nb = grip_target(side, b, bases)
+    t = _ease(min(t, 1.0))
+    # blend the hand frame as a rotation so the fingers and palm stay perpendicular
+    qa = _frame(fa, na).to_quaternion()
+    qb = _frame(fb, nb).to_quaternion()
+    m = qa.slerp(qb, t).to_matrix()   # columns: fingers, palm, fingers x palm (see _frame)
+    return pa.lerp(pb, t), m.col[0], m.col[1]
+
+
+def key_book_clip(n, keys, hands):
+    """Bake a book clip: book bones from `keys`, then each hand on its grip.
+
+    hands(f) -> {side: (grip_a, grip_b, t, curl, thumb, (du, dv, dw) offset in camera space)}
+    """
+    for f in range(n + 1):
+        s = book_track(keys, f)
+        bases = book_bases(s)
+        for name, m in bases.items():
+            pb = PB[name]
+            pb.rotation_mode = 'QUATERNION'
+            pb.matrix_basis = m
+            q = pb.rotation_quaternion.copy()
+            last = _LAST_Q.get(name)
+            if last is not None and last.dot(q) < 0:
+                q.negate()
+                pb.rotation_quaternion = q
+            _LAST_Q[name] = q
+            for path in ('location', 'rotation_quaternion', 'scale'):
+                pb.keyframe_insert(path, frame=f)
+        for side, (ga, gb, t, curl, thumb, off) in hands(f).items():
+            pos, fi, pa = _blend_grip(side, ga, gb, t, bases)
+            key_hand(side, f, pos=pos + Vector(off) - POS_OFFSET, fingers=fi, palm=pa, curl=curl, thumb=thumb)
+        key_root(f)
+    return n
+
+
+def _bk(base, **over):
+    d = dict(base)
+    d.update(over)
+    return d
+
+
+def _ramp(f, f0, f1):
+    return min(max((f - f0) / (f1 - f0), 0.0), 1.0)
+
+
+HOLD_CURL, HOLD_THUMB = 0.12, 0.85  # fingers flat behind the cover
+CLOSED_IN_VIEW = _bk(BOOK_IDLE, p=(CLOSED_DX, 0.43, -0.02), pitch=16, L=180, R=0, C1=-90, C2=-90)
+
+
+def clip_book_open():
+    """Both hands bring the closed book up from below the frame, the clasp flicks open, the front
+    cover swings open to the left and the left hand slides from the spine to catch its edge."""
+    n = 46
+    keys = [
+        (0, BOOK_LOW),
+        (12, _bk(CLOSED_IN_VIEW, p=(CLOSED_DX, 0.42, -0.03), pitch=20, roll=2)),
+        (15, CLOSED_IN_VIEW),
+        (18, _bk(CLOSED_IN_VIEW, C1=-20, C2=-40)),                       # clasp flicked open
+        (21, _bk(CLOSED_IN_VIEW, C1=50, C2=10, L=172)),
+        (33, _bk(BOOK_IDLE, p=(-0.005, 0.41, -0.014), L=2, R=-6, roll=-1)),   # cover lands, small overshoot
+        (38, _bk(BOOK_IDLE, L=10, R=-9, pitch=15)),
+        (46, BOOK_IDLE),
+    ]
+
+    def hands(f):
+        t = _ramp(f, 17, 28)       # left hand: from the spine to under the landing cover
+        lift = 0.035 * math.sin(math.pi * t)   # it passes a little behind the book
+        return {
+            'R': ('edgeR', None, 0, HOLD_CURL, HOLD_THUMB - (0.35 * math.sin(math.pi * _ramp(f, 14, 21))), (0, 0, 0)),
+            'L': ('spineL', 'edgeL', t, HOLD_CURL, HOLD_THUMB, (0, lift, 0)),
+        }
+    return key_book_clip(n, keys, hands)
+
+
+def clip_book_idle():
+    """Open book held still, breathing (60-frame loop)."""
+    n = 60
+    keys = []
+    for f in range(0, n + 1, 5):
+        b = S(f, n)
+        keys.append((f, _bk(BOOK_IDLE, p=add(BOOK_IDLE['p'], (0.0015 * S(f, n, 0.3), 0.002 * b, 0.004 * b)),
+                            pitch=BOOK_IDLE['pitch'] + 0.8 * S(f, n, 0.15), roll=0.5 * S(f, n, 0.4),
+                            L=BOOK_IDLE['L'] + 0.8 * b, R=BOOK_IDLE['R'] - 0.8 * b)))
+
+    def hands(f):
+        return {s: ('edge' + s, None, 0, HOLD_CURL, HOLD_THUMB, (0, 0, 0)) for s in 'LR'}
+    return key_book_clip(n, keys, hands)
+
+
+def clip_book_flip():
+    """The right thumb lifts the corner of the right page and turns it over to the left (32 frames).
+
+    Grimoire_PageFlip (front: the old right page) and Grimoire_PageFlipBack (back: the new left page)
+    appear on frame 2 exactly over the right page and vanish on frame 30 exactly over the left page:
+    the game swaps the page textures on those frames (see the README).
+    """
+    n = 32
+    I = BOOK_IDLE
+    keys = [
+        (0, I), (1, I),
+        (2, _bk(I, FS=1)),
+        (5, _bk(I, FS=1, F1=-13, F2=-22)),                    # corner lifted by the thumb
+        (9, _bk(I, FS=1, F1=-45, F2=-18, yaw=-0.6)),
+        (15, _bk(I, FS=1, F1=-105, F2=30, yaw=-1.0)),         # the free half lags behind
+        (21, _bk(I, FS=1, F1=-155, F2=22, yaw=-0.6, roll=0.5)),
+        (25, _bk(I, FS=1, F1=-173, F2=-2, L=7)),
+        (28, _bk(I, FS=1, F1=-172, F2=1)),
+        (29, _bk(I, FS=1, F1=-172, F2=0)),
+        (30, _bk(I, FS=0, F1=-172, F2=0)),
+        (32, I),
+    ]
+
+    def hands(f):
+        lift = math.sin(math.pi * _ramp(f, 1, 11))      # the right thumb lifts the corner, then rests again
+        return {
+            'R': ('edgeR', None, 0, HOLD_CURL, HOLD_THUMB - 0.45 * lift, (-0.008 * lift, -0.006 * lift, 0.006 * lift)),
+            'L': ('edgeL', None, 0, HOLD_CURL, HOLD_THUMB, (0, 0, 0.003 * math.sin(math.pi * _ramp(f, 20, 30)))),
+        }
+    return key_book_clip(n, keys, hands)
+
+
+def clip_book_close():
+    """The left hand swings the front cover over, lets it fall shut, the clasp folds over and both
+    hands lower the closed book out of the frame (44 frames, ends on the first frame of fp_book_open)."""
+    n = 44
+    I = BOOK_IDLE
+    keys = [
+        (0, I),
+        (4, _bk(I, L=14, yaw=0.8)),
+        (13, _bk(I, p=(-0.03, 0.415, -0.014), L=100, R=-4, yaw=1.5)),    # the left hand carries the cover over
+        (19, _bk(CLOSED_IN_VIEW, L=182, C1=40, C2=0)),                   # falls shut, small bounce
+        (21, _bk(CLOSED_IN_VIEW, L=177, C1=-10, C2=-30)),
+        (24, _bk(CLOSED_IN_VIEW, C1=-92, C2=-88)),                       # strap folded over the front
+        (27, CLOSED_IN_VIEW),
+        (44, BOOK_LOW),
+    ]
+
+    def hands(f):
+        t = _ramp(f, 3, 15)        # the left hand flicks the cover up, lets go and goes back behind the spine
+        lift = 0.035 * math.sin(math.pi * t)
+        return {
+            'R': ('edgeR', None, 0, HOLD_CURL, HOLD_THUMB, (0, 0, 0)),
+            'L': ('edgeL', 'spineL', t, HOLD_CURL, HOLD_THUMB, (0, lift, 0)),
+        }
+    return key_book_clip(n, keys, hands)
+
+
 CLIPS = [
     ('fp_idle', clip_idle), ('fp_walk', clip_walk), ('fp_run', clip_run), ('fp_jump', clip_jump),
     ('fp_grab', clip_grab), ('fp_pickup_ground', clip_pickup_ground), ('fp_hold', clip_hold),
     ('fp_hold_potion', clip_hold_potion), ('fp_drink', clip_drink), ('fp_throw', clip_throw),
     ('fp_stir', clip_stir), ('fp_punch', clip_punch), ('fp_punch_left', clip_punch_left),
+    ('fp_book_open', clip_book_open), ('fp_book_idle', clip_book_idle), ('fp_book_flip', clip_book_flip),
+    ('fp_book_close', clip_book_close),
 ]
+BOOK_CLIPS = ('fp_book_open', 'fp_book_idle', 'fp_book_flip', 'fp_book_close')
+LOOPS.add('fp_book_idle')
 
 
 def build(only=None):
@@ -529,6 +782,10 @@ DESCRIPTIONS = {
     'fp_stir': 'remuer le chaudron avec la louche',
     'fp_punch': 'coup de poing droit',
     'fp_punch_left': 'coup de poing gauche',
+    'fp_book_open': 'sortir le grimoire et l\'ouvrir',
+    'fp_book_idle': 'grimoire ouvert, lecture',
+    'fp_book_flip': 'tourner une page',
+    'fp_book_close': 'fermer le grimoire et le ranger',
 }
 
 # Review-only stand-in objects (collection FP_Preview_Props, never exported): which props each clip
@@ -593,17 +850,27 @@ def export_glb(path):
     bpy.context.view_layer.objects.active = fp
     # the toon node tree does not survive glTF: export the plain Mat_Peau (same base colour, per-player tint)
     # and rebuild the toon look in three.js with a MeshToonMaterial (see the README)
+    # same for the grimoire (Mat_Grimoire_*_Toon -> Mat_Grimoire_*); its review pages with placeholder
+    # text go out as the plain parchment Mat_Grimoire_Page, the game draws the page texture itself
     swapped = []
     for o in meshes:
         for slot in o.material_slots:
-            if slot.material and slot.material.name == 'Mat_Peau_Toon':
-                slot.material = bpy.data.materials['Mat_Peau']
-                swapped.append(slot)
+            m = slot.material
+            if not m:
+                continue
+            if m.name.endswith('_Toon'):
+                plain = m.name[:-len('_Toon')]
+            elif m.name.startswith('Mat_Grimoire_Page') and m.name.endswith('_Test'):
+                plain = 'Mat_Grimoire_Page'
+            else:
+                continue
+            swapped.append((slot, m))
+            slot.material = bpy.data.materials[plain]
     bpy.ops.export_scene.gltf(
         filepath=path, export_format='GLB', use_selection=True, export_animations=True,
         export_animation_mode='NLA_TRACKS', export_def_bones=True, export_force_sampling=True)
-    for slot in swapped:
-        slot.material = bpy.data.materials['Mat_Peau_Toon']
+    for slot, m in swapped:
+        slot.material = m
     fp.parent = parent
     fp.matrix_parent_inverse = Matrix.Identity(4)
     bpy.context.view_layer.update()
@@ -683,7 +950,7 @@ def bake_forearm_roll(only=None, sign=1.0):
 WRIST_LIMIT = 40.0
 WRIST_TIGHT = {'fp_punch': ('R', 5, 10, 10.0), 'fp_punch_left': ('L', 5, 10, 10.0)}
 # clips whose hand orientation is dictated by a held object (the ladle axis in fp_stir): no clamp
-WRIST_FREE = {'fp_stir'}
+WRIST_FREE = {'fp_stir', 'fp_book_open', 'fp_book_idle', 'fp_book_flip', 'fp_book_close'}
 
 
 def _swing_twist(q):
