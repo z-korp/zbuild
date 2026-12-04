@@ -3,6 +3,7 @@ import { color, sin, time, uniform } from 'three/tsl';
 import { CAULDRON, PEDESTALS, PEDESTAL_RANGE, CAULDRON_RANGE } from '../shared/level.js';
 import { cauldronLiquid } from './liquids.js';
 import { BREW_RADIUS, BREW_SURFACE, dress, dressIngredient } from './assets.js';
+import { TOON_GRADIENT, rimLightNode } from './materials.js';
 
 // Client view of the lab: ingredient shelves, the cauldron and its (public) contents, potions
 // lying around, what each player holds, and the throw / splash / explosion effects. It only
@@ -53,10 +54,10 @@ export function ingredientMesh(ing) {
 }
 
 // Every potion looks the same: what's inside is the secret
-const flaskGlass = new THREE.MeshStandardNodeMaterial({ roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.85 });
+const flaskGlass = new THREE.MeshToonNodeMaterial({ transparent: true, opacity: 0.88, gradientMap: TOON_GRADIENT });
 flaskGlass.colorNode = color(0xb388ff);
-flaskGlass.emissiveNode = color(0x7c4dff).mul(sin(time.mul(4)).mul(0.25).add(0.55));
-const corkMat = new THREE.MeshStandardNodeMaterial({ color: 0x8d6e63, roughness: 0.9 });
+flaskGlass.emissiveNode = color(0x7c4dff).mul(sin(time.mul(3.6)).mul(0.22).add(0.45)).add(rimLightNode(0.38, 2.2, 0xffe8ff, 0x9c7cff));
+const corkMat = new THREE.MeshToonNodeMaterial({ color: 0x8d6e63, gradientMap: TOON_GRADIENT });
 
 export function potionMesh() {
   const g = new THREE.Group();
@@ -140,11 +141,9 @@ export class LabView {
     liquid.rotation.x = -Math.PI / 2;
     liquid.position.set(x, BREW_SURFACE, z);
     this.liquid = liquid;
-    const fire = new THREE.PointLight(0xff8a50, 6, 5);
-    fire.position.set(x, 0.3, z);
     this.contents = new THREE.Group(); // floating icons of what's inside
     this.contents.position.set(x, 1.6, z);
-    this.scene.add(pot, liquid, fire, this.contents);
+    this.scene.add(pot, liquid, this.contents);
   }
 
   /** Server's public lab state. */
@@ -348,19 +347,28 @@ export class LabView {
 }
 
 /** Billboard text label. */
-export function textSprite(text, hex = '#e1c6ff', width = 1.3) {
+export function textSprite(text, hex = '#fff2d2', width = 1.3) {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 80;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = 'rgba(20, 10, 30, 0.75)';
+  ctx.fillStyle = 'rgba(34, 24, 34, 0.82)';
   ctx.beginPath();
-  ctx.roundRect(0, 0, 512, 80, 18);
+  ctx.roundRect(4, 4, 504, 72, 18);
   ctx.fill();
-  ctx.fillStyle = hex;
-  ctx.font = '700 40px ui-monospace, Menlo, monospace';
+  // Ensure dark ingredient colours (e.g. Black Salt) remain crisp and legible on the badge
+  const c = new THREE.Color(hex);
+  const hsl = { h: 0, s: 0, l: 0 };
+  c.getHSL(hsl);
+  if (hsl.l < 0.58) c.setHSL(hsl.h, Math.min(hsl.s, 0.75), 0.68);
+  const readable = `#${c.getHexString()}`;
+  ctx.strokeStyle = readable;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.fillStyle = readable;
+  ctx.font = '700 38px ui-monospace, Menlo, monospace';
   ctx.textAlign = 'center';
-  ctx.fillText(text, 256, 54);
+  ctx.fillText(text, 256, 53);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteNodeMaterial({ map: texture, transparent: true, depthWrite: false }));

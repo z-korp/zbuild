@@ -5,6 +5,7 @@ import Stats from 'three/addons/libs/stats.module.js';
 import { Viewmodel } from './viewmodel.js';
 import { buildWorld, collide } from './world.js';
 import { BREW_SURFACE, furnishLevel } from './assets.js';
+import { setupAtmosphere } from './atmosphere.js';
 import { Net } from './net.js';
 import { ApprenticeKit } from './apprentice.js';
 import { DemoBots } from './bots.js';
@@ -32,22 +33,12 @@ renderer.autoClear = false; // world, then first-person arms on top
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x2a2140);
-scene.fog = new THREE.Fog(0x2a2140, 30, 80);
 
 const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.03, 300);
 camera.rotation.order = 'YXZ';
 
-scene.add(new THREE.HemisphereLight(0xd9c8ff, 0x3b2f52, 1.5));
-const sun = new THREE.DirectionalLight(0xfff0dd, 2.0);
-sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.bias = -0.0005;
-sun.shadow.normalBias = 0.02;
-Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20, near: 1, far: 50 });
 const PLAYER_BODY_LAYER = 1;
-sun.shadow.camera.layers.enable(PLAYER_BODY_LAYER);
-scene.add(sun, sun.target);
+const atmosphere = setupAtmosphere(renderer, scene, PLAYER_BODY_LAYER);
 
 const floor = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardNodeMaterial({ color: 0x5b5068, roughness: 0.95 }));
 floor.rotation.x = -Math.PI / 2;
@@ -57,7 +48,7 @@ const grid = new THREE.GridHelper(400, 400, 0x6d6280, 0x6d6280);
 grid.position.y = 0.002;
 scene.add(grid);
 buildWorld(scene);
-furnishLevel(scene, { grid });
+furnishLevel(scene, { grid, floor });
 
 const lab = new LabView(scene);
 const pages = new GrimoirePages(); // the notebook, handwritten in the POV grimoire
@@ -661,8 +652,7 @@ renderer.setAnimationLoop((t) => {
     anim: localAnim.name,
     back: localAnim.back,
   }));
-  sun.position.set(player.position.x + 6, 14, player.position.z + 4);
-  sun.target.position.copy(player.position);
+  atmosphere.update(timer.getElapsed(), player.position, lab);
   // Ground pick-up tilts the view down for the length of the reach (not kept by the mouse look)
   const tilt = viewmodel?.cameraPitch ?? 0;
   camera.rotation.x -= tilt;

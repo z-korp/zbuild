@@ -1,8 +1,13 @@
 import * as THREE from 'three/webgpu';
-import { color, mix, positionWorld, smoothstep, step, fract, sin, time, uniform } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { acidMaterial, acidSmoke } from './liquids.js';
 import { dress } from './assets.js';
+import {
+  createWorkshopStoneMaterial,
+  createPortalRingMaterial,
+  createPortalVortexMaterial,
+  createExitRunePadMaterial,
+} from './materials.js';
 import { BLOCKS, CYLINDERS, PIT, EXIT, TUNNEL, LEDGE } from '../shared/level.js';
 
 // The lab level (shared/level.js) as meshes, and the player's box colliders.
@@ -10,17 +15,8 @@ import { BLOCKS, CYLINDERS, PIT, EXIT, TUNNEL, LEDGE } from '../shared/level.js'
 /** Axis-aligned boxes the player collides with and can stand on. */
 export const colliders = BLOCKS.map(({ min, max }) => new THREE.Box3(new THREE.Vector3(...min), new THREE.Vector3(...max)));
 
-// Stone walls with a hazard band at the bottom
-const wallMaterial = new THREE.MeshStandardNodeMaterial({ roughness: 0.9 });
-{
-  const y = positionWorld.y;
-  const stripes = step(0.5, fract(positionWorld.x.add(positionWorld.z).add(y).mul(1.6)));
-  const hazard = mix(color(0x241a2e), color(0xb07cff), stripes);
-  const band = step(y, 0.25);
-  const mortar = step(0.06, fract(y.mul(2.2)));
-  const stone = mix(color(0x3a3346), mix(color(0x6c6378), color(0x4a4256), smoothstep(0, 9, y)), mortar);
-  wallMaterial.colorNode = mix(stone, hazard, band);
-}
+// Warm stylized Peak stone walls for the structural gameplay boxes
+const wallMaterial = createWorkshopStoneMaterial();
 
 const boxGeometry = ({ min, max }) =>
   new THREE.BoxGeometry(max[0] - min[0], max[1] - min[1], max[2] - min[2]).translate(
@@ -35,35 +31,40 @@ export function buildWorld(scene) {
   walls.castShadow = walls.receiveShadow = true;
   scene.add(walls);
 
-  // Acid pit: toon acid with bubbles, a sizzling edge and light smoke (src/liquids.js)
-  const pit = new THREE.Mesh(new THREE.PlaneGeometry(PIT.maxX - PIT.minX, PIT.maxZ - PIT.minZ), acidMaterial(PIT.maxX - PIT.minX, PIT.maxZ - PIT.minZ));
+  // Acid pit: recessed basin with animated toon Acid_Surface (waves, bubbles, sizzling edge, smoke)
+  const pitW = PIT.maxX - PIT.minX;
+  const pitD = PIT.maxZ - PIT.minZ;
+  const pitFallbackMat = acidMaterial(pitW, pitD, { displaceY: false });
+  const acidSurfaceMat = acidMaterial(pitW, pitD, { displaceY: true });
+  const pit = new THREE.Mesh(new THREE.PlaneGeometry(pitW, pitD), pitFallbackMat);
   acidSmoke(scene, PIT);
   pit.rotation.x = -Math.PI / 2;
   pit.position.set((PIT.minX + PIT.maxX) / 2, 0.012, (PIT.minZ + PIT.maxZ) / 2);
-  dress(pit, 'acid_pit', { Acid_Surface: pit.material });
+  dress(pit, 'acid_pit', { Acid_Surface: acidSurfaceMat });
   scene.add(pit);
 
-  // Exit portal: a pulsing ring of light on the platform
-  const glow = uniform(1);
-  const portalMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
-  portalMat.colorNode = color(0xffd54f).mul(sin(time.mul(3)).mul(0.25).add(1).mul(glow));
-  portalMat.opacityNode = sin(time.mul(3)).mul(0.1).add(0.45);
-  const portal = new THREE.Mesh(new THREE.TorusGeometry(1.6, 0.12, 12, 48), portalMat);
-  portal.position.set(0, EXIT.minY + 1.9, (EXIT.minZ + EXIT.maxZ) / 2);
-  dress(portal, 'portal', { Portal_Ring: portalMat });
-  const pad = new THREE.Mesh(
-    new THREE.PlaneGeometry(EXIT.maxX - EXIT.minX, EXIT.maxZ - EXIT.minZ),
-    new THREE.MeshStandardNodeMaterial({ color: 0xffe082, emissive: 0x8d6e00, roughness: 0.6 })
-  );
-  pad.rotation.x = -Math.PI / 2;
-  pad.position.set(0, LEDGE.max[1] + 0.012, (EXIT.minZ + EXIT.maxZ) / 2);
-  scene.add(portal, pad);
+  // Exit portal: pulsing rune ring + swirling golden cel-shaded vortex + glowing floor rune circle
+  const exitZ = (EXIT.minZ + EXIT.maxZ) / 2;
+  const portalRingMat = createPortalRingMaterial();
+  const portal = new THREE.Mesh(new THREE.TorusGeometry(1.6, 0.12, 12, 48), portalRingMat);
+  portal.position.set(0, EXIT.minY + 1.9, exitZ);
+  dress(portal, 'portal', { Portal_Ring: portalRingMat });
+
+  const vortex = new THREE.Mesh(new THREE.CircleGeometry(1.48, 48), createPortalVortexMaterial());
+  vortex.position.set(0, LEDGE.max[1] + 2.0, exitZ);
+  vortex.raycast = () => {};
+
+  const runePad = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 5.2), createExitRunePadMaterial());
+  runePad.rotation.x = -Math.PI / 2;
+  runePad.position.set(0, LEDGE.max[1] + 0.032, exitZ);
+  runePad.raycast = () => {};
+  scene.add(portal, vortex, runePad);
 
   // Signs over each obstacle
   sign(scene, 'ACID PIT', [0, 3.2, PIT.maxZ + 0.2]);
   sign(scene, 'HIGH LEDGE', [0, 3.6, LEDGE.max[2] + 0.2]);
   sign(scene, 'TUNNEL', [0, LEDGE.max[1] + 3.2, TUNNEL.maxZ + 0.2]);
-  sign(scene, 'EXIT', [0, EXIT.minY + 4, EXIT.maxZ]);
+  sign(scene, 'EXIT', [0, EXIT.minY + 4.2, EXIT.maxZ]);
 }
 
 function sign(scene, text, position) {
@@ -71,17 +72,20 @@ function sign(scene, text, position) {
   canvas.width = 512;
   canvas.height = 96;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = 'rgba(20, 10, 30, 0.8)';
+  ctx.fillStyle = 'rgba(34, 24, 34, 0.84)';
   ctx.beginPath();
-  ctx.roundRect(0, 0, 512, 96, 20);
+  ctx.roundRect(4, 4, 504, 88, 22);
   ctx.fill();
-  ctx.fillStyle = '#e1c6ff';
-  ctx.font = '700 54px ui-monospace, Menlo, monospace';
+  ctx.strokeStyle = 'rgba(245, 198, 108, 0.72)';
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  ctx.fillStyle = '#fff2d2';
+  ctx.font = '700 50px ui-monospace, Menlo, monospace';
   ctx.textAlign = 'center';
-  ctx.fillText(text, 256, 66);
+  ctx.fillText(text, 256, 65);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  const sprite = new THREE.Sprite(new THREE.SpriteNodeMaterial({ map: texture, transparent: true }));
+  const sprite = new THREE.Sprite(new THREE.SpriteNodeMaterial({ map: texture, transparent: true, depthWrite: false }));
   sprite.scale.set(2.4, 0.45, 1);
   sprite.position.fromArray(position);
   scene.add(sprite);
