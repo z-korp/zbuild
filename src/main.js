@@ -6,6 +6,7 @@ import { Viewmodel } from './viewmodel.js';
 import { buildWorld, collide } from './world.js';
 import { Net } from './net.js';
 import { ApprenticeKit } from './apprentice.js';
+import { DemoBots } from './bots.js';
 import { LabView } from './lab.js';
 import { Notebook, describeEffect, showReveal } from './notebook.js';
 import { GameAudio } from './audio.js';
@@ -93,6 +94,7 @@ const active = () => fps.isLocked || scripted;
 
 let localBody = null; // full-body apprentice, seen only by the sun's shadow camera
 let net = null;
+let demoBots = null;
 const localAnim = { name: 'idle', back: false };
 let viewmodel = null;
 
@@ -112,6 +114,8 @@ new GLTFLoader().load('/models/apprenti.glb', (gltf) => {
   const room = new URLSearchParams(location.search).get('room') ?? 'lobby';
   const base = import.meta.env.VITE_ROOM_URL ?? `ws://${location.hostname || 'localhost'}:8790`;
   const status = document.getElementById('net-status');
+  const bots = Math.min(Math.max(Number(new URLSearchParams(location.search).get('bots')) || 0, 0), 6);
+  if (bots) demoBots = new DemoBots(`${base}/room/${room}`, bots); // ?bots=3: demo players
   net = new Net(`${base}/room/${room}`, scene, (hue) => kit.create(hue), (text) => (status.textContent = text), {
     name: playerName(),
     onState: (remote, state) => lab.setRemoteHand(remote.id, remote.root, state.hand, state.potions),
@@ -542,6 +546,7 @@ renderer.setAnimationLoop((t) => {
   const dt = Math.min(timer.getDelta(), 0.05);
   updatePlayer(dt);
   lab.update(dt);
+  demoBots?.update(dt);
   updateHud();
   net?.update(dt, () => ({
     p: [player.position.x, player.position.y, player.position.z].map((v) => Math.round(v * 100) / 100),

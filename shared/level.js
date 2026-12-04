@@ -53,6 +53,12 @@ export const BLOCKS = [
   box([TUNNEL.minX, tunnelTop, TUNNEL.minZ], [TUNNEL.maxX, WALL_HEIGHT, TUNNEL.maxZ]),
 ];
 
+/** Solid round props in the lab: the cauldron and the ingredient pedestals (feet at y = 0). */
+export const CYLINDERS = [
+  { x: CAULDRON[0], z: CAULDRON[2], radius: 0.88, height: 1.08 },
+  ...PEDESTALS.map(([x, , z]) => ({ x, z, radius: 0.42, height: 0.9 })),
+];
+
 /**
  * What each obstacle demands of a running jump (see shared/physics.js reach()). The grimoire
  * is redrawn until every obstacle has a stable recipe that passes it.

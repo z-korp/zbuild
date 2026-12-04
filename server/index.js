@@ -191,6 +191,7 @@ wss.on('connection', (ws, req) => {
       case 'hello':
         if (typeof msg.name === 'string') pl.name = msg.name.replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 20) || pl.name;
         if (finite(msg.hue, 10)) pl.hue = msg.hue;
+        if (msg.bot === true) pl.bot = true; // demo bot (?bots=N): never needed for the victory
         broadcast(room, { t: 'join', player: publicState(pl) }, pl.id);
         break;
       case 'chat': {
@@ -214,9 +215,10 @@ setInterval(() => {
   for (const room of rooms.values()) {
     const players = [...room.players.values()];
     for (const pl of room.lab.expire(players)) send(pl.ws, { t: 'faded' });
-    const victory = room.lab.checkVictory(players);
+    const team = players.filter((pl) => !pl.bot);
+    const victory = room.lab.checkVictory(team);
     if (victory) {
-      broadcast(room, { t: 'victory', ...victory, team: players.map((pl) => pl.name), restartIn: RESTART_MS });
+      broadcast(room, { t: 'victory', ...victory, team: team.map((pl) => pl.name), restartIn: RESTART_MS });
       setTimeout(() => {
         if ([...rooms.values()].includes(room)) restart(room); // unless everyone left meanwhile
       }, RESTART_MS);

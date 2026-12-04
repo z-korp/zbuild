@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { color, mix, positionWorld, smoothstep, step, fract, sin, time, uniform } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { BLOCKS, PIT, EXIT, TUNNEL, LEDGE } from '../shared/level.js';
+import { BLOCKS, CYLINDERS, PIT, EXIT, TUNNEL, LEDGE } from '../shared/level.js';
 
 // The lab level (shared/level.js) as meshes, and the player's box colliders.
 
@@ -120,6 +120,22 @@ export function collide(pos, radius, height, step) {
       pos.x += exits[0][0];
       pos.z += exits[0][1];
     }
+  }
+  // Round props: push out radially, so the player slides around them
+  for (const c of CYLINDERS) {
+    const dx = pos.x - c.x;
+    const dz = pos.z - c.z;
+    const d = Math.hypot(dx, dz);
+    if (pos.y >= c.height - step) {
+      if (d < c.radius) ground = Math.max(ground, c.height); // on top
+      continue;
+    }
+    if (pos.y + height <= 0 || d >= c.radius + radius) continue;
+    const push = (c.radius + radius - d) / (d > 1e-6 ? d : 1);
+    if (d > 1e-6) {
+      pos.x += dx * push;
+      pos.z += dz * push;
+    } else pos.z += c.radius + radius;
   }
   return ground;
 }
