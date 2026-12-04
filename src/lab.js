@@ -221,11 +221,15 @@ export class LabView {
     const kind = this.heldKind();
     if (!kind || !this.carrySocket) return kind;
     this.held = kind === 'ingredient' ? ingredientMesh(this.byId.get(this.hand)) : potionMesh();
-    // Upright on screen in the resting pose; a potion sinks into the fist up to its lower half
-    const upright = this.carrySocket.userData.upright?.[kind];
-    if (upright) this.held.quaternion.copy(upright);
-    this.held.scale.setScalar(kind === 'ingredient' ? 0.45 : 0.38);
-    this.held.position.set(0, kind === 'ingredient' ? -0.02 : -0.035, 0).applyQuaternion(this.held.quaternion);
+    // Upright on screen in the resting pose, with per-item palm alignment from Viewmodel
+    if (this.carrySocket.userData.fitHeld) {
+      this.carrySocket.userData.fitHeld(this.held, kind, this.hand);
+    } else {
+      const upright = this.carrySocket.userData.upright?.[kind];
+      if (upright) this.held.quaternion.copy(upright);
+      this.held.scale.setScalar(kind === 'ingredient' ? 0.45 : 0.38);
+      this.held.position.set(0, kind === 'ingredient' ? -0.02 : -0.035, 0).applyQuaternion(this.held.quaternion);
+    }
     this.carrySocket.add(this.held);
     return kind;
   }
