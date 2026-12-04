@@ -267,10 +267,11 @@ export class Viewmodel {
     // One-shot: key moment, then fade back to the resting clip near its end
     this.ladle.visible = this.oneShot?.name === 'stir';
     // The grimoire only shows in its own clips (others leave its bones in their last pose);
-    // the held ingredient or potion hides meanwhile
+    // the held ingredient or potion hides meanwhile. A clip never played reports an effective
+    // weight of 1, hence the isRunning() check on the close clip
     const closing = this.actions.fp_book_close;
     const book =
-      this.bookOpen || !!this.oneShot?.def.clip.startsWith('fp_book') || (closing.getEffectiveWeight() > 0 && closing.time < 1.33);
+      this.bookOpen || !!this.oneShot?.def.clip.startsWith('fp_book') || (closing.isRunning() && closing.getEffectiveWeight() > 0 && closing.time < 1.33);
     for (const m of this.bookMeshes) m.visible = book;
     this.socket.visible = !book;
     let aimWeight = 0;

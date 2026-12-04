@@ -57,7 +57,7 @@ const grid = new THREE.GridHelper(400, 400, 0x6d6280, 0x6d6280);
 grid.position.y = 0.002;
 scene.add(grid);
 buildWorld(scene);
-furnishLevel(scene, { grid });
+furnishLevel(scene, { primitives: [floor, grid] });
 
 const lab = new LabView(scene);
 const pages = new GrimoirePages(); // the notebook, handwritten in the POV grimoire

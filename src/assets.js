@@ -23,6 +23,8 @@ export const BREW_RADIUS = 0.48 * CAULDRON_SCALE;
 // Materials the game draws itself: glowing runes, translucent slime
 const glow = new THREE.MeshToonNodeMaterial({ color: 0xf0c850, emissive: 0xf0c850, emissiveIntensity: 0.9 });
 const jelly = new THREE.MeshToonNodeMaterial({ color: 0x6fbf5a, transparent: true, opacity: 0.78 });
+// Floor tiles keep the grey of the primitive floor they replace, not their orange palette texture
+const flagstone = new THREE.MeshToonNodeMaterial({ color: 0x5b5068 });
 
 /**
  * Logical object -> model. `at` is the model's offset from the primitive it replaces (models
@@ -49,7 +51,7 @@ const MODELS = {
   // The torus floats 1.9 m above EXIT.minY; the model stands on the platform
   portal: { file: 'exit_portal.glb', at: [0, LEDGE.max[1] - EXIT.minY - 1.9, 0], materials: { M_yellow: glow } },
   wall: { file: 'wall_stone.glb' },
-  floor: { file: 'floor_stone.glb' },
+  floor: { file: 'floor_stone.glb', materials: { colormap: flagstone } },
   door: { file: 'door_arch.glb' },
   fire: { file: 'fire_pit.glb' },
   sign: { file: 'sign_post.glb' },
@@ -172,10 +174,11 @@ function put(scene, name, [x, y, z], yaw = 0, scale = [1, 1, 1]) {
  * inner faces of the outer walls, floor tiles, the lab's door, the fire under the cauldron,
  * obstacle sign posts and lab furniture. Decoration only: no collider changes.
  */
-export function furnishLevel(scene, { grid } = {}) {
-  // Floor: 4 m tiles (0.1 m thick) over the whole corridor, aligned on the acid pit, which
-  // keeps its own hole; the grid goes once they are in
-  load(MODELS.floor.file).then(() => grid?.removeFromParent());
+export function furnishLevel(scene, { primitives = [] } = {}) {
+  // Floor: 4 m tiles (0.1 m thick, tops at y = 0) over the whole corridor, aligned on the acid
+  // pit, which keeps its own hole. The primitive floor plane and grid go once they are in: the
+  // plane would z-fight the tiles' tops and hide the acid, sunk 0.15 m in the pit model
+  load(MODELS.floor.file).then(() => primitives.forEach((o) => o.removeFromParent()));
   const pitZ = (PIT.minZ + PIT.maxZ) / 2;
   for (let x = -4; x <= 4; x += 4) for (let z = pitZ - 20; z <= 14; z += 4) if (z !== pitZ) put(scene, 'floor', [x, -0.1, z]);
 
