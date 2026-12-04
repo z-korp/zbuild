@@ -206,8 +206,8 @@ export class LabView {
     // Upright on screen in the resting pose; a potion sinks into the fist up to its lower half
     const upright = this.carrySocket.userData.upright?.[kind];
     if (upright) this.held.quaternion.copy(upright);
-    this.held.scale.setScalar(kind === 'ingredient' ? 0.45 : 0.55);
-    this.held.position.set(0, kind === 'ingredient' ? -0.02 : -0.05, 0).applyQuaternion(this.held.quaternion);
+    this.held.scale.setScalar(kind === 'ingredient' ? 0.45 : 0.38);
+    this.held.position.set(0, kind === 'ingredient' ? -0.02 : -0.035, 0).applyQuaternion(this.held.quaternion);
     this.carrySocket.add(this.held);
     return kind;
   }

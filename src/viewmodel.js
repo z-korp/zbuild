@@ -49,11 +49,16 @@ export class Viewmodel {
     this.root.add(this.offset);
 
     const model = gltf.scene;
+    // Flat toon skin, as in Blender: 3 constant light levels
+    const steps = new Uint8Array([140, 200, 255]);
+    const gradientMap = new THREE.DataTexture(steps, steps.length, 1, THREE.RedFormat);
+    gradientMap.minFilter = gradientMap.magFilter = THREE.NearestFilter;
+    gradientMap.needsUpdate = true;
     model.traverse((o) => {
-      if (o.isMesh) {
-        o.castShadow = o.receiveShadow = false;
-        o.frustumCulled = false;
-      }
+      if (!o.isMesh) return;
+      o.castShadow = o.receiveShadow = false;
+      o.frustumCulled = false;
+      if (o.material.name === 'Mat_Peau') o.material = new THREE.MeshToonNodeMaterial({ color: o.material.color, gradientMap });
     });
     this.offset.add(model);
     this.model = model;
@@ -99,23 +104,17 @@ export class Viewmodel {
       this.socket.userData.upright[kind] = this.socket.getWorldQuaternion(new THREE.Quaternion()).invert();
       action.stop();
     }
-    // Ladle, in the right fist only while stirring: handle upright on screen, bowl down in the pot
+    // Ladle, shown only while stirring: grip_R holds it in a hammer grip, handle along the
+    // bone's Y axis (thumb side up), bowl down at the bottom of the cauldron
     this.ladle = new THREE.Group();
     const wood = new THREE.MeshStandardNodeMaterial({ color: 0x8d5a3b, roughness: 0.8 });
     const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.015, 0.7, 8), wood);
-    handle.position.y = -0.12;
+    handle.position.y = -0.22;
     const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), wood);
-    bowl.position.y = -0.47;
+    bowl.position.y = -0.57;
     this.ladle.add(handle, bowl);
-    const stir = this.actions.fp_stir;
-    stir.reset().play();
-    this.mixer.update(0);
-    model.updateMatrixWorld(true);
-    this.ladle.quaternion.copy(this.socket.getWorldQuaternion(new THREE.Quaternion()).invert());
-    this.ladle.rotateX(-0.35); // bowl a little ahead of the hand
-    stir.stop();
     this.ladle.visible = false;
-    this.socket.add(this.ladle);
+    model.getObjectByName('grip_R').add(this.ladle);
     this.play('fp_idle', 0);
 
     this.bobPhase = 0;
