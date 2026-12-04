@@ -30,6 +30,8 @@ const _v = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _inv = new THREE.Quaternion();
 const _x = new THREE.Vector3(1, 0, 0);
+const _eul = new THREE.Euler(0, 0, 0, 'YXZ');
+const _swayQ = new THREE.Quaternion();
 
 /** 0 before `a`, 1 between `b` and `c`, 0 after `d`, smooth in between. */
 function envelope(t, a, b, c, d) {
@@ -69,7 +71,9 @@ export class Viewmodel {
     /** Grimoire page materials by mesh name; their `map` is a page canvas (see main.js). */
     this.pageMaterials = Object.fromEntries(PAGES.map((n) => [n, model.getObjectByName(n).material]));
     for (const m of Object.values(this.pageMaterials)) m.color.set(0xffffff);
-    this.bookMeshes = ['Grimoire', ...PAGES].map((n) => model.getObjectByName(n));
+    this.bookMeshes = ['Grimoire', 'Grimoire_PageL', 'Grimoire_PageR'].map((n) => model.getObjectByName(n));
+    this.flipMeshes = ['Grimoire_PageFlip', 'Grimoire_PageFlipBack'].map((n) => model.getObjectByName(n));
+    for (const m of [...this.bookMeshes, ...this.flipMeshes]) if (m) m.visible = false;
     this.bookOpen = false;
     this.zoom = 1; // arms camera zoom, < 1 while reading
     this.offset.add(model);
@@ -143,7 +147,15 @@ export class Viewmodel {
     this.play('fp_idle', 0);
 
     this.bobPhase = 0;
+    this.bobBlend = 0;
+    this.idlePhase = 0;
     this.sway = new THREE.Vector2();
+    this.rotSway = new THREE.Vector2(); // pitch/yaw rotational lag (rad)
+    this.strafeTilt = 0; // subtle roll bank when strafing (rad)
+    this.airOffset = 0; // vertical lag while jumping/falling
+    this.landOffset = 0; // spring-damped landing dip
+    this.landVel = 0;
+    this.prevVerticalSpeed = 0;
     this.lookVelocity = new THREE.Vector2(); // filtered camera angular velocity (rad/s)
     this.prevYaw = 0;
     this.prevPitch = 0;
@@ -226,7 +238,6 @@ export class Viewmodel {
   closeBook() {
     if (!this.bookOpen) return;
     this.bookOpen = false;
-    this.zoom = 1; // arms camera zoom, < 1 while reading
     this.act('bookClose');
   }
 
@@ -251,28 +262,45 @@ export class Viewmodel {
    * @param {number} speed horizontal speed (m/s)
    * @param {boolean} grounded
    * @param {boolean} running
+   * @param {{ verticalSpeed?: number, strafe?: number, bodyScale?: number }} [motion]
    */
-  update(camera, dt, speed, grounded, running) {
+  update(camera, dt, speed, grounded, running, motion = {}) {
+    const verticalSpeed = motion.verticalSpeed ?? 0;
+    const strafe = motion.strafe ?? 0;
+    const bodyScale = motion.bodyScale ?? 1;
+
     this.root.position.copy(camera.position);
     this.root.quaternion.copy(camera.quaternion);
     this.camera.position.copy(camera.position);
     this.camera.quaternion.copy(camera.quaternion);
-    // Lean in on the open grimoire so its handwriting reads at any window size
-    this.zoom += ((this.bookOpen ? 0.62 : 1) - this.zoom) * (1 - Math.exp(-6 * dt));
+    // Lean in on the open grimoire so its handwriting reads at any window size; ease smoothly back on close
+    this.zoom += ((this.bookOpen ? 0.62 : 1) - this.zoom) * (1 - Math.exp(-(this.bookOpen ? 6 : 7) * dt));
     const tanHalfV = Math.max(this.authoredTanHalfH / camera.aspect, Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) * this.zoom;
     this.camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(tanHalfV));
     this.camera.aspect = camera.aspect;
     this.camera.updateProjectionMatrix();
 
     // One-shot: key moment, then fade back to the resting clip near its end
-    this.ladle.visible = this.oneShot?.name === 'stir';
-    // The grimoire only shows in its own clips (others leave its bones in their last pose);
-    // the held ingredient or potion hides meanwhile
+    const stirring = this.oneShot?.name === 'stir';
+    this.ladle.visible = stirring;
+    // The grimoire only shows while open, opening, flipping, or actively playing fp_book_close
+    // (unplayed AnimationActions report getEffectiveWeight() === 1, so isRunning() is required).
     const closing = this.actions.fp_book_close;
-    const book =
-      this.bookOpen || !!this.oneShot?.def.clip.startsWith('fp_book') || (closing.getEffectiveWeight() > 0 && closing.time < 1.33);
-    for (const m of this.bookMeshes) m.visible = book;
-    this.socket.visible = !book;
+    const closingActive = closing.isRunning() && closing.getEffectiveWeight() > 0.01 && closing.time < ACTIONS.bookClose.at;
+    const book = this.bookOpen || !!this.oneShot?.def.clip.startsWith('fp_book') || closingActive;
+    const flipping = this.oneShot?.name === 'bookFlip';
+    for (const m of this.bookMeshes) if (m) m.visible = book;
+    for (const m of this.flipMeshes) if (m) m.visible = book && flipping;
+    this.socket.visible = !book && !stirring;
+    if (this.socket.visible && this.socket.children.length) {
+      // Ensure asynchronously dressed held props never frustum-cull or cast shadow artifacts in POV scene
+      this.socket.traverse((o) => {
+        if (o.isMesh && (o.frustumCulled || o.castShadow)) {
+          o.frustumCulled = false;
+          o.castShadow = o.receiveShadow = false;
+        }
+      });
+    }
     let aimWeight = 0;
     this.cameraPitch = 0;
     const s = this.oneShot;
@@ -291,27 +319,76 @@ export class Viewmodel {
       if (rest === 'fp_jump' && this.wasGrounded) this.current = null; // replay at each take-off
       this.play(rest);
     }
+
+    // Jump take-off and landing spring impulses (Peak-style snappy weight)
+    if (this.wasGrounded && !grounded && verticalSpeed > 0.8) {
+      this.landVel += 0.26; // crisp upward pop at jump takeoff
+    } else if (!this.wasGrounded && grounded) {
+      const impact = THREE.MathUtils.clamp(-this.prevVerticalSpeed / 7.5, 0.2, 1.35) * Math.sqrt(Math.max(bodyScale, 0.5));
+      this.landVel -= 0.55 * impact;
+    }
+    this.prevVerticalSpeed = verticalSpeed;
     this.wasGrounded = grounded;
 
-    // Walk bob + look sway (arms lag behind mouse motion)
-    this.bobPhase += dt * (speed > 0.1 && grounded ? 3 + speed * 2.2 : 0);
-    const bobAmp = this.held ? Math.min(speed, 4) * 0.006 : 0; // locomotion clips already bob
+    // Damped spring integration for landing dip
+    const springAcc = -175 * this.landOffset - 18 * this.landVel;
+    this.landVel += springAcc * dt;
+    this.landOffset = THREE.MathUtils.clamp(this.landOffset + this.landVel * dt, -0.065, 0.045);
+
+    // Smooth air vertical drift (hands float gently opposite vertical velocity)
+    const targetAir = grounded ? 0 : THREE.MathUtils.clamp(-verticalSpeed * 0.008, -0.038, 0.042);
+    this.airOffset += (targetAir - this.airOffset) * (1 - Math.exp(-9 * dt));
+
+    // Steady hands while reading the grimoire or stirring the cauldron
+    const stability = book ? 0.14 : stirring ? 0.12 : 1;
+
+    // Idle breathing + walk/sprint figure-8 bob
+    this.idlePhase += dt * 1.85;
+    const moving = speed > 0.12 && grounded;
+    this.bobBlend += ((moving ? 1 : 0) - this.bobBlend) * (1 - Math.exp(-10 * dt));
+    if (this.bobBlend > 0.01) {
+      this.bobPhase += dt * (running ? 6.8 + speed * 1.35 : 4.2 + speed * 1.85);
+    }
+    // Locomotion clips already bob empty hands; give held poses richer bob and empty hands subtle extra energy
+    const baseBob = this.held ? Math.min(speed, 4.5) * 0.0068 : Math.min(speed, 4.5) * 0.0028;
+    const bobAmp = baseBob * this.bobBlend * stability;
+    const bobX = Math.cos(this.bobPhase) * bobAmp;
+    const bobY = -Math.abs(Math.sin(this.bobPhase)) * bobAmp * 1.15;
+    const breathY = Math.sin(this.idlePhase) * 0.0032 * (1 - this.bobBlend * 0.7) * stability;
+    const breathX = Math.cos(this.idlePhase * 0.5) * 0.0016 * (1 - this.bobBlend * 0.7) * stability;
+
+    // Camera rotation sway (positional + rotational lag) + strafe roll bank
     const dYaw = Math.atan2(Math.sin(camera.rotation.y - this.prevYaw), Math.cos(camera.rotation.y - this.prevYaw));
     const dPitch = camera.rotation.x - this.prevPitch;
     this.prevYaw = camera.rotation.y;
     this.prevPitch = camera.rotation.x;
-    // Mouse events don't land once per frame: low-pass the angular velocity, then ease the arms
     if (dt > 0) {
-      const v = 1 - Math.exp(-dt / 0.08);
+      const v = 1 - Math.exp(-dt / 0.075);
       this.lookVelocity.x += (dYaw / dt - this.lookVelocity.x) * v;
       this.lookVelocity.y += (-dPitch / dt - this.lookVelocity.y) * v;
     }
-    const k = 1 - Math.exp(-8 * dt);
-    const maxSway = 0.04;
-    this.sway.x += (THREE.MathUtils.clamp(this.lookVelocity.x * 0.012, -maxSway, maxSway) - this.sway.x) * k;
-    this.sway.y += (THREE.MathUtils.clamp(this.lookVelocity.y * 0.012, -maxSway, maxSway) - this.sway.y) * k;
-    this.offset.position.set(Math.cos(this.bobPhase) * bobAmp + this.sway.x, -Math.abs(Math.sin(this.bobPhase)) * bobAmp + this.sway.y, 0);
-    this.offset.quaternion.identity();
+    const k = 1 - Math.exp(-9.5 * dt);
+    const maxSway = 0.038 * stability;
+    this.sway.x += (THREE.MathUtils.clamp(this.lookVelocity.x * 0.011 * stability, -maxSway, maxSway) - this.sway.x) * k;
+    this.sway.y += (THREE.MathUtils.clamp(this.lookVelocity.y * 0.011 * stability, -maxSway, maxSway) - this.sway.y) * k;
+    const maxRot = 0.055 * stability;
+    this.rotSway.x += (THREE.MathUtils.clamp(-this.lookVelocity.y * 0.015 * stability, -maxRot, maxRot) - this.rotSway.x) * k;
+    this.rotSway.y += (THREE.MathUtils.clamp(this.lookVelocity.x * 0.018 * stability, -maxRot, maxRot) - this.rotSway.y) * k;
+    const targetTilt = -strafe * (running ? 0.038 : 0.022) * stability;
+    this.strafeTilt += (targetTilt - this.strafeTilt) * (1 - Math.exp(-9 * dt));
+
+    this.offset.position.set(
+      bobX + breathX + this.sway.x,
+      bobY + breathY + this.sway.y + (this.airOffset + this.landOffset) * stability,
+      Math.sin(this.bobPhase * 2) * bobAmp * 0.25
+    );
+    _eul.set(
+      this.rotSway.x + this.landOffset * 0.65 * stability,
+      this.rotSway.y,
+      this.strafeTilt - this.sway.x * 0.75
+    );
+    _swayQ.setFromEuler(_eul);
+    this.offset.quaternion.copy(_swayQ);
     if (aimWeight > 0) this.offset.quaternion.slerp(s.aim, aimWeight);
 
     this.mixer.update(dt);

@@ -9,6 +9,7 @@ import { Net } from './net.js';
 import { ApprenticeKit } from './apprentice.js';
 import { DemoBots } from './bots.js';
 import { LabView } from './lab.js';
+import { VfxSystem, effectPalette } from './vfx.js';
 import { Notebook, describeEffect, showReveal } from './notebook.js';
 import { GrimoirePages } from './grimoirePages.js';
 import { GameAudio } from './audio.js';
@@ -59,7 +60,8 @@ scene.add(grid);
 buildWorld(scene);
 furnishLevel(scene, { grid });
 
-const lab = new LabView(scene);
+const vfx = new VfxSystem(scene);
+const lab = new LabView(scene, vfx);
 const pages = new GrimoirePages(); // the notebook, handwritten in the POV grimoire
 const notebook = new Notebook(pages);
 let spread = 0; // open pages: (2 * spread, 2 * spread + 1)
@@ -136,7 +138,10 @@ new GLTFLoader().load('/models/apprenti.glb', (gltf) => {
   net = new Net(`${base}/room/${room}`, scene, (hue) => kit.create(hue), (text) => (status.textContent = text), {
     name: playerName(),
     onState: (remote, state) => lab.setRemoteHand(remote.id, remote.body, state.hand, state.potions),
-    onLeave: (remote) => lab.remoteHeld.delete(remote.id),
+    onLeave: (remote) => {
+      lab.remoteHeld.delete(remote.id);
+      vfx.removePlayerEffect(remote.id);
+    },
     onMessage: receive,
   });
   // Own body on its own layer: only the sun's shadow camera sees it
@@ -200,16 +205,19 @@ function receive(msg) {
       break;
     case 'brewing':
       audio.blip('brew');
-      lab.burst(new THREE.Vector3(0, 1.2, 5.5), 0xb388ff);
+      vfx.cauldronBrewComplete(lab.brew.colour.value.getHex());
       break;
     case 'drank':
       onDrank(msg);
       break;
-    case 'faded':
+    case 'faded': {
+      const prevFx = { ...effect.fx };
       setEffect(NEUTRAL, 0);
+      vfx.effectFade(player.position.clone().setY(player.position.y + eye * 0.7), prevFx);
       audio.blip('fade');
       banner('<b>The effect wears off</b>', 2);
       break;
+    }
     case 'victory':
       audio.blip('win');
       showReveal(hud.reveal, msg, commitment, new Map(lab.ingredients.map((i) => [i.id, i])));
@@ -242,16 +250,23 @@ function onDrank(msg) {
   const from = positionOf(msg.by);
   const to = positionOf(msg.target);
   const boom = msg.effect.backfire;
-  const tint = boom ? 0xff3d00 : 0xb388ff;
-  if (msg.by !== msg.target && from && to) lab.throwFlask(from, to, tint);
-  else if (to) lab.burst(to, tint, boom);
-  if (boom && to) setTimeout(() => lab.burst(to, 0xff6e40, true), msg.by !== msg.target ? 450 : 0);
+  const pal = effectPalette(msg.effect);
+  const isLocal = msg.target === lab.myId;
+  const distance = to ? player.position.distanceTo(to) : 0;
+  if (msg.by !== msg.target && from && to) {
+    lab.throwFlask(from, to, pal.primary, msg.effect, { isLocal, distance });
+  } else if (to) {
+    // Drinking locally: offset burst slightly ahead of camera so it frames POV cleanly
+    const burstAt = isLocal ? to.clone().addScaledVector(camera.getWorldDirection(new THREE.Vector3()), 0.75) : to;
+    if (boom) vfx.explosion(burstAt, { isLocal, distance });
+    else vfx.potionReaction(burstAt, msg.effect, { isLocal });
+  }
 
   const recipe = notebook.drank(msg.potion, msg.effect);
-  const who = msg.target === lab.myId ? 'You' : net?.remotes.get(msg.target)?.name ?? '?';
+  const who = isLocal ? 'You' : net?.remotes.get(msg.target)?.name ?? '?';
   const what = describeEffect(msg.effect);
   const fromRecipe = recipe ? `<br><small>your recipe: ${recipe.map((id) => ingredientNames.get(id) ?? id).join(' + ')}</small>` : '';
-  if (msg.target === lab.myId) {
+  if (isLocal) {
     audio.blip(boom ? 'boom' : 'drink');
     if (boom) {
       // Blown back and up, no effect
@@ -260,7 +275,6 @@ function onDrank(msg) {
       velocity.copy(back);
       verticalSpeed = 6;
       grounded = false;
-      shake = 0.6;
       setEffect(NEUTRAL, 0);
     } else setEffect(msg.effect, effectMs);
   } else audio.blip(boom ? 'boom' : 'splash');
@@ -280,8 +294,20 @@ const verbs = {
   /** E: context action (take an ingredient / pour it / pick up a potion / drop the ingredient). */
   use() {
     if (lab.hand) {
-      viewmodel?.act('throw', { at: refreshHeld });
-      net?.send({ t: lab.nearCauldron(player.position) ? 'pour' : 'discard' });
+      const heldId = lab.hand;
+      const pouring = lab.nearCauldron(player.position);
+      viewmodel?.act('throw', {
+        at: () => {
+          if (pouring) {
+            const handPos = camera.position.clone().addScaledVector(camera.getWorldDirection(new THREE.Vector3()), 0.62);
+            handPos.addScaledVector(right, 0.16);
+            handPos.y -= 0.12;
+            lab.pourIngredient(handPos, heldId);
+          }
+          refreshHeld();
+        },
+      });
+      net?.send({ t: pouring ? 'pour' : 'discard' });
       return;
     }
     const potion = lab.aimedPotion(camera, player.position);
@@ -321,10 +347,20 @@ const verbs = {
   /** G: throw the selected potion at the teammate under the crosshair, or lob it forward. */
   throw() {
     if (!lab.belt.length) return;
-    viewmodel?.act('throw', { at: refreshHeld });
     const target = aimedTeammate();
+    const lobTo = target === null ? ahead(6) : null;
+    viewmodel?.act('throw', {
+      at: () => {
+        if (lobTo) {
+          const handPos = camera.position.clone().addScaledVector(camera.getWorldDirection(new THREE.Vector3()), 0.5);
+          handPos.y -= 0.12;
+          lab.lobFlask(handPos, lobTo);
+        }
+        refreshHeld();
+      },
+    });
     if (target !== null) net?.send({ t: 'drink', target, slot: lab.selected });
-    else net?.send({ t: 'drop', p: ahead(6), slot: lab.selected });
+    else net?.send({ t: 'drop', p: lobTo, slot: lab.selected });
   },
   /** N: take the grimoire out (open on the latest pages) or put it away. */
   book() {
@@ -336,7 +372,7 @@ const verbs = {
   },
   /** Click with the grimoire open: turn the right page (back to the start after the last one). */
   flip() {
-    if (!viewmodel?.bookOpen || viewmodel.oneShot?.name === 'bookFlip') return;
+    if (!viewmodel?.bookOpen || viewmodel.oneShot?.name === 'bookFlip' || pages.spreads <= 1) return;
     const next = (spread + 1) % pages.spreads;
     // The turning page shows the current right page, its back the new left page; the new right
     // page is already underneath. The left page changes once the turning page has landed.
@@ -467,7 +503,12 @@ const wish = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 let verticalSpeed = 0;
 let grounded = true;
-let shake = 0;
+let wasGrounded = true;
+let strafeInput = 0;
+let camFov = 75;
+let camLandDip = 0;
+let camLandVel = 0;
+let shakeRoll = 0;
 
 function updatePlayer(dt) {
   if (effect.until && performance.now() > effect.until + 1500) setEffect(NEUTRAL, 0); // server's 'faded' was lost
@@ -487,6 +528,7 @@ function updatePlayer(dt) {
     if (keys.has('KeyD') || keys.has('ArrowRight')) r += 1;
     if (keys.has('KeyA') || keys.has('ArrowLeft')) r -= 1;
   }
+  strafeInput = r;
   const running = keys.has('ShiftLeft') || keys.has('ShiftRight');
 
   let clipName = 'idle';
@@ -505,17 +547,26 @@ function updatePlayer(dt) {
     verticalSpeed = b.jumpSpeed;
     grounded = false;
   }
+  const preImpactVy = verticalSpeed;
   verticalSpeed -= b.gravity * dt;
   player.position.y += verticalSpeed * dt;
   const ground = collide(player.position, stirring ? STIR_RADIUS : b.radius, b.height, b.step);
   if (player.position.y <= ground) {
+    if (!wasGrounded && preImpactVy < -2.2) {
+      const impact = THREE.MathUtils.clamp(-preImpactVy / 8, 0.25, 1.35);
+      vfx.landingDust(player.position, effect.fx.scale, impact);
+      camLandVel -= 0.7 * impact * Math.min(effect.fx.scale, 1.6);
+      if (effect.fx.scale > 1.35) vfx.addTrauma(0.18 * impact);
+    }
     player.position.y = ground;
     verticalSpeed = 0;
     grounded = true;
   } else if (verticalSpeed <= 0 && player.position.y - ground > 0.05) {
     grounded = false; // walked off an edge
   }
+  wasGrounded = grounded;
   if (inPit(player.position.toArray())) {
+    vfx.explosion(player.position.clone().add(new THREE.Vector3(0, 0.4, 0)), { isLocal: true });
     player.position.fromArray(PIT_RESPAWN);
     velocity.set(0, 0, 0);
     audio.blip('boom');
@@ -530,14 +581,29 @@ function updatePlayer(dt) {
   localBody?.update(localAnim.name, speed, localAnim.back, effect.fx.scale, dt);
   player.scale.setScalar(effect.fx.scale);
 
-  // Eye height eases toward the new body size, so growing reads as growing
-  eye = THREE.MathUtils.lerp(eye, b.eye, 1 - Math.exp(-5 * dt));
-  shake = Math.max(0, shake - dt);
-  const jitter = shake * 0.25;
+  // Smooth dynamic FOV & eye height for giant, tiny, low-gravity, speed, and sprinting feel
+  eye = THREE.MathUtils.lerp(eye, b.eye, 1 - Math.exp(-5.5 * dt));
+  let targetFov = 75;
+  if (effect.fx.scale > 1.05) targetFov += Math.min(6, (effect.fx.scale - 1) * 5);
+  else if (effect.fx.scale < 0.95) targetFov -= Math.min(4, (1 - effect.fx.scale) * 7);
+  if (effect.fx.gravity < 0.95 && !grounded) targetFov += 4.5;
+  if (effect.fx.speed > 1.05 && speed > 0.6) targetFov += Math.min(8, (effect.fx.speed - 1) * 7);
+  else if (running && speed > 1.8) targetFov += 2.8;
+  camFov = THREE.MathUtils.lerp(camFov, targetFov, 1 - Math.exp(-6 * dt));
+  if (Math.abs(camera.fov - camFov) > 0.02) {
+    camera.fov = camFov;
+    camera.updateProjectionMatrix();
+  }
+
+  // Spring-damped camera landing dip + smooth trauma shake
+  camLandVel += (-140 * camLandDip - 16 * camLandVel) * dt;
+  camLandDip = THREE.MathUtils.clamp(camLandDip + camLandVel * dt, -0.14, 0.06);
+  const sh = vfx.sampleShake(dt);
+  shakeRoll = sh.roll;
   camera.position.set(
-    player.position.x + (Math.random() - 0.5) * jitter,
-    player.position.y + eye + (Math.random() - 0.5) * jitter,
-    player.position.z + (Math.random() - 0.5) * jitter
+    player.position.x + sh.x,
+    player.position.y + eye + camLandDip + sh.y,
+    player.position.z + sh.z
   );
 }
 let eye = body().eye;
@@ -597,6 +663,8 @@ const hud = {
   seal: document.getElementById('hud-seal'),
   reveal: document.getElementById('reveal'),
   belt: document.getElementById('belt'),
+  crosshair: document.getElementById('crosshair'),
+  vignette: document.getElementById('fx-vignette'),
 };
 let bannerTimer = null;
 function banner(html, seconds = 5) {
@@ -609,7 +677,7 @@ function banner(html, seconds = 5) {
 function updateHud() {
   const hand = lab.hand;
   const parts = [];
-  if (viewmodel?.bookOpen) parts.push('[click] turn the page · [N] close the grimoire');
+  if (viewmodel?.bookOpen) parts.push(pages.spreads > 1 ? '[click] turn the page · [N] close the grimoire' : '[N] close the grimoire');
   else {
     if (hand) {
       parts.push(lab.nearCauldron(player.position) ? `[E] pour ${ingredientNames.get(hand)} into the cauldron` : `[E] drop ${ingredientNames.get(hand)}`);
@@ -660,9 +728,34 @@ const timer = new THREE.Timer();
 renderer.setAnimationLoop((t) => {
   timer.update(t);
   const dt = Math.min(timer.getDelta(), 0.05);
+  const speed = Math.hypot(velocity.x, velocity.z);
   updatePlayer(dt);
   lab.update(dt);
   demoBots?.update(dt);
+  // 3D VFX: local + remote player effect auras, target highlight, and subtle vignette feedback
+  vfx.updatePlayerEffect('local', player.position, effect.fx, speed, grounded, true, dt);
+  for (const r of net?.remotes.values() ?? []) {
+    vfx.updatePlayerEffect(r.id, r.root.position, r.fx, r.speed, r.anim !== 'jump', false, dt);
+  }
+  const aimedId = !viewmodel?.bookOpen && lab.belt.length && !lab.hand ? aimedTeammate() : null;
+  const target = viewmodel?.bookOpen ? null : lab.focusedTarget(camera, player.position, aimedId !== null ? net?.remotes.get(aimedId)?.root : null);
+  vfx.setHighlight(target, dt);
+  vfx.update(dt);
+
+  // Crosshair & subtle effect/flash vignette feedback
+  hud.crosshair.classList.toggle('active', !!target);
+  if (target) hud.crosshair.style.setProperty('--aim-color', new THREE.Color(target.color).getStyle());
+  const pal = effectPalette(effect.fx);
+  if (vfx.flash.alpha > 0.01) {
+    hud.vignette.style.setProperty('--fx-color', vfx.flash.color);
+    hud.vignette.style.opacity = String(Math.min(0.45, vfx.flash.alpha));
+  } else if (pal.active) {
+    hud.vignette.style.setProperty('--fx-color', `#${new THREE.Color(pal.primary).getHexString()}36`);
+    hud.vignette.style.opacity = '0.85';
+  } else {
+    hud.vignette.style.opacity = '0';
+  }
+
   updateHud();
   net?.update(dt, () => ({
     p: [player.position.x, player.position.y, player.position.z].map((v) => Math.round(v * 100) / 100),
@@ -679,7 +772,12 @@ renderer.setAnimationLoop((t) => {
   // Ground pick-up tilts the view down for the length of the reach (not kept by the mouse look)
   const tilt = viewmodel?.cameraPitch ?? 0;
   camera.rotation.x -= tilt;
-  viewmodel?.update(camera, dt, Math.hypot(velocity.x, velocity.z), grounded, localAnim.running);
+  camera.rotation.z += shakeRoll;
+  viewmodel?.update(camera, dt, Math.hypot(velocity.x, velocity.z), grounded, localAnim.running, {
+    verticalSpeed,
+    strafe: strafeInput,
+    bodyScale: effect.fx.scale,
+  });
 
   renderer.clear();
   renderer.render(scene, camera);
@@ -688,6 +786,7 @@ renderer.setAnimationLoop((t) => {
     renderer.render(viewmodel.scene, viewmodel.camera);
   }
   camera.rotation.x += tilt;
+  camera.rotation.z -= shakeRoll;
   stats.update();
 });
 
@@ -699,6 +798,7 @@ if (import.meta.env.DEV) {
     keys,
     verbs,
     lab,
+    vfx,
     notebook,
     effect,
     net: () => net,
