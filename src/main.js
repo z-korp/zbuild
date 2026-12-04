@@ -372,7 +372,7 @@ const verbs = {
   },
   /** Click with the grimoire open: turn the right page (back to the start after the last one). */
   flip() {
-    if (!viewmodel?.bookOpen || viewmodel.oneShot?.name === 'bookFlip' || pages.spreads <= 1) return;
+    if (!viewmodel?.bookOpen || viewmodel.oneShot?.name === 'bookFlip') return;
     const next = (spread + 1) % pages.spreads;
     // The turning page shows the current right page, its back the new left page; the new right
     // page is already underneath. The left page changes once the turning page has landed.
@@ -504,7 +504,6 @@ const UP = new THREE.Vector3(0, 1, 0);
 let verticalSpeed = 0;
 let grounded = true;
 let wasGrounded = true;
-let strafeInput = 0;
 let camFov = 75;
 let camLandDip = 0;
 let camLandVel = 0;
@@ -528,7 +527,6 @@ function updatePlayer(dt) {
     if (keys.has('KeyD') || keys.has('ArrowRight')) r += 1;
     if (keys.has('KeyA') || keys.has('ArrowLeft')) r -= 1;
   }
-  strafeInput = r;
   const running = keys.has('ShiftLeft') || keys.has('ShiftRight');
 
   let clipName = 'idle';
@@ -546,6 +544,7 @@ function updatePlayer(dt) {
   if (grounded && active() && keys.has('Space')) {
     verticalSpeed = b.jumpSpeed;
     grounded = false;
+    vfx.jumpBoost(player.position, effect.fx);
   }
   const preImpactVy = verticalSpeed;
   verticalSpeed -= b.gravity * dt;
@@ -566,7 +565,7 @@ function updatePlayer(dt) {
   }
   wasGrounded = grounded;
   if (inPit(player.position.toArray())) {
-    vfx.explosion(player.position.clone().add(new THREE.Vector3(0, 0.4, 0)), { isLocal: true });
+    vfx.acidSplash(player.position.clone().add(new THREE.Vector3(0, 0.12, 0)));
     player.position.fromArray(PIT_RESPAWN);
     velocity.set(0, 0, 0);
     audio.blip('boom');
@@ -677,7 +676,7 @@ function banner(html, seconds = 5) {
 function updateHud() {
   const hand = lab.hand;
   const parts = [];
-  if (viewmodel?.bookOpen) parts.push(pages.spreads > 1 ? '[click] turn the page · [N] close the grimoire' : '[N] close the grimoire');
+  if (viewmodel?.bookOpen) parts.push('[click] turn the page · [N] close the grimoire');
   else {
     if (hand) {
       parts.push(lab.nearCauldron(player.position) ? `[E] pour ${ingredientNames.get(hand)} into the cauldron` : `[E] drop ${ingredientNames.get(hand)}`);
@@ -773,11 +772,7 @@ renderer.setAnimationLoop((t) => {
   const tilt = viewmodel?.cameraPitch ?? 0;
   camera.rotation.x -= tilt;
   camera.rotation.z += shakeRoll;
-  viewmodel?.update(camera, dt, Math.hypot(velocity.x, velocity.z), grounded, localAnim.running, {
-    verticalSpeed,
-    strafe: strafeInput,
-    bodyScale: effect.fx.scale,
-  });
+  viewmodel?.update(camera, dt, Math.hypot(velocity.x, velocity.z), grounded, localAnim.running);
 
   renderer.clear();
   renderer.render(scene, camera);
