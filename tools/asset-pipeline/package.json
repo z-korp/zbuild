@@ -1,0 +1,17 @@
+{
+  "name": "alchimie-asset-pipeline",
+  "private": true,
+  "type": "module",
+  "description": "Normalise the CC0 assets in assets-incoming/ and render the before/after boards.",
+  "scripts": {
+    "normalize": "node normalize.mjs",
+    "boards": "node boards.mjs"
+  },
+  "dependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
+    "playwright": "1.65.2",
+    "three": "0.187.0"
+  }
+}

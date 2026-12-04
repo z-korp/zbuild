@@ -1,0 +1,557 @@
+{
+  "palette": {
+    "wood_dark": "#6b4a3a",
+    "wood": "#9c6b4e",
+    "wood_light": "#c99a6e",
+    "stone_dark": "#5a5872",
+    "stone": "#8a88a8",
+    "stone_light": "#b4b2cc",
+    "iron": "#3d3a4a",
+    "iron_light": "#5c586e",
+    "parchment": "#e8d6b0",
+    "gold": "#e0b04a",
+    "cork": "#b07a50",
+    "red": "#c8504a",
+    "red_dark": "#8e3a3e",
+    "pink": "#e0607e",
+    "orange": "#e8834a",
+    "ember": "#f2a03c",
+    "yellow": "#f0c850",
+    "green": "#6fbf5a",
+    "green_dark": "#3f8a4e",
+    "blue": "#4a8fd8",
+    "blue_light": "#8cc4f0",
+    "purple": "#9a6ad0",
+    "white": "#f2eee6",
+    "glass": "#dfe8ef",
+    "black_salt": "#4a5262",
+    "moon": "#cfd8dc"
+  },
+  "items": [
+    {
+      "id": "cauldron",
+      "label": "Chaudron",
+      "game": "src/lab.js buildCauldron()",
+      "before": "cauldron",
+      "source": "polypizza",
+      "ppid": "QaWJOPa6Gt",
+      "fit": {
+        "axis": "xz",
+        "size": 1.9
+      },
+      "remove": [
+        "Soup",
+        "Orange"
+      ],
+      "colors": {
+        "DarkMetal": "iron",
+        "Stone": "stone_dark"
+      },
+      "note": "Liquide et bulles retirés : le jeu garde son disque de liquide coloré (liquidUniform). Le chaudron fait 1.33 m de haut : remonter le disque de liquide vers y≈1.15."
+    },
+    {
+      "id": "ladle",
+      "label": "Louche",
+      "game": "src/viewmodel.js ladle",
+      "before": "ladle",
+      "source": "polypizza",
+      "ppid": "M4oByFc7tv",
+      "fit": {
+        "axis": "y",
+        "size": 0.75
+      }
+    },
+    {
+      "id": "potion_flask",
+      "label": "Fiole de potion (mystère)",
+      "game": "src/lab.js potionMesh()",
+      "before": "potion",
+      "source": "polypizza",
+      "ppid": "WJxYta4Z96",
+      "fit": {
+        "axis": "y",
+        "size": 0.4
+      },
+      "colors": {
+        "Glass": "glass",
+        "Brown": "cork"
+      },
+      "note": "Matériau 'Glass' à remplacer en jeu par flaskGlass (verre violet pulsant)."
+    },
+    {
+      "id": "potion_flask_alt",
+      "label": "Fiole de potion (variante Kenney)",
+      "before": "potion",
+      "source": "kenney",
+      "kit": "mini-dungeon",
+      "file": "potion",
+      "fit": {
+        "axis": "y",
+        "size": 0.4
+      }
+    },
+    {
+      "id": "ing_moondust",
+      "label": "Poudre de lune (pot)",
+      "game": "ingredientMesh shape 'dust'",
+      "before": "moondust",
+      "source": "polypizza",
+      "ppid": "XGe3q5zQ5s",
+      "fit": {
+        "axis": "y",
+        "size": 0.3
+      }
+    },
+    {
+      "id": "ing_bluecap",
+      "label": "Champignon bleu",
+      "game": "ingredientMesh shape 'cap'",
+      "before": "bluecap",
+      "source": "polypizza",
+      "ppid": "db1tjMhmiA",
+      "fit": {
+        "axis": "y",
+        "size": 0.3
+      },
+      "colors": {
+        "White": "white",
+        "LightRed": "blue"
+      }
+    },
+    {
+      "id": "ing_blacksalt",
+      "label": "Sel noir (cristal)",
+      "game": "ingredientMesh shape 'crystal'",
+      "before": "blacksalt",
+      "source": "polypizza",
+      "ppid": "pf5lzmgr2J",
+      "fit": {
+        "axis": "y",
+        "size": 0.32
+      },
+      "colors": {
+        "Atlas": "black_salt"
+      }
+    },
+    {
+      "id": "ing_emberroot",
+      "label": "Racine ardente",
+      "game": "ingredientMesh shape 'root' (emberroot)",
+      "before": "emberroot",
+      "source": "kenney",
+      "kit": "food-kit",
+      "file": "beet",
+      "fit": {
+        "axis": "y",
+        "size": 0.38
+      }
+    },
+    {
+      "id": "pedestal",
+      "label": "Socle d'ingrédient",
+      "game": "src/lab.js setIngredients() stand",
+      "before": "pedestal",
+      "source": "polypizza",
+      "ppid": "wUeoDKnFBF",
+      "fit": {
+        "axis": "y",
+        "size": 0.9
+      },
+      "colors": {
+        "Marble": "stone"
+      }
+    },
+    {
+      "id": "wall_stone",
+      "label": "Mur de pierre (module 4 m)",
+      "game": "src/world.js walls (BLOCKS)",
+      "before": "wall",
+      "source": "kenney",
+      "kit": "modular-dungeon-kit",
+      "file": "template-wall",
+      "fit": {
+        "axis": "x",
+        "size": 4
+      }
+    },
+    {
+      "id": "floor_stone",
+      "label": "Sol (dalle 4 m)",
+      "game": "src/main.js floor + GridHelper",
+      "before": "floor",
+      "source": "kenney",
+      "kit": "modular-dungeon-kit",
+      "file": "template-floor-detail",
+      "fit": {
+        "axis": "x",
+        "size": 4
+      }
+    },
+    {
+      "id": "door_arch",
+      "label": "Porte du labo (arche)",
+      "game": "absent (mur derrière le labo)",
+      "before": "wall",
+      "source": "kenney",
+      "kit": "modular-dungeon-kit",
+      "file": "gate-door",
+      "fit": {
+        "axis": "x",
+        "size": 4
+      }
+    },
+    {
+      "id": "fire_pit",
+      "label": "Foyer sous le chaudron",
+      "game": "PointLight seule (src/lab.js)",
+      "before": "none",
+      "source": "polypizza",
+      "ppid": "Azj9hJwwwG",
+      "fit": {
+        "axis": "xz",
+        "size": 1.3
+      },
+      "colors": {
+        "Wood": "wood_dark",
+        "WoodSide": "wood_light",
+        "Stone_Dark": "stone_dark",
+        "Stone_Light": "stone"
+      }
+    },
+    {
+      "id": "sign_post",
+      "label": "Panneau d'obstacle",
+      "game": "src/world.js sign() sprites",
+      "before": "sign",
+      "source": "kenney",
+      "kit": "nature-kit",
+      "file": "sign",
+      "fit": {
+        "axis": "y",
+        "size": 1.8
+      },
+      "colors": {
+        "wood": "wood_light",
+        "woodDark": "wood"
+      }
+    },
+    {
+      "id": "decor_bookcase",
+      "label": "Bibliothèque",
+      "decor": true,
+      "before": "none",
+      "source": "polypizza",
+      "ppid": "tACDGJ4CGW",
+      "fit": {
+        "axis": "y",
+        "size": 2.2
+      },
+      "colors": {
+        "Wood1": "wood",
+        "Wood2": "wood",
+        "DarkWood": "wood_dark",
+        "Cover1": "red",
+        "Pages": "parchment",
+        "Cover6": "red_dark",
+        "Cover2": "blue",
+        "Cover3": "orange",
+        "Cover4": "green_dark",
+        "Cover5": "purple",
+        "Metal": "gold"
+      }
+    },
+    {
+      "id": "decor_book",
+      "label": "Livre fermé",
+      "decor": true,
+      "before": "none",
+      "source": "polypizza",
+      "ppid": "h3Wh4fxSQX",
+      "fit": {
+        "axis": "y",
+        "size": 0.28
+      },
+      "colors": {
+        "DarkBrown": "wood_dark",
+        "Beige": "parchment",
+        "Gold": "gold",
+        "Brown": "red_dark"
+      }
+    },
+    {
+      "id": "decor_grimoire_open",
+      "label": "Grimoire ouvert",
+      "decor": true,
+      "before": "none",
+      "source": "polypizza",
+      "ppid": "FsCIGEfTEs",
+      "fit": {
+        "axis": "x",
+        "size": 0.5
+      },
+      "colors": {
+        "Beige": "parchment",
+        "DarkRed": "purple",
+        "Golden": "gold"
+      }
+    },
+    {
+      "id": "decor_candles",
+      "label": "Bougies",
+      "decor": true,
+      "before": "none",
+      "source": "kenney",
+      "kit": "graveyard-kit",
+      "file": "candle-multiple",
+      "fit": {
+        "axis": "y",
+        "size": 0.22
+      }
+    },
+    {
+      "id": "decor_lantern",
+      "label": "Lanterne",
+      "decor": true,
+      "before": "none",
+      "source": "polypizza",
+      "ppid": "CtHBJ1ufeW",
+      "fit": {
+        "axis": "y",
+        "size": 0.45
+      }
+    },
+    {
+      "id": "decor_table",
+      "label": "Table de travail",
+      "decor": true,
+      "before": "none",
+      "source": "polypizza",
+      "ppid": "gQFkiM8PlM",
+      "fit": {
+        "axis": "y",
+        "size": 0.8
+      },
+      "colors": {
+        "DarkWood": "wood_dark",
+        "Wood": "wood"
+      }
+    },
+    {
+      "id": "decor_barrel",
+      "label": "Tonneau",
+      "decor": true,
+      "before": "none",
+      "source": "kenney",
+      "kit": "mini-dungeon",
+      "file": "barrel",
+      "fit": {
+        "axis": "y",
+        "size": 0.9
+      }
+    },
+    {
+      "id": "decor_chest",
+      "label": "Coffre",
+      "decor": true,
+      "before": "none",
+      "source": "kenney",
+      "kit": "mini-dungeon",
+      "file": "chest",
+      "fit": {
+        "axis": "y",
+        "size": 0.55
+      }
+    },
+    {
+      "id": "decor_crate",
+      "label": "Caisse",
+      "decor": true,
+      "before": "none",
+      "source": "kenney",
+      "kit": "survival-kit",
+      "file": "box",
+      "fit": {
+        "axis": "y",
+        "size": 0.6
+      }
+    },
+    {
+      "id": "decor_banner",
+      "label": "Bannière",
+      "decor": true,
+      "before": "none",
+      "source": "kenney",
+      "kit": "mini-dungeon",
+      "file": "banner",
+      "fit": {
+        "axis": "y",
+        "size": 1.4
+      }
+    },
+    {
+      "id": "decor_cobweb",
+      "label": "Toile d'araignée",
+      "decor": true,
+      "before": "none",
+      "source": "polypizza",
+      "ppid": "EHYNWew6JK",
+      "fit": {
+        "axis": "x",
+        "size": 1.0
+      },
+      "colors": {
+        "Cobweb": "white"
+      }
+    },
+    {
+      "id": "decor_skull",
+      "label": "Crâne",
+      "decor": true,
+      "before": "none",
+      "source": "polypizza",
+      "ppid": "7clFQGz5jH",
+      "fit": {
+        "axis": "y",
+        "size": 0.18
+      }
+    },
+    {
+      "id": "decor_scroll",
+      "label": "Parchemin",
+      "decor": true,
+      "before": "none",
+      "source": "polypizza",
+      "ppid": "MWGB9nxMIc",
+      "fit": {
+        "axis": "x",
+        "size": 0.4
+      },
+      "colors": {
+        "Beige": "parchment",
+        "DarkRed": "red"
+      }
+    },
+    {
+      "id": "decor_rug",
+      "label": "Tapis rond",
+      "decor": true,
+      "before": "none",
+      "source": "polypizza",
+      "ppid": "ZYBzMHnSbM",
+      "fit": {
+        "axis": "x",
+        "size": 2.2
+      },
+      "colors": {
+        "LightOrange": "orange",
+        "DarkRed": "purple"
+      }
+    }
+  ],
+  "missing": [
+    {
+      "id": "ing_mandrake",
+      "label": "Mandragore",
+      "replaces": "ingredientMesh shape 'root' (mandrake)",
+      "before": "mandrake",
+      "why": "Aucune mandragore CC0 stylisée ; seules des carottes/radis (lecture « légume », pas « racine magique »).",
+      "brief": {
+        "forme": "Racine humanoïde trapue : corps en navet allongé, deux « bras » et deux « jambes » racines courtes, visage simple (2 trous d'yeux, bouche ouverte en O), touffe de 3-4 feuilles larges sur la tête.",
+        "taille": "0.32 m de haut (feuilles comprises), 0.14 m de large.",
+        "couleurs": "Corps beige-brun #c99a6e, feuilles vert #6fbf5a / #3f8a4e, intérieur bouche #6b4a3a.",
+        "style": "Low-poly 300-600 tris, formes rondes et gonflées, flat shading par grandes facettes, 1 matériau par couleur (pas de texture), origine au centre-bas."
+      }
+    },
+    {
+      "id": "ing_newt_eye",
+      "label": "Œil de triton",
+      "replaces": "ingredientMesh shape 'orb' (newt)",
+      "before": "newt",
+      "why": "Les yeux CC0 trouvés sont des personnages (Eye Wizard) ou sous CC-BY.",
+      "brief": {
+        "forme": "Globe oculaire légèrement aplati posé sur une petite coupelle de verre ou un petit tas de gelée ; iris fendu vertical (pupille de reptile), 2-3 veinules en relief optionnelles.",
+        "taille": "Diamètre 0.2 m, hauteur totale 0.22 m.",
+        "couleurs": "Blanc de l'œil #f2eee6, iris jaune #f0c850, pupille #3d3a4a, coupelle #dfe8ef.",
+        "style": "Low-poly 200-400 tris, sphère facettée douce, matériaux mats unis, lisible de loin (iris très large)."
+      }
+    },
+    {
+      "id": "ing_phoenix_feather",
+      "label": "Plume de phénix",
+      "replaces": "ingredientMesh shape 'feather' (phoenix)",
+      "before": "phoenix",
+      "why": "Plumes Poly Pizza uniquement sous CC-BY ou trop réalistes ; rien en CC0.",
+      "brief": {
+        "forme": "Grande plume courbée en S léger, tige visible, barbes découpées en 4-5 « flammes » arrondies, pointe enroulée ; plantée debout ou posée en biais sur une petite base.",
+        "taille": "0.4 m de long, 0.12 m de large, épaisseur 0.02 m (volume, pas un plan).",
+        "couleurs": "Dégradé par bandes : base rouge #c8504a, milieu orange #e8834a, pointe jaune #f0c850 ; tige #e8d6b0.",
+        "style": "Low-poly 200-500 tris, silhouette très lisible, flat shading, bandes de couleur par matériaux (pas de texture)."
+      }
+    },
+    {
+      "id": "ing_toad_slime",
+      "label": "Bave de crapaud",
+      "replaces": "ingredientMesh shape 'blob' (toadslime)",
+      "before": "toadslime",
+      "why": "Les slimes CC0 (Quaternius) sont des créatures avec des yeux, pas une matière.",
+      "brief": {
+        "forme": "Flaque gélatineuse en goutte épaisse dans une petite fiole ouverte ou sur une soucoupe : 2-3 lobes, une coulure qui déborde, 3 bulles en relief.",
+        "taille": "0.3 m de large, 0.15 m de haut.",
+        "couleurs": "Gelée vert #6fbf5a avec reflets #3f8a4e, soucoupe #8a88a8.",
+        "style": "Low-poly 200-400 tris, formes molles et rondes, matériaux mats (la transparence sera gérée en jeu)."
+      }
+    },
+    {
+      "id": "obstacle_acid_pit",
+      "label": "Fosse acide",
+      "replaces": "src/world.js pit (PlaneGeometry verte)",
+      "before": "pit",
+      "why": "Aucune fosse/bordure modulaire CC0 au gabarit 10 × 4 m ; les kits Kenney n'ont pas de bord de bassin.",
+      "brief": {
+        "forme": "Kit modulaire : bordure de pierres arrondies (module droit 2 m, coin), parois intérieures descendant de 0.6 m, surface d'acide séparée (plan subdivisé 10 × 4 m pour le shader existant), quelques bulles et os qui dépassent.",
+        "taille": "Fosse 10 m (X) × 4 m (Z), bord haut de 0.15 m au-dessus du sol, profondeur visuelle 0.6 m.",
+        "couleurs": "Pierres #8a88a8 / #5a5872, acide #6fbf5a (couleur pilotée par le shader), os #f2eee6.",
+        "style": "Low-poly, pierres en galets gonflés, chanfreins larges, cohérent avec modular-dungeon-kit de Kenney (déjà retenu pour murs et sol)."
+      }
+    },
+    {
+      "id": "obstacle_ledge",
+      "label": "Haut rebord",
+      "replaces": "src/world.js LEDGE (boîte 10 × 1.7 × 13 m)",
+      "before": "ledge",
+      "why": "Pas de plateforme CC0 avec une face d'escalade au bon gabarit (1.7 m) ; les murs Kenney font 4 m.",
+      "brief": {
+        "forme": "Face avant d'un promontoire de pierre : blocs maçonnés irréguliers, corniche arrondie en haut, 2-3 prises (pierres saillantes) qui suggèrent l'escalade, lierre ou racines optionnels. Module répétable de 2 m de large.",
+        "taille": "1.7 m de haut exactement (collision), module 2 m (X) × 0.4 m d'épaisseur ; 5 modules couvrent 10 m.",
+        "couleurs": "Pierre #8a88a8 / #b4b2cc, joints #5a5872, mousse #6fbf5a.",
+        "style": "Low-poly cohérent avec Kenney modular-dungeon-kit, arêtes chanfreinées, origine au centre-bas de la face avant."
+      }
+    },
+    {
+      "id": "obstacle_tunnel",
+      "label": "Tunnel bas",
+      "replaces": "src/world.js tunnel (3 boîtes)",
+      "before": "tunnel",
+      "why": "Les arches CC0 (castle-kit, fantasy-town) sont à hauteur d'homme ; il faut un passage de 0.95 m qu'on ne peut pas mettre à l'échelle sans déformer.",
+      "brief": {
+        "forme": "Mur épais percé d'une petite arche ronde (trou de souris géant) : encadrement de pierres en voussoir, clé de voûte marquée, quelques briques manquantes autour.",
+        "taille": "Ouverture 1.2 m de large × 0.95 m de haut (gabarit de collision), mur 10 m × 3 m d'épaisseur, hauteur visible 3 m.",
+        "couleurs": "Pierre #8a88a8, voussoir #b4b2cc, intérieur sombre #3d3a4a.",
+        "style": "Low-poly, formes rondes et généreuses, lisible depuis l'autre bout du couloir."
+      }
+    },
+    {
+      "id": "exit_portal",
+      "label": "Portail de sortie",
+      "replaces": "src/world.js portal (Torus) + pad",
+      "before": "portal",
+      "why": "Les portails trouvés sont sous CC-BY 3.0 (Poly by Google, etc.), aucun en CC0.",
+      "brief": {
+        "forme": "Arche circulaire de pierre runique posée sur une dalle ronde à 2 marches ; anneau intérieur séparé pour le shader lumineux existant ; 4 cristaux sur l'arche.",
+        "taille": "Diamètre intérieur 3.2 m, dalle 4 m de diamètre, hauteur totale 3.8 m.",
+        "couleurs": "Pierre #8a88a8, runes et cristaux #f0c850 (émissif géré en jeu), dalle #b4b2cc.",
+        "style": "Low-poly cohérent avec les murs Kenney, runes en relief simple, origine au centre-bas de la dalle."
+      }
+    }
+  ]
+}
