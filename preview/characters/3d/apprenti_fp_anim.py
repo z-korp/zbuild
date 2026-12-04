@@ -257,23 +257,35 @@ def clip_hold():
     return _hold_loop(HOLD)
 
 
+def _vial_frame(axis, fingers=(-1, 0.2, 0)):
+    """(fingers, palm) for a fist whose vial axis (hand_R_socket X = fingers x palm) is `axis`."""
+    x = Vector(axis).normalized()
+    y = Vector(fingers)
+    y = (y - y.project(x)).normalized()
+    return tuple(y), tuple(x.cross(y))
+
+
 def clip_drink():
-    """Vial to the mouth, kept to the right and low so the centre of the screen stays clear."""
+    """Vial to the mouth, kept to the right and low so the centre of the screen stays clear.
+
+    The vial's top tips towards the mouth (towards the eye and the middle of the face, about 45
+    degrees off vertical at the peak, frames 18-30) instead of away from it as in the first version
+    (31 degrees, top leaning forward and right)."""
     n = 48
     L = rest('L')
     hp = HOLD_POTION
     seq = [
         (0, hp['pos'], hp['fingers'], hp['palm']),
-        (10, (0.24, 0.31, -0.19), (-1, 0.1, 0.4), (-0.1, -1, 0.3)),
-        (16, (0.24, 0.30, -0.20), (-0.9, -0.1, 0.6), (-0.1, -0.8, 0.6)),
-        (30, (0.24, 0.295, -0.195), (-0.85, -0.15, 0.7), (-0.1, -0.75, 0.65)),
-        (38, (0.22, 0.32, -0.19), (-1, 0.2, 0.35), (-0.15, -1, 0.1)),
+        (10, (0.23, 0.30, -0.19)) + _vial_frame((-0.05, -0.3, 0.95)),
+        (18, (0.205, 0.275, -0.18)) + _vial_frame((-0.38, -0.62, 0.69)),
+        (30, (0.20, 0.27, -0.175)) + _vial_frame((-0.4, -0.65, 0.66)),
+        (38, (0.22, 0.31, -0.19)) + _vial_frame((-0.05, -0.2, 0.98)),
         (48, hp['pos'], hp['fingers'], hp['palm']),
     ]
     for f, p, fi, pa in seq:
         key_hand('R', f, pos=p, fingers=fi, palm=pa, curl=0.8, thumb=0.35)
         key_hand('L', f, pos=add(L['pos'], (0, 0, -0.02 if 10 <= f <= 30 else 0)), fingers=L['fingers'], palm=L['palm'])
-        tilt = 6 if 16 <= f <= 30 else (2 if f in (10, 38) else 0)
+        tilt = 8 if 18 <= f <= 30 else (3 if f in (10, 38) else 0)
         key_root(f, (0, 0, 0), (tilt, 0, 0))
     return n
 
@@ -436,8 +448,11 @@ BOOK_GRIPS = {
 # open book held in front of the eye: about 65 % of the picture, top tilted away a little,
 # covers in a shallow V so each page turns towards the eye
 BOOK_IDLE = dict(p=(0.0, 0.41, -0.012), pitch=14, yaw=0, roll=0, L=8, R=-8, C1=70, C2=10, F1=-8, F2=0, FS=0)
-# closed book out of frame below the camera (start of fp_book_open, end of fp_book_close)
-BOOK_LOW = dict(BOOK_IDLE, p=(-0.06, 0.30, -0.44), pitch=55, roll=-8, L=180, R=0, C1=-90, C2=-90)
+# closed book out of frame below the camera (start of fp_book_open, end of fp_book_close). It sits
+# 50 cm forward and 55 cm down: at the first version's (0.30, -0.44) the wrists came within 7 cm of the
+# shoulders, the arm IK hit its folded singularity and both elbows flipped 170-180 degrees out of frame
+# (fp_book_open frames 2-4, fp_book_close frames 40-41); now no arm bone turns more than 24 degrees a frame.
+BOOK_LOW = dict(BOOK_IDLE, p=(-0.06, 0.50, -0.55), pitch=55, roll=-8, L=180, R=0, C1=-90, C2=-90)
 CLOSED_DX = -0.09  # a closed book is held centred: shift it left by half a cover
 
 

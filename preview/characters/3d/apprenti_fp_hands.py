@@ -321,3 +321,70 @@ def build(sides='LR', name='Apprenti_FP_Mains_v3'):
     objs[0].data.name = name
     objs[0].select_set(False)
     return objs[0]
+
+
+# --- upper arms ----------------------------------------------------------------------------------
+# The bare forearm tube stops 5-6 cm past the elbow, and UpperArm_L/R had no vertex, so on long
+# reaches (stir, punch, throw, drink) the open end of the forearm showed as a cut stump. add_upper_arms()
+# adds a skin tube per side along UpperArm, from the shoulder joint to 3 cm inside the forearm's elbow
+# end (the overlap hides the joint when the elbow bends), weighted to UpperArm with a soft 2-ring blend
+# into ForeArm at the elbow, capped at the shoulder end (out of frame).
+UPPER_SEG = 12
+
+
+def add_upper_arms(name='Apprenti_FP_Mains', r_elbow=0.046, r_shoulder=0.054):
+    import bmesh
+    ob = bpy.data.objects[name]
+    fp = bpy.data.objects['Apprenti_FP']
+    to_local = ob.matrix_world.inverted() @ fp.matrix_world      # armature space -> mesh space
+    B = fp.data.bones
+    me = ob.data
+    for side in 'LR':
+        gname = f'UpperArm_{side}'
+        g_up = ob.vertex_groups.get(gname) or ob.vertex_groups.new(name=gname)
+        g_fa = ob.vertex_groups[f'ForeArm_{side}']
+        old = [v.index for v in me.vertices if any(x.group == g_up.index and x.weight > 0.5 for x in v.groups)]
+        if old:                                   # rebuild: drop the previous tube
+            bm = bmesh.new()
+            bm.from_mesh(me)
+            bm.verts.ensure_lookup_table()
+            bmesh.ops.delete(bm, geom=[bm.verts[i] for i in old], context='VERTS')
+            bm.to_mesh(me)
+            bm.free()
+        h, t = B[gname].head_local, B[gname].tail_local
+        ax = (t - h).normalized()
+        side_v = ax.cross(Vector((0, 0, 1))).normalized()
+        up_v = side_v.cross(ax).normalized()
+        L = (t - h).length
+        # ring positions along the bone, 0 = shoulder; the last two sit inside the forearm tube
+        rings = [(-0.01, 0.0), (0.2, 0.0), (0.45, 0.0), (0.7, 0.0), (0.88, 0.25), (1.0 + 0.03 / L, 0.6)]
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        dl = bm.verts.layers.deform.verify()
+        loops = []
+        for u, fa_w in rings:
+            r = r_shoulder + (r_elbow - r_shoulder) * min(max(u, 0.0), 1.0)
+            c = h + ax * (u * L)
+            ring = []
+            for j in range(UPPER_SEG):
+                a = 2 * math.pi * j / UPPER_SEG
+                p = c + (side_v * math.cos(a) + up_v * math.sin(a) * 0.9) * r
+                v = bm.verts.new(to_local @ p)
+                v[dl][g_up.index] = 1.0 - fa_w
+                if fa_w:
+                    v[dl][g_fa.index] = fa_w
+                ring.append(v)
+            loops.append(ring)
+        for r0, r1 in zip(loops, loops[1:]):
+            for j in range(UPPER_SEG):
+                bm.faces.new((r0[j], r0[(j + 1) % UPPER_SEG], r1[(j + 1) % UPPER_SEG], r1[j]))
+        cap = bm.faces.new(list(reversed(loops[0])))
+        new_faces = [f for f in bm.faces if any(v in loops[0] or v in loops[-1] or any(v in r for r in loops) for v in f.verts)]
+        bmesh.ops.recalc_face_normals(bm, faces=new_faces)
+        for f in new_faces:
+            f.smooth = True
+        bm.to_mesh(me)
+        bm.free()
+    me.update()
+    return {s: sum(1 for v in me.vertices for x in v.groups
+                   if ob.vertex_groups[x.group].name == f'UpperArm_{s}' and x.weight > 0) for s in 'LR'}

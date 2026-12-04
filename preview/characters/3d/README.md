@@ -244,6 +244,8 @@ The game is played in first person: the local player only sees their own arms, t
 | --- | --- | --- | --- |
 | `Apprenti_FP_Mains` | `Mat_Peau` (`Mat_Peau_Toon` in Blender) | 2,272 triangles for both hands and forearms | Box-modelled cartoon hands, thumb + 3 fingers, with the bare forearm up to the elbow. Built by `apprenti_fp_hands.py` |
 
+**Upper arms.** `add_upper_arms()` in `apprenti_fp_hands.py` adds a bare skin tube on each `UpperArm_L/R` (72 vertices per side, from the shoulder to 3 cm inside the forearm, soft blend into `ForeArm` at the elbow), so long reaches (stir, punch, throw, drink) no longer show the cut end of the forearm. The `fp_book_*` closed-book pose out of frame now sits 50 cm forward and 55 cm down, which removed the 170-180 degree elbow flips the IK made out of frame (fp_book_open frames 2-4, fp_book_close frames 40-41): over `REVIEW_all` no arm bone turns more than 42 degrees between two frames (the throw release).
+
 No body, no head, no hat and no sleeves: the bell sleeves looked wrong in first person and hid the hands, so the FP copy shows bare skin forearms instead (the full body keeps its sleeves). The arm copy is scaled x1.5. Only the FP copy is changed; `apprenti.glb` and the `Apprenti_*` meshes are untouched.
 
 **Skeleton (50 joints: 41 for the arms, 9 for the grimoire).** `FP_Root` → `Shoulder_L/R` → `UpperArm_L/R` → `ForeArm_L/R` → `Hand_L/R` → `Thumb1-3`, `Index1-3`, `Middle1-3`, `Ring1-3`, `Pinky1-3` (`_L/_R`), plus `hand_R_socket` and `hand_L_socket` under the hands. Names use `_L/_R` without dots, so three.js keeps them as they are. The IK targets and elbow poles used for animating (`IK_Hand_*`, `Pole_*`) stay in the .blend and are not exported; the clips are baked on the joints.
@@ -266,7 +268,7 @@ No body, no head, no hat and no sleeves: the bell sleeves looked wrong in first 
 | `fp_pickup_ground` | 44 | no | the arm stretches down to the lower centre of the frame, palm to the ground, closes, springs back up palm up and settles on the `fp_hold` pose; the left hand moves aside | hand closes at frame 16 (0.53 s); pitch the game camera down about 25° over frames 6-20 so that point lands on the ground |
 | `fp_hold` | 60 | yes | right hand forward, palm up, breathing | object on `hand_R_socket` |
 | `fp_hold_potion` | 60 | yes | right fist holding a vial upright by its lower half, thumb relaxed, breathing | vial on `hand_R_socket` |
-| `fp_drink` | 48 | no | vial raised and tilted, kept to the right and low so the centre stays clear, back to `fp_hold_potion` | tilted frames 16-30 |
+| `fp_drink` | 48 | no | vial raised to the mouth, its top tipped about 55 degrees towards the eye and the middle of the face, kept to the right and low so the centre stays clear, back to `fp_hold_potion` | tilted frames 18-30 |
 | `fp_throw` | 34 | no | wind-up above the right shoulder, kept inside the frame, throw, follow-through, back to idle | release at frame 14 (0.47 s): hide the held vial and spawn the projectile |
 | `fp_stir` | 44 | yes | hammer grip on a ladle tilted about 20 degrees, bowl fixed at the bottom of the cauldron as the pivot, the fist drawing a 7 cm horizontal circle above it (one turn, keys at 0/11/22/33/44); left hand resting apart | ladle on `grip_R` (handle along the bone Y axis) |
 | `fp_punch` | 20 | no | right jab with an elastic return | impact frames 6-8 (0.2 s) |
