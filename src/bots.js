@@ -7,7 +7,7 @@ import { collide } from './world.js';
 // ingredients, pour and brew, pick up potions and drink them. The relay flags them as bots,
 // so the team never needs them at the exit to win.
 
-const NAMES = ['Lila', 'Basile', 'Ondine', 'Pépin', 'Mira', 'Gaspard', 'Iris'];
+const NAMES = ['Lila', 'Basil', 'Ondine', 'Pippin', 'Mira', 'Gaspard', 'Iris'];
 const WALK = 1.2; // m/s, the player's walk speed
 const SEND_HZ = 10;
 const RADIUS = 0.3;

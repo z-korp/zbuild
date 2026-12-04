@@ -10,12 +10,16 @@ import { DemoBots } from './bots.js';
 import { LabView } from './lab.js';
 import { Notebook, describeEffect, showReveal } from './notebook.js';
 import { GameAudio } from './audio.js';
+import { GAME_NAME } from '../shared/game.js';
 import { body, NEUTRAL } from '../shared/physics.js';
 import { inPit, PIT_RESPAWN, SPAWN, PEDESTALS } from '../shared/level.js';
 
-// Alchimie aveugle: a co-op party game. A secret grimoire, drawn by the server, gives every
+// The game: a co-op party game. A secret grimoire, drawn by the server, gives every
 // ingredient hidden properties; potions brewed from them change your body when drunk. Find the
 // recipes that get the whole team over the pit, up the ledge and through the tunnel.
+
+document.title = GAME_NAME;
+document.getElementById('game-name').textContent = GAME_NAME;
 
 // --- Renderer / scene -------------------------------------------------------
 const renderer = new THREE.WebGPURenderer({ antialias: true });
@@ -151,7 +155,7 @@ function receive(msg) {
       lab.sync(msg);
       if (msg.commitment !== commitment) {
         commitment = msg.commitment;
-        hud.seal.textContent = `Grimoire scellé · ${commitment.slice(0, 16)}…`;
+        hud.seal.textContent = `Grimoire sealed · ${commitment.slice(0, 16)}…`;
       }
       break;
     case 'inventory': {
@@ -179,7 +183,7 @@ function receive(msg) {
     case 'faded':
       setEffect(NEUTRAL, 0);
       audio.blip('fade');
-      banner('<b>L’effet se dissipe</b>', 2);
+      banner('<b>The effect wears off</b>', 2);
       break;
     case 'victory':
       audio.blip('win');
@@ -194,7 +198,7 @@ function receive(msg) {
       refreshHeld();
       notebook.clear();
       renderBelt();
-      banner('<b>Nouvelle partie · nouveau grimoire</b><br>Les anciennes recettes ne marchent plus !', 5);
+      banner('<b>New game · new grimoire</b><br>The old recipes no longer work!', 5);
       break;
     case 'chat':
       pushChat(msg.name, msg.text);
@@ -219,9 +223,9 @@ function onDrank(msg) {
   if (boom && to) setTimeout(() => lab.burst(to, 0xff6e40, true), msg.by !== msg.target ? 450 : 0);
 
   const recipe = notebook.drank(msg.potion, msg.effect);
-  const who = msg.target === lab.myId ? 'Toi' : net?.remotes.get(msg.target)?.name ?? '?';
+  const who = msg.target === lab.myId ? 'You' : net?.remotes.get(msg.target)?.name ?? '?';
   const what = describeEffect(msg.effect);
-  const fromRecipe = recipe ? `<br><small>ta recette : ${recipe.map((id) => ingredientNames.get(id) ?? id).join(' + ')}</small>` : '';
+  const fromRecipe = recipe ? `<br><small>your recipe: ${recipe.map((id) => ingredientNames.get(id) ?? id).join(' + ')}</small>` : '';
   if (msg.target === lab.myId) {
     audio.blip(boom ? 'boom' : 'drink');
     if (boom) {
@@ -235,7 +239,7 @@ function onDrank(msg) {
       setEffect(NEUTRAL, 0);
     } else setEffect(msg.effect, effectMs);
   } else audio.blip(boom ? 'boom' : 'splash');
-  banner(`<b>${who} : ${boom ? 'la potion EXPLOSE !' : what}</b>${fromRecipe}`, 4);
+  banner(`<b>${who}: ${boom ? 'the potion EXPLODES!' : what}</b>${fromRecipe}`, 4);
 }
 
 function setEffect(fx, ms) {
@@ -407,7 +411,7 @@ function updatePlayer(dt) {
     player.position.fromArray(PIT_RESPAWN);
     velocity.set(0, 0, 0);
     audio.blip('boom');
-    banner('<b>Plouf ! L’acide te renvoie au bord.</b>', 2);
+    banner('<b>Splash! The acid throws you back to the edge.</b>', 2);
   }
 
   const speed = Math.hypot(velocity.x, velocity.z);
@@ -450,7 +454,7 @@ const chatLog = document.getElementById('chat-log');
 const chatInput = document.getElementById('chat-input');
 function pushChat(name, text) {
   const line = document.createElement('div');
-  line.textContent = `${name} : ${text}`;
+  line.textContent = `${name}: ${text}`;
   chatLog.append(line);
   while (chatLog.children.length > 7) chatLog.firstChild.remove();
   setTimeout(() => line.classList.add('old'), 12000);
@@ -498,24 +502,24 @@ function updateHud() {
   const hand = lab.hand;
   const parts = [];
   if (hand) {
-    parts.push(lab.nearCauldron(player.position) ? `[E] verser ${ingredientNames.get(hand)} dans le chaudron` : `[E] jeter ${ingredientNames.get(hand)}`);
+    parts.push(lab.nearCauldron(player.position) ? `[E] pour ${ingredientNames.get(hand)} into the cauldron` : `[E] drop ${ingredientNames.get(hand)}`);
   } else {
-    if (lab.aimedPotion(camera, player.position) !== null) parts.push(lab.belt.length < 3 ? '[E] ramasser la potion' : 'sacoche pleine');
+    if (lab.aimedPotion(camera, player.position) !== null) parts.push(lab.belt.length < 3 ? '[E] pick up the potion' : 'satchel full');
     else {
       const shelf = lab.nearestShelf(player.position);
-      if (shelf >= 0) parts.push(`[E] prendre ${lab.ingredients[shelf].name}`);
+      if (shelf >= 0) parts.push(`[E] take ${lab.ingredients[shelf].name}`);
     }
-    if (lab.belt.length) parts.push(aimedTeammate() !== null ? '[clic] boire · [G] lancer sur ce pote' : '[clic] boire · [G] lancer · [Q] poser');
+    if (lab.belt.length) parts.push(aimedTeammate() !== null ? '[click] drink · [G] throw at this teammate' : '[click] drink · [G] throw · [Q] put down');
   }
   if (lab.nearCauldron(player.position) && lab.cauldron?.length) {
     const inside = lab.cauldron.map((id) => ingredientNames.get(id) ?? id).join(' + ');
-    parts.push(`Chaudron : ${inside}${lab.cauldron.length >= 2 ? ' · [R] brasser' : ''} · [X] vider`);
+    parts.push(`Cauldron: ${inside}${lab.cauldron.length >= 2 ? ' · [R] brew' : ''} · [X] empty`);
   }
   const text = parts.join('   ');
   if (hud.hint.textContent !== text) hud.hint.textContent = text;
 
   const left = effect.until ? Math.max(0, Math.ceil((effect.until - performance.now()) / 1000)) : 0;
-  const fxText = left ? `EFFET · ${describeEffect({ ...effect.fx, backfire: false })} · ${left} s` : '';
+  const fxText = left ? `EFFECT · ${describeEffect({ ...effect.fx, backfire: false })} · ${left} s` : '';
   if (hud.effect.textContent !== fxText) hud.effect.textContent = fxText;
 }
 
@@ -524,7 +528,7 @@ function renderBelt() {
   hud.belt.innerHTML = lab.belt
     .map((id, i) => {
       const key = notebook.mine.get(id);
-      const label = key ? key.split('+').map((k) => ingredientNames.get(k) ?? k).join(' + ') : 'potion inconnue';
+      const label = key ? key.split('+').map((k) => ingredientNames.get(k) ?? k).join(' + ') : 'unknown potion';
       return `<div class="slot${i === lab.selected ? ' sel' : ''}"><b>${i + 1}</b> ${label}</div>`;
     })
     .join('');

@@ -64,9 +64,9 @@ export const CYLINDERS = [
  * is redrawn until every obstacle has a stable recipe that passes it.
  */
 export const OBSTACLES = [
-  { id: 'pit', label: 'Fosse acide', passes: (r) => r.leap >= PIT.maxZ - PIT.minZ + 0.3 },
-  { id: 'ledge', label: 'Haut rebord', passes: (r) => r.climb >= LEDGE.max[1] },
-  { id: 'tunnel', label: 'Tunnel bas', passes: (r) => r.height <= TUNNEL.clearance },
+  { id: 'pit', label: 'Acid pit', passes: (r) => r.leap >= PIT.maxZ - PIT.minZ + 0.3 },
+  { id: 'ledge', label: 'High ledge', passes: (r) => r.climb >= LEDGE.max[1] },
+  { id: 'tunnel', label: 'Low tunnel', passes: (r) => r.height <= TUNNEL.clearance },
 ];
 
 const inside = (a, [x, , z]) => x > a.minX && x < a.maxX && z > a.minZ && z < a.maxZ;

@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="fr">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Alchimie aveugle</title>
+    <title>Blind Brew</title>
     <style>
       html, body { margin: 0; height: 100%; background: #2a2140; overflow: hidden; font-family: system-ui, sans-serif; }
       canvas { display: block; }
@@ -72,11 +72,11 @@
   </head>
   <body>
     <div id="crosshair"></div>
-    <div id="net-status" class="hud">hors ligne</div>
+    <div id="net-status" class="hud">offline</div>
     <div id="hud-seal" class="hud"></div>
     <div id="notebook"></div>
     <div id="chat-log"></div>
-    <input id="chat-input" maxlength="140" placeholder="Message à l’équipe… (Entrée)" />
+    <input id="chat-input" maxlength="140" placeholder="Message to the team… (Enter)" />
     <div id="hud-hint" class="hud"></div>
     <div id="hud-banner" class="hud"></div>
     <div id="hud-effect" class="hud"></div>
@@ -84,12 +84,12 @@
     <div id="reveal"></div>
     <div id="overlay">
       <div>
-        <h1>Alchimie aveugle</h1>
-        <div class="pitch">Un grimoire secret donne à chaque ingrédient des propriétés cachées. Brassez, buvez, observez :
-          passez la fosse, le rebord et le tunnel, et sortez <b>tous ensemble</b>.</div>
-        <b>Clic pour jouer</b><br /><input id="name-input" maxlength="20" placeholder="Ton pseudo" />
-        <div class="keys">WASD bouger · Shift courir · Espace sauter · E prendre / verser / ramasser<br />
-          R brasser · X vider le chaudron · 1-3 choisir une potion · clic boire · G lancer sur un pote · Q poser · K retour au labo · Entrée chat</div>
+        <h1 id="game-name">Blind Brew</h1>
+        <div class="pitch">A secret grimoire gives every ingredient hidden properties. Brew, drink, watch:
+          cross the pit, the ledge and the tunnel, and get out <b>all together</b>.</div>
+        <b>Click to play</b><br /><input id="name-input" maxlength="20" placeholder="Your name" />
+        <div class="keys">WASD move · Shift run · Space jump · E take / pour / pick up<br />
+          R brew · X empty the cauldron · 1-3 pick a potion · click drink · G throw at a teammate · Q put down · K back to the lab · Enter chat</div>
       </div>
     </div>
     <script type="module" src="/src/main.js"></script>

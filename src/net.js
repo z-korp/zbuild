@@ -160,7 +160,7 @@ export class Net {
   }
 
   connect() {
-    this.onStatus('connexion…');
+    this.onStatus('connecting…');
     const ws = new WebSocket(this.url);
     this.ws = ws;
     ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', hue: this.hue, name: this.name }));
@@ -168,7 +168,7 @@ export class Net {
     ws.onclose = () => {
       this.id = null;
       for (const id of [...this.remotes.keys()]) this.remove(id);
-      this.onStatus('hors ligne');
+      this.onStatus('offline');
       setTimeout(() => this.connect(), RECONNECT_MS);
     };
   }
@@ -184,10 +184,10 @@ export class Net {
     } else if (msg.t === 'snap') {
       for (const p of msg.players) if (p.id !== this.id) this.upsert(p);
     } else if (msg.t === 'full') {
-      this.onStatus('salle pleine');
+      this.onStatus('room full');
       return;
     }
-    if (['welcome', 'join', 'leave'].includes(msg.t)) this.onStatus(`${this.remotes.size + 1} joueur${this.remotes.size ? 's' : ''}`);
+    if (['welcome', 'join', 'leave'].includes(msg.t)) this.onStatus(`${this.remotes.size + 1} player${this.remotes.size ? 's' : ''}`);
     if (msg.t !== 'snap' && msg.t !== 'join' && msg.t !== 'leave') this.events.onMessage?.(msg);
   }
 

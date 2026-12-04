@@ -7,10 +7,10 @@ export function describeEffect(e) {
   if (!e) return '?';
   if (e.backfire) return 'EXPLOSION';
   const parts = [];
-  if (e.scale !== 1) parts.push(e.scale < 1 ? `petit ×${e.scale}` : `géant ×${e.scale}`);
-  if (e.gravity !== 1) parts.push(`gravité ×${e.gravity}`);
-  if (e.speed !== 1) parts.push(`vitesse ×${e.speed}`);
-  return parts.length ? parts.join(' · ') : 'aucun effet';
+  if (e.scale !== 1) parts.push(e.scale < 1 ? `small ×${e.scale}` : `giant ×${e.scale}`);
+  if (e.gravity !== 1) parts.push(`gravity ×${e.gravity}`);
+  if (e.speed !== 1) parts.push(`speed ×${e.speed}`);
+  return parts.length ? parts.join(' · ') : 'no effect';
 }
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -72,12 +72,12 @@ export class Notebook {
       .reverse() // newest first: the panel clips the oldest
       .map((e) => {
         const status = e.effects.length ? e.effects.map(esc).join(' / ') : '';
-        const pending = e.pending ? `<span class="pending">${e.pending} potion${e.pending > 1 ? 's' : ''} pas encore bue${e.pending > 1 ? 's' : ''}</span>` : '';
+        const pending = e.pending ? `<span class="pending">${e.pending} potion${e.pending > 1 ? 's' : ''} not drunk yet</span>` : '';
         const cls = e.effects.includes('EXPLOSION') ? 'boom' : '';
         return `<li><div>${this.chips(e.recipe)}</div><div class="fx ${cls}">${status}${status && pending ? ' · ' : ''}${pending}</div></li>`;
       })
       .join('');
-    this.el.innerHTML = `<h3>CARNET <small>privé</small></h3>${rows ? `<ul>${rows}</ul>` : '<p>Aucune recette essayée.<br>Mets 2-3 ingrédients dans le chaudron, [R] pour brasser.</p>'}`;
+    this.el.innerHTML = `<h3>NOTEBOOK <small>private</small></h3>${rows ? `<ul>${rows}</ul>` : '<p>No recipe tried yet.<br>Put 2-3 ingredients in the cauldron, [R] to brew.</p>'}`;
   }
 }
 
@@ -87,7 +87,7 @@ async function sha256Hex(text) {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-const PROPERTY_LABELS = { size: 'Taille', gravity: 'Gravité', speed: 'Vitesse', instability: 'Instabilité' };
+const PROPERTY_LABELS = { size: 'Size', gravity: 'Gravity', speed: 'Speed', instability: 'Instability' };
 
 /**
  * Fill `el` with the revealed grimoire and verify it against the commitment seen at the start.
@@ -99,9 +99,9 @@ const PROPERTY_LABELS = { size: 'Taille', gravity: 'Gravité', speed: 'Vitesse',
 export async function showReveal(el, msg, commitmentSeen, ingredients) {
   const hash = await sha256Hex(JSON.stringify(msg.reveal));
   let verdict;
-  if (hash === null) verdict = '<span class="warn">Vérification indisponible (page non sécurisée : ouvre-la en https ou localhost)</span>';
-  else if (hash === commitmentSeen && hash === msg.commitment) verdict = '<span class="ok">✓ Grimoire identique à celui scellé au début de la partie</span>';
-  else verdict = '<span class="bad">✗ Le grimoire révélé ne correspond pas au sceau du début : triche du serveur !</span>';
+  if (hash === null) verdict = '<span class="warn">Check unavailable (insecure page: open it over https or on localhost)</span>';
+  else if (hash === commitmentSeen && hash === msg.commitment) verdict = '<span class="ok">✓ Same grimoire as the one sealed when the game started</span>';
+  else verdict = '<span class="bad">✗ The revealed grimoire does not match the starting seal: the server cheated!</span>';
 
   const props = Object.keys(PROPERTY_LABELS);
   const cell = (v) => `<td class="v${Math.sign(v) + 1}">${v > 0 ? '+' : ''}${v}</td>`;
@@ -114,13 +114,13 @@ export async function showReveal(el, msg, commitmentSeen, ingredients) {
   const minutes = Math.floor(msg.ms / 60000);
   const seconds = Math.floor((msg.ms % 60000) / 1000);
   el.innerHTML = `
-    <h2>Évasion réussie !</h2>
-    <p>${esc(msg.team.join(', '))} · ${minutes} min ${String(seconds).padStart(2, '0')} s · ${msg.brews} potions brassées · ${msg.drinks} bues</p>
-    <h3>Le grimoire secret</h3>
+    <h2>Escape complete!</h2>
+    <p>${esc(msg.team.join(', '))} · ${minutes} min ${String(seconds).padStart(2, '0')} s · ${msg.brews} potions brewed · ${msg.drinks} drunk</p>
+    <h3>The secret grimoire</h3>
     <table><tr><th></th>${props.map((p) => `<th>${PROPERTY_LABELS[p]}</th>`).join('')}</tr>${rows}</table>
-    <p class="rule">Une potion additionne les propriétés de ses ingrédients · Taille → échelle 2^(T/3) · Gravité → ×(1 + 0,2 G) · Vitesse → ×(1 + 0,25 V) · Instabilité ≥ 3 → explosion</p>
-    <p class="seal">Sceau publié au départ : <code>${esc(commitmentSeen ?? '?')}</code><br>SHA-256(grimoire révélé) : <code>${esc(hash ?? '?')}</code><br>${verdict}</p>
-    <p class="restart">Nouvelle partie, nouveau grimoire dans <span id="restart-count">${Math.round(msg.restartIn / 1000)}</span> s</p>`;
+    <p class="rule">A potion adds up its ingredients' properties · Size → scale 2^(S/3) · Gravity → ×(1 + 0.2 G) · Speed → ×(1 + 0.25 V) · Instability ≥ 3 → explosion</p>
+    <p class="seal">Seal published at the start: <code>${esc(commitmentSeen ?? '?')}</code><br>SHA-256(revealed grimoire): <code>${esc(hash ?? '?')}</code><br>${verdict}</p>
+    <p class="restart">New game, new grimoire in <span id="restart-count">${Math.round(msg.restartIn / 1000)}</span> s</p>`;
   el.classList.add('visible');
   const end = performance.now() + msg.restartIn;
   const tick = setInterval(() => {

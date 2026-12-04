@@ -20,14 +20,14 @@ export const RANGE = 3;
 
 /** Public catalogue: names and looks only. */
 export const INGREDIENTS = [
-  { id: 'mandrake', name: 'Mandragore', color: '#8bc34a', shape: 'root' },
-  { id: 'newt', name: 'Œil de triton', color: '#ffeb3b', shape: 'orb' },
-  { id: 'moondust', name: 'Poudre de lune', color: '#cfd8dc', shape: 'dust' },
-  { id: 'bluecap', name: 'Champignon bleu', color: '#2196f3', shape: 'cap' },
-  { id: 'phoenix', name: 'Plume de phénix', color: '#ff5722', shape: 'feather' },
-  { id: 'blacksalt', name: 'Sel noir', color: '#37474f', shape: 'crystal' },
-  { id: 'toadslime', name: 'Bave de crapaud', color: '#4caf50', shape: 'blob' },
-  { id: 'emberroot', name: 'Racine ardente', color: '#e91e63', shape: 'root' },
+  { id: 'mandrake', name: 'Mandrake', color: '#8bc34a', shape: 'root' },
+  { id: 'newt', name: 'Newt Eye', color: '#ffeb3b', shape: 'orb' },
+  { id: 'moondust', name: 'Moon Dust', color: '#cfd8dc', shape: 'dust' },
+  { id: 'bluecap', name: 'Bluecap', color: '#2196f3', shape: 'cap' },
+  { id: 'phoenix', name: 'Phoenix Feather', color: '#ff5722', shape: 'feather' },
+  { id: 'blacksalt', name: 'Black Salt', color: '#37474f', shape: 'crystal' },
+  { id: 'toadslime', name: 'Toad Slime', color: '#4caf50', shape: 'blob' },
+  { id: 'emberroot', name: 'Ember Root', color: '#e91e63', shape: 'root' },
 ];
 const INGREDIENT_IDS = new Set(INGREDIENTS.map((i) => i.id));
 

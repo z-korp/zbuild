@@ -59,10 +59,10 @@ export function buildWorld(scene) {
   scene.add(portal, pad);
 
   // Signs over each obstacle
-  sign(scene, 'FOSSE ACIDE', [0, 3.2, PIT.maxZ + 0.2]);
-  sign(scene, 'HAUT REBORD', [0, 3.6, LEDGE.max[2] + 0.2]);
+  sign(scene, 'ACID PIT', [0, 3.2, PIT.maxZ + 0.2]);
+  sign(scene, 'HIGH LEDGE', [0, 3.6, LEDGE.max[2] + 0.2]);
   sign(scene, 'TUNNEL', [0, LEDGE.max[1] + 3.2, TUNNEL.maxZ + 0.2]);
-  sign(scene, 'SORTIE', [0, EXIT.minY + 4, EXIT.maxZ]);
+  sign(scene, 'EXIT', [0, EXIT.minY + 4, EXIT.maxZ]);
 }
 
 function sign(scene, text, position) {

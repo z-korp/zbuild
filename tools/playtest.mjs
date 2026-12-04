@@ -1,4 +1,4 @@
-// Two-client playthrough of Alchimie aveugle: discover recipes, cross every obstacle with real
+// Two-client playthrough of the game: discover recipes, cross every obstacle with real
 // movement physics, reach the exit, capture the reveal. The bots only use what a player sees
 // (their own effect, their notebook); ingredients and potions are moved by teleporting.
 //
@@ -107,7 +107,7 @@ await tp(alice, 0, 0, 6.8);
 await sleep(300);
 await lookAt(bob, [0, 0, 5.5]);
 await sleep(500);
-await snap(bob, 'labo-vu-par-bob');
+await snap(bob, 'lab-seen-by-bob');
 
 // --- 1b. First-person arms: each action plays its clip; Bob watches Alice's apprentice -----------
 {
@@ -119,19 +119,19 @@ await snap(bob, 'labo-vu-par-bob');
   await tp(alice, PEDESTALS[1][0] * 0.8, 0, PEDESTALS[1][2]);
   await lookAt(alice, PEDESTALS[1]);
   await sleep(400);
-  await snap(alice, 'pov-repos');
+  await snap(alice, 'pov-idle');
   await alice.evaluate(() => window.__zf.keys.add('Space'));
   await sleep(200);
   await alice.evaluate(() => window.__zf.keys.delete('Space'));
-  await snap(alice, 'pov-saut');
+  await snap(alice, 'pov-jump');
   await sleep(900);
-  await pov('attrape', () => verb(alice, 'use'), 380);
+  await pov('grab', () => verb(alice, 'use'), 380);
   await sleep(1200);
-  await snap(alice, 'pov-tient-ingredient');
+  await snap(alice, 'pov-hold-ingredient');
   await tp(alice, CAULDRON[0], 0, CAULDRON[2] + 1.3);
   await lookAt(alice, CAULDRON);
   await sleep(300);
-  await pov('verse-dans-le-chaudron', () => verb(alice, 'use'), 300);
+  await pov('pour-into-cauldron', () => verb(alice, 'use'), 300);
   await sleep(900);
   await until(alice, () => verb(alice, 'use'), (s) => s.hand === null, 'pour');
   for (const i of [2]) {
@@ -145,30 +145,30 @@ await snap(bob, 'labo-vu-par-bob');
   await lookAt(alice, CAULDRON);
   await sleep(1300);
   const before = (await state(alice)).potions.map((p) => p.id);
-  await pov('remue', () => verb(alice, 'brew'), 500);
+  await pov('stir', () => verb(alice, 'brew'), 500);
   const s = await until(alice, async () => {}, (s) => s.potions.some((p) => !before.includes(p.id) && p.holder === null), 'brew');
   const potion = s.potions.find((p) => !before.includes(p.id) && p.holder === null);
   await sleep(1200);
   await tp(alice, potion.p[0], 0, potion.p[2] + 0.6);
   await lookAt(alice, potion.p);
   await sleep(300);
-  await pov('ramasse-au-sol', () => verb(alice, 'use'), 560);
+  await pov('pick-up-from-floor', () => verb(alice, 'use'), 560);
   await sleep(1300);
-  await snap(alice, 'pov-tient-potion');
+  await snap(alice, 'pov-hold-potion');
   // Bob sees Alice's apprentice, in her colours, walking then jumping
   await tp(bob, 1.5, 0, 9.5);
   await tp(alice, -1, 0, 7.5);
   await lookAt(bob, [-1, 0.9, 7.5]);
   await alice.evaluate(() => window.__zf.keys.add('KeyD'));
   await sleep(500);
-  await snap(bob, 'alice-marche-vue-par-bob');
+  await snap(bob, 'alice-walking-seen-by-bob');
   await alice.evaluate(() => window.__zf.keys.add('Space'));
   await sleep(250);
-  await snap(bob, 'alice-saute-vue-par-bob');
+  await snap(bob, 'alice-jumping-seen-by-bob');
   await alice.evaluate(() => window.__zf.keys.clear());
   await sleep(800);
   await lookAt(alice, [1.5, 1.2, 9.5]);
-  await pov('boit', () => verb(alice, 'drink'), 700);
+  await pov('drink', () => verb(alice, 'drink'), 700);
   await sleep(1500);
 }
 
@@ -187,7 +187,7 @@ for (const recipe of recipes) {
     await tp(alice, 0, 0, 7.6);
     await look(alice, 0, -0.35);
     await sleep(400);
-    await snap(alice, 'carnet-alice');
+    await snap(alice, 'alice-notebook');
   }
   const s = await drinkSlot(alice, id);
   const fresh = s.until > 0;
@@ -204,27 +204,27 @@ for (const recipe of recipes) {
     await tp(bob, 1.5, 0, 9.5);
     await lookAt(bob, s.p);
     await sleep(900);
-    await snap(bob, 'alice-geante');
+    await snap(bob, 'alice-giant');
   }
   if (fx.scale <= 0.6 && !found.smallShot) {
     found.smallShot = true;
     await tp(bob, 1.5, 0, 8.5);
     await lookAt(bob, s.p);
     await sleep(900);
-    await snap(bob, 'alice-minuscule');
+    await snap(bob, 'alice-tiny');
   }
 }
 console.log(`discovery: ${tried.length} potions, explosions ${tried.filter((t) => !t.fx).length}`, JSON.stringify(found), 'combo', combo);
 await tp(alice, 0, 0, 7.6);
 await look(alice, 0, -0.3);
 await sleep(600);
-await snap(alice, 'carnet-alice-complet');
+await snap(alice, 'alice-notebook-full');
 
 // Alice shares her recipes with the team in chat
 const names = await alice.evaluate(() => window.__zf.lab.ingredients.map((i) => i.name));
 const say = (r) => r.map((i) => names[i]).join(' + ');
 const plan = combo ? [['pit', combo], ['tunnel', found.tunnel]] : [['pit', found.pit], ['ledge', found.ledge], ['tunnel', found.tunnel]];
-for (const [o, r] of plan) await alice.evaluate((t) => window.__zf.net().send({ t: 'chat', text: t }), `${o === 'pit' && combo ? 'fosse+rebord' : o} : ${say(r)}`);
+for (const [o, r] of plan) await alice.evaluate((t) => window.__zf.net().send({ t: 'chat', text: t }), `${o === 'pit' && combo ? 'pit+ledge' : o}: ${say(r)}`);
 
 // --- 3. Bob throws a potion at Alice ---------------------------------------------------------------
 await tp(alice, -1.5, 0, 3);
@@ -235,9 +235,9 @@ await sleep(300);
 await bob.evaluate((id) => window.__zf.verbs.select(window.__zf.lab.belt.indexOf(id)), gift);
 await verb(bob, 'throw');
 await sleep(250);
-await snap(bob, 'bob-lance-potion');
+await snap(bob, 'bob-throws-potion');
 await sleep(900);
-await snap(bob, 'alice-touchee');
+await snap(bob, 'alice-hit');
 
 // --- 4. Each player brews their kit and crosses with real movement --------------------------------
 async function cross(page, who, kit) {
@@ -280,7 +280,7 @@ async function cross(page, who, kit) {
   await page.evaluate(() => window.__zf.keys.delete('Space'));
   if (who === 'Alice') {
     await sleep(250);
-    await snap(page, 'saut-fosse');
+    await snap(page, 'pit-jump');
   }
   let s = await waitFor((s) => s.p[2] < -4.6 || s.p[2] > 1, 6000);
   if (s.p[2] > 1) throw new Error(`${who} fell in the pit`);
@@ -300,7 +300,7 @@ async function cross(page, who, kit) {
   if (who === 'Alice') {
     await look(page, Math.PI, -0.25);
     await sleep(500);
-    await snap(page, 'sur-le-rebord');
+    await snap(page, 'on-the-ledge');
     await look(page, 0, 0);
   }
   // Tunnel: shrink, walk through
@@ -310,7 +310,7 @@ async function cross(page, who, kit) {
   await hold(['KeyW', 'ShiftLeft']);
   if (who === 'Alice') {
     await waitFor((s) => s.p[2] < -14, 20000);
-    await snap(page, 'dans-le-tunnel');
+    await snap(page, 'in-the-tunnel');
   }
   await waitFor((s) => s.p[2] < -19, 30000);
   await release();
@@ -330,7 +330,7 @@ await cross(alice, 'Alice', kitA);
 await lookAt(alice, [0, 1.7, -13]);
 await cross(bob, 'Bob', kitB);
 await sleep(1500);
-await snap(alice, 'revelation-alice');
-await snap(bob, 'revelation-bob');
+await snap(alice, 'reveal-alice');
+await snap(bob, 'reveal-bob');
 console.log('victory');
 await browser.close();

@@ -1,4 +1,4 @@
-// Alchimie aveugle relay: rooms in memory, clients send their own movement, the server owns
+// Game relay: rooms in memory, clients send their own movement, the server owns
 // the game (server/lab.js) and the secret grimoire (server/grimoire.js), and broadcasts
 // snapshots at a fixed rate. Clients never receive an ingredient's properties or a potion's
 // contents: only potion objects, and an effect once a potion is drunk.
@@ -6,6 +6,7 @@ import { WebSocketServer } from 'ws';
 import { Lab } from './lab.js';
 import { INGREDIENTS, EFFECT_MS } from './grimoire.js';
 import { SPAWN } from '../shared/level.js';
+import { GAME_NAME } from '../shared/game.js';
 
 const PORT = Number(process.env.PORT ?? 8790);
 const HOST = process.env.HOST ?? '127.0.0.1';
@@ -92,7 +93,7 @@ wss.on('connection', (ws, req) => {
   const pl = {
     id: nextId++,
     ws,
-    name: `Alchimiste-${String(nextId).padStart(3, '0')}`,
+    name: `Alchemist-${String(nextId).padStart(3, '0')}`,
     hue: Math.random() * Math.PI * 2,
     p: spawnPoint(),
     yaw: 0,
@@ -228,4 +229,4 @@ setInterval(() => {
   }
 }, 1000 / TICK_HZ);
 
-console.log(`Alchimie aveugle relay on ws://${HOST}:${PORT}`);
+console.log(`${GAME_NAME} relay on ws://${HOST}:${PORT}`);
