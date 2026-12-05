@@ -104,8 +104,14 @@ export function toPeakToon(
   mat.name = matName;
 
   const rimNode = rim > 0 ? rimLightNode(rim) : null;
+  const srcEmissive = source?.emissive;
+  const hasSrcEmissive = srcEmissive && srcEmissive.r + srcEmissive.g + srcEmissive.b > 1e-4;
   if (emissive && emissiveIntensity > 0) {
     const eNode = color(emissive).mul(float(emissiveIntensity));
+    mat.emissiveNode = rimNode ? eNode.add(rimNode) : eNode;
+  } else if (hasSrcEmissive) {
+    const eScale = emissiveIntensity > 0 ? emissiveIntensity : source.emissiveIntensity ?? 1.0;
+    const eNode = color(srcEmissive.clone()).mul(float(eScale));
     mat.emissiveNode = rimNode ? eNode.add(rimNode) : eNode;
   } else if (rimNode) {
     mat.emissiveNode = rimNode;

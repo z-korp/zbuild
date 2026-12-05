@@ -2,7 +2,8 @@ import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fract, float, sin, cos, time, vec2, vec3, PI, texture, modelPosition } from 'three/tsl';
-import { CAULDRON, PIT, LEDGE, TUNNEL, EXIT } from '../shared/level.js';
+import { CAULDRON, PIT, LEDGE, EXIT } from '../shared/level.js';
+import { acidMaterial, acidStreamMaterial } from './liquids.js';
 import {
   toPeakToon,
   createCauldronIronMaterial,
@@ -12,16 +13,12 @@ import {
   createSlimeJellyMaterial,
   createJarGlassMaterial,
   createPortalRingMaterial,
-  createTimberMaterial,
-  createCarvedStoneMaterial,
-  createWindowGlowMaterial,
-  createRunnerRugMaterial,
+  createPortalVortexMaterial,
 } from './materials.js';
 
-// Low-poly CC0 models (public/models/lab/) and original Blender models harmonized under
-// our bright Peak-style toon shader (src/materials.js), plus bespoke architectural dressing
-// (stone pilasters, arched timber roof trusses, sunlit clerestory windows, sconces, wall shelves).
-// Gameplay code keeps building its primitives with the same positions, names and colliders.
+// Blender dungeon hall (public/models/lab/dungeon_hall.glb) + interactive item GLBs (8 ingredients,
+// mystery potion flask, ladle) harmonized under our Peak-style toon & TSL shader system.
+// Gameplay code keeps all colliders and interaction ranges from shared/level.js.
 
 /**
  * The cauldron model is drawn at 82 % (1.56 m wide, 1.09 m tall) to fit its collider
@@ -65,26 +62,13 @@ const moondustStyle = {
   emissiveIntensity: 0.2,
 };
 
-// Style presets: finely sculpted / fluted props skip receiveShadow to stay 100% free of shadow acne
-const ARCH_STYLE = { rim: 0.08, warmStone: true, tint: 0xfbf3e6 };
-const BLENDER_ARCH_STYLE = { rim: 0.09, warmStone: true, liftDark: 0.1, tint: 0xfff0da };
-const PEDESTAL_STYLE = { rim: 0.16, warmStone: true, liftDark: 0.3, tint: 0xf8e9d0 };
-const PROP_STYLE = { rim: 0.14, warmStone: true };
 const ITEM_STYLE = { rim: 0.26, warmStone: false };
 
 /**
- * Logical object -> model. `receiveShadow: false` prevents blocky self-shadowing acne on
- * fluted pedestals, small desk props, and ingredients while keeping crisp cast shadows on the floor.
+ * Interactive item models (potions, ladle, 8 ingredients). All static room architecture,
+ * cauldron, hearth, pedestals, acid pit, ledge, tunnel and exit portal live in dungeon_hall.glb.
  */
 const MODELS = {
-  cauldron: {
-    file: 'cauldron.glb',
-    at: [0, -0.05, 0],
-    scale: CAULDRON_SCALE,
-    receiveShadow: false,
-    materials: { DarkMetal: cauldronBody, Stone: cauldronRim },
-  },
-  pedestal: { file: 'pedestal.glb', at: [0, -0.45, 0], style: PEDESTAL_STYLE, receiveShadow: true },
   potion: { file: 'potion_flask.glb', style: ITEM_STYLE, receiveShadow: false },
   ladle: { file: 'ladle.glb', at: [0, 0.13, 0], rot: [Math.PI, 0, 0], style: ITEM_STYLE, receiveShadow: false },
   'ingredient:moondust': {
@@ -109,22 +93,6 @@ const MODELS = {
     materials: { M_yellow: phoenixTip, M_orange: phoenixMid },
   },
   'ingredient:toadslime': { file: 'ing_toad_slime.glb', style: ITEM_STYLE, receiveShadow: false, materials: { M_green: jelly } },
-  acid_pit: { file: 'obstacle_acid_pit.glb', at: [0, 0, -0.012], rot: [Math.PI / 2, 0, 0], style: BLENDER_ARCH_STYLE },
-  ledge: { file: 'obstacle_ledge.glb', style: BLENDER_ARCH_STYLE, receiveShadow: true },
-  tunnel: { file: 'obstacle_tunnel.glb', style: BLENDER_ARCH_STYLE, receiveShadow: false },
-  portal: {
-    file: 'exit_portal.glb',
-    at: [0, LEDGE.max[1] - EXIT.minY - 1.9, 0],
-    style: BLENDER_ARCH_STYLE,
-    receiveShadow: false,
-    materials: { M_yellow: portalRunes, Portal_Ring: createPortalRingMaterial() },
-  },
-  wall: { file: 'wall_stone.glb', style: ARCH_STYLE },
-  floor: { file: 'floor_stone.glb', style: ARCH_STYLE },
-  door: { file: 'door_arch.glb', style: { ...ARCH_STYLE, liftDark: 0.32, tint: 0xf6dcc0 }, receiveShadow: true },
-  fire: { file: 'fire_pit.glb', style: PROP_STYLE, receiveShadow: true, castShadow: false, materials: { M_embers: hearthEmbers } },
-  banner: { file: 'decor_banner.glb', style: PROP_STYLE, receiveShadow: false, castShadow: false },
-  rug: { file: 'decor_rug.glb', style: { rim: 0.05, warmStone: false }, receiveShadow: true, castShadow: false },
 };
 
 const loader = new GLTFLoader();
@@ -136,7 +104,7 @@ export function setAssetCompileHook(fn) {
   onAssetAdded = fn;
 }
 
-function load(file, style = PROP_STYLE, receiveShadow = true, castShadow = true) {
+function load(file, style = ITEM_STYLE, receiveShadow = true, castShadow = true) {
   const key = `${file}:${receiveShadow}:${castShadow}:${JSON.stringify(style)}`;
   if (!cache.has(key))
     cache.set(
@@ -156,7 +124,7 @@ function load(file, style = PROP_STYLE, receiveShadow = true, castShadow = true)
 
 /** A placed copy of a model; `materials` swaps materials by name (e.g. the flask's glass). */
 async function instance(name, swaps) {
-  const { file, at = [0, 0, 0], rot = [0, 0, 0], scale = 1, style = PROP_STYLE, receiveShadow = true, castShadow = true } = MODELS[name];
+  const { file, at = [0, 0, 0], rot = [0, 0, 0], scale = 1, style = ITEM_STYLE, receiveShadow = true, castShadow = true } = MODELS[name];
   const materials = { ...MODELS[name].materials, ...swaps };
   const model = (await load(file, style, receiveShadow, castShadow)).clone();
   model.position.fromArray(at);
@@ -219,29 +187,8 @@ export function fitted(name, size) {
 /** Ingredient of the public catalogue, by id. */
 export const dressIngredient = (obj, id) => dress(obj, `ingredient:${id}`);
 
-/** Place a model in the level: position, yaw (or [rx, ry, rz] Euler), scale. */
-function put(scene, name, [x, y, z], rot = 0, scale = [1, 1, 1]) {
-  instance(name).then((model) => {
-    model.position.add(new THREE.Vector3(x, y, z));
-    if (Array.isArray(rot)) model.rotation.set(rot[0], rot[1], rot[2]);
-    else model.rotation.y = rot;
-    model.scale.fromArray(scale);
-    scene.add(model);
-    onAssetAdded?.();
-  });
-}
-
-/** Stylized glowing ember coals and flickering toon flames tucked under the cauldron (merged single draw call). */
+/** Flickering toon flames tucked into the dungeon's FirePit under the cauldron (merged single draw call). */
 function addHearthFlames(scene, [cx, , cz]) {
-  const group = new THREE.Group();
-  group.position.set(cx, 0.04, cz);
-
-  const embers = new THREE.Mesh(new THREE.DodecahedronGeometry(0.32, 1), hearthEmbers);
-  embers.scale.set(1.15, 0.36, 1.15);
-  embers.position.y = 0.06;
-  embers.raycast = () => {};
-  group.add(embers);
-
   const flames = [
     { pos: [0, 0.1, 0], r: 0.2, h: 0.44 },
     { pos: [0.22, 0.08, 0.24], r: 0.13, h: 0.35 },
@@ -256,127 +203,97 @@ function addHearthFlames(scene, [cx, , cz]) {
     return geo;
   });
   const flameMesh = new THREE.Mesh(mergeGeometries(flameGeos), createFlameMaterial(0xfff0a0, 0xff6a18));
+  flameMesh.position.set(cx, 0.04, cz);
   flameMesh.raycast = () => {};
   for (const g of flameGeos) g.dispose();
-  group.add(flameMesh);
-  scene.add(group);
+  scene.add(flameMesh);
 }
 
+/** Helper: check whether `obj` or any ancestor matches a predicate on `name`. */
+function hasAncestorName(obj, test) {
+  for (let cur = obj; cur; cur = cur.parent) {
+    if (cur.name && test(cur.name)) return true;
+  }
+  return false;
+}
+
+const DUNGEON_CAST_RE = /^(Cauldron|Pedestal_\d|Dungeon_Pillars|Dungeon_Door|Obstacle_Ledge|Obstacle_Tunnel_Facade|Exit_Portal|Portal_Stones|Portal_Ring|Portal_Slab)/;
+const DUNGEON_NO_RECV_RE = /^(Acid_Surface|Acid_Spout_Streams|Portal_Vortex|Portal_Ring|Portal_Crystals|Portal_Runes|Cauldron|FirePit|Dungeon_Windows|Dungeon_Banners|Dungeon_Beams|Dungeon_Arches)/;
+const DUNGEON_LOW_RIM_RE = /^(Dungeon_Floor|Dungeon_Walls|Dungeon_WallStones|Dungeon_Carpet|Cauldron_Sanctum|Exit_Sanctum|Acid_Pit_Walls)/;
+const DUNGEON_GLOW_MATS = new Set(['M_Window_Glow', 'M_Window_GlowBlue', 'M_Rune_Glow', 'M_Tunnel_Glow']);
+
 /**
- * Clean Peak-style medieval alchemy hall architecture (merged into 4 static draw calls):
- * - Carved limestone wall pilasters with stepped bases & capitals along both walls
- * - Arched honey-oak timber roof trusses (tie beams, knee braces, pitched rafters, ridge beam)
- * - Sunlit arched clerestory windows high along both walls
- * - Clean woven runner carpet leading toward the cauldron hearth
+ * Load the Blender V2 dungeon hall (`public/models/lab/dungeon_hall.glb`), apply Peak toon
+ * shading while preserving its high-contrast V2 palette, bind animated TSL shaders to the acid
+ * pool/spouts, portal ring/vortex, cauldron iron and hearth embers, and tune per-object shadows.
  */
-function addWorkshopArchitecture(scene) {
-  const stone = createCarvedStoneMaterial(0xd8cebd);
-  const stoneLight = createCarvedStoneMaterial(0xe6dfd0);
-  const timber = createTimberMaterial(0x7c5032);
-  const windowMat = createWindowGlowMaterial();
+function loadDungeonHall(scene) {
+  const pitW = PIT.maxX - PIT.minX;
+  const pitD = PIT.maxZ - PIT.minZ;
+  const acidSurfaceMat = acidMaterial(pitW, pitD, { displaceY: true });
+  const acidStreamMat = acidStreamMaterial();
+  const portalRingMat = createPortalRingMaterial();
+  const portalVortexMat = createPortalVortexMaterial();
+  const matCache = new Map();
 
-  const stoneGeos = [];
-  const stoneLightGeos = [];
-  const timberGeos = [];
-  const windowGeos = [];
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const e = new THREE.Euler();
-  const p = new THREE.Vector3();
-  const s = new THREE.Vector3();
+  loader.loadAsync('/models/lab/dungeon_hall.glb').then(
+    ({ scene: hall }) => {
+      hall.name = 'dungeon_hall';
+      hall.traverse((o) => {
+        if (!o.isMesh) return;
+        o.raycast = () => {};
 
-  const pushGeo = (list, baseGeo, pos, rot = [0, 0, 0], scale = [1, 1, 1]) => {
-    const g = baseGeo.clone();
-    p.fromArray(pos);
-    e.set(rot[0], rot[1], rot[2]);
-    q.setFromEuler(e);
-    s.fromArray(scale);
-    m.compose(p, q, s);
-    g.applyMatrix4(m);
-    list.push(g);
-  };
+        const isAcidSurface = hasAncestorName(o, (n) => n === 'Acid_Surface');
+        const isAcidStream = hasAncestorName(o, (n) => n === 'Acid_Spout_Streams');
+        const isPortalVortex = hasAncestorName(o, (n) => n === 'Portal_Vortex');
+        const isPortalRing = hasAncestorName(o, (n) => n === 'Portal_Ring');
+        const isPortalAccent = hasAncestorName(o, (n) => n === 'Portal_Crystals' || n === 'Portal_Runes');
+        const isCauldron = hasAncestorName(o, (n) => n === 'Cauldron');
+        const isEmbers = hasAncestorName(o, (n) => n === 'FirePit_Embers');
 
-  const bayZ = [11.4, 7.6, 3.6, -0.4, -4.4, -8.4, -12.4, -17.4, -21.4];
+        if (isAcidSurface) {
+          o.material = acidSurfaceMat;
+        } else if (isAcidStream) {
+          o.material = acidStreamMat;
+        } else if (isPortalVortex) {
+          o.material = portalVortexMat;
+        } else if (isPortalRing) {
+          o.material = portalRingMat;
+        } else if (isPortalAccent) {
+          o.material = portalRunes;
+        } else if (isCauldron && o.material?.name === 'DarkMetal') {
+          o.material = cauldronBody;
+        } else if (isCauldron && o.material?.name === 'Stone') {
+          o.material = cauldronRim;
+        } else if (isEmbers || o.material?.name === 'M_embers') {
+          o.material = hearthEmbers;
+        } else {
+          const rawName = o.material?.name ?? '';
+          const normName = rawName.replace(/\.\d+$/, ''); // share Marble.001..007 on 1 shader/material
+          const lowRim = hasAncestorName(o, (n) => DUNGEON_LOW_RIM_RE.test(n));
+          const rim = DUNGEON_GLOW_MATS.has(normName) ? 0 : lowRim ? 0.05 : 0.13;
+          const cacheKey = `${normName}:${rim}:${o.material?.map?.uuid ?? ''}`;
+          let mat = matCache.get(cacheKey);
+          if (!mat) {
+            mat = toPeakToon(o.material, {
+              rim,
+              warmStone: false,
+              emissiveIntensity: DUNGEON_GLOW_MATS.has(normName) ? 1.12 : 0,
+            });
+            matCache.set(cacheKey, mat);
+          }
+          o.material = mat;
+        }
 
-  const shaftGeo = new THREE.BoxGeometry(0.38, 7.8, 0.48);
-  const plinthGeo = new THREE.BoxGeometry(0.5, 0.55, 0.62);
-  const capGeo = new THREE.BoxGeometry(0.52, 0.32, 0.64);
-  const tieBeamGeo = new THREE.BoxGeometry(10.1, 0.34, 0.3);
-  const braceGeo = new THREE.BoxGeometry(1.55, 0.24, 0.24);
-  const rafterGeo = new THREE.BoxGeometry(5.55, 0.26, 0.26);
-  const kingPostGeo = new THREE.BoxGeometry(0.28, 1.55, 0.28);
+        o.castShadow = hasAncestorName(o, (n) => DUNGEON_CAST_RE.test(n));
+        o.receiveShadow = !hasAncestorName(o, (n) => DUNGEON_NO_RECV_RE.test(n));
+      });
 
-  for (const z of bayZ) {
-    const baseY = z < LEDGE.max[2] ? LEDGE.max[1] : 0;
-    const h = 7.9 - baseY;
-
-    // Stone wall pilasters (both sides)
-    for (const side of [-1, 1]) {
-      pushGeo(stoneGeos, shaftGeo, [side * 4.86, baseY + h / 2, z], [0, 0, 0], [1, h / 7.8, 1]);
-      pushGeo(stoneLightGeos, plinthGeo, [side * 4.84, baseY + 0.275, z]);
-      pushGeo(stoneLightGeos, capGeo, [side * 4.84, 7.85, z]);
-    }
-
-    // Arched timber roof truss framing the bright sky overhead
-    pushGeo(timberGeos, tieBeamGeo, [0, 7.95, z]);
-    pushGeo(timberGeos, kingPostGeo, [0, 8.75, z]);
-    for (const side of [-1, 1]) {
-      pushGeo(timberGeos, braceGeo, [side * 4.25, 7.35, z], [0, 0, side * 0.72]);
-      pushGeo(timberGeos, rafterGeo, [side * 2.55, 8.75, z], [0, 0, -side * 0.28]);
-    }
-  }
-
-  // Continuous timber ridge beam & upper wall cornice plates connecting all trusses
-  const ridgeGeo = new THREE.BoxGeometry(0.32, 0.34, 34.4);
-  const wallPlateGeo = new THREE.BoxGeometry(0.32, 0.28, 34.4);
-  pushGeo(timberGeos, ridgeGeo, [0, 9.5, -5.0]);
-  for (const side of [-1, 1]) pushGeo(timberGeos, wallPlateGeo, [side * 4.88, 7.92, -5.0]);
-
-  // Sunlit arched clerestory windows along both upper side walls
-  const windowZ = [9.5, 5.6, 1.6, -2.4, -6.4, -10.4, -19.4];
-  const paneGeo = new THREE.PlaneGeometry(1.1, 1.75);
-  const frameSideGeo = new THREE.BoxGeometry(0.18, 1.9, 0.16);
-  const sillGeo = new THREE.BoxGeometry(0.28, 0.18, 1.44);
-  const archTopGeo = new THREE.TorusGeometry(0.55, 0.1, 8, 14, Math.PI);
-
-  for (const z of windowZ) {
-    for (const side of [-1, 1]) {
-      const wx = side * 4.95;
-      const wy = 5.75;
-      pushGeo(windowGeos, paneGeo, [wx, wy, z], [0, (side * -Math.PI) / 2, 0]);
-      pushGeo(stoneLightGeos, sillGeo, [wx - side * 0.08, wy - 0.92, z]);
-      for (const dz of [-0.58, 0.58]) pushGeo(stoneLightGeos, frameSideGeo, [wx - side * 0.04, wy, z + dz]);
-      pushGeo(stoneLightGeos, archTopGeo, [wx - side * 0.04, wy + 0.86, z], [0, Math.PI / 2, 0]);
-    }
-  }
-
-  const addMerged = (geos, mat, name) => {
-    const mesh = new THREE.Mesh(mergeGeometries(geos), mat);
-    mesh.name = name;
-    mesh.castShadow = false;
-    mesh.receiveShadow = false;
-    mesh.raycast = () => {};
-    scene.add(mesh);
-    for (const g of geos) g.dispose();
-  };
-  addMerged(stoneGeos, stone, 'arch:pilasters');
-  addMerged(stoneLightGeos, stoneLight, 'arch:stone-trim');
-  addMerged(timberGeos, timber, 'arch:roof-trusses');
-  addMerged(windowGeos, windowMat, 'arch:clerestory-windows');
-
-  for (const g of [shaftGeo, plinthGeo, capGeo, tieBeamGeo, braceGeo, rafterGeo, kingPostGeo, ridgeGeo, wallPlateGeo, paneGeo, frameSideGeo, sillGeo, archTopGeo]) {
-    g.dispose();
-  }
-
-  // Clean woven runner carpet seated between the entry rug and cauldron hearth
-  const runner = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 2.1), createRunnerRugMaterial());
-  runner.name = 'arch:runner-rug';
-  runner.rotation.x = -Math.PI / 2;
-  runner.position.set(0, 0.005, 7.82);
-  runner.receiveShadow = true;
-  runner.castShadow = false;
-  runner.raycast = () => {};
-  scene.add(runner);
+      scene.add(hall);
+      onAssetAdded?.();
+    },
+    (err) => console.error('dungeon_hall.glb:', err)
+  );
 }
 
 /** Floating golden arcane dust motes drifting gently around the Exit Portal (single shared TSL shader). */
@@ -413,37 +330,15 @@ function addPortalMotes(scene, exitZ) {
 }
 
 /**
- * Dress the level around the gameplay primitives of src/world.js: clean architectural pilasters,
- * arched timber roof trusses, clerestory windows, back door, hearth fire, obstacle modules, and
- * minimal banners/rugs. Spacious and clutter-free: no decorative furniture blocking sightlines.
+ * Mount the Blender V2 dungeon hall (`dungeon_hall.glb`), animated hearth flames, and portal
+ * motes around the gameplay colliders of src/world.js.
  */
 export function furnishLevel(scene, { grid, floor } = {}) {
-  // Remove the fallback flat floor plane & dev grid immediately (world.js provides Peak flagstones)
   grid?.removeFromParent();
   floor?.removeFromParent();
 
-  // High ledge: five 2 m sculpted stone face modules on the platform's front face
-  for (let x = -4; x <= 4; x += 2) put(scene, 'ledge', [x, 0, LEDGE.max[2] + 0.05]);
-
-  // Low tunnel: arched stone wall over the tunnel's boxes
-  put(scene, 'tunnel', [0, LEDGE.max[1], (TUNNEL.minZ + TUNNEL.maxZ) / 2], 0, [1, 1, 1.02]);
-
-  // Lab end: grand arched wooden door centred in the back wall + entry rug
-  put(scene, 'door', [0, 0, 11.42], Math.PI);
-  put(scene, 'rug', [0, 0.008, 10.1]);
-
-  // Cauldron: fire pit + glowing embers & animated toon flames under it
-  put(scene, 'fire', [CAULDRON[0], 0, CAULDRON[2]]);
+  loadDungeonHall(scene);
   addHearthFlames(scene, CAULDRON);
-
-  // Merged hall architecture (pilasters, arched timber roof trusses, clerestory windows, runner rug)
-  addWorkshopArchitecture(scene);
-
-  // Minimal wall banners framing the hall (zero shadow cost, keeps the Peak colour accent)
-  put(scene, 'banner', [-4.95, 2.9, CAULDRON[2]], Math.PI / 2);
-  put(scene, 'banner', [4.95, 2.9, CAULDRON[2]], -Math.PI / 2);
-  put(scene, 'banner', [-4.95, 2.9, 9.5], Math.PI / 2);
-  put(scene, 'banner', [4.95, 2.9, 9.5], -Math.PI / 2);
 
   // Preload potion flask GLB so first brew never stalls on network
   load(MODELS.potion.file, MODELS.potion.style, MODELS.potion.receiveShadow);

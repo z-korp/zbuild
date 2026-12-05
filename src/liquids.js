@@ -174,6 +174,31 @@ export function acidMaterial(width, depth, { displaceY = true } = {}) {
   return material;
 }
 
+/** Animated glowing toxic stream pouring out of the carved pit spouts (UV + world-Y scroll in TSL). */
+export function acidStreamMaterial() {
+  const material = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide });
+  const flow = uv().y.mul(3.5).add(time.mul(3.2));
+  const n1 = noise(vec2(uv().x.mul(4.0), flow));
+  const n2 = noise(vec2(uv().x.mul(7.0).add(1.7), flow.mul(1.45))).mul(0.35);
+  const streak = n1.mul(0.75).add(n2);
+
+  const deep = vec3(0.08, 0.44, 0.12);
+  const mid = vec3(0.24, 0.82, 0.16);
+  const bright = vec3(0.68, 1.0, 0.28);
+  const foam = vec3(0.92, 1.0, 0.62);
+
+  let c = mix(deep, mid, step(0.32, streak));
+  c = mix(c, bright, step(0.66, streak));
+  c = mix(c, foam, step(0.88, streak));
+
+  // Frothy bright splash where the stream meets the acid pool at the bottom
+  const splashBand = smoothstep(0.28, 0.0, uv().y);
+  c = mix(c, foam, splashBand.mul(0.55));
+  const pulse = sin(time.mul(3.4)).mul(0.06).add(1.14);
+  material.colorNode = c.mul(pulse);
+  return material;
+}
+
 /** Soft stylized puffs rising and fading above the recessed acid pit (single shared TSL shader). */
 export function acidSmoke(scene, area, count = 12) {
   const canvas = document.createElement('canvas');
@@ -203,7 +228,7 @@ export function acidSmoke(scene, area, count = 12) {
     const rz = ((i * 61 + 17) % 100) / 100;
     puff.position.set(
       THREE.MathUtils.lerp(area.minX + 0.6, area.maxX - 0.6, rx),
-      -0.06,
+      -0.55,
       THREE.MathUtils.lerp(area.minZ + 0.45, area.maxZ - 0.45, rz)
     );
     puff.raycast = () => {};

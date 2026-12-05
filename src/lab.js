@@ -107,37 +107,21 @@ export class LabView {
     this.ingredients = list;
     this.byId = new Map(list.map((i) => [i.id, i]));
     this.shelves.clear();
-    const pedestalMat = new THREE.MeshStandardNodeMaterial({ color: 0x5d4037, roughness: 0.8 });
     list.forEach((ing, i) => {
       const [x, , z] = PEDESTALS[i];
-      const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.42, 0.9, 16), pedestalMat);
-      stand.position.set(x, 0.45, z);
-      stand.castShadow = stand.receiveShadow = true;
-      dress(stand, 'pedestal');
+      // Pedestal_0..7 geometry lives in dungeon_hall.glb (top at y = 0.9); mount only the interactive item + label
       const item = ingredientMesh(ing);
       item.position.set(x, 0.9, z);
       item.userData.spin = true;
       const label = textSprite(ing.name, ing.color);
       label.position.set(x, 1.55, z);
-      this.shelves.add(stand, item, label);
+      this.shelves.add(item, label);
     });
   }
 
   buildCauldron() {
     const [x, , z] = CAULDRON;
-    const iron = new THREE.MeshStandardNodeMaterial({ color: 0x4a4452, roughness: 0.55, metalness: 0.25 });
-    // Bowl profile, bottom to lip, with a rolled rim
-    const points = [];
-    for (let i = 0; i <= 14; i++) {
-      const a = (i / 14) * Math.PI * 0.62;
-      points.push(new THREE.Vector2(Math.sin(a) * 0.8 + 0.02, (1 - Math.cos(a)) * 0.75));
-    }
-    points.push(new THREE.Vector2(0.86, 1.04), new THREE.Vector2(0.84, 1.08));
-    const pot = new THREE.Mesh(new THREE.LatheGeometry(points, 32), iron);
-    pot.material.side = THREE.DoubleSide;
-    pot.position.set(x, 0.05, z);
-    pot.castShadow = pot.receiveShadow = true;
-    dress(pot, 'cauldron');
+    // Cauldron geometry & FirePit live in dungeon_hall.glb (Cauldron_Anchor at y = 1.017 = BREW_SURFACE).
     // Toon brew (src/liquids.js): colour and murk follow the contents, swirl follows the ladle
     const { material, uniforms } = cauldronLiquid(BREW_RADIUS);
     this.brew = uniforms;
@@ -150,7 +134,7 @@ export class LabView {
     cauldronSteam(this.scene, [x, BREW_SURFACE, z], uniforms);
     this.contents = new THREE.Group(); // floating icons of what's inside
     this.contents.position.set(x, 1.6, z);
-    this.scene.add(pot, liquid, this.contents);
+    this.scene.add(liquid, this.contents);
   }
 
   /** Server's public lab state. */
