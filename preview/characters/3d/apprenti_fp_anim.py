@@ -786,7 +786,7 @@ def build(only=None):
         bake_forearm_roll(only)
         clamp_wrists(only)
     bake_forearm_roll(only)
-    bake_forearm_twist(only)
+    bake_arm_twist(only)
     return [t.name for t in ad.nla_tracks]
 
 
@@ -1030,27 +1030,44 @@ def bake_forearm_roll(only=None, sign=1.0):
                 fc.keyframe_points.insert(f, math.radians(a) * sign, options={'FAST'})
             fc.update()
 
-# --- forearm twist helpers ----------------------------------------------------------------------------
-# The forearm skin is spread over ForeArmBase (the forearm's direction with the upper arm's twist),
-# ForeArmTwist1/2 and ForeArm (apprenti_fp_hands.add_elbows / weight_elbows). bake_forearm_twist() measures
-# on every frame the forearm's twist against ForeArmBase and keys 1/3 and 2/3 of it on the two twist
-# bones. The twist runs past 180 degrees in some clips (it is 120 at rest and up to 224 holding the
-# vial), so it is read on a fixed branch per side, [0, 360) on the right and (-360, 0] on the left, the
-# same in every clip: a constraint reading it in (-180, 180] flipped the twist bones by 120 degrees.
-TWIST_SHARES = ((1, 1 / 3), (2, 2 / 3))
+# --- arm twist helpers --------------------------------------------------------------------------------
+# The arm skin is spread over UpperArm, UpperArmTwist1/2, Elbow, ForeArmBase, ForeArmTwist1/2 and ForeArm
+# (apprenti_fp_hands.add_elbows / weight_elbows). bake_arm_twist() measures on every frame the forearm's
+# twist T against its swing-only frame (the upper arm's frame swung onto the forearm) and spreads it over
+# the whole arm by arc length, 0 at the shoulder and T at the wrist, keying the helpers' own twist (the
+# Damped Track of Elbow / ForeArmBase adds the swing on top). Spread over the forearm alone, a 224-degree
+# twist (holding the vial) left 75 degrees between neighbouring bones and the skin narrowed to 0.82 of
+# its width mid-forearm; over the whole arm neighbours differ by at most about 50 degrees.
+# T runs past 180 degrees in some clips (120 at rest, up to 224), so it is read on a fixed branch per
+# side, [0, 360) on the right and (-360, 0] on the left, the same in every clip.
 
 
-def _forearm_twist(side):
-    a = PB[f'ForeArmBase_{side}'].matrix.to_quaternion()
-    b = PB[f'ForeArm_{side}'].matrix.to_quaternion()
-    _, tw = (a.inverted() @ b).to_swing_twist('Y')
+def _arm_twist(side):
+    B_ = fp.data.bones
+    ua = PB[f'UpperArm_{side}']
+    r0 = (ua.matrix @ B_[f'UpperArm_{side}'].matrix_local.inverted()
+          @ B_[f'ForeArmBase_{side}'].matrix_local).to_3x3().normalized()
+    fa = PB[f'ForeArm_{side}']
+    swing = r0.col[1].rotation_difference((fa.tail - fa.head).normalized())
+    base = swing.to_matrix() @ r0
+    _, tw = (base.inverted() @ fa.matrix.to_3x3().normalized()).to_quaternion().to_swing_twist('Y')
     t = math.degrees(tw)
     if side == 'R':
         return t % 360
     return -((-t) % 360)
 
 
-def bake_forearm_twist(only=None):
+def twist_shares(side):
+    """(bone, share of T relative to its parent) for every twist helper of one arm."""
+    B_ = fp.data.bones
+    ua, fa = B_[f'UpperArm_{side}'].length, B_[f'ForeArm_{side}'].length
+    e = ua / (ua + fa)                       # the elbow's share of the twist
+    return [(f'UpperArmTwist1_{side}', e / 3), (f'UpperArmTwist2_{side}', 2 * e / 3),
+            (f'Elbow_{side}', e), (f'ForeArmBase_{side}', e),
+            (f'ForeArmTwist1_{side}', (1 - e) / 3), (f'ForeArmTwist2_{side}', 2 * (1 - e) / 3)]
+
+
+def bake_arm_twist(only=None):
     sc = bpy.context.scene
     ad = fp.animation_data
     for name, _ in CLIPS:
@@ -1064,11 +1081,10 @@ def bake_forearm_twist(only=None):
         for f in range(0, n + 1):
             sc.frame_set(f)
             for s in 'LR':
-                tw[s].append(_forearm_twist(s))
+                tw[s].append(_arm_twist(s))
         bag = anim_utils.action_ensure_channelbag_for_slot(act, st.action_slot)
         for s in 'LR':
-            for i, share in TWIST_SHARES:
-                bone = f'ForeArmTwist{i}_{s}'
+            for bone, share in twist_shares(s):
                 PB[bone].rotation_mode = 'QUATERNION'
                 path = f'pose.bones["{bone}"].rotation_quaternion'
                 curves = []
