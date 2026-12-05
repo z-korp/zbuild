@@ -459,58 +459,63 @@ def mat(name, color, rough=0.84, emit=None, strength=0.0, metal=0.0, vcol=True, 
 
 M = dict(
     # Lush nocturnal moss turf & perimeter slope
-    floor=mat("M_Forest_Floor", "#2d5646", rough=0.88),
-    floorDeep=mat("M_Forest_Floor_Deep", "#21403a", rough=0.90),
-    pondBed=mat("M_Pond_Bed", "#1a3040", rough=0.86),
-    # Warm packed-earth trails & hearth clearing
-    trail=mat("M_Trail_Earth", "#856248", rough=0.88),
-    trailEdge=mat("M_Trail_Edge", "#634938", rough=0.92),
+    floor=mat("M_Forest_Floor", "#2a5644", rough=0.88),
+    floorDeep=mat("M_Forest_Floor_Deep", "#1e3e38", rough=0.90),
+    pondBed=mat("M_Pond_Bed", "#173248", rough=0.84),
+    # Warm multi-tone packed-earth trails & hearth clearing
+    trail=mat("M_Trail_Earth", "#967050", rough=0.86),
+    trailWarm=mat("M_Trail_Warm", "#ad835c", rough=0.84),
+    trailEdge=mat("M_Trail_Edge", "#5c4736", rough=0.92),
     # Clearing stones & hearth ring
-    clearStone=mat("M_Clearing_Stone", "#71849c", rough=0.78),
-    clearStoneLight=mat("M_Clearing_Stone_Light", "#92a6be", rough=0.74),
-    hearthStone=mat("M_Hearth_Stone", "#4d4b58", rough=0.82),
+    clearStone=mat("M_Clearing_Stone", "#6b7f98", rough=0.76),
+    clearStoneLight=mat("M_Clearing_Stone_Light", "#8ba0ba", rough=0.72),
+    hearthStone=mat("M_Hearth_Stone", "#434452", rough=0.80),
     # Pines (3 Peak nocturnal evergreen tones)
-    pineTeal=mat("M_Pine_Teal", "#1e585a", rough=0.82),
-    pineSpruce=mat("M_Pine_Spruce", "#25604a", rough=0.82),
-    pineBlue=mat("M_Pine_Blue", "#2d5b70", rough=0.80),
+    pineTeal=mat("M_Pine_Teal", "#1f5c60", rough=0.80),
+    pineSpruce=mat("M_Pine_Spruce", "#27664e", rough=0.80),
+    pineBlue=mat("M_Pine_Blue", "#31647a", rough=0.78),
     # Oaks (layered Peak jade-emerald canopy puffs)
-    oakLeafA=mat("M_Oak_Leaf_A", "#2e7256", rough=0.82),
-    oakLeafB=mat("M_Oak_Leaf_B", "#428964", rough=0.80),
-    oakElder=mat("M_Oak_Elder", "#2a6858", rough=0.82),
-    # Bark, cut wood & hollow timber
-    barkPine=mat("M_Bark_Pine", "#614738", rough=0.88),
-    barkOak=mat("M_Bark_Oak", "#6c5443", rough=0.88),
-    woodCut=mat("M_Wood_Cut", "#b5875c", rough=0.82),
+    oakLeafA=mat("M_Oak_Leaf_A", "#30785a", rough=0.80),
+    oakLeafB=mat("M_Oak_Leaf_B", "#46926a", rough=0.78),
+    oakElder=mat("M_Oak_Elder", "#2c6e5c", rough=0.80),
+    # Bark, cut wood, hollow timber, deadwood snags & charred firewood
+    barkPine=mat("M_Bark_Pine", "#63493a", rough=0.88),
+    barkOak=mat("M_Bark_Oak", "#6f5644", rough=0.88),
+    barkDead=mat("M_Bark_Deadwood", "#6b727d", rough=0.84),
+    woodCut=mat("M_Wood_Cut", "#ba8c60", rough=0.82),
+    woodCharred=mat("M_Wood_Charred", "#251c1a", rough=0.92),
     barkHollow=mat("M_Bark_Hollow", "#31241c", rough=0.94),
     # Moss, ferns, marsh reeds, lily pads & natural forest mushrooms
-    moss=mat("M_Moss_Rich", "#3f844c", rough=0.86),
-    mossLight=mat("M_Moss_Bright", "#60a85c", rough=0.84),
-    fern=mat("M_Fern", "#3a8454", rough=0.80),
-    reed=mat("M_Reed_Stalk", "#4f8052", rough=0.82),
-    cattail=mat("M_Cattail", "#643e29", rough=0.90),
-    lilyPad=mat("M_Lily_Pad", "#3b885c", rough=0.44),
-    lilyFlower=mat("M_Lily_Flower", "#f0f2fa", rough=0.52),
-    mushCapTeal=mat("M_Decor_Cap_Teal", "#4290a4", rough=0.54),
-    mushCapCream=mat("M_Decor_Cap_Cream", "#cebca0", rough=0.66),
-    mushStem=mat("M_Decor_Stem", "#ddd2be", rough=0.78),
-    # Rocks, moonstones, basalt & volcanic stone
-    boulder=mat("M_Boulder_Slate", "#60728a", rough=0.78),
-    boulderLight=mat("M_Boulder_Light", "#7a8da6", rough=0.74),
-    boulderWet=mat("M_Boulder_Wet", "#3e5268", rough=0.30, coat=0.35),
-    moonstone=mat("M_Moonstone", "#96aecb", rough=0.68),
-    moonRune=mat("M_Moonstone_Rune", "#d4eaff", rough=0.34, emit="#a6d2ff", strength=0.90, vcol=False),
-    basalt=mat("M_Basalt", "#3c415a", rough=0.64),
-    basaltSalt=mat("M_Basalt_Salt", "#929ab8", rough=0.54),
-    volcanic=mat("M_Volcanic_Rock", "#3c343c", rough=0.76),
-    volcanicWarm=mat("M_Volcanic_Warm", "#844a34", rough=0.70),
-    # Reflective moonlit pond water
-    pondWater=mat("M_Pond_Water", "#153258", rough=0.05, metal=0.14, coat=0.75),
-    # Hearth cauldron rim, flames & preview brew
-    cauldronRim=mat("M_Cauldron_Rim", "#f2ddb8", rough=0.34, metal=0.38, emit="#ffdfa0", strength=0.24, vcol=False),
-    flameOuter=mat("M_Flame_Outer", "#ff6414", rough=0.22, emit="#ff5c0c", strength=5.2, vcol=False),
-    flameCore=mat("M_Flame_Core", "#ffea78", rough=0.18, emit="#ffe048", strength=7.0, vcol=False),
-    brewLavender=mat("M_Brew_Lavender", "#a454ff", rough=0.14, emit="#b868ff", strength=3.2, vcol=False),
-    brewBubble=mat("M_Brew_Bubble", "#deb8ff", rough=0.12, emit="#d69eff", strength=3.8, vcol=False),
+    moss=mat("M_Moss_Rich", "#428a50", rough=0.84),
+    mossLight=mat("M_Moss_Bright", "#64b060", rough=0.82),
+    fern=mat("M_Fern", "#3e8d5a", rough=0.78),
+    reed=mat("M_Reed_Stalk", "#568a58", rough=0.80),
+    cattail=mat("M_Cattail", "#6c422c", rough=0.88),
+    lilyPad=mat("M_Lily_Pad", "#3e9262", rough=0.40),
+    lilyFlower=mat("M_Lily_Flower", "#f4f6ff", rough=0.45, emit="#dce8ff", strength=0.32, vcol=False),
+    mushCapTeal=mat("M_Decor_Cap_Teal", "#4698ac", rough=0.52),
+    mushCapCream=mat("M_Decor_Cap_Cream", "#d2c0a4", rough=0.64),
+    mushStem=mat("M_Decor_Stem", "#e0d6c2", rough=0.76),
+    # Rocks, moonstones, luminous silver-blue lichen/veins, basalt & volcanic stone
+    boulder=mat("M_Boulder_Slate", "#637792", rough=0.76),
+    boulderLight=mat("M_Boulder_Light", "#7f94b0", rough=0.72),
+    boulderWet=mat("M_Boulder_Wet", "#435c76", rough=0.26, coat=0.48),
+    moonstone=mat("M_Moonstone", "#86a0c2", rough=0.62, coat=0.18),
+    moonRune=mat("M_Moonstone_Rune", "#b8e4ff", rough=0.30, emit="#8ccaff", strength=1.15, vcol=False),
+    moonLichen=mat("M_Moonstone_Lichen", "#82c8e8", rough=0.46, emit="#68b8e8", strength=0.65, vcol=False),
+    basalt=mat("M_Basalt", "#4c5778", rough=0.50, coat=0.22),
+    basaltSalt=mat("M_Basalt_Salt", "#9ca6c6", rough=0.48),
+    volcanic=mat("M_Volcanic_Rock", "#423a44", rough=0.74),
+    volcanicWarm=mat("M_Volcanic_Warm", "#8c4e38", rough=0.68),
+    # Reflective moonlit pond water (glossy cerulean-sapphire mirror catching moonlight specular!)
+    pondWater=mat("M_Pond_Water", "#1b4e82", rough=0.04, metal=0.22, coat=0.90),
+    # Forged dark cast-iron cauldron subtle rim, saturated 2-layer flames, glowing embers & cyan brew
+    cauldronRim=mat("M_Cauldron_Rim", "#5c6f8a", rough=0.28, metal=0.72, emit="#8ab4e8", strength=0.14, vcol=False),
+    emberGlow=mat("M_Ember_Glow", "#ff3c08", rough=0.35, emit="#ff4408", strength=4.2, vcol=False),
+    flameOuter=mat("M_Flame_Outer", "#ff3e00", rough=0.20, emit="#ff4800", strength=2.8, vcol=False),
+    flameCore=mat("M_Flame_Core", "#ffd428", rough=0.16, emit="#ffc414", strength=4.8, vcol=False),
+    brewTurquoise=mat("M_Brew_Turquoise", "#00b8b0", rough=0.14, emit="#06dcc8", strength=1.65, vcol=False),
+    brewBubble=mat("M_Brew_Bubble", "#4cfef0", rough=0.12, emit="#38f5e6", strength=2.25, vcol=False),
 )
 
 
@@ -595,7 +600,20 @@ def paint_vertex_colors(ob, mode="ground"):
                     s_ao = 1.0 - 0.24 * _clamp((rad - FOREST_RADIUS) / 14.0)
                     r *= s_ao; g *= s_ao; b *= (s_ao + 0.03)
             elif mode == "trail":
-                edge_ao = 0.80 + 0.20 * _clamp((ty + 0.040) / 0.062)
+                # Break up flat brown clearing & paths with 3 organic earth/moss tones + crisp border AO
+                n1 = math.sin(tx * 0.72 + tz * 0.58) * math.cos(tx * 0.39 - tz * 0.81)
+                n2 = math.sin(tx * 1.45 - tz * 1.18 + 1.3) * 0.5
+                patch = n1 * 0.65 + n2 * 0.35
+                # Worn golden-ochre center vs deeper rich soil & mossy border tufts
+                if patch > 0.18:
+                    r += 0.11 * patch; g += 0.08 * patch; b += 0.02 * patch
+                elif patch < -0.15:
+                    # Subtle earthy moss dapple along edges & outer clearing
+                    m_amt = min(1.0, (-patch - 0.15) * 1.4) * (0.45 if d_fire < 3.6 else 0.95)
+                    r *= (1.0 - 0.24 * m_amt)
+                    g *= (1.0 + 0.04 * m_amt)
+                    b *= (1.0 - 0.12 * m_amt)
+                edge_ao = 0.74 + 0.26 * _clamp((ty + 0.040) / 0.062)
                 r *= edge_ao; g *= edge_ao; b *= edge_ao
             elif mode == "foliage":
                 if ty < 1.2:
@@ -838,22 +856,40 @@ def add_peak_boulder(b, cx, y0, cz, rx, ry, rz, rot_y=0.0, seed=1, mi_rock=0, mi
 def add_stylized_pine(b, x, y0, z, scale, rot_y, tilt_x, tilt_z, variant, is_perimeter,
                       mi_bark, mi_fol):
     """Sculpted Peak stylized pine: curved trunk with root flare + asymmetrical notched/drooping
-    bough tiers (4 distinct archetypes, ZERO simple stacked cones!)."""
+    bough tiers across 3 accented size classes (giant, medium, young sapling)."""
     rng = random.Random(int(round(x * 73 + z * 131 + variant * 19)))
+    # Accentuate 3 distinct Peak height classes (majestic giants, medium, young saplings)
+    size_bucket = int(abs(round(x * 13 + z * 29))) % 5
+    if is_perimeter:
+        size_mul = 1.18 if size_bucket in (0, 1) else (0.96 if size_bucket in (2, 3) else 0.76)
+    else:
+        size_mul = 1.24 if size_bucket == 0 else (0.70 if size_bucket == 4 else 1.00)
+
     if variant == 0:
-        h_mul, w_mul, bend = 1.08, 0.90, 0.18
+        h_mul, w_mul, bend = 1.12, 0.86, 0.18
         tiers = 5
     elif variant == 1:
-        h_mul, w_mul, bend = 0.96, 1.05, 0.42
+        h_mul, w_mul, bend = 0.96, 1.02, 0.44
         tiers = 4
     elif variant == 2:
-        h_mul, w_mul, bend = 0.92, 1.18, 0.14
-        tiers = 5
+        h_mul, w_mul, bend = 0.92, 1.12, 0.14
+        tiers = 4
     else:
-        h_mul, w_mul, bend = 1.02, 0.98, 0.30
+        h_mul, w_mul, bend = 1.04, 0.94, 0.32
         tiers = 4
 
-    total_h = (8.2 if is_perimeter else 7.6) * scale * h_mul
+    # Air out the clearing rim & open a natural moonlight sky window over the Moonlit Pond!
+    dist_clear = math.hypot(x, z)
+    near_clearing = (not is_perimeter) and dist_clear < 14.0
+    near_pond_rim = (not is_perimeter) and pond_norm_dist(x, z, pad=2.6) < 1.35
+    if near_clearing:
+        w_mul *= 0.82
+    if near_pond_rim:
+        w_mul *= 0.76
+        size_mul = min(size_mul, 0.95)
+
+    total_h = (8.2 if is_perimeter else 7.6) * scale * h_mul * size_mul
+    # Keep exact trunk base radius matching shared/level.js collider!
     r_base = (0.36 if is_perimeter else 0.33) * scale
     bend_dir = rot_y + rng.uniform(-0.8, 0.8)
     bdx, bdz = math.cos(bend_dir) * bend * scale, math.sin(bend_dir) * bend * scale
@@ -880,19 +916,21 @@ def add_stylized_pine(b, x, y0, z, scale, rot_y, tilt_x, tilt_z, variant, is_per
     b.loft(trunk_rings, mi=mi_bark, cap_bottom=True, cap_top=True)
 
     n_pts = 6 if is_perimeter else 8
-    start_t = 0.25 if variant == 1 else 0.19
+    start_t = (0.30 if variant == 1 else 0.22) + (0.07 if near_clearing else 0.0) + (0.06 if near_pond_rim else 0.0)
     if is_perimeter:
-        tiers = 3
+        tiers = 2 if dist_clear > 36.5 else 3
+    elif size_bucket == 4:
+        tiers = 3  # compact young sapling
     for k in range(tiers):
         u = k / max(tiers - 1, 1)
-        t_bot = start_t + u * (0.72 - start_t)
+        t_bot = start_t + u * (0.74 - start_t)
         t_top = min(1.0, t_bot + (0.30 - 0.04 * u))
         bx_, by_, bz_ = spine(t_bot)
         tx_, ty_, tz_ = spine(t_top)
         if k == tiers - 1:
             ty_ = y0 + total_h
 
-        tier_r = (2.15 * (1.0 - 0.64 * u) + 0.30) * scale * w_mul
+        tier_r = (2.05 * (1.0 - 0.64 * u) + 0.28) * scale * w_mul * (0.88 + 0.14 * size_mul)
         asym_a = rot_y + k * 1.18 + rng.uniform(-0.30, 0.30)
         droop_base = (0.36 - 0.16 * u) * scale
 
@@ -921,6 +959,57 @@ def add_stylized_pine(b, x, y0, z, scale, rot_y, tilt_x, tilt_z, variant, is_per
                 for i in range(n_pts)
             ]
             b.loft([collar_ring, skirt_ring, top_ring], mi=mi_fol, cap_bottom=False, cap_top=True)
+
+
+def add_twisted_dead_tree(b, x, z, rot_y, scale, mi_dead, mi_moss):
+    """Expressive Peak-style gnarled deadwood / twisted snag with crooked bare branches."""
+    rng = random.Random(int(round(x * 67 + z * 103)))
+    y0 = ground_y(x, z)
+    h = 6.2 * scale
+    r0 = 0.34 * scale
+    lean_x, lean_z = math.cos(rot_y) * 0.75 * scale, math.sin(rot_y) * 0.75 * scale
+
+    t_rings = []
+    for k, (t, rf, ox, oz) in enumerate((
+        (0.00, 1.42, 0.0, 0.0),
+        (0.28, 0.92, lean_x * 0.35, lean_z * 0.35),
+        (0.62, 0.62, lean_x * 0.85 + 0.18 * scale, lean_z * 0.85 - 0.12 * scale),
+        (0.92, 0.30, lean_x * 1.15 - 0.10 * scale, lean_z * 1.15 + 0.15 * scale),
+    )):
+        ly = -0.28 + t * (h + 0.28)
+        t_rings.append([
+            (x + ox + math.cos(rot_y + t * 1.4 + i * math.tau / 5.0) * r0 * rf, ly + y0,
+             z + oz + math.sin(rot_y + t * 1.4 + i * math.tau / 5.0) * r0 * rf)
+            for i in range(5)
+        ])
+    b.loft_tip(t_rings, (x + lean_x * 1.25, y0 + h * 1.04, z + lean_z * 1.25), mi=mi_dead, cap_bottom=True)
+
+    # 3 crooked reaching bare limbs for dramatic nocturnal skyline silhouette
+    for k, (t_b, la_off, reach, rise) in enumerate((
+        (0.48, 0.4, 1.85 * scale, 1.45 * scale),
+        (0.64, 2.5, 1.65 * scale, 1.60 * scale),
+        (0.78, 4.4, 1.25 * scale, 1.35 * scale),
+    )):
+        la = rot_y + la_off + rng.uniform(-0.2, 0.2)
+        bx_ = x + lean_x * (t_b * 1.1)
+        by_ = y0 + h * t_b
+        bz_ = z + lean_z * (t_b * 1.1)
+        mx_ = bx_ + math.cos(la) * reach * 0.55
+        my_ = by_ + rise * 0.38
+        mz_ = bz_ + math.sin(la) * reach * 0.55
+        ex_ = bx_ + math.cos(la + 0.25) * reach
+        ey_ = by_ + rise
+        ez_ = bz_ + math.sin(la + 0.25) * reach
+        l_rings = []
+        for pt, rr in (((bx_, by_, bz_), r0 * 0.42), ((mx_, my_, mz_), r0 * 0.24), ((ex_ * 0.85 + mx_ * 0.15, ey_ * 0.85 + my_ * 0.15, ez_ * 0.85 + mz_ * 0.15), r0 * 0.11)):
+            l_rings.append([
+                (pt[0] + math.cos(la + i * math.tau / 4.0) * rr, pt[1], pt[2] + math.sin(la + i * math.tau / 4.0) * rr)
+                for i in range(4)
+            ])
+        b.loft_tip(l_rings, (ex_, ey_, ez_), mi=mi_dead, cap_bottom=False)
+
+    add_canopy_lobe(b, x + math.cos(rot_y) * 0.28 * scale, y0 + 0.25, z + math.sin(rot_y) * 0.28 * scale,
+                    0.42 * scale, 0.18 * scale, 0.38 * scale, rot_y, int(x * 19 + z * 41), mi_moss, sides=5)
 
 
 def add_canopy_lobe(b, cx, cy, cz, rx, ry, rz, rot_y, seed, mi_fol, sides=6):
@@ -1340,31 +1429,33 @@ def _smin(a, b_, k=0.95):
 def trail_sdf(x, z):
     """Negative inside packed-earth clearing & 4 winding quadrant trails + north loop."""
     a = math.atan2(z, x)
-    clear_r = 4.65 + 0.32 * math.sin(3.0 * a + 0.4) + 0.20 * math.cos(5.0 * a - 0.6)
+    clear_r = 4.60 + 0.34 * math.sin(3.0 * a + 0.4) + 0.24 * math.cos(5.0 * a - 0.6)
     d = math.hypot(x, z) - clear_r
 
-    w_var = 1.24 + 0.14 * math.sin(x * 0.33 + z * 0.27)
+    # Readable organic packed-earth paths radiating to all 4 zones
+    w_var = 1.40 + 0.16 * math.sin(x * 0.33 + z * 0.27)
     d_tr = dist_to_trails(x, z) - w_var
-    d = _smin(d, d_tr, 0.95)
+    d = _smin(d, d_tr, 1.05)
 
     # Gentle organic earth openings where trails fade into each of the 4 natural zones
     for zd in FORAGE_ZONES:
         zx, _, zz = zd["center"]
-        d = _smin(d, math.hypot(x - zx, z - zz) - 1.9, 0.85)
+        d = _smin(d, math.hypot(x - zx, z - zz) - 1.75, 0.90)
 
-    d_pond_clear = (1.08 - pond_norm_dist(x, z, pad=0.15)) * 2.8
+    d_pond_clear = (1.08 - pond_norm_dist(x, z, pad=0.18)) * 2.8
     return max(d, d_pond_clear)
 
 
-trails = Builder("Forest_Trails", [M["trail"], M["trailEdge"]])
-t_step = 0.64
+trails = Builder("Forest_Trails", [M["trail"], M["trailWarm"], M["trailEdge"]])
+t_step = 0.62
 t_min, t_max = -23.0, 23.0
 nt = int(round((t_max - t_min) / t_step))
 t_coords = [t_min + i * t_step for i in range(nt + 1)]
 sdf_grid = [[trail_sdf(t_coords[ix], t_coords[iz]) for iz in range(nt + 1)] for ix in range(nt + 1)]
 
-BAND = 0.34
+BAND = 0.36
 t_verts = {}
+t_vert_meta = {}
 
 
 def _get_trail_vert(ix, iz):
@@ -1373,14 +1464,14 @@ def _get_trail_vert(ix, iz):
         return t_verts[key]
     px, pz = t_coords[ix], t_coords[iz]
     d = sdf_grid[ix][iz]
-    if d > BAND * 0.65:
-        for _ in range(3):
+    if d > BAND * 0.50:
+        for _ in range(4):
             eps = 0.14
             gx = (trail_sdf(px + eps, pz) - trail_sdf(px - eps, pz)) / (2.0 * eps)
             gz = (trail_sdf(px, pz + eps) - trail_sdf(px, pz - eps)) / (2.0 * eps)
             gl = math.hypot(gx, gz)
             if gl > 1e-4:
-                step_d = max(-0.36, min(0.36, (BAND - d) / gl))
+                step_d = max(-0.34, min(0.34, (BAND - d) / gl))
                 px += (gx / gl) * step_d
                 pz += (gz / gl) * step_d
                 d = trail_sdf(px, pz)
@@ -1391,6 +1482,7 @@ def _get_trail_vert(ix, iz):
         py = 0.022 * (1.0 - u) - 0.055 * u
     v = trails.bm.verts.new(P(px, py, pz))
     t_verts[key] = v
+    t_vert_meta[id(v)] = (ix, iz)
     return v
 
 
@@ -1398,63 +1490,99 @@ t_faces = []
 for ix in range(nt):
     for iz in range(nt):
         ds = (sdf_grid[ix][iz], sdf_grid[ix + 1][iz], sdf_grid[ix + 1][iz + 1], sdf_grid[ix][iz + 1])
-        if min(ds) < 0.06:
-            f = trails.bm.faces.new((
-                _get_trail_vert(ix, iz), _get_trail_vert(ix + 1, iz),
-                _get_trail_vert(ix + 1, iz + 1), _get_trail_vert(ix, iz + 1),
-            ))
-            f.material_index = 1 if max(ds) > 0.06 else 0
+        if min(ds) < 0.05:
+            v00 = _get_trail_vert(ix, iz)
+            v10 = _get_trail_vert(ix + 1, iz)
+            v11 = _get_trail_vert(ix + 1, iz + 1)
+            v01 = _get_trail_vert(ix, iz + 1)
+            f = trails.bm.faces.new((v00, v10, v11, v01))
+            avg_d = 0.25 * sum(ds)
+            if max(ds) > 0.04:
+                f.material_index = 2  # rich dark border soil
+            elif avg_d < -0.52:
+                f.material_index = 1  # lighter worn ochre center track
+            else:
+                f.material_index = 0  # mid earth
             t_faces.append(f)
+
+# Smooth outer trail silhouette (3 Laplacian passes along boundary ring -> zero stair-stepping!)
+adj = {id(v): set() for v in trails.bm.verts}
+v_by_id = {id(v): v for v in trails.bm.verts}
+for f in t_faces:
+    n_fv = len(f.verts)
+    for i in range(n_fv):
+        a_id, b_id = id(f.verts[i]), id(f.verts[(i + 1) % n_fv])
+        adj[a_id].add(b_id)
+        adj[b_id].add(a_id)
+
+boundary_ids = {id(v) for v in trails.bm.verts if len(v.link_faces) < 4}
+for _ in range(3):
+    new_pos = {}
+    for vid in boundary_ids:
+        v = v_by_id[vid]
+        bn = [v_by_id[nid] for nid in adj[vid] if nid in boundary_ids]
+        if len(bn) >= 2:
+            ax = sum(u.co.x for u in bn) / len(bn)
+            ay = sum(u.co.y for u in bn) / len(bn)
+            nx = v.co.x * 0.45 + ax * 0.55
+            ny = v.co.y * 0.45 + ay * 0.55
+            # Re-evaluate elevation smoothly from SDF so skirt stays strictly below ground!
+            dd = trail_sdf(nx, -ny)
+            if dd <= 0.0:
+                nz = 0.022
+            else:
+                uu = _clamp(dd / BAND)
+                nz = 0.022 * (1.0 - uu) - 0.055 * uu
+            new_pos[vid] = Vector((nx, ny, nz))
+    for vid, co in new_pos.items():
+        v_by_id[vid].co = co
 
 bmesh.ops.recalc_face_normals(trails.bm, faces=t_faces)
 trails.build(COL_TERRAIN, smooth_angle=55, vcol_mode="trail")
 
 
 # ============================================================================================
-# 6. BUILD Forest_Clearing_Stones (hearth stone ring, stepping flagstones, mossy clearing border)
+# 6. BUILD Forest_Clearing_Stones (3D mossy hearth stone ring + clearing border stones, NO flat grey slabs!)
 # ============================================================================================
 cstones = Builder(
     "Forest_Clearing_Stones",
     [M["hearthStone"], M["clearStone"], M["clearStoneLight"], M["moss"], M["mossLight"]],
 )
 
-# 6a. Inner hearth stone ring around FirePit (r = 1.08..1.30 m)
-for k in range(14):
-    a = k * math.tau / 14.0 + (0.06 if k % 2 else -0.05)
-    rr = 1.12 + (0.06 if k % 3 == 0 else 0.0)
+# 6a. Rich 3D sculpted hearth stone ring around FirePit (r = 1.08..1.38 m) with mossy caps
+for k in range(15):
+    a = k * math.tau / 15.0 + (0.07 if k % 2 else -0.05)
+    rr = 1.15 + (0.09 if k % 3 == 0 else 0.0)
     sx, sz = math.cos(a) * rr, math.sin(a) * rr
     add_peak_boulder(
         cstones, sx, 0.0, sz,
-        rx=0.24 + (k % 3) * 0.03,
-        ry=0.16 + (k % 4) * 0.032,
-        rz=0.19 + ((k + 1) % 3) * 0.025,
+        rx=0.25 + (k % 3) * 0.035,
+        ry=0.19 + (k % 4) * 0.038,
+        rz=0.20 + ((k + 1) % 3) * 0.03,
         rot_y=a + 0.4, seed=200 + k,
         mi_rock=0 if k % 3 != 0 else 1,
-        mi_moss=3 if k % 4 == 0 else None,
+        mi_moss=3 if k % 3 == 0 else (4 if k % 5 == 0 else None),
         sides=6,
     )
 
-# 6b. Chamfered flat-topped clearing flagstones (y_top = +0.042 m -> cleanly proud of trails at +0.022 m)
-flag_specs = [
-    (-2.3, 3.1, 0.56, 0.42, 0.4), (2.4, 3.0, 0.54, 0.40, -0.5),
-    (-3.2, -1.6, 0.52, 0.44, 1.1), (3.1, -1.8, 0.58, 0.42, -0.9),
-    (-1.2, -3.5, 0.62, 0.44, 0.2), (1.3, -3.4, 0.56, 0.40, -0.3),
-    (-0.4, 3.5, 0.64, 0.46, 0.1), (0.9, 3.8, 0.52, 0.38, -0.4),
-    (-3.4, 1.4, 0.50, 0.38, 0.7), (3.5, 1.2, 0.54, 0.42, -0.8),
-    (-2.6, -2.9, 0.46, 0.36, 0.5), (2.7, -2.7, 0.48, 0.36, -0.6),
-]
-for idx, (fx, fz, frx, frz, fyaw) in enumerate(flag_specs):
+# 6b. 4 sculpted mossy companion stones tucked organically beside the hearth & camp logs (true 3D relief!)
+for idx, (fx, fz, frx, fry, frz, fyaw) in enumerate((
+    (-2.2, 1.6, 0.32, 0.22, 0.26, 0.4),
+    (2.3, -1.4, 0.34, 0.24, 0.28, -0.7),
+    (-1.9, -2.0, 0.28, 0.19, 0.24, 1.1),
+    (2.1, 1.8, 0.30, 0.21, 0.25, -0.4),
+)):
     add_peak_boulder(
-        cstones, fx, 0.0, fz, rx=frx, ry=0.042, rz=frz, rot_y=fyaw,
-        seed=300 + idx, mi_rock=1 if idx % 2 == 0 else 2, flat_top=True, sides=6,
+        cstones, fx, 0.0, fz, rx=frx, ry=fry, rz=frz, rot_y=fyaw,
+        seed=310 + idx, mi_rock=1 if idx % 2 == 0 else 0, mi_moss=3 if idx % 2 == 0 else 4, sides=6,
     )
 
 # 6c. Mossy outer clearing border stones (r = 7.4..8.6 m, cleanly off all trails, spawn & camp logs)
-for k in range(28):
-    a = k * math.tau / 28.0 + 0.11
+for k in range(24):
+    a = k * math.tau / 24.0 + 0.11
     rr = 7.5 + (k % 3) * 0.42
     sx, sz = math.cos(a) * rr, math.sin(a) * rr
-    if dist_to_trails(sx, sz) < 1.95:
+    if dist_to_trails(sx, sz) < 2.05:
         continue
     if abs(sx) < 2.8 and 3.4 < sz < 7.8:
         continue
@@ -1463,7 +1591,7 @@ for k in range(28):
     sz_rad = 0.46 + (k % 3) * 0.18
     add_peak_boulder(
         cstones, sx, 0.0, sz,
-        rx=sz_rad, ry=sz_rad * (0.52 + (k % 2) * 0.20), rz=sz_rad * 0.84,
+        rx=sz_rad, ry=sz_rad * (0.56 + (k % 2) * 0.20), rz=sz_rad * 0.84,
         rot_y=a + 0.6, seed=400 + k,
         mi_rock=1 if k % 2 == 0 else 2,
         mi_moss=3 if k % 2 == 0 else 4,
@@ -1492,14 +1620,16 @@ pines.build(COL_FOLIAGE, smooth_angle=35, vcol_mode="foliage")
 
 
 # ============================================================================================
-# 8. BUILD Forest_Oaks (broadleaf Peak oaks + Heroic Ancient Oak at exact ZONE_PROPS.ancientOak)
+# 8. BUILD Forest_Oaks (broadleaf Peak oaks + Heroic Ancient Oak + 6 expressive twisted dead snags)
 # ============================================================================================
-oaks = Builder("Forest_Oaks", [M["barkOak"], M["oakLeafA"], M["oakLeafB"], M["oakElder"], M["moss"]])
+oaks = Builder(
+    "Forest_Oaks",
+    [M["barkOak"], M["oakLeafA"], M["oakLeafB"], M["oakElder"], M["moss"], M["barkDead"]],
+)
 for t in TREES:
     if t["kind"] == "pine":
         continue
     if t.get("ancient"):
-        # Monumental Ancient Gnarled Oak at exact ZONE_PROPS.ancientOak (15.2, 15.9)
         add_ancient_elder_oak(
             oaks, t["x"], t["z"], rot_y=t["rotY"],
             trunk_r=t["trunkRadius"], height=t["height"],
@@ -1511,6 +1641,19 @@ for t in TREES:
             scale=t["scale"], rot_y=t["rotY"], tilt_x=t["tiltX"], tilt_z=t["tiltZ"],
             is_perimeter=t["perimeter"], mi_bark=0, mi_leaf_a=1, mi_leaf_b=2,
         )
+
+# 6 expressive twisted/dead Peak snags (cleanly off all trails, spots, pond & trees!)
+DEAD_SNAGS = [
+    (17.6, -17.7, 2.2, 1.12),    # Crag skyline behind Moonstone Menhirs (visible in 04)
+    (-20.2, 19.0, 0.5, 1.05),    # Lakeside gnarled snag on far Pond bank (visible in 03)
+    (-21.8, -17.2, 1.4, 1.08),   # NW Undergrowth weathered snag
+    (19.3, 15.3, 3.8, 1.00),     # SE Grove sentinel deadwood
+    (-5.0, -22.5, 0.9, 1.18),    # Northern moonlit skyline W
+    (4.2, -22.5, 2.7, 1.14),     # Northern moonlit skyline E
+]
+for dx, dz, dyaw, dsc in DEAD_SNAGS:
+    add_twisted_dead_tree(oaks, dx, dz, rot_y=dyaw, scale=dsc, mi_dead=5, mi_moss=4)
+
 oaks.build(COL_FOLIAGE, smooth_angle=44, vcol_mode="foliage")
 
 
@@ -1575,23 +1718,23 @@ boulders.build(COL_LANDMARKS, smooth_angle=34, vcol_mode="rock")
 
 
 # ============================================================================================
-# 10. BUILD Forest_Standing_Stones (NE Moonlit Crag: tilted rune menhirs + hexagonal basalt!)
+# 10. BUILD Forest_Standing_Stones (NE Moonlit Crag: rune menhirs + silver-blue veins/lichen + basalt!)
 # ============================================================================================
 stones = Builder(
     "Forest_Standing_Stones",
-    [M["moonstone"], M["moonRune"], M["basalt"], M["basaltSalt"], M["moss"], M["mossLight"]],
+    [M["moonstone"], M["moonRune"], M["basalt"], M["basaltSalt"], M["moss"], M["mossLight"], M["moonLichen"]],
 )
 
 
-def add_menhir(b, cx, cz, rx, rz, height, rot_y, tilt_x, tilt_z, seed, mi_stone, mi_rune, mi_moss):
-    """Sculpted faceted Peak standing stone / menhir with fine moonlit carved lunar runes."""
+def add_menhir(b, cx, cz, rx, rz, height, rot_y, tilt_x, tilt_z, seed, mi_stone, mi_rune, mi_moss, mi_lichen):
+    """Sculpted faceted Peak standing stone / menhir with flush moonlit rune veins & silver-blue lichen."""
     rng = random.Random(seed)
     y0 = ground_y(cx, cz)
     sides = 6
     rings = []
-    specs = [(-0.30, 1.18), (height * 0.22, 1.04), (height * 0.62, 0.86), (height * 0.88, 0.56)]
-    ang_j = [rng.uniform(-0.12, 0.12) for _ in range(sides)]
-    rad_j = [rng.uniform(0.88, 1.14) for _ in range(sides)]
+    specs = [(-0.30, 1.18), (height * 0.24, 1.04), (height * 0.64, 0.85), (height * 0.89, 0.54)]
+    ang_j = [rng.uniform(-0.10, 0.10) for _ in range(sides)]
+    rad_j = [rng.uniform(0.92, 1.08) for _ in range(sides)]
     for dy, rm in specs:
         ring = []
         for i in range(sides):
@@ -1605,32 +1748,36 @@ def add_menhir(b, cx, cz, rx, rz, height, rot_y, tilt_x, tilt_z, seed, mi_stone,
     tx, ty, tz = _apply_tilt(0.0, height, 0.0, tilt_x, tilt_z)
     b.loft_tip(rings, (cx + tx, y0 + ty, cz + tz), mi=mi_stone, cap_bottom=True)
 
-    add_canopy_lobe(b, cx + math.cos(rot_y) * rx * 0.52, y0 + 0.24, cz + math.sin(rot_y) * rz * 0.52,
-                    rx * 0.60, 0.22, rz * 0.52, rot_y, seed + 5, mi_moss, sides=5)
+    # Moss base collar + subtle silver-blue moonlit lichen cushions hugging stone shoulders
+    add_canopy_lobe(b, cx + math.cos(rot_y) * rx * 0.50, y0 + 0.24, cz + math.sin(rot_y) * rz * 0.50,
+                    rx * 0.58, 0.20, rz * 0.50, rot_y, seed + 5, mi_moss, sides=5)
+    for lk, (lh, la_off, lsc) in enumerate(((height * 0.34, 0.45, 0.34), (height * 0.58, -0.55, 0.28))):
+        la = rot_y + la_off
+        taper = 1.04 - 0.34 * (lh / height)
+        lx, ly, lz = _apply_tilt(math.cos(la) * rx * taper * 0.84, lh, math.sin(la) * rz * taper * 0.84, tilt_x, tilt_z)
+        add_canopy_lobe(b, cx + lx, y0 + ly, cz + lz, rx * lsc, 0.16, rz * lsc, la, seed + 20 + lk, mi_lichen, sides=5)
 
-    # Fine carved geometric lunar rune strip catching moonlight along the inward crag face
+    # Flush inlaid luminous silver-blue lunar mineral vein / rune collar wrapping tightly along front facet
     fx, fz = math.cos(rot_y), math.sin(rot_y)
     sx_v, sz_v = -fz, fx
-    r_out = max(rx, rz) * 0.96
-    rune_segs = [
-        ((0.0, height * 0.26), (0.0, height * 0.72), 0.030),
-        ((-0.14, height * 0.52), (0.0, height * 0.66), 0.026),
-        ((0.14, height * 0.52), (0.0, height * 0.66), 0.026),
-        ((-0.14, height * 0.52), (0.0, height * 0.38), 0.026),
-        ((0.14, height * 0.52), (0.0, height * 0.38), 0.026),
-        ((-0.12, height * 0.30), (0.12, height * 0.30), 0.022),
+    r_front = rx * 0.90
+    vein_segs = [
+        ((0.0, height * 0.24), (0.0, height * 0.74), 0.022),
+        ((-0.11, height * 0.54), (0.0, height * 0.66), 0.018),
+        ((0.11, height * 0.54), (0.0, height * 0.66), 0.018),
+        ((-0.10, height * 0.42), (0.10, height * 0.42), 0.017),
     ]
-    for (u0, h0), (u1, h1), w_r in rune_segs:
+    for (u0, h0), (u1, h1), w_r in vein_segs:
         du, dh = u1 - u0, h1 - h0
         ln = max(math.hypot(du, dh), 1e-4)
         pu, ph = -dh / ln * w_r, du / ln * w_r
         r_a, r_b = [], []
         for u_c, h_c in ((u0 - pu, h0 - ph), (u0 + pu, h0 + ph), (u1 + pu, h1 + ph), (u1 - pu, h1 - ph)):
-            taper_r = r_out * (1.08 - 0.36 * (h_c / height))
-            lx0 = fx * (taper_r - 0.04) + sx_v * u_c
-            lz0 = fz * (taper_r - 0.04) + sz_v * u_c
-            lx1 = fx * (taper_r + 0.036) + sx_v * u_c
-            lz1 = fz * (taper_r + 0.036) + sz_v * u_c
+            taper_r = r_front * (1.02 - 0.34 * (h_c / height))
+            lx0 = fx * (taper_r - 0.08) + sx_v * u_c
+            lz0 = fz * (taper_r - 0.08) + sz_v * u_c
+            lx1 = fx * (taper_r + 0.022) + sx_v * u_c
+            lz1 = fz * (taper_r + 0.022) + sz_v * u_c
             wx0, ly0, wz0 = _apply_tilt(lx0, h_c, lz0, tilt_x, tilt_z)
             wx1, ly1, wz1 = _apply_tilt(lx1, h_c, lz1, tilt_x, tilt_z)
             r_a.append((cx + wx0, y0 + ly0, cz + wz0))
@@ -1638,7 +1785,7 @@ def add_menhir(b, cx, cz, rx, rz, height, rot_y, tilt_x, tilt_z, seed, mi_stone,
         b.loft([r_a, r_b], mi=mi_rune, cap_bottom=True, cap_top=True)
 
 
-def add_hex_basalt_column(b, cx, cz, radius, height, rot_y, tilt_x, tilt_z, mi_col, mi_cap):
+def add_hex_basalt_column(b, cx, cz, radius, height, rot_y, tilt_x, tilt_z, mi_col, mi_cap, mi_vein=None):
     y0 = ground_y(cx, cz)
     rings = []
     for dy, rm in ((-0.28, 1.06), (height * 0.94, 0.96), (height, 0.80)):
@@ -1651,36 +1798,43 @@ def add_hex_basalt_column(b, cx, cz, radius, height, rot_y, tilt_x, tilt_z, mi_c
         rings.append(ring)
     b.loft(rings[:2], mi=mi_col, cap_bottom=True, cap_top=False)
     b.loft(rings[1:], mi=mi_cap, cap_bottom=False, cap_top=True)
+    # Subtle luminous silver-blue mineral vein band wrapped snugly near top of tall basalt spires
+    if mi_vein is not None and height >= 1.5:
+        vy0, vy1 = height * 0.62, height * 0.68
+        vr0, vr1 = [], []
+        for i in range(6):
+            a = rot_y + i * math.tau / 6.0
+            rr = radius * 1.005
+            lx0, ly0, lz0 = _apply_tilt(math.cos(a) * rr, vy0, math.sin(a) * rr, tilt_x, tilt_z)
+            lx1, ly1, lz1 = _apply_tilt(math.cos(a) * rr, vy1, math.sin(a) * rr, tilt_x, tilt_z)
+            vr0.append((cx + lx0, y0 + ly0, cz + lz0))
+            vr1.append((cx + lx1, y0 + ly1, cz + lz1))
+        b.loft([vr0, vr1], mi=mi_vein, cap_bottom=False, cap_top=False)
 
 
-# Exact ZONE_PROPS.cragOutcrops (100% collider-faithful!) in NE Moonlit Crag (15.8, -12.6):
-# - 2 granite outcrops + 1 towering lunar monolith -> tilted carved moonstone menhirs with runes
-# - 3 basalt outcrops -> dramatic canted hexagonal basalt clusters + companion crystal spires
 crag_cx, _, crag_cz = FORAGE_ZONES[2]["center"]
 for idx, co in enumerate(ZONE_PROPS["cragOutcrops"]):
     cx, cz, rad, ch, yaw = co["x"], co["z"], co["radius"], co["height"], co["rotY"]
     face_in = math.atan2(crag_cz - cz, crag_cx - cx)
     if co["kind"] == "granite":
-        # Sculpted tilted moonstone menhir rising tall out of its collider footprint
         mh = max(ch * 2.55, 2.55)
         add_menhir(stones, cx, cz, rx=rad * 0.64, rz=rad * 0.50, height=mh, rot_y=face_in,
                    tilt_x=0.07 if idx % 2 == 0 else -0.06, tilt_z=-0.08 if idx % 2 == 0 else 0.07,
-                   seed=910 + idx, mi_stone=0, mi_rune=1, mi_moss=4 if idx % 2 == 0 else 5)
+                   seed=910 + idx, mi_stone=0, mi_rune=1, mi_moss=4 if idx % 2 == 0 else 5, mi_lichen=6)
     else:
-        # Canted hexagonal basalt crystal cluster (primary column + 2 tight satellite shards inside collider)
         add_hex_basalt_column(stones, cx, cz, rad * 0.56, ch * 1.28, yaw,
                               0.08 if idx % 2 == 0 else -0.07, -0.09 if idx % 2 == 0 else 0.08,
-                              mi_col=2, mi_cap=3)
+                              mi_col=2, mi_cap=3, mi_vein=6)
         for s_k, (da, dr, h_f) in enumerate(((1.1, 0.42, 0.72), (-1.4, 0.38, 0.54))):
             sx = cx + math.cos(yaw + da) * rad * dr
             sz = cz + math.sin(yaw + da) * rad * dr
             add_hex_basalt_column(stones, sx, sz, rad * 0.36, ch * h_f, yaw + da,
                                   -0.06 * (s_k + 1), 0.07 * (1 if s_k == 0 else -1), mi_col=2, mi_cap=3)
 
-# One grand sentinel Moonstone Menhir on the outer northern crest of the Crag (18.6, -16.4, clear of trees & spots)
+# Grand sentinel Moonstone Menhir on the outer northern crest of the Crag (18.4, -15.8)
 add_menhir(stones, 18.4, -15.8, rx=0.56, rz=0.42, height=3.65,
            rot_y=math.atan2(crag_cz + 15.8, crag_cx - 18.4), tilt_x=0.08, tilt_z=-0.06,
-           seed=940, mi_stone=0, mi_rune=1, mi_moss=4)
+           seed=940, mi_stone=0, mi_rune=1, mi_moss=4, mi_lichen=6)
 
 stones.build(COL_LANDMARKS, smooth_angle=32, vcol_mode="rock")
 
@@ -1755,16 +1909,14 @@ flora = Builder(
     [M["fern"], M["reed"], M["cattail"], M["lilyPad"], M["lilyFlower"], M["mushCapTeal"], M["mushCapCream"], M["mushStem"]],
 )
 
-# 13a. Sculpted lily pads + 2 delicate night water-lilies on Moonlit Pond (-16.2, 16.0)
+# 13a. 6 sculpted lily pads + 3 bright pale-ivory night water-lilies on Moonlit Pond (-16.2, 16.0)
 lily_specs = [
-    (-1.45, -0.80, 0.44, 0.4, True),
-    (1.05, -1.10, 0.38, 2.1, False),
-    (-0.40, 1.25, 0.48, 3.8, True),
-    (1.55, 0.60, 0.40, 5.2, False),
-    (-2.15, 0.55, 0.35, 1.2, False),
-    (0.18, -0.22, 0.32, 4.4, False),
-    (-1.15, 1.55, 0.36, 2.9, False),
-    (1.90, -0.35, 0.34, 0.9, False),
+    (-1.35, -0.75, 0.48, 0.4, True),
+    (1.05, -0.95, 0.42, 2.1, True),
+    (-0.35, 1.15, 0.50, 3.8, True),
+    (1.55, 0.60, 0.42, 5.2, False),
+    (-2.05, 0.55, 0.38, 1.2, False),
+    (0.15, -0.20, 0.36, 4.4, False),
 ]
 for dx, dz, rad, yaw, has_blossom in lily_specs:
     add_lily_pad(flora, POND["x"] + dx, POND_Y, POND["z"] + dz, rad, yaw,
@@ -1873,7 +2025,7 @@ def place(objs, name, three_pos, yaw=0.0, scale=1.0, coll=COL_PLAY):
     return piv
 
 
-# 14a. Cauldron + bright highlight lip + Cauldron_Anchor + lavender Render_Only brew preview
+# 14a. Cauldron -> TRUE forged dark cast-iron + subtle moonlit rim + rich turquoise brew preview
 cobjs = import_glb("cauldron.glb", COL_PLAY)
 cauldron_piv = place(cobjs, "Cauldron", (CAULDRON[0], -0.05, CAULDRON[2]), scale=CAULDRON_SCALE)
 for o in cobjs:
@@ -1882,21 +2034,21 @@ for o in cobjs:
         if not m or not m.node_tree or "Principled BSDF" not in m.node_tree.nodes:
             continue
         pb = m.node_tree.nodes["Principled BSDF"]
-        if m.name.startswith("Stone"):
-            pb.inputs["Base Color"].default_value = hexrgb("#f4e2bc")
-            pb.inputs["Roughness"].default_value = 0.34
-            pb.inputs["Metallic"].default_value = 0.32
-            pb.inputs["Emission Color"].default_value = hexrgb("#ffdfa0")
-            pb.inputs["Emission Strength"].default_value = 0.25
+        # Force authentic dark forged blue-charcoal cast iron on cauldron pot body (fixing cream Stone mat!)
+        pb.inputs["Base Color"].default_value = hexrgb("#181c26")
+        pb.inputs["Roughness"].default_value = 0.42
+        pb.inputs["Metallic"].default_value = 0.66
+        pb.inputs["Emission Strength"].default_value = 0.0
 
 crim = Builder("Cauldron_Rim_Highlight", [M["cauldronRim"]])
-crim.ring_flat(0.0, 0.0, 1.288, 1.334, 0.548, 0.628, 20, 0)
+crim.ring_flat(0.0, 0.0, 1.292, 1.330, 0.552, 0.624, 20, 0)
 crim_ob = crim.build(COL_PLAY, smooth_angle=50, vcol_mode=None)
 crim_ob.parent = cauldron_piv
 
 empty("Cauldron_Anchor", (CAULDRON[0], BREW_SURFACE, CAULDRON[2]), COL_PLAY, size=0.35)
 
-brew = Builder("Cauldron_Brew_Preview", [M["brewLavender"], M["brewBubble"]])
+# Saturated magical cyan-turquoise brew surface + glowing bubbles (Render_Only)
+brew = Builder("Cauldron_Brew_Preview", [M["brewTurquoise"], M["brewBubble"]])
 brew.cyl((CAULDRON[0], 0.995, CAULDRON[2]), 0.43, 0.028, mi=0, sides=20)
 for bx, by, bz, br in (
     (-0.14, 1.032, -0.08, 0.068),
@@ -1912,7 +2064,7 @@ for bx, by, bz, br in (
             fc.material_index = 1
 brew.build(COL_RENDER, smooth_angle=60, vcol_mode=None)
 
-# 14b. FirePit + glowing embers + sculpted licking flames
+# 14b. FirePit + 4 crossed charred firewood logs + glowing ember coal bed + 2-layer orange/yellow flames!
 fobjs = import_glb("fire_pit.glb", COL_PLAY)
 fire_piv = place(fobjs, "FirePit", (CAULDRON[0], 0.0, CAULDRON[2]))
 for o in fobjs:
@@ -1922,28 +2074,64 @@ for o in fobjs:
             continue
         pb = m.node_tree.nodes["Principled BSDF"]
         if "ember" in m.name.lower() or "fire" in m.name.lower():
-            pb.inputs["Base Color"].default_value = hexrgb("#ff761a")
-            pb.inputs["Emission Color"].default_value = hexrgb("#ff600e")
-            pb.inputs["Emission Strength"].default_value = 5.8
+            pb.inputs["Base Color"].default_value = hexrgb("#ff3e08")
+            pb.inputs["Emission Color"].default_value = hexrgb("#ff4408")
+            pb.inputs["Emission Strength"].default_value = 4.6
 
-flames = Builder("FirePit_Flames", [M["flameOuter"], M["flameCore"]])
+flames = Builder("FirePit_Flames", [M["flameOuter"], M["flameCore"], M["woodCharred"], M["emberGlow"]])
+# 4 sculpted charred crossed firewood logs visibly jutting from beneath the iron cauldron!
+for k in range(4):
+    la = k * math.pi * 0.5 + 0.42
+    dx, dz = math.cos(la), math.sin(la)
+    nx, nz = -dz, dx
+    r_log = 0.072
+    l_rings = []
+    for s_t, y_t, rad_t in ((0.14, 0.14, r_log * 0.88), (0.55, 0.10, r_log), (0.98, 0.06, r_log * 0.94)):
+        px, pz = dx * s_t, dz * s_t
+        l_rings.append([
+            (px + nx * math.cos(i * math.tau / 6.0) * rad_t, y_t + math.sin(i * math.tau / 6.0) * rad_t,
+             pz + nz * math.cos(i * math.tau / 6.0) * rad_t)
+            for i in range(6)
+        ])
+    flames.loft(l_rings, mi=2, cap_bottom=True, cap_top=True)
+    # Glowing charred ember tip near the inner fire core
+    add_peak_boulder(flames, dx * 0.28, 0.05, dz * 0.28, 0.095, 0.09, 0.095, la, 960 + k, mi_rock=3, sides=5)
+
+# Mound of 10 glowing ember coal nuggets tucked visibly between the crossed logs & hearth stones
+for k in range(10):
+    ea = k * math.tau / 10.0 + 0.15
+    er = 0.46 + (k % 3) * 0.14
+    add_peak_boulder(flames, math.cos(ea) * er, 0.02, math.sin(ea) * er,
+                     0.095 + (k % 2) * 0.03, 0.08 + (k % 3) * 0.025, 0.085,
+                     ea, 980 + k, mi_rock=3, sides=5)
+
+# 2-layer curved licking flames (rich saturated orange outer tongues + vivid golden-yellow bright cores)
 for k in range(10):
     a = k * math.tau / 10.0 + 0.22
-    rf = 0.56 if k % 2 == 0 else 0.46
-    hf = 0.46 if k % 2 == 0 else 0.34
+    rf = 0.58 if k % 2 == 0 else 0.48
+    hf = 0.48 if k % 2 == 0 else 0.36
     fx, fz = rf * math.cos(a), rf * math.sin(a)
-    ox, oz = 0.07 * math.cos(a), 0.07 * math.sin(a)
+    ox, oz = 0.08 * math.cos(a), 0.08 * math.sin(a)
+    # Saturated deep-orange outer flame tongue
     flames.loft_tip(
         [
-            [(fx - 0.09, 0.04, fz - 0.09), (fx + 0.09, 0.04, fz - 0.09), (fx + 0.09, 0.04, fz + 0.09), (fx - 0.09, 0.04, fz + 0.09)],
-            [(fx + ox - 0.055, 0.22, fz + oz - 0.055), (fx + ox + 0.055, 0.22, fz + oz - 0.055), (fx + ox + 0.055, 0.22, fz + oz + 0.055), (fx + ox - 0.055, 0.22, fz + oz + 0.055)],
+            [(fx - 0.10, 0.05, fz - 0.10), (fx + 0.10, 0.05, fz - 0.10), (fx + 0.10, 0.05, fz + 0.10), (fx - 0.10, 0.05, fz + 0.10)],
+            [(fx + ox - 0.06, 0.24, fz + oz - 0.06), (fx + ox + 0.06, 0.24, fz + oz - 0.06), (fx + ox + 0.06, 0.24, fz + oz + 0.06), (fx + ox - 0.06, 0.24, fz + oz + 0.06)],
         ],
-        (fx + ox * 1.45, hf, fz + oz * 1.45),
+        (fx + ox * 1.55, hf, fz + oz * 1.55),
         mi=0,
         cap_bottom=True,
     )
-    if k % 2 == 0:
-        flames.cyl((fx * 0.90, 0.06, fz * 0.90), 0.055, 0.24, mi=1, sides=5, r_top=0.010)
+    # Vivid golden-yellow inner flame core nestled inside every tongue
+    cf_x, cf_z = fx * 0.90, fz * 0.90
+    flames.loft_tip(
+        [
+            [(cf_x - 0.055, 0.06, cf_z - 0.055), (cf_x + 0.055, 0.06, cf_z - 0.055), (cf_x + 0.055, 0.06, cf_z + 0.055), (cf_x - 0.055, 0.06, cf_z + 0.055)],
+        ],
+        (cf_x + ox * 0.85, hf * 0.66, cf_z + oz * 0.85),
+        mi=1,
+        cap_bottom=True,
+    )
 flames_ob = flames.build(COL_PLAY, smooth_angle=50, vcol_mode=None)
 flames_ob.parent = fire_piv
 
@@ -2016,7 +2204,7 @@ w_out = wnodes.new(type="ShaderNodeOutputWorld")
 w_out.location = (640, 0)
 w_bg = wnodes.new(type="ShaderNodeBackground")
 w_bg.location = (400, 0)
-w_bg.inputs["Strength"].default_value = 1.18
+w_bg.inputs["Strength"].default_value = 1.55
 
 w_tc = wnodes.new(type="ShaderNodeTexCoord")
 w_tc.location = (-780, 0)
@@ -2026,13 +2214,13 @@ w_ramp = wnodes.new(type="ShaderNodeValToRGB")
 w_ramp.location = (-300, 140)
 cr = w_ramp.color_ramp
 cr.elements[0].position = 0.0
-cr.elements[0].color = hexrgb("#2d4e82")
+cr.elements[0].color = hexrgb("#345a92")
 e1 = cr.elements.new(0.16)
-e1.color = hexrgb("#1b3260")
+e1.color = hexrgb("#1e396a")
 e2 = cr.elements.new(0.45)
-e2.color = hexrgb("#102044")
+e2.color = hexrgb("#12244c")
 cr.elements[-1].position = 0.90
-cr.elements[-1].color = hexrgb("#081228")
+cr.elements[-1].color = hexrgb("#09152e")
 
 # Crisp starry Voronoi pinpoints fading naturally above the luminous horizon mist
 w_vor = wnodes.new(type="ShaderNodeTexVoronoi")
@@ -2072,25 +2260,27 @@ wlinks.new(w_st_ramp.outputs["Color"], w_rgba_in[1])
 wlinks.new(w_rgba_out, w_bg.inputs["Color"])
 wlinks.new(w_bg.outputs["Background"], w_out.inputs["Surface"])
 
-# 16b. Physical Glowing Full Moon + Soft Radial-Fade Halo in Render_Only
+# 16b. Smooth Glowing Full Moon (subdiv=3) + Silky-Soft Atmospheric Halo in Render_Only
 moon_dist = 128.0
 moon_pos = (MOON_DIR.x * moon_dist, MOON_DIR.y * moon_dist, MOON_DIR.z * moon_dist)
 m_moon = mat("M_Full_Moon", "#f8f4e6", rough=0.10, emit="#fff9e8", strength=6.5, vcol=False)
-m_halo = mat("M_Moon_Halo", "#7cb2ff", rough=0.10, emit="#70aaff", strength=1.45, vcol=False)
+m_halo = mat("M_Moon_Halo", "#7cb2ff", rough=0.10, emit="#70aaff", strength=1.20, vcol=False)
 try:
     hnt = m_halo.node_tree
     hnodes, hlinks = hnt.nodes, hnt.links
     hb = hnodes["Principled BSDF"]
     hlw = hnodes.new(type="ShaderNodeLayerWeight")
-    hlw.inputs["Blend"].default_value = 0.55
-    hlw.location = (-460, -80)
+    hlw.inputs["Blend"].default_value = 0.32
+    hlw.location = (-560, -80)
     hrmp = hnodes.new(type="ShaderNodeValToRGB")
-    hrmp.location = (-240, -80)
+    hrmp.location = (-300, -80)
     hcr = hrmp.color_ramp
     hcr.elements[0].position = 0.0
-    hcr.elements[0].color = (0.34, 0.34, 0.34, 1.0)
-    hcr.elements[1].position = 0.85
-    hcr.elements[1].color = (0.0, 0.0, 0.0, 1.0)
+    hcr.elements[0].color = (0.28, 0.28, 0.28, 1.0)
+    hm = hcr.elements.new(0.35)
+    hm.color = (0.08, 0.08, 0.08, 1.0)
+    hcr.elements[-1].position = 0.72
+    hcr.elements[-1].color = (0.0, 0.0, 0.0, 1.0)
     hlinks.new(hlw.outputs["Facing"], hrmp.inputs["Fac"])
     hlinks.new(hrmp.outputs["Color"], hb.inputs["Alpha"])
     for attr_name, val in (("surface_render_method", "BLENDED"), ("blend_method", "BLEND")):
@@ -2102,19 +2292,19 @@ except Exception:
     pass
 
 moon_b = Builder("Night_Full_Moon", [m_moon])
-r_ms = bmesh.ops.create_icosphere(moon_b.bm, subdivisions=2, radius=6.4)
+r_ms = bmesh.ops.create_icosphere(moon_b.bm, subdivisions=3, radius=6.0)
 for v in r_ms["verts"]:
     v.co = v.co + P(*moon_pos)
 moon_b.build(COL_RENDER, smooth_angle=80, uv=False, vcol_mode=None)
 
 halo_b = Builder("Night_Moon_Halo", [m_halo])
-r_hs = bmesh.ops.create_icosphere(halo_b.bm, subdivisions=2, radius=11.8)
+r_hs = bmesh.ops.create_icosphere(halo_b.bm, subdivisions=3, radius=13.5)
 for v in r_hs["verts"]:
     v.co = v.co + P(*moon_pos)
 halo_b.build(COL_RENDER, smooth_angle=80, uv=False, vcol_mode=None)
 
 
-# 16c. Night Forest Lighting Rig (crisp silver moonlight + cozy warm campfire beacon + zone readability)
+# 16c. Night Forest Lighting Rig (readable moonlight, velvety shadows, warm hearth, specular pond, rim-lit menhirs!)
 def add_light(name, kind, three_pos, energy, color, size=0.5, rot=None, target=None):
     ld = bpy.data.lights.new(name, kind)
     ld.energy = energy
@@ -2137,23 +2327,34 @@ def add_light(name, kind, three_pos, energy, color, size=0.5, rot=None, target=N
 
 
 add_light("Moon_Key", "SUN", (moon_pos[0] * 0.3, moon_pos[1] * 0.3, moon_pos[2] * 0.3),
-          2.6, (0.76, 0.88, 1.0), target=(0.0, 0.0, 0.0))
+          3.0, (0.76, 0.88, 1.0), target=(0.0, 0.0, 0.0))
 add_light("Sky_CounterRim", "SUN", (-moon_pos[0] * 0.25, 16.0, -moon_pos[2] * 0.25),
-          0.78, (0.44, 0.68, 0.96), target=(0.0, 0.0, 0.0))
-add_light("Campfire_Hearth", "POINT", (0.0, 1.05, 0.0), 820, (1.0, 0.54, 0.16), 0.42)
-add_light("Campfire_ClearingBounce", "POINT", (0.0, 3.0, 0.0), 280, (1.0, 0.68, 0.28), 1.8)
-add_light("Cauldron_BrewGlow", "POINT", (0.0, 1.48, 0.0), 115, (0.76, 0.44, 1.0), 0.35)
-add_light("Zone_Pond_MoonFill", "AREA", (POND["x"], 10.0, POND["z"]), 220, (0.74, 0.88, 1.0), 7.5,
+          1.15, (0.46, 0.72, 1.0), target=(0.0, 0.0, 0.0))
+# Broad velvety night-sky overhead fill so deep forest pockets stay Peak midnight-blue (never crushed black)
+add_light("Night_Sky_HemiFill", "AREA", (0.0, 44.0, 0.0), 4800, (0.50, 0.72, 1.0), 58.0,
+          target=(0.0, 0.0, 0.0))
+# Cozy warm campfire beacon + turquoise brew glow
+add_light("Campfire_Hearth", "POINT", (0.0, 1.02, 0.0), 860, (1.0, 0.50, 0.14), 0.40)
+add_light("Campfire_ClearingBounce", "POINT", (0.0, 3.1, 0.0), 300, (1.0, 0.66, 0.26), 1.9)
+add_light("Cauldron_BrewGlow", "POINT", (0.0, 1.48, 0.0), 95, (0.14, 0.92, 0.86), 0.35)
+# Natural moonlight clearing & rim fills (zero artificial beacons!)
+add_light("Zone_Pond_MoonFill", "AREA", (POND["x"], 10.5, POND["z"]), 460, (0.74, 0.88, 1.0), 7.5,
           target=(POND["x"], 0.0, POND["z"]))
-add_light("Zone_Moonstone_Fill", "AREA", (15.8, 10.5, -12.6), 240, (0.78, 0.90, 1.0), 7.5,
-          target=(15.8, 0.0, -12.6))
-add_light("Zone_ElderOak_Fill", "AREA", (14.2, 11.5, 15.0), 190, (0.74, 0.86, 1.0), 8.0,
-          target=(14.2, 0.0, 15.0))
-add_light("Zone_Understory_Fill", "AREA", (-14.5, 10.5, -13.4), 170, (0.72, 0.86, 1.0), 8.0,
+# Grazing moonlight across the far bank to create a crisp silver-blue specular reflection on the pond water!
+add_light("Pond_Moon_Specular", "AREA", (-21.8, 7.2, 20.8), 620, (0.78, 0.92, 1.0), 4.6,
+          target=(-15.8, 0.0, 15.6))
+add_light("Zone_Moonstone_Fill", "AREA", (15.0, 10.5, -12.0), 380, (0.78, 0.90, 1.0), 7.5,
+          target=(15.8, 0.6, -12.6))
+# Soft moonlight backlight behind the NE Crag detaching menhirs & dark basalt prisms sharply from the night!
+add_light("Moonstone_BackRim", "AREA", (20.8, 5.8, -17.6), 640, (0.72, 0.90, 1.0), 6.2,
+          target=(15.0, 1.4, -11.6))
+add_light("Zone_ElderOak_Fill", "AREA", (14.2, 12.0, 15.0), 300, (0.74, 0.86, 1.0), 8.5,
+          target=(14.2, 0.5, 15.0))
+add_light("Zone_Understory_Fill", "AREA", (-14.5, 11.0, -13.4), 260, (0.72, 0.86, 1.0), 8.5,
           target=(-14.5, 0.0, -13.4))
 
 
-# 16d. 5 Inspection Cameras (aligned to exact 4 zones in shared/level.js, Eevee 1280x720)
+# 16d. 5 Clean Unobstructed Inspection Cameras (Eevee 1280x720, AgX Punchy)
 def camera(name, eye, target, lens):
     cd = bpy.data.cameras.new(name)
     cd.lens = lens
@@ -2168,11 +2369,11 @@ def camera(name, eye, target, lens):
 
 
 CAMS = [
-    ("01-forest-pov-clearing", (0.0, 1.85, 6.6), (-0.8, 2.2, -16.0), 22),
-    ("02-forest-overview", (3.5, 34.0, 38.0), (0.0, 0.0, -2.5), 24),
-    ("03-forest-pond-marsh", (-10.4, 2.5, 10.8), (-16.2, 0.4, 16.0), 25),
-    ("04-forest-moonstone-outcrop", (10.6, 2.5, -7.8), (16.4, 1.5, -13.4), 24),
-    ("05-forest-cauldron-detail", (4.0, 2.1, 4.5), (-0.15, 0.75, 0.0), 28),
+    ("01-forest-pov-clearing", (0.0, 1.95, 7.2), (-0.4, 2.0, -14.0), 22),
+    ("02-forest-overview", (0.0, 52.0, 26.0), (0.0, 0.0, 1.0), 21),
+    ("03-forest-pond-marsh", (-11.2, 2.75, 12.8), (-16.4, 0.20, 16.2), 24),
+    ("04-forest-moonstone-outcrop", (11.8, 2.25, -8.8), (16.4, 1.55, -13.6), 23),
+    ("05-forest-cauldron-detail", (4.2, 2.15, 4.6), (-0.20, 0.72, 0.0), 27),
 ]
 cams = [camera("Cam_" + n, e, t, l) for n, e, t, l in CAMS]
 scene.camera = cams[0]
