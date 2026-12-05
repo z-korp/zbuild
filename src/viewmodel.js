@@ -367,8 +367,14 @@ export class Viewmodel {
       if (!o.isMesh) return;
       o.castShadow = o.receiveShadow = false;
       o.frustumCulled = false;
-      // Toon for the skin and the grimoire; each page gets its own material for its canvas
-      o.material = new THREE.MeshToonNodeMaterial({ color: o.material.color, gradientMap });
+      // Toon for the skin and the grimoire; each page gets its own material for its canvas.
+      // Blender's Emission-based toon shader exports the skin hue in emissiveFactor with black baseColor.
+      const srcColor = o.material.color;
+      const color =
+        srcColor && srcColor.r + srcColor.g + srcColor.b > 1e-4
+          ? srcColor
+          : o.material.emissive ?? srcColor;
+      o.material = new THREE.MeshToonNodeMaterial({ color, gradientMap });
       if (o.name === 'Apprenti_FP_Mains') skinMaterial = o.material;
     });
     this.upperArmBridges = createUpperArmBridges(model, this.offset, skinMaterial);
