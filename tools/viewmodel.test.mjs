@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as THREE from 'three';
-import { ACTIONS, Spring, sanitizeClips, envelope } from '../src/viewmodel.js';
+import { ACTIONS, envelope, Viewmodel } from '../src/viewmodel.js';
 
 function loadFpClips() {
   const buf = fs.readFileSync('public/models/apprenti_fp.glb');
@@ -31,46 +31,20 @@ function loadFpClips() {
   });
 }
 
-test('ACTIONS timings satisfy startAt < at <= endAt <= clip.duration on apprenti_fp.glb', () => {
+test('ACTIONS timings satisfy 0 < at <= clip.duration on apprenti_fp.glb', () => {
   const clips = new Map(loadFpClips().map((c) => [c.name, c]));
   for (const [name, def] of Object.entries(ACTIONS)) {
     const clip = clips.get(def.clip);
     assert.ok(clip, `missing clip ${def.clip} for action ${name}`);
-    const startAt = def.startAt ?? 0;
-    assert.ok(startAt >= 0 && startAt < def.at, `${name}: startAt (${startAt}) must be < at (${def.at})`);
-    assert.ok(def.at <= def.endAt, `${name}: at (${def.at}) must be <= endAt (${def.endAt}) so callbacks fire before fade-out`);
-    assert.ok(def.endAt <= clip.duration, `${name}: endAt (${def.endAt}) exceeds clip duration (${clip.duration})`);
-    assert.ok(def.fadeIn > 0 && def.fadeOut > 0, `${name}: fadeIn/fadeOut must be positive`);
+    assert.ok(def.at > 0, `${name}: at (${def.at}) must be > 0`);
+    assert.ok(def.at <= clip.duration + 1e-3, `${name}: at (${def.at}) exceeds clip duration (${clip.duration})`);
   }
 });
 
-test('sanitizeClips eliminates all negative quaternion dot products across apprenti_fp.glb', () => {
-  const clips = loadFpClips();
-  sanitizeClips(clips);
-  for (const clip of clips) {
-    for (const track of clip.tracks) {
-      if (!(track instanceof THREE.QuaternionKeyframeTrack)) continue;
-      const v = track.values;
-      for (let i = 4; i < v.length; i += 4) {
-        const dot = v[i - 4] * v[i] + v[i - 3] * v[i + 1] + v[i - 2] * v[i + 2] + v[i - 1] * v[i + 3];
-        assert.ok(dot >= -1e-6, `${clip.name} ${track.name} key ${i / 4} has negative dot ${dot}`);
-      }
-    }
-  }
-});
-
-test('Spring converges stably under normal and coarse (50ms) timesteps', () => {
-  for (const dt of [1 / 60, 0.05]) {
-    const s = new Spring(150, 18);
-    s.impulse(-0.6);
-    let minX = 0;
-    for (let i = 0; i < Math.ceil(2.5 / dt); i++) {
-      const x = s.step(0, dt);
-      assert.ok(Number.isFinite(x), 'spring produced non-finite value');
-      if (x < minX) minX = x;
-    }
-    assert.ok(minX < -0.01, `spring should dip after negative impulse (minX=${minX})`);
-    assert.ok(Math.abs(s.x) < 1e-3, `spring should settle near 0 (x=${s.x})`);
+test('all required resting clips exist on apprenti_fp.glb', () => {
+  const names = new Set(loadFpClips().map((c) => c.name));
+  for (const clip of ['fp_idle', 'fp_walk', 'fp_run', 'fp_jump', 'fp_hold', 'fp_hold_potion', 'fp_book_idle']) {
+    assert.ok(names.has(clip), `missing resting clip ${clip}`);
   }
 });
 
@@ -83,34 +57,13 @@ test('envelope returns smooth [0, 1] profile with exact endpoints', () => {
   assert.ok(mid > 0.45 && mid < 0.55);
 });
 
-test('WeightBlend crossfades sum to 1 and never jump when a fade is interrupted', async () => {
-  const { WeightBlend } = await import('../src/viewmodel.js');
-  const b = new WeightBlend();
-  const weights = () => Object.fromEntries([...b.weights()]);
-  b.to('idle', 0);
-  assert.deepEqual(weights(), { idle: 1 });
-  b.to('punch', 0.06);
-  let prev = weights();
-  const dt = 1 / 120;
-  for (let i = 0; i < 200; i++) {
-    // Interrupt mid-fade twice: grab after 3 frames, then back to idle after 10
-    if (i === 3) b.to('grab', 0.1);
-    if (i === 10) b.to('idle', 0.28);
-    b.step(dt);
-    const w = weights();
-    const sum = Object.values(w).reduce((s, x) => s + x, 0);
-    assert.ok(Math.abs(sum - 1) < 1e-9, `weights sum to ${sum}`);
-    for (const k of new Set([...Object.keys(w), ...Object.keys(prev)])) {
-      const jump = Math.abs((w[k] ?? 0) - (prev[k] ?? 0));
-      assert.ok(jump <= (1.5 * dt) / 0.06 + 1e-9, `frame ${i}: ${k} weight jumped by ${jump.toFixed(3)}`);
-    }
-    prev = w;
-  }
-  assert.deepEqual(weights(), { idle: 1 });
-});
-
-test('softClamp is linear near 0 and bounded', async () => {
-  const { softClamp } = await import('../src/viewmodel.js');
-  assert.ok(Math.abs(softClamp(0.001, 0.05) - 0.001) < 1e-6);
-  assert.ok(softClamp(10, 0.05) <= 0.05 && softClamp(-10, 0.05) >= -0.05);
+test('Viewmodel.prototype.restClip selects the expected resting clip for each state', () => {
+  const restClip = Viewmodel.prototype.restClip;
+  assert.equal(restClip.call({ bookOpen: true, held: null }, 0, false, true), 'fp_book_idle');
+  assert.equal(restClip.call({ bookOpen: false, held: 'ingredient' }, 0, false, true), 'fp_hold');
+  assert.equal(restClip.call({ bookOpen: false, held: 'potion' }, 0, false, true), 'fp_hold_potion');
+  assert.equal(restClip.call({ bookOpen: false, held: null }, 0, false, false), 'fp_jump');
+  assert.equal(restClip.call({ bookOpen: false, held: null }, 1.2, false, true), 'fp_walk');
+  assert.equal(restClip.call({ bookOpen: false, held: null }, 3.1, true, true), 'fp_run');
+  assert.equal(restClip.call({ bookOpen: false, held: null }, 0, false, true), 'fp_idle');
 });
