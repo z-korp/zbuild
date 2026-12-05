@@ -217,7 +217,6 @@ function hasAncestorName(obj, test) {
   return false;
 }
 
-const DUNGEON_HIDDEN_RE = /^(Dungeon_Carpet|Dungeon_Carpet_Round|Carpet_Round)$/;
 const DUNGEON_CAST_RE = /^(Cauldron|Pedestal_\d|Dungeon_Pillars|Dungeon_Door|Obstacle_Ledge|Obstacle_Tunnel_Facade|Exit_Portal|Portal_Stones|Portal_Ring|Portal_Slab)/;
 const DUNGEON_NO_RECV_RE = /^(Acid_Surface|Acid_Spout_Streams|Portal_Vortex|Portal_Ring|Portal_Crystals|Portal_Runes|Cauldron|FirePit|Dungeon_Windows|Dungeon_Banners|Dungeon_Beams|Dungeon_Arches)/;
 const DUNGEON_LOW_RIM_RE = /^(Dungeon_Floor|Dungeon_Walls|Dungeon_WallStones|Cauldron_Sanctum|Exit_Sanctum|Acid_Pit_Walls)/;
@@ -244,12 +243,6 @@ function loadDungeonHall(scene) {
         if (!o.isMesh) return;
         o.raycast = () => {};
 
-        // Remove all decorative red/purple carpets cleanly
-        if (hasAncestorName(o, (n) => DUNGEON_HIDDEN_RE.test(n))) {
-          o.visible = false;
-          return;
-        }
-
         const isAcidSurface = hasAncestorName(o, (n) => n === 'Acid_Surface');
         const isAcidStream = hasAncestorName(o, (n) => n === 'Acid_Spout_Streams');
         const isPortalVortex = hasAncestorName(o, (n) => n === 'Portal_Vortex');
@@ -257,7 +250,6 @@ function loadDungeonHall(scene) {
         const isPortalAccent = hasAncestorName(o, (n) => n === 'Portal_Crystals' || n === 'Portal_Runes');
         const isCauldron = hasAncestorName(o, (n) => n === 'Cauldron');
         const isEmbers = hasAncestorName(o, (n) => n === 'FirePit_Embers');
-        const isCauldronSanctum = hasAncestorName(o, (n) => n === 'Cauldron_Sanctum');
 
         if (isAcidSurface) {
           o.material = acidSurfaceMat;
@@ -280,16 +272,7 @@ function loadDungeonHall(scene) {
           const normName = rawName.replace(/\.\d+$/, ''); // share Marble.001..007 on 1 shader/material
           const lowRim = hasAncestorName(o, (n) => DUNGEON_LOW_RIM_RE.test(n));
           const rim = DUNGEON_GLOW_MATS.has(normName) ? 0 : lowRim ? 0.05 : 0.13;
-          // Separate Cauldron_Sanctum's coplanar layers (M_Sanctum_Dark & M_Sanctum_Stone share maxY=-0.004)
-          let polyOffset = 0;
-          if (isCauldronSanctum && normName === 'M_Sanctum_Stone') {
-            o.position.y += 0.008;
-            polyOffset = -1;
-          } else if (isCauldronSanctum && normName === 'M_Sanctum_Brass') {
-            o.position.y += 0.012;
-            polyOffset = -2;
-          }
-          const cacheKey = `${normName}:${rim}:${polyOffset}:${o.material?.map?.uuid ?? ''}`;
+          const cacheKey = `${normName}:${rim}:${o.material?.map?.uuid ?? ''}`;
           let mat = matCache.get(cacheKey);
           if (!mat) {
             mat = toPeakToon(o.material, {
@@ -297,11 +280,6 @@ function loadDungeonHall(scene) {
               warmStone: false,
               emissiveIntensity: DUNGEON_GLOW_MATS.has(normName) ? 1.12 : 0,
             });
-            if (polyOffset) {
-              mat.polygonOffset = true;
-              mat.polygonOffsetFactor = polyOffset;
-              mat.polygonOffsetUnits = polyOffset;
-            }
             matCache.set(cacheKey, mat);
           }
           o.material = mat;
