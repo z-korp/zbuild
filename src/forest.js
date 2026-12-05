@@ -5,7 +5,8 @@ import {
   CAULDRON,
   CLEARING_RADIUS,
   FOREST_RADIUS,
-  INGREDIENT_SPOTS,
+  FORAGE_ZONES,
+  ZONE_PROPS,
   POND,
   CAMP_LOGS,
   TRAILS,
@@ -20,20 +21,16 @@ import {
   createBarkMaterial,
   createMossyRockMaterial,
   createGrassTuftMaterial,
-  createBiolumCapMaterial,
   createForestPondMaterial,
-  createMoonbeamMaterial,
-  createSpotAuraMaterial,
   createFireflyMaterial,
-  createEmberMaterial,
   toPeakToon,
   TOON_GRADIENT,
   rimLightNode,
 } from './materials.js';
 
-// Modular Night Forest world builder: 100% GPU-instanced trees, rocks, stumps, bioluminescent
-// mushrooms, ferns, fireflies, baked curved dirt trails, central campfire sanctuary, and 8
-// handcrafted foraging landmarks — designed for locked 60 FPS on WebGPU Retina.
+// Modular Night Forest world builder: 100% GPU-instanced trees, boulders, stumps, woodland
+// ferns/reeds, sparse ambient fireflies, baked winding dirt trails, central campfire sanctuary,
+// and 4 natural ecological foraging zones (no artificial halos, beams, or floating signs).
 
 const WORLD_SPAN = 136; // 136 m x 136 m ground plane (-68..+68) so hills fade cleanly into fog
 
@@ -77,7 +74,7 @@ function safeMerge(geos, keepUv = true) {
   return merged;
 }
 
-/** Bake packed-earth trails (R), lush glades (G), and pond shoreline (B) into a single texture. */
+/** Bake packed-earth trails (R), lush mossy biotopes (G), and pond shoreline (B) into one texture. */
 function createTrailTexture() {
   const size = 512;
   const canvas = document.createElement('canvas');
@@ -87,16 +84,15 @@ function createTrailTexture() {
   ctx.fillStyle = '#000000';
   ctx.fillRect(0, 0, size, size);
 
-  const toPx = (wx, wz) => [((wx / WORLD_SPAN) + 0.5) * size, ((wz / WORLD_SPAN) + 0.5) * size];
+  const toPx = (wx, wz) => [(wx / WORLD_SPAN + 0.5) * size, (wz / WORLD_SPAN + 0.5) * size];
   const mToPx = (m) => (m / WORLD_SPAN) * size;
 
   ctx.globalCompositeOperation = 'lighter';
 
-  // Green channel: lush clearing grass & glade rings around each ingredient spot
-  const drawRadial = (wx, wz, rInner, rOuter, color) => {
+  const drawRadial = (wx, wz, rInner, rOuter, rgba) => {
     const [cx, cy] = toPx(wx, wz);
     const g = ctx.createRadialGradient(cx, cy, mToPx(rInner), cx, cy, mToPx(rOuter));
-    g.addColorStop(0, color);
+    g.addColorStop(0, rgba);
     g.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = g;
     ctx.beginPath();
@@ -104,33 +100,31 @@ function createTrailTexture() {
     ctx.fill();
   };
 
+  // Green channel: lush clearing grass + mossy undergrowth & oak grove floor
   drawRadial(0, 0, 3.0, CLEARING_RADIUS + 2.4, 'rgba(0, 235, 0, 0.92)');
-  for (const spot of INGREDIENT_SPOTS) {
-    drawRadial(spot.pos[0], spot.pos[2], 1.2, 5.2, 'rgba(0, 210, 0, 0.85)');
-  }
+  drawRadial(FORAGE_ZONES[0].center[0], FORAGE_ZONES[0].center[2], 2.0, 7.6, 'rgba(0, 220, 0, 0.85)');
+  drawRadial(FORAGE_ZONES[3].center[0], FORAGE_ZONES[3].center[2], 2.0, 7.2, 'rgba(0, 185, 0, 0.72)');
 
-  // Red channel: packed-earth clearing heart & branching dirt trails
+  // Red channel: packed-earth clearing heart, gentle winding forest trails, and subtle stony crag patch
   drawRadial(0, 0, 1.8, 5.8, 'rgba(245, 0, 0, 0.95)');
-  for (const spot of INGREDIENT_SPOTS) {
-    drawRadial(spot.pos[0], spot.pos[2], 0.8, 2.7, 'rgba(205, 0, 0, 0.82)');
-  }
+  drawRadial(FORAGE_ZONES[2].center[0], FORAGE_ZONES[2].center[2], 1.5, 6.2, 'rgba(135, 0, 0, 0.55)');
 
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   TRAILS.forEach((poly, idx) => {
-    const main = idx < 8;
+    const main = idx < 4;
     const passes = main
       ? [
-          { w: 3.1, a: 0.34 },
-          { w: 2.15, a: 0.52 },
-          { w: 1.3, a: 0.65 },
+          { w: 3.0, a: 0.32 },
+          { w: 2.05, a: 0.48 },
+          { w: 1.25, a: 0.62 },
         ]
       : [
-          { w: 2.2, a: 0.26 },
-          { w: 1.35, a: 0.45 },
+          { w: 2.0, a: 0.22 },
+          { w: 1.2, a: 0.38 },
         ];
     for (const p of passes) {
-      ctx.strokeStyle = `rgba(235, 0, 0, ${p.a})`;
+      ctx.strokeStyle = `rgba(230, 0, 0, ${p.a})`;
       ctx.lineWidth = mToPx(p.w);
       ctx.beginPath();
       poly.forEach(([wx, wz], i) => {
@@ -146,8 +140,8 @@ function createTrailTexture() {
   const [px, py] = toPx(POND.x, POND.z);
   ctx.save();
   ctx.translate(px, py);
-  ctx.scale(mToPx(POND.rx + 1.4), mToPx(POND.rz + 1.4));
-  const pg = ctx.createRadialGradient(0, 0, 0.45, 0, 0, 1.0);
+  ctx.scale(mToPx(POND.rx + 1.8), mToPx(POND.rz + 1.8));
+  const pg = ctx.createRadialGradient(0, 0, 0.42, 0, 0, 1.0);
   pg.addColorStop(0, 'rgba(0, 0, 255, 0.95)');
   pg.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = pg;
@@ -316,7 +310,7 @@ function buildGrassTuftGeometry() {
     const plane = new THREE.PlaneGeometry(0.32, 0.42, 1, 2);
     const p = plane.attributes.position;
     for (let k = 0; k < p.count; k++) {
-      const y = p.getY(k) + 0.21; // 0..0.42
+      const y = p.getY(k) + 0.21;
       const t = y / 0.42;
       const x = p.getX(k) * (1 - t * 0.78);
       const bend = t * t * 0.11;
@@ -331,7 +325,7 @@ function buildGrassTuftGeometry() {
   return merged;
 }
 
-/** Populate all instanced trees, boulders, stumps, mushrooms, and grass tufts. */
+/** Populate all instanced trees, boulders, stumps, subtle woodland toadstools, and ferns/reeds. */
 function buildInstancedForest(scene) {
   const barkMat = createBarkMaterial();
   const pineMat = createFoliageMaterial(0.18);
@@ -416,11 +410,11 @@ function buildInstancedForest(scene) {
   ROCKS.forEach((rk, i) => {
     const elev = perimeterElevation(rk.x, rk.z);
     dummy.position.set(rk.x, elev - 0.06, rk.z);
-    dummy.rotation.set((i % 3 - 1) * 0.12, rk.rotY, ((i * 7) % 3 - 1) * 0.1);
-    dummy.scale.set(rk.radius, rk.height, rk.radius * (0.85 + (rk.variant * 0.12)));
+    dummy.rotation.set(((i % 3) - 1) * 0.12, rk.rotY, (((i * 7) % 3) - 1) * 0.1);
+    dummy.scale.set(rk.radius, rk.height, rk.radius * (0.85 + rk.variant * 0.12));
     dummy.updateMatrix();
     rockMesh.setMatrixAt(i, dummy.matrix);
-    const tint = 0.88 + (rk.variant * 0.09);
+    const tint = 0.88 + rk.variant * 0.09;
     col.setRGB(tint * 0.96, tint, tint * 1.05);
     rockMesh.setColorAt(i, col);
   });
@@ -447,49 +441,41 @@ function buildInstancedForest(scene) {
   stumpMesh.instanceColor.needsUpdate = true;
   scene.add(stumpMesh);
 
-  // --- 4. Bioluminescent Forest Mushrooms (stems + glowing caps) ---
+  // --- 4. Subtle Natural Woodland Toadstools (earthy & unlit — zero neon beacons) ---
   const rand = mulberry32(0x91c3a8d1);
   const mushData = [];
-  // Clusters around stumps
   for (const st of STUMPS) {
-    const n = 2 + Math.floor(rand() * 3);
+    const n = 2 + Math.floor(rand() * 2);
     for (let k = 0; k < n; k++) {
       const a = rand() * Math.PI * 2;
-      const d = st.radius + 0.18 + rand() * 0.45;
-      mushData.push({ x: st.x + Math.cos(a) * d, z: st.z + Math.sin(a) * d, s: 0.7 + rand() * 0.85, c: Math.floor(rand() * 4) });
+      const d = st.radius + 0.18 + rand() * 0.42;
+      mushData.push({ x: st.x + Math.cos(a) * d, z: st.z + Math.sin(a) * d, s: 0.48 + rand() * 0.42, c: Math.floor(rand() * 4) });
     }
   }
-  // Fairy ring around Bluecap landmark (index 3)
-  const blueSpot = INGREDIENT_SPOTS[3].pos;
   for (let k = 0; k < 18; k++) {
-    const a = (k / 18) * Math.PI * 2 + (rand() - 0.5) * 0.25;
-    const d = 1.05 + rand() * 1.9;
-    mushData.push({ x: blueSpot[0] + Math.cos(a) * d, z: blueSpot[2] + Math.sin(a) * d, s: 0.85 + rand() * 1.15, c: k % 2 });
-  }
-  // Scattered magical mushrooms along mossy tree bases & clearing rim
-  for (let k = 0; k < 42; k++) {
     const t = TREES[Math.floor(rand() * Math.min(95, TREES.length))];
     const a = rand() * Math.PI * 2;
-    const d = t.trunkRadius + 0.25 + rand() * 0.75;
-    mushData.push({ x: t.x + Math.cos(a) * d, z: t.z + Math.sin(a) * d, s: 0.65 + rand() * 0.9, c: Math.floor(rand() * 4) });
+    const d = t.trunkRadius + 0.22 + rand() * 0.65;
+    mushData.push({ x: t.x + Math.cos(a) * d, z: t.z + Math.sin(a) * d, s: 0.45 + rand() * 0.45, c: Math.floor(rand() * 4) });
   }
 
-  const stemGeo = new THREE.CylinderGeometry(0.032, 0.048, 0.2, 6);
-  stemGeo.translate(0, 0.1, 0);
-  const capGeo = new THREE.SphereGeometry(0.13, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.58);
-  capGeo.translate(0, 0.17, 0);
+  const stemGeo = new THREE.CylinderGeometry(0.028, 0.042, 0.17, 6);
+  stemGeo.translate(0, 0.085, 0);
+  const capGeo = new THREE.SphereGeometry(0.11, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.58);
+  capGeo.translate(0, 0.145, 0);
 
-  const stemMat = new THREE.MeshToonNodeMaterial({ color: 0xdce8e0, gradientMap: TOON_GRADIENT });
-  const capMat = createBiolumCapMaterial();
+  const stemMat = new THREE.MeshToonNodeMaterial({ color: 0xc8c2b2, gradientMap: TOON_GRADIENT });
+  const capMat = new THREE.MeshToonNodeMaterial({ color: 0xffffff, gradientMap: TOON_GRADIENT });
+  capMat.emissiveNode = rimLightNode(0.12, 3.0, 0xa8d0ff, 0x3b4a4c);
   const stemInst = new THREE.InstancedMesh(stemGeo, stemMat, mushData.length);
   const capInst = new THREE.InstancedMesh(capGeo, capMat, mushData.length);
   stemInst.raycast = capInst.raycast = () => {};
 
-  const mushColors = [0x42e2ff, 0x4ef7c2, 0x76adff, 0xb884ff];
+  const mushColors = [0xc2a882, 0x9b7a5e, 0x7b968a, 0xb59c80];
   mushData.forEach((m, i) => {
     dummy.position.set(m.x, 0, m.z);
-    dummy.rotation.set((rand() - 0.5) * 0.25, rand() * Math.PI * 2, (rand() - 0.5) * 0.25);
-    dummy.scale.set(m.s, m.s * (0.85 + rand() * 0.45), m.s);
+    dummy.rotation.set((rand() - 0.5) * 0.22, rand() * Math.PI * 2, (rand() - 0.5) * 0.22);
+    dummy.scale.set(m.s, m.s * (0.85 + rand() * 0.35), m.s);
     dummy.updateMatrix();
     stemInst.setMatrixAt(i, dummy.matrix);
     capInst.setMatrixAt(i, dummy.matrix);
@@ -501,19 +487,42 @@ function buildInstancedForest(scene) {
   capInst.instanceColor.needsUpdate = true;
   scene.add(stemInst, capInst);
 
-  // --- 5. Swaying Forest Ferns / Grass Tufts ---
+  // --- 5. Swaying Forest Ferns / Grass Tufts & Marsh Reeds ---
   const grassPositions = [];
-  for (let attempt = 0; attempt < 900 && grassPositions.length < 260; attempt++) {
+  for (let attempt = 0; attempt < 900 && grassPositions.length < 245; attempt++) {
     const a = rand() * Math.PI * 2;
     const r = 4.6 + Math.sqrt(rand()) * (FOREST_RADIUS - 5.2);
     const x = Math.cos(a) * r;
     const z = Math.sin(a) * r;
     if (distToTrails(x, z) < 1.35) continue;
-    const nx = (x - POND.x) / (POND.rx + 0.5);
-    const nz = (z - POND.z) / (POND.rz + 0.5);
+    const nx = (x - POND.x) / (POND.rx + 0.4);
+    const nz = (z - POND.z) / (POND.rz + 0.4);
     if (nx * nx + nz * nz < 1) continue;
-    grassPositions.push({ x, z, s: 0.75 + rand() * 0.8, rot: rand() * Math.PI * 2, tint: rand() });
+    grassPositions.push({ x, z, s: 0.72 + rand() * 0.78, sy: 0.85 + rand() * 0.35, rot: rand() * Math.PI * 2, tint: rand() });
   }
+  // Extra lush ferns in the NW mossy undergrowth zone
+  for (let i = 0; i < 28; i++) {
+    const a = rand() * Math.PI * 2;
+    const d = 1.2 + rand() * 5.2;
+    const x = FORAGE_ZONES[0].center[0] + Math.cos(a) * d;
+    const z = FORAGE_ZONES[0].center[2] + Math.sin(a) * d;
+    grassPositions.push({ x, z, s: 0.85 + rand() * 0.65, sy: 0.95 + rand() * 0.35, rot: rand() * Math.PI * 2, tint: rand() });
+  }
+  // Tall slender marsh reeds ringing the SW forest pond banks
+  for (let i = 0; i < 26; i++) {
+    const a = (i / 26) * Math.PI * 2 + (rand() - 0.5) * 0.16;
+    const rx = POND.rx + 0.35 + rand() * 0.85;
+    const rz = POND.rz + 0.35 + rand() * 0.85;
+    grassPositions.push({
+      x: POND.x + Math.cos(a) * rx,
+      z: POND.z + Math.sin(a) * rz,
+      s: 0.75 + rand() * 0.4,
+      sy: 1.7 + rand() * 0.75,
+      rot: rand() * Math.PI * 2,
+      tint: rand(),
+    });
+  }
+
   const tuftGeo = buildGrassTuftGeometry();
   const grassInst = new THREE.InstancedMesh(tuftGeo, grassMat, grassPositions.length);
   grassInst.castShadow = false;
@@ -523,7 +532,7 @@ function buildInstancedForest(scene) {
   grassPositions.forEach((g, i) => {
     dummy.position.set(g.x, 0, g.z);
     dummy.rotation.set(0, g.rot, 0);
-    dummy.scale.set(g.s, g.s * (0.85 + (i % 3) * 0.14), g.s);
+    dummy.scale.set(g.s, g.s * g.sy, g.s);
     dummy.updateMatrix();
     grassInst.setMatrixAt(i, dummy.matrix);
     col.setHex(grassPalette[Math.floor(g.tint * grassPalette.length) % grassPalette.length]);
@@ -544,7 +553,6 @@ function buildCentralClearing(scene) {
   const p = new THREE.Vector3();
   const s = new THREE.Vector3();
 
-  // Mossy sanctuary ring stones around radius ~3.95 m (leave wide open trail gaps + south spawn approach)
   for (let i = 0; i < 16; i++) {
     const ang = (i / 16) * Math.PI * 2 + 0.18;
     const x = Math.cos(ang) * 3.95;
@@ -571,10 +579,10 @@ function buildCentralClearing(scene) {
     for (const g of stoneParts) g.dispose();
   }
 
-  // Rustic wooden camp log benches on south-west & south-east edge of the clearing
+  // Rustic wooden camp log benches + fallen woodland logs in the undergrowth & oak grove
   const logParts = [];
-  for (const log of CAMP_LOGS) {
-    const g = new THREE.CylinderGeometry(log.radius * 0.94, log.radius, log.length, 8);
+  for (const log of [...CAMP_LOGS, ...ZONE_PROPS.fallenLogs]) {
+    const g = new THREE.CylinderGeometry(log.radius * 0.92, log.radius, log.length, 8);
     g.rotateZ(Math.PI / 2);
     p.set(log.x, log.radius * 0.82, log.z);
     e.set(0, log.rotY, 0);
@@ -584,8 +592,8 @@ function buildCentralClearing(scene) {
     g.applyMatrix4(m);
     logParts.push(g);
   }
-  const logMat = new THREE.MeshToonNodeMaterial({ color: 0x6f4d36, gradientMap: TOON_GRADIENT });
-  logMat.emissiveNode = rimLightNode(0.12, 3.0, 0xffd2a0, 0x5c4636);
+  const logMat = new THREE.MeshToonNodeMaterial({ color: 0x7c5842, gradientMap: TOON_GRADIENT });
+  logMat.emissiveNode = rimLightNode(0.15, 2.8, 0xc8dcff, 0x5c4636).add(color(0x281e17).mul(0.24));
   const logsMesh = new THREE.Mesh(safeMerge(logParts, false), logMat);
   logsMesh.castShadow = true;
   logsMesh.receiveShadow = true;
@@ -593,13 +601,11 @@ function buildCentralClearing(scene) {
   scene.add(logsMesh);
   for (const g of logParts) g.dispose();
 
-  // Rising warm campfire ember & smoke beacon column above the cauldron (visible through the trees!)
   addCampfireBeacon(scene, CAULDRON);
 }
 
 /** Soft rising embers + warm beacon glow above the cauldron so players always find home in the woods. */
 function addCampfireBeacon(scene, [cx, , cz]) {
-  // 1. Rising golden sparks / embers up to ~13 m high (single shared TSL SpriteNodeMaterial)
   const sparkCanvas = document.createElement('canvas');
   sparkCanvas.width = sparkCanvas.height = 32;
   const sctx = sparkCanvas.getContext('2d');
@@ -639,7 +645,6 @@ function addCampfireBeacon(scene, [cx, , cz]) {
     scene.add(sp);
   }
 
-  // 2. Soft warm hearth smoke wisps curling above the clearing (helps locate the cauldron at range)
   const smokeCanvas = document.createElement('canvas');
   smokeCanvas.width = smokeCanvas.height = 64;
   const mctx = smokeCanvas.getContext('2d');
@@ -676,27 +681,23 @@ function addCampfireBeacon(scene, [cx, , cz]) {
   }
 }
 
-/** Build the 8 distinct handcrafted landmarks + ground aura rings for the foraging spots. */
-function buildIngredientLandmarks(scene) {
+/** Build natural environmental features for the 4 ecological zones (zero beacons/auras/beams). */
+function buildForageZones(scene) {
   const rockGeo = buildMossyBoulderGeometry();
-  const stumpGeo = buildStumpGeometry();
-  const rockMat = createMossyRockMaterial();
-  const barkMat = new THREE.MeshToonNodeMaterial({ color: 0x86634d, gradientMap: TOON_GRADIENT });
-  barkMat.emissiveNode = rimLightNode(0.2, 2.6, 0xb8d8ff, 0x5d4b3f).add(color(0x2e231c).mul(0.28));
-  const basaltMat = toPeakToon(
-    { color: new THREE.Color(0x3a3a52), name: 'Basalt' },
-    { rim: 0.26, warmStone: false, emissive: 0x52448a, emissiveIntensity: 0.14 }
-  );
-  const runeStoneMat = toPeakToon(
-    { color: new THREE.Color(0x7c8ea8), name: 'Runestone' },
-    { rim: 0.28, warmStone: false, emissive: 0x7cb8ff, emissiveIntensity: 0.16 }
-  );
+  const flatSlabGeo = new THREE.CylinderGeometry(0.88, 1.02, 1.0, 7);
+  flatSlabGeo.translate(0, 0.5, 0);
+  const basaltColGeo = new THREE.CylinderGeometry(0.52, 0.74, 1.0, 6);
+  basaltColGeo.translate(0, 0.5, 0);
 
-  const mossyPlinthGeos = [];
-  const stumpPlinthGeos = [];
+  const mossyMat = createMossyRockMaterial();
+  const graniteMat = toPeakToon({ color: new THREE.Color(0x7d8ea6), name: 'Granite' }, { rim: 0.18, warmStone: false });
+  const basaltMat = toPeakToon({ color: new THREE.Color(0x454a62), name: 'Basalt' }, { rim: 0.18, warmStone: false });
+  const warmStoneMat = toPeakToon({ color: new THREE.Color(0x6e544d), name: 'WarmRock' }, { rim: 0.16, warmStone: false });
+
+  const mossyGeos = [];
+  const graniteGeos = [];
   const basaltGeos = [];
-  const runeGeos = [];
-  const flowerGeos = [];
+  const warmGeos = [];
 
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
@@ -715,221 +716,129 @@ function buildIngredientLandmarks(scene) {
     list.push(g);
   };
 
-  for (const spot of INGREDIENT_SPOTS) {
-    const [sx, , sz] = spot.pos;
-    const plinthH = spot.itemY - 0.14;
+  // Flat natural resting stones (pond shore stones, granite shelves, weathered grove stone)
+  for (const st of ZONE_PROPS.flatStones) {
+    const target = st.kind === 'granite' ? graniteGeos : st.kind === 'warm' ? warmGeos : mossyGeos;
+    push(target, flatSlabGeo, [st.x, 0, st.z], [0, st.rotY, 0], [st.radius, st.height, st.radius * 0.92]);
+  }
 
-    // Soft pulsing ground aura ring under every foraging spot (mid-range visual clue in the woods)
-    const aura = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 3.4), createSpotAuraMaterial(spot.auraColor));
-    aura.rotation.x = -Math.PI / 2;
-    aura.position.set(sx, 0.03, sz);
-    aura.raycast = () => {};
-    scene.add(aura);
-
-    switch (spot.landmark) {
-      case 'meadow': {
-        // Mandrake: low mossy stone + wildflower patch
-        push(mossyPlinthGeos, rockGeo, [sx, -0.02, sz], [0, 0.4, 0], [0.46, plinthH * 0.72, 0.44]);
-        const petal = new THREE.OctahedronGeometry(0.11, 0);
-        for (let k = 0; k < 10; k++) {
-          const a = (k / 10) * Math.PI * 2;
-          const r = 1.0 + (k % 3) * 0.55;
-          push(flowerGeos, petal, [sx + Math.cos(a) * r, 0.16, sz + Math.sin(a) * r], [0.2, a, 0.1], [1.1, 0.65, 1.1]);
-        }
-        petal.dispose();
-        break;
-      }
-      case 'stump': {
-        // Newt Eye: gnarled hollow ancient stump
-        push(stumpPlinthGeos, stumpGeo, [sx, -0.02, sz], [0, 0.8, 0], [0.44, plinthH, 0.44]);
-        push(stumpPlinthGeos, stumpGeo, [sx - 1.5, -0.02, sz + 1.2], [0.05, 1.9, -0.04], [0.34, 0.42, 0.34]);
-        break;
-      }
-      case 'runestone': {
-        // Moon Dust: carved runestone slab + 3 standing monoliths + additive silver moonbeam!
-        const slab = new THREE.CylinderGeometry(0.56, 0.68, plinthH, 7);
-        slab.translate(0, plinthH * 0.5, 0);
-        push(runeGeos, slab, [sx, 0, sz], [0, 0.3, 0], [1, 1, 1]);
-        slab.dispose();
-
-        const pillar = new THREE.CylinderGeometry(0.24, 0.42, 2.7, 6);
-        pillar.translate(0, 1.35, 0);
-        const stones = [
-          [-2.1, -1.3, 0.08, 0.4, -0.1, 1.05],
-          [2.0, -1.4, -0.06, 2.1, 0.09, 0.92],
-          [0.2, -2.5, 0.1, 1.1, 0.04, 1.18],
-        ];
-        for (const [dx, dz, rx, ry, rz, sc] of stones) {
-          push(runeGeos, pillar, [sx + dx, -0.05, sz + dz], [rx, ry, rz], [sc, sc, sc]);
-        }
-        pillar.dispose();
-
-        const beamGeo = new THREE.CylinderGeometry(1.15, 2.5, 16, 18, 1, true);
-        const beam = new THREE.Mesh(beamGeo, createMoonbeamMaterial());
-        beam.position.set(sx, 7.8, sz);
-        beam.raycast = () => {};
-        scene.add(beam);
-        break;
-      }
-      case 'mushroom': {
-        // Bluecap: mossy stump plinth (surrounded by the bioluminescent fairy ring built in instanced mushrooms)
-        push(stumpPlinthGeos, stumpGeo, [sx, -0.02, sz], [0, 1.3, 0], [0.42, plinthH, 0.42]);
-        break;
-      }
-      case 'crag': {
-        // Phoenix Feather: elevated terraced rocky overlook
-        push(mossyPlinthGeos, rockGeo, [sx, -0.02, sz], [0, 1.1, 0], [0.55, plinthH * 0.9, 0.52]);
-        push(mossyPlinthGeos, rockGeo, [sx + 1.65, -0.05, sz - 0.9], [0.1, 0.3, -0.08], [1.1, 1.25, 0.95]);
-        push(mossyPlinthGeos, rockGeo, [sx + 1.4, -0.05, sz + 1.2], [-0.08, 2.0, 0.06], [0.9, 0.85, 1.05]);
-        break;
-      }
-      case 'basalt': {
-        // Black Salt: hexagonal dark basalt crystal columns
-        const colGeo = new THREE.CylinderGeometry(0.32, 0.38, 1.0, 6);
-        colGeo.translate(0, 0.5, 0);
-        push(basaltGeos, colGeo, [sx, 0, sz], [0, 0.2, 0], [1.15, plinthH, 1.15]);
-        const pillars = [
-          [1.45, 0.95, 0.14, 0.5, -0.18, 0.95, 1.75],
-          [1.85, -0.45, -0.12, 1.3, 0.15, 1.1, 2.2],
-          [0.8, 1.7, 0.16, 2.4, 0.08, 0.85, 1.35],
-          [-1.3, 1.35, -0.14, 0.9, -0.12, 0.8, 1.15],
-        ];
-        for (const [dx, dz, rx, ry, rz, w, h] of pillars) {
-          push(basaltGeos, colGeo, [sx + dx, -0.04, sz + dz], [rx, ry, rz], [w, h, w]);
-        }
-        colGeo.dispose();
-        break;
-      }
-      case 'pond': {
-        // Toad Slime: flat mossy shore rock right next to the tranquil moonlit forest pond
-        push(mossyPlinthGeos, rockGeo, [sx, -0.04, sz], [0, 0.5, 0], [0.52, plinthH * 0.65, 0.48]);
-        const pondWater = new THREE.Mesh(new THREE.CircleGeometry(1.0, 32), createForestPondMaterial());
-        pondWater.rotation.x = -Math.PI / 2;
-        pondWater.scale.set(POND.rx, POND.rz, 1);
-        pondWater.position.set(POND.x, 0.035, POND.z);
-        pondWater.raycast = () => {};
-        scene.add(pondWater);
-
-        // Floating lily pads on the pond
-        const padGeos = [];
-        const basePad = new THREE.CircleGeometry(0.36, 12, 0.25, Math.PI * 1.84);
-        basePad.rotateX(-Math.PI / 2);
-        const pads = [
-          [-1.2, -0.7, 0.4, 1.0],
-          [0.9, -1.1, 2.1, 0.82],
-          [-0.4, 1.1, 3.8, 1.15],
-          [1.4, 0.6, 5.2, 0.9],
-          [-1.9, 0.5, 1.2, 0.78],
-        ];
-        for (const [dx, dz, rot, sc] of pads) {
-          push(padGeos, basePad, [POND.x + dx, 0.055, POND.z + dz], [0, rot, 0], [sc, 1, sc]);
-        }
-        basePad.dispose();
-        const padMat = new THREE.MeshToonNodeMaterial({ color: 0x3b8a58, gradientMap: TOON_GRADIENT });
-        padMat.emissiveNode = rimLightNode(0.14, 2.8, 0xa8e8c8, 0x265242);
-        const padMesh = new THREE.Mesh(safeMerge(padGeos, false), padMat);
-        padMesh.raycast = () => {};
-        scene.add(padMesh);
-        for (const g of padGeos) g.dispose();
-        break;
-      }
-      case 'embers': {
-        // Ember Root: charred stone plinth + warm glowing cinder coal ring
-        push(basaltGeos, rockGeo, [sx, -0.02, sz], [0, 0.7, 0], [0.46, plinthH * 0.76, 0.44]);
-        for (let k = 0; k < 6; k++) {
-          const a = (k / 6) * Math.PI * 2 + 0.3;
-          const r = 1.25 + (k % 2) * 0.35;
-          push(basaltGeos, rockGeo, [sx + Math.cos(a) * r, -0.04, sz + Math.sin(a) * r], [0.1, a, -0.1], [0.42, 0.35, 0.38]);
-        }
-        const emberDisc = new THREE.Mesh(new THREE.CircleGeometry(1.12, 16), createEmberMaterial());
-        emberDisc.rotation.x = -Math.PI / 2;
-        emberDisc.position.set(sx, 0.04, sz);
-        emberDisc.raycast = () => {};
-        scene.add(emberDisc);
-        break;
-      }
+  // NE Moonlit Rocky Crag: jagged basalt columns & granite boulders
+  for (const out of ZONE_PROPS.cragOutcrops) {
+    if (out.kind === 'basalt') {
+      push(basaltGeos, basaltColGeo, [out.x, -0.04, out.z], [0.1, out.rotY, -0.08], [out.radius, out.height, out.radius * 0.9]);
+    } else {
+      push(graniteGeos, rockGeo, [out.x, -0.04, out.z], [0.06, out.rotY, -0.05], [out.radius, out.height, out.radius * 0.95]);
     }
   }
 
-  rockGeo.dispose();
-  stumpGeo.dispose();
+  // SE Ancient Oak Grove: weathered dark reddish-ochre boulders & exposed gnarled surface roots
+  for (const st of ZONE_PROPS.groveStones) {
+    push(warmGeos, rockGeo, [st.x, -0.04, st.z], [0.08, st.rotY, -0.06], [st.radius, st.height, st.radius * 0.9]);
+  }
+  const rootGeos = [];
+  const rootBase = new THREE.CylinderGeometry(0.11, 0.24, 2.3, 6);
+  rootBase.rotateZ(Math.PI / 2);
+  const oak = ZONE_PROPS.ancientOak;
+  for (let k = 0; k < 5; k++) {
+    const ang = (k / 5) * Math.PI * 2 + 0.35;
+    push(
+      rootGeos,
+      rootBase,
+      [oak.x + Math.cos(ang) * 1.15, 0.08, oak.z + Math.sin(ang) * 1.15],
+      [0, -ang, -0.1],
+      [1, 0.72, 1]
+    );
+  }
+  rootBase.dispose();
+  if (rootGeos.length) {
+    const rootMat = new THREE.MeshToonNodeMaterial({ color: 0x7a5741, gradientMap: TOON_GRADIENT });
+    rootMat.emissiveNode = rimLightNode(0.15, 2.8, 0xc4dcff, 0x4c3a32).add(color(0x281e17).mul(0.24));
+    const rootsMesh = new THREE.Mesh(safeMerge(rootGeos, false), rootMat);
+    rootsMesh.castShadow = true;
+    rootsMesh.receiveShadow = true;
+    rootsMesh.raycast = () => {};
+    scene.add(rootsMesh);
+    for (const g of rootGeos) g.dispose();
+  }
 
-  const mount = (geos, mat, cast = true, recv = true) => {
+  // SW Tranquil Moonlit Forest Pond + lily pads
+  const pondWater = new THREE.Mesh(new THREE.CircleGeometry(1.0, 32), createForestPondMaterial());
+  pondWater.rotation.x = -Math.PI / 2;
+  pondWater.scale.set(POND.rx, POND.rz, 1);
+  pondWater.position.set(POND.x, 0.035, POND.z);
+  pondWater.raycast = () => {};
+  scene.add(pondWater);
+
+  const padGeos = [];
+  const basePad = new THREE.CircleGeometry(0.36, 12, 0.25, Math.PI * 1.84);
+  basePad.rotateX(-Math.PI / 2);
+  const pads = [
+    [-1.4, -0.8, 0.4, 1.05],
+    [1.1, -1.2, 2.1, 0.85],
+    [-0.5, 1.2, 3.8, 1.15],
+    [1.6, 0.7, 5.2, 0.92],
+    [-2.1, 0.6, 1.2, 0.8],
+    [0.2, -0.1, 4.4, 0.75],
+  ];
+  for (const [dx, dz, rot, sc] of pads) {
+    push(padGeos, basePad, [POND.x + dx, 0.055, POND.z + dz], [0, rot, 0], [sc, 1, sc]);
+  }
+  basePad.dispose();
+  const padMat = new THREE.MeshToonNodeMaterial({ color: 0x3b8a58, gradientMap: TOON_GRADIENT });
+  padMat.emissiveNode = rimLightNode(0.14, 2.8, 0xa8e8c8, 0x265242);
+  const padMesh = new THREE.Mesh(safeMerge(padGeos, false), padMat);
+  padMesh.raycast = () => {};
+  scene.add(padMesh);
+  for (const g of padGeos) g.dispose();
+
+  rockGeo.dispose();
+  flatSlabGeo.dispose();
+  basaltColGeo.dispose();
+
+  const mount = (geos, mat) => {
     if (!geos.length) return;
     const mesh = new THREE.Mesh(safeMerge(geos, false), mat);
-    mesh.castShadow = cast;
-    mesh.receiveShadow = recv;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
     mesh.raycast = () => {};
     scene.add(mesh);
     for (const g of geos) g.dispose();
   };
 
-  mount(mossyPlinthGeos, rockMat, true, true);
-  mount(stumpPlinthGeos, barkMat, true, true);
-  mount(basaltGeos, basaltMat, true, true);
-  mount(runeGeos, runeStoneMat, true, true);
-
-  if (flowerGeos.length) {
-    const flowerMat = new THREE.MeshBasicNodeMaterial({ color: 0xb8ff7a });
-    mount(flowerGeos, flowerMat, false, false);
-  }
+  // Mossy flat slabs use plain toon mossy stone (no vertexColors mismatch)
+  const mossySlabMat = toPeakToon({ color: new THREE.Color(0x527362), name: 'MossStone' }, { rim: 0.16, warmStone: false });
+  mount(mossyGeos, mossySlabMat);
+  mount(graniteGeos, graniteMat);
+  mount(basaltGeos, basaltMat);
+  mount(warmGeos, warmStoneMat);
+  void mossyMat;
 }
 
-/** Single GPU-animated InstancedMesh for ambient forest fireflies + local ingredient spot fireflies. */
-function buildFireflies(scene) {
+/** Sparse, natural ambient woodland fireflies drifting evenly across the woods (never marking spots). */
+function buildAmbientFireflies(scene) {
   const rand = mulberry32(0x7c3b219f);
-  const flies = [];
-
-  // Ambient warm golden-lime woodland fireflies drifting between the trees & clearing
-  const ambientColors = [0xffe878, 0xc8ff78, 0x9ef5d8, 0xffd268];
-  for (let i = 0; i < 90; i++) {
-    const a = rand() * Math.PI * 2;
-    const r = 3.5 + Math.sqrt(rand()) * (FOREST_RADIUS - 3.5);
-    flies.push({
-      x: Math.cos(a) * r,
-      y: 0.75 + rand() * 3.2,
-      z: Math.sin(a) * r,
-      s: 0.045 + rand() * 0.045,
-      color: ambientColors[i % ambientColors.length],
-      boost: 1.45,
-    });
-  }
-
-  // Local glowing fireflies clustered around each of the 8 ingredient spots (mid-range discovery cue!)
-  for (const spot of INGREDIENT_SPOTS) {
-    const [sx, , sz] = spot.pos;
-    for (let k = 0; k < 8; k++) {
-      const a = (k / 8) * Math.PI * 2 + rand() * 0.4;
-      const r = 0.65 + rand() * 1.9;
-      flies.push({
-        x: sx + Math.cos(a) * r,
-        y: 0.6 + rand() * 2.1,
-        z: sz + Math.sin(a) * r,
-        s: 0.055 + rand() * 0.04,
-        color: spot.auraColor,
-        boost: 1.65,
-      });
-    }
-  }
-
+  const count = 65;
   const geo = new THREE.OctahedronGeometry(1.0, 0);
   const mat = createFireflyMaterial();
-  const inst = new THREE.InstancedMesh(geo, mat, flies.length);
+  const inst = new THREE.InstancedMesh(geo, mat, count);
   inst.castShadow = false;
   inst.receiveShadow = false;
   inst.raycast = () => {};
 
   const dummy = new THREE.Object3D();
   const col = new THREE.Color();
-  flies.forEach((f, i) => {
-    dummy.position.set(f.x, f.y, f.z);
+  const ambientColors = [0xffe882, 0xd4f788, 0xbae8cc, 0xffd878];
+  for (let i = 0; i < count; i++) {
+    const a = rand() * Math.PI * 2;
+    const r = 4.2 + Math.sqrt(rand()) * (FOREST_RADIUS - 4.5);
+    dummy.position.set(Math.cos(a) * r, 0.85 + rand() * 3.2, Math.sin(a) * r);
     dummy.rotation.set(0, i * 0.5, 0);
-    dummy.scale.setScalar(f.s);
+    dummy.scale.setScalar(0.036 + rand() * 0.032);
     dummy.updateMatrix();
     inst.setMatrixAt(i, dummy.matrix);
-    col.set(f.color).multiplyScalar(f.boost);
+    col.setHex(ambientColors[i % ambientColors.length]).multiplyScalar(1.18);
     inst.setColorAt(i, col);
-  });
+  }
   inst.instanceMatrix.needsUpdate = true;
   inst.instanceColor.needsUpdate = true;
   scene.add(inst);
@@ -937,13 +846,13 @@ function buildFireflies(scene) {
 
 /**
  * Build the complete Night Forest environment into `scene`.
- * Total environment footprint: ~25 draw calls, 100% GPU-instanced/merged.
+ * Total environment footprint: ~22 draw calls, 100% GPU-instanced/merged.
  */
 export function buildNightForest(scene) {
   const trailTex = createTrailTexture();
   buildGround(scene, trailTex);
   buildInstancedForest(scene);
   buildCentralClearing(scene);
-  buildIngredientLandmarks(scene);
-  buildFireflies(scene);
+  buildForageZones(scene);
+  buildAmbientFireflies(scene);
 }

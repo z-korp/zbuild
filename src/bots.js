@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { CAULDRON, PEDESTALS, SPAWN } from '../shared/level.js';
+import { CAULDRON, FORAGE_SPOTS, SPAWN } from '../shared/level.js';
 import { collide } from './world.js';
 
 // Demo players (?bots=N): each bot is a real connection to the relay, driven from this page.
@@ -25,6 +25,7 @@ class Bot {
     this.hand = null;
     this.belt = [];
     this.potions = [];
+    this.picked = new Set();
     this.ingredients = 0;
     this.plan = [];
     this.target = null; // where it walks to
@@ -58,20 +59,25 @@ class Bot {
       this.belt = msg.belt;
     } else if (msg.t === 'lab') {
       this.potions = msg.potions;
+      this.picked = new Set(msg.picked ?? []);
     } else if (msg.t === 'restart') {
       this.p.fromArray(msg.spawn);
       this.plan = [];
     }
   }
 
-  /** Next errand: forage ingredients to brew, or drink a ready potion, then stroll the clearing. */
+  /** Next errand: forage ingredients from the 4 forest zones to brew, or drink a ready potion. */
   newPlan() {
-    const shelf = () => Math.floor(Math.random() * Math.max(this.ingredients, 1));
+    const pickSpot = () => {
+      const avail = FORAGE_SPOTS.filter((s) => !this.picked.has(s.index));
+      const pool = avail.length ? avail : FORAGE_SPOTS;
+      return pick(pool).index;
+    };
     const free = this.potions.filter((p) => p.holder === null && p.p[1] < 0.5);
     if (this.belt.length) this.plan = [{ do: 'drink' }, { do: 'stroll' }];
     else if (free.length && Math.random() < 0.6) this.plan = [{ do: 'pick', id: pick(free).id }, { do: 'stroll' }];
     else {
-      const recipe = [shelf(), shelf()];
+      const recipe = [pickSpot(), pickSpot()];
       this.plan = [...recipe.flatMap((i) => [{ do: 'take', i }, { do: 'pour' }]), { do: 'brew' }, { do: 'stroll' }];
     }
   }
@@ -86,9 +92,11 @@ class Bot {
   goal(step) {
     switch (step.do) {
       case 'take': {
-        const [x, , z] = PEDESTALS[step.i];
+        const spot = FORAGE_SPOTS[step.i];
+        if (!spot) return null;
+        const [x, , z] = spot.pos;
         const len = Math.hypot(x - CAULDRON[0], z - CAULDRON[2]) || 1;
-        const inset = 1.25;
+        const inset = 1.1;
         return new THREE.Vector3(
           x - ((x - CAULDRON[0]) / len) * inset,
           0,

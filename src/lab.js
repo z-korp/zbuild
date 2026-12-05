@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { color, sin, time, uniform } from 'three/tsl';
-import { CAULDRON, PEDESTALS, INGREDIENT_SPOTS, PEDESTAL_RANGE, CAULDRON_RANGE } from '../shared/level.js';
+import { CAULDRON, FORAGE_SPOTS, PEDESTAL_RANGE, CAULDRON_RANGE } from '../shared/level.js';
 import { cauldronLiquid, cauldronSteam } from './liquids.js';
 import { BREW_RADIUS, BREW_SURFACE, dress, dressIngredient } from './assets.js';
 import { TOON_GRADIENT, rimLightNode } from './materials.js';
@@ -95,7 +95,8 @@ export class LabView {
     this._prevCauldronLen = 0;
     this._localPourUntil = 0;
     this.shelves = new THREE.Group();
-    this.spotLabels = [];
+    this.forageItems = [];
+    this.picked = new Set();
     scene.add(this.shelves);
     this.buildCauldron();
   }
@@ -108,23 +109,27 @@ export class LabView {
     this.ingredients = list;
     this.byId = new Map(list.map((i) => [i.id, i]));
     this.shelves.clear();
-    this.spotLabels = [];
-    list.forEach((ing, i) => {
-      const spot = INGREDIENT_SPOTS[i];
-      const [x, , z] = spot ? spot.pos : PEDESTALS[i];
-      const itemY = spot?.itemY ?? 0.85;
+    this.forageItems = [];
+    for (const spot of FORAGE_SPOTS) {
+      const ing = this.byId.get(spot.id) ?? list[spot.ingredientIndex];
+      if (!ing) continue;
+      const [x, y, z] = spot.pos;
       const item = ingredientMesh(ing);
-      item.position.set(x, itemY, z);
-      item.scale.setScalar(1.22);
-      item.userData.spin = true;
-      item.userData.baseY = itemY;
-      item.userData.phase = i * 0.85;
-      const label = textSprite(ing.name, ing.color);
-      label.position.set(x, itemY + 0.68, z);
-      label.material.opacity = 0;
-      this.spotLabels.push({ sprite: label, x, z });
-      this.shelves.add(item, label);
-    });
+      item.position.set(x, y, z);
+      item.rotation.y = spot.rotY;
+      const baseScale = 1.28;
+      item.scale.setScalar(this.picked.has(spot.index) ? 0.001 : baseScale);
+      item.visible = !this.picked.has(spot.index);
+      this.shelves.add(item);
+      this.forageItems[spot.index] = {
+        index: spot.index,
+        spot,
+        ing,
+        mesh: item,
+        baseScale,
+        curScale: item.visible ? baseScale : 0,
+      };
+    }
   }
 
   buildCauldron() {
@@ -170,6 +175,16 @@ export class LabView {
       m.userData.spin = true;
       this.contents.add(m);
     });
+
+    // Forage spots currently regrowing after being gathered
+    this.picked = new Set(msg.picked ?? []);
+    for (const entry of this.forageItems) {
+      if (!entry) continue;
+      if (this.picked.has(entry.index)) {
+        entry.curScale = 0;
+        entry.mesh.visible = false;
+      }
+    }
 
     const seen = new Set();
     for (const state of msg.potions) {
@@ -235,17 +250,41 @@ export class LabView {
     this.remoteHeld.set(id, { key, mesh });
   }
 
-  /** Nearest shelf in reach of `p`, as an index, or -1. */
-  nearestShelf(p) {
-    let best = -1;
-    let bestD = PEDESTAL_RANGE;
-    PEDESTALS.forEach((s, i) => {
-      const d = Math.hypot(p.x - s[0], p.z - s[2]);
-      if (d < bestD && i < this.ingredients.length) {
-        bestD = d;
-        best = i;
+  /**
+   * Forageable ingredient within reach AND directly aimed at by the camera crosshair, or null.
+   * Ensures ingredients only show their name/prompt when close and genuinely targeted.
+   */
+  aimedForage(camera, feet) {
+    const camPos = new THREE.Vector3();
+    const camDir = new THREE.Vector3();
+    const toItem = new THREE.Vector3();
+    camera.getWorldPosition(camPos);
+    camera.getWorldDirection(camDir);
+
+    let best = null;
+    let bestScore = Infinity;
+    for (const entry of this.forageItems) {
+      if (!entry || this.picked.has(entry.index)) continue;
+      const [x, y, z] = entry.spot.pos;
+      const flat = Math.hypot(feet.x - x, feet.z - z);
+      if (flat > PEDESTAL_RANGE) continue;
+
+      toItem.set(x - camPos.x, y + 0.18 - camPos.y, z - camPos.z);
+      const dist = toItem.length();
+      if (dist < 0.05) continue;
+      const proj = toItem.dot(camDir);
+      if (proj <= 0) continue;
+      const cosAngle = proj / dist;
+      const perpSq = Math.max(0, dist * dist - proj * proj);
+      const perp = Math.sqrt(perpSq);
+      if (cosAngle < 0.91 || perp > 0.44) continue;
+
+      const score = perp + flat * 0.06;
+      if (score < bestScore) {
+        bestScore = score;
+        best = entry;
       }
-    });
+    }
     return best;
   }
 
@@ -408,18 +447,6 @@ export class LabView {
         };
       }
     }
-    const shelf = this.nearestShelf(feet);
-    if (shelf >= 0 && this.ingredients[shelf]) {
-      const [x, , z] = PEDESTALS[shelf];
-      const itemY = INGREDIENT_SPOTS[shelf]?.itemY ?? 0.85;
-      const ing = this.ingredients[shelf];
-      return {
-        position: new THREE.Vector3(x, itemY + 0.04, z),
-        radius: 0.42,
-        color: ing.color ?? 0xe1c6ff,
-        haloOffsetY: 0.24,
-      };
-    }
     if (this.belt.length && aimedTeammateRoot) {
       const s = aimedTeammateRoot.scale.y;
       return {
@@ -440,25 +467,24 @@ export class LabView {
     return null;
   }
 
-  update(dt, playerPos = null) {
+  update(dt) {
     const nowSec = performance.now() / 1000;
     const spin = (o) => {
-      if (o.userData.spin) {
-        o.rotation.y += dt * 1.2;
-        if (o.userData.baseY !== undefined) {
-          o.position.y = o.userData.baseY + Math.sin(nowSec * 2.2 + o.userData.phase) * 0.055;
-        }
-      }
+      if (o.userData.spin) o.rotation.y += dt * 1.2;
     };
-    this.shelves.children.forEach(spin);
     this.contents.children.forEach(spin);
-    // Fade ingredient name badges gently by distance: mysterious glow from afar, crisp name up close
-    if (playerPos) {
-      for (const entry of this.spotLabels) {
-        const d = Math.hypot(playerPos.x - entry.x, playerPos.z - entry.z);
-        const alpha = THREE.MathUtils.clamp((15.5 - d) / 7.5, 0, 1);
-        entry.sprite.visible = alpha > 0.02;
-        entry.sprite.material.opacity = alpha;
+    // Smooth organic regrowth animation when a gathered forest spot respawns
+    const growK = 1 - Math.exp(-6.5 * dt);
+    for (const entry of this.forageItems) {
+      if (!entry || this.picked.has(entry.index)) continue;
+      if (entry.curScale < entry.baseScale - 0.005) {
+        entry.mesh.visible = true;
+        entry.curScale += (entry.baseScale - entry.curScale) * growK;
+        entry.mesh.scale.setScalar(Math.max(0.01, entry.curScale));
+      } else if (!entry.mesh.visible) {
+        entry.curScale = entry.baseScale;
+        entry.mesh.scale.setScalar(entry.baseScale);
+        entry.mesh.visible = true;
       }
     }
     this.contents.position.y = 1.6 + Math.sin(nowSec * 2.5) * 0.06;

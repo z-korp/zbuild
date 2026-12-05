@@ -18,7 +18,7 @@ import { GrimoirePages } from './grimoirePages.js';
 import { GameAudio } from './audio.js';
 import { GAME_NAME } from '../shared/game.js';
 import { body, NEUTRAL } from '../shared/physics.js';
-import { SPAWN, PEDESTALS, INGREDIENT_SPOTS, CAULDRON } from '../shared/level.js';
+import { SPAWN, CAULDRON } from '../shared/level.js';
 
 // The game: a co-op alchemy party game in a moonlit Night Forest. A secret grimoire, drawn by
 // the server, gives every ingredient hidden properties; forage ingredients in the woods, bring
@@ -332,12 +332,12 @@ const verbs = {
       if (lab.belt.length < 3) viewmodel?.act('pickup', { target: lab.potions.get(potion)?.root.position, at: refreshHeld });
       return net?.send({ t: 'pick', id: potion });
     }
-    const shelf = lab.nearestShelf(player.position);
-    if (shelf >= 0) {
-      const [x, , z] = PEDESTALS[shelf];
-      const itemY = INGREDIENT_SPOTS[shelf]?.itemY ?? 0.9;
-      viewmodel?.act('grab', { target: new THREE.Vector3(x, itemY, z), at: refreshHeld });
-      net?.send({ t: 'take', i: shelf });
+    const aimed = lab.aimedForage(camera, player.position);
+    if (aimed) {
+      const [x, y, z] = aimed.spot.pos;
+      const action = y < 0.32 ? 'pickup' : 'grab';
+      viewmodel?.act(action, { target: new THREE.Vector3(x, y + 0.16, z), at: refreshHeld });
+      net?.send({ t: 'take', i: aimed.index });
     }
   },
   brew() {
@@ -696,8 +696,8 @@ function updateHud() {
       } else {
         if (lab.aimedPotion(camera, player.position) !== null) parts.push(lab.belt.length < 3 ? '[E] pick up the potion' : 'satchel full');
         else {
-          const shelf = lab.nearestShelf(player.position);
-          if (shelf >= 0) parts.push(`[E] gather ${lab.ingredients[shelf].name}`);
+          const aimed = lab.aimedForage(camera, player.position);
+          if (aimed) parts.push(`[E] take ${aimed.ing.name}`);
         }
         if (lab.belt.length) parts.push(aimedTeammate() !== null ? '[click] drink · [G] throw at this teammate' : '[click] drink · [G] throw · [Q] put down');
       }
@@ -744,7 +744,7 @@ renderer.setAnimationLoop((t) => {
   const dt = Math.min(timer.getDelta(), 0.05) * devTimeScale;
   const speed = Math.hypot(velocity.x, velocity.z);
   updatePlayer(dt);
-  lab.update(dt, player.position);
+  lab.update(dt);
   demoBots?.update(dt);
   // 3D VFX: local + remote player effect auras, target highlight, and subtle vignette feedback
   vfx.updatePlayerEffect('local', player.position, effect.fx, speed, grounded, true, dt);
@@ -753,12 +753,14 @@ renderer.setAnimationLoop((t) => {
   }
   const aimedId = !viewmodel?.bookOpen && lab.belt.length && !lab.hand ? aimedTeammate() : null;
   const target = viewmodel?.bookOpen ? null : lab.focusedTarget(camera, player.position, aimedId !== null ? net?.remotes.get(aimedId)?.root : null);
+  const aimedForage = !viewmodel?.bookOpen && !lab.hand && !target ? lab.aimedForage(camera, player.position) : null;
   vfx.setHighlight(target, dt);
   vfx.update(dt);
 
   // Crosshair & subtle effect/flash vignette feedback
-  hud.crosshair.classList.toggle('active', !!target);
+  hud.crosshair.classList.toggle('active', !!target || !!aimedForage);
   if (target) hud.crosshair.style.setProperty('--aim-color', new THREE.Color(target.color).getStyle());
+  else if (aimedForage) hud.crosshair.style.setProperty('--aim-color', aimedForage.ing.color ?? '#ffffff');
   const pal = effectPalette(effect.fx);
   if (vfx.flash.alpha > 0.01) {
     hud.vignette.style.setProperty('--fx-color', vfx.flash.color);

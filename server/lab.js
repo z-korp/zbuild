@@ -3,7 +3,7 @@
 // module only reaches through mix() / drink() / reveal().
 
 import { createGrimoire, INGREDIENTS, MAX_INGREDIENTS, isRecipe, EFFECT_MS } from './grimoire.js';
-import { CAULDRON, CAULDRON_RANGE, PEDESTALS, PEDESTAL_RANGE, near, inExit } from '../shared/level.js';
+import { CAULDRON, CAULDRON_RANGE, FORAGE_SPOTS, PEDESTAL_RANGE, FORAGE_RESPAWN_MS, near, inExit } from '../shared/level.js';
 
 const PICK_RANGE = 2.6;
 const THROW_RANGE = 14;
@@ -26,6 +26,7 @@ export class Lab {
     this.grimoire = this.makeGrimoire();
     this.cauldron = []; // ingredient ids, public: everyone sees what goes in
     this.potions = new Map(); // id -> { id, handle, p, holder }
+    this.regrowing = new Map(); // forage spot index -> timestamp (ms) when it grows back
     this.nextPotion = 1;
     this.startedAt = Date.now();
     this.brews = 0;
@@ -33,20 +34,36 @@ export class Lab {
     this.over = false;
   }
 
-  public() {
+  public(now = Date.now()) {
+    this.regrow(now);
     return {
       commitment: this.grimoire.commitment,
       cauldron: this.cauldron,
       potions: [...this.potions.values()].map(({ id, p, holder }) => ({ id, p, holder })),
+      picked: [...this.regrowing.keys()],
       over: this.over,
     };
   }
 
-  /** Take a fresh ingredient from shelf `index` (shelves never run out). */
-  take(pl, index) {
-    const pedestal = PEDESTALS[index];
-    if (pl.hand || !pedestal || !near(pl.p, pedestal, PEDESTAL_RANGE)) return false;
-    pl.hand = INGREDIENTS[index].id;
+  /** Clear regrowing timers that have elapsed; returns true if any spot just grew back. */
+  regrow(now = Date.now()) {
+    let changed = false;
+    for (const [idx, until] of this.regrowing) {
+      if (until <= now) {
+        this.regrowing.delete(idx);
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  /** Gather an ingredient from forest spot `index`; the spot vanishes briefly and softly regrows. */
+  take(pl, index, now = Date.now()) {
+    this.regrow(now);
+    const spot = FORAGE_SPOTS[index];
+    if (pl.hand || !spot || this.regrowing.has(index) || !near(pl.p, spot.pos, PEDESTAL_RANGE)) return false;
+    pl.hand = INGREDIENTS[spot.ingredientIndex]?.id ?? spot.id;
+    this.regrowing.set(index, now + FORAGE_RESPAWN_MS);
     return true;
   }
 

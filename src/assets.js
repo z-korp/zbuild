@@ -32,28 +32,28 @@ const jelly = createSlimeJellyMaterial();
 const jarGlass = createJarGlassMaterial();
 const phoenixTip = toPeakToon(
   { color: new THREE.Color(0xffc038), name: 'M_yellow' },
-  { rim: 0.28, warmStone: false, emissive: 0xff8c1a, emissiveIntensity: 0.48 }
+  { rim: 0.22, warmStone: false, emissive: 0xff8c1a, emissiveIntensity: 0.14 }
 );
 const phoenixMid = toPeakToon(
   { color: new THREE.Color(0xeb5e20), name: 'M_orange' },
-  { rim: 0.24, warmStone: false, emissive: 0xd94814, emissiveIntensity: 0.28 }
+  { rim: 0.2, warmStone: false, emissive: 0xd94814, emissiveIntensity: 0.08 }
 );
 const blackSaltCrystal = toPeakToon(
-  { color: new THREE.Color(0x473d66), name: 'Atlas' },
-  { rim: 0.42, warmStone: false, emissive: 0x6250a8, emissiveIntensity: 0.3 }
+  { color: new THREE.Color(0x4b436e), name: 'Atlas' },
+  { rim: 0.3, warmStone: false, emissive: 0x453a72, emissiveIntensity: 0.08 }
 );
-const moondustGlow = createWarmGlowMaterial(0xc6dcff, 1.25, 2.6);
+const moondustGlow = createWarmGlowMaterial(0xd2e4ff, 0.98, 2.2);
 const hearthEmbers = createEmberMaterial();
 const moondustStyle = {
-  rim: 0.36,
+  rim: 0.28,
   warmStone: false,
   liftDark: 0.24,
   tint: 0xf0f6ff,
   emissive: 0xb8d4ff,
-  emissiveIntensity: 0.26,
+  emissiveIntensity: 0.08,
 };
 
-const ITEM_STYLE = { rim: 0.3, warmStone: false };
+const ITEM_STYLE = { rim: 0.24, warmStone: false };
 
 /** Interactive item models (potions, ladle, books, 8 ingredients). */
 const MODELS = {
@@ -69,7 +69,7 @@ const MODELS = {
   },
   'ingredient:bluecap': {
     file: 'ing_bluecap.glb',
-    style: { ...ITEM_STYLE, emissive: 0x2688e8, emissiveIntensity: 0.22 },
+    style: { ...ITEM_STYLE, emissive: 0x1e66b8, emissiveIntensity: 0.06 },
     receiveShadow: false,
   },
   'ingredient:blacksalt': {
@@ -80,17 +80,17 @@ const MODELS = {
   },
   'ingredient:emberroot': {
     file: 'ing_emberroot.glb',
-    style: { ...ITEM_STYLE, emissive: 0xd9385a, emissiveIntensity: 0.26 },
+    style: { ...ITEM_STYLE, emissive: 0xa82a45, emissiveIntensity: 0.08 },
     receiveShadow: false,
   },
   'ingredient:mandrake': {
     file: 'ing_mandrake.glb',
-    style: { ...ITEM_STYLE, emissive: 0x528828, emissiveIntensity: 0.14 },
+    style: ITEM_STYLE,
     receiveShadow: false,
   },
   'ingredient:newt': {
     file: 'ing_newt_eye.glb',
-    style: { ...ITEM_STYLE, emissive: 0xd4a61e, emissiveIntensity: 0.16 },
+    style: ITEM_STYLE,
     receiveShadow: false,
     materials: { M_glass: jarGlass },
   },

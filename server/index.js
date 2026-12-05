@@ -155,7 +155,10 @@ wss.on('connection', (ws, req) => {
         break;
       }
       case 'take':
-        if (Number.isInteger(msg.i) && lab.take(pl, msg.i)) inventory();
+        if (Number.isInteger(msg.i) && lab.take(pl, msg.i)) {
+          inventory();
+          changed();
+        }
         break;
       case 'pour':
         if (lab.pour(pl)) {
@@ -226,9 +229,11 @@ wss.on('connection', (ws, req) => {
 });
 
 setInterval(() => {
+  const now = Date.now();
   for (const room of rooms.values()) {
     const players = [...room.players.values()];
-    for (const pl of room.lab.expire(players)) send(pl.ws, { t: 'faded' });
+    if (room.lab.regrow(now)) broadcast(room, labMessage(room));
+    for (const pl of room.lab.expire(players, now)) send(pl.ws, { t: 'faded' });
     const team = players.filter((pl) => !pl.bot);
     const victory = room.lab.checkVictory(team);
     if (victory) {

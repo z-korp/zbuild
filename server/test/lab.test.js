@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Lab } from '../lab.js';
 import { createGrimoire } from '../grimoire.js';
-import { CAULDRON, PEDESTALS, INGREDIENT_SPOTS, FOREST_RADIUS, EXIT, BLOCKS } from '../../shared/level.js';
+import { CAULDRON, PEDESTALS, FORAGE_SPOTS, FORAGE_ZONES, FORAGE_RESPAWN_MS, FOREST_RADIUS, EXIT, BLOCKS } from '../../shared/level.js';
 
 const player = (id, p = [...CAULDRON]) => ({ id, name: `P${id}`, p, hand: null, belt: [], fx: null });
 
@@ -12,24 +12,39 @@ function lab() {
   return new Lab(() => createGrimoire({ newHandle: () => `h${++n}` }));
 }
 
-function brewOne(l, pl) {
+function brewOne(l, pl, now = 100_000) {
   for (const i of [0, 1]) {
     pl.p = [...PEDESTALS[i]];
-    assert.ok(l.take(pl, i));
+    assert.ok(l.take(pl, i, now));
     pl.p = [...CAULDRON];
     assert.ok(l.pour(pl));
   }
   return l.brew(pl);
 }
 
-test('ingredients come from a nearby shelf, one at a time', () => {
+test('ingredients come from nearby forest spots, vanish briefly, and softly regrow', () => {
   const l = lab();
   const pl = player(1, [...PEDESTALS[3]]);
-  assert.ok(l.take(pl, 3));
+  assert.ok(l.take(pl, 3, 1000));
   assert.equal(pl.hand, 'bluecap');
-  assert.ok(!l.take(pl, 3), 'hands full');
-  const far = player(2, [0, 0, -20]);
-  assert.ok(!l.take(far, 3), 'too far from the shelf');
+  assert.ok(!l.take(pl, 3, 1000), 'hands full');
+  assert.deepEqual(l.public(1000).picked, [3]);
+
+  // Another player cannot re-pick the exact same spot until it regrows, but can pick a neighboring copy in the same patch
+  const mate = player(2, [...PEDESTALS[3]]);
+  assert.ok(!l.take(mate, 3, 2000), 'spot still regrowing');
+  const neighborBluecap = FORAGE_SPOTS.find((s) => s.id === 'bluecap' && s.index !== 3);
+  mate.p = [...neighborBluecap.pos];
+  assert.ok(l.take(mate, neighborBluecap.index, 2000), 'neighboring copy in the same zone is available');
+  assert.equal(mate.hand, 'bluecap');
+
+  // After FORAGE_RESPAWN_MS, spot 3 has regrown
+  const third = player(3, [...PEDESTALS[3]]);
+  assert.ok(l.take(third, 3, 1000 + FORAGE_RESPAWN_MS));
+  assert.equal(third.hand, 'bluecap');
+
+  const far = player(4, [0, 0, -20]);
+  assert.ok(!l.take(far, 3, 50_000), 'too far from the spot');
 });
 
 test('brewing needs 2-3 ingredients and gives the brewer the recipe, not the values', () => {
@@ -47,9 +62,11 @@ test('brewing needs 2-3 ingredients and gives the brewer the recipe, not the val
 test('the cauldron holds at most 3 ingredients', () => {
   const l = lab();
   const pl = player(1);
+  const mandrakes = FORAGE_SPOTS.filter((s) => s.id === 'mandrake');
+  assert.ok(mandrakes.length >= 4);
   for (let k = 0; k < 4; k++) {
-    pl.p = [...PEDESTALS[0]];
-    l.take(pl, 0);
+    pl.p = [...mandrakes[k].pos];
+    assert.ok(l.take(pl, mandrakes[k].index, 1000));
     pl.p = [...CAULDRON];
     assert.equal(l.pour(pl), k < 3);
   }
@@ -78,7 +95,7 @@ test('the satchel holds up to 3 potions, drunk or dropped by slot', () => {
   const l = lab();
   const pl = player(1);
   const ids = [];
-  for (let k = 0; k < 4; k++) ids.push(brewOne(l, pl).id);
+  for (let k = 0; k < 4; k++) ids.push(brewOne(l, pl, 100_000 + k * (FORAGE_RESPAWN_MS + 1000)).id);
   pl.p = [...CAULDRON];
   assert.deepEqual(ids.map((id) => l.pick(pl, id)), [true, true, true, false]);
   assert.deepEqual(pl.belt, ids.slice(0, 3));
@@ -110,14 +127,15 @@ test('dropping a potion leaves it on the floor; leaving drops it too', () => {
   assert.equal(l.potions.get(id).holder, null);
 });
 
-test('Night Forest is an open foraging level with 8 forest spots and no obstacle exit', () => {
+test('Night Forest is an open foraging level with 4 natural ecological zones and 32 concentrated spots', () => {
   const l = lab();
   assert.equal(EXIT, null);
   assert.equal(BLOCKS.length, 0);
-  assert.equal(INGREDIENT_SPOTS.length, 8);
-  for (const spot of INGREDIENT_SPOTS) {
+  assert.equal(FORAGE_ZONES.length, 4);
+  assert.equal(FORAGE_SPOTS.length, 32);
+  for (const spot of FORAGE_SPOTS) {
     const dist = Math.hypot(spot.pos[0] - CAULDRON[0], spot.pos[2] - CAULDRON[2]);
-    assert.ok(dist > 12 && dist < FOREST_RADIUS - 3, `${spot.id} placed cleanly inside forest (${dist.toFixed(1)} m)`);
+    assert.ok(dist > 11 && dist < FOREST_RADIUS - 3, `${spot.id}#${spot.index} placed cleanly inside forest (${dist.toFixed(1)} m)`);
   }
   const a = player(1, [0, 0, -20]);
   assert.equal(l.checkVictory([a]), null, 'no obstacle exit triggers victory in open forest');

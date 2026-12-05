@@ -1,9 +1,9 @@
-// Night Forest live WebGPU Retina benchmark + 4 beauty captures + gameplay verification.
+// Night Forest live WebGPU Retina benchmark + 4 beauty captures + aim-foraging verification.
 //   npm run dev & (cd server && npm start) &
 //   node tools/night-forest-captures.mjs [out dir] [game url] [--headed]
 import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
-import { INGREDIENT_SPOTS, CAULDRON } from '../shared/level.js';
+import { FORAGE_SPOTS, CAULDRON } from '../shared/level.js';
 
 const OUT = process.argv[2] ?? 'docs/captures-night-forest';
 const GAME_URL = process.argv[3] ?? 'http://localhost:5173';
@@ -51,19 +51,18 @@ await page.evaluate(() => {
   document.getElementById('overlay')?.classList.add('hidden');
   window.__zf.scripted = true;
 });
-await sleep(4500); // let cauldron.glb, fire_pit.glb, 8 ingredient GLBs, bot, and shaders warm up
+await sleep(4500);
 
 // --- 1. Live WebGPU Retina FPS & per-frame draw-call benchmark (?bots=1) ------
 const bench = await page.evaluate(async () => {
   const z = window.__zf;
   z.teleport(0, 0, 5.5);
-  z.look(0, -0.06);
+  z.look(0, -0.05);
   await new Promise((r) => setTimeout(r, 900));
 
   const samples = [];
   let prev = performance.now();
   const startCalls = z.renderer.info.render.calls;
-  const startTris = z.renderer.info.render.triangles;
   const startRenderFrame = z.renderer.info.frame;
   const N = 120;
   await new Promise((resolve) => {
@@ -77,18 +76,15 @@ const bench = await page.evaluate(async () => {
     requestAnimationFrame(step);
   });
   const endCalls = z.renderer.info.render.calls;
-  const endTris = z.renderer.info.render.triangles;
   const endRenderFrame = z.renderer.info.frame;
   const renderedFrames = Math.max(1, endRenderFrame - startRenderFrame);
   const callsPerFrame = endCalls >= startCalls ? +((endCalls - startCalls) / renderedFrames).toFixed(1) : endCalls;
-  const trisPerFrame = endTris >= startTris ? Math.round((endTris - startTris) / renderedFrames) : endTris;
 
   const trimmed = samples.slice(5);
   const meanMs = trimmed.reduce((a, b) => a + b, 0) / trimmed.length;
   const sorted = [...trimmed].sort((a, b) => a - b);
   const p95Ms = sorted[Math.floor(sorted.length * 0.95)];
 
-  // Count scene objects & InstancedMeshes for architecture report
   let meshCount = 0;
   let instancedCount = 0;
   let spriteCount = 0;
@@ -106,8 +102,6 @@ const bench = await page.evaluate(async () => {
     meanMs: +meanMs.toFixed(2),
     p95Ms: +p95Ms.toFixed(2),
     callsPerFrame,
-    trisPerFrame,
-    rawCallsLast: endCalls,
     sceneStats: { meshCount, instancedCount, spriteCount },
     remotes: z.net()?.remotes?.size ?? 0,
   };
@@ -127,12 +121,15 @@ await sleep(900);
 await page.screenshot({ path: `${OUT}/01-forest-clearing-cauldron.png` });
 console.log('shot 01-forest-clearing-cauldron');
 
-// --- 3. Capture 2: POV on forest dirt trail looking toward warm cauldron glow & moon ---
+// --- 3. Capture 2: Natural forest trail approaching the NW Mossy Undergrowth patch ---
+// Zero beacons, zero floating labels — just natural trees, trail, stumps, ferns & concentrated ingredients
 await page.evaluate(() => {
   const z = window.__zf;
-  z.teleport(10.8, 0, 7.6);
-  const yaw = Math.atan2(-(0 - 10.8), -(0 - 7.6));
-  z.look(yaw, -0.02);
+  const cx = -9.6;
+  const cz = -7.8;
+  z.teleport(cx, 0, cz);
+  const yaw = Math.atan2(-(-14.6 - cx), -(-13.4 - cz));
+  z.look(yaw, -0.14);
   const vm = z.viewmodel();
   if (vm?.scene) vm.scene.visible = true;
 });
@@ -140,23 +137,30 @@ await sleep(900);
 await page.screenshot({ path: `${OUT}/02-forest-trail-night.png` });
 console.log('shot 02-forest-trail-night');
 
-// --- 4. Capture 3: Discovering & gathering a glowing ingredient (Bluecap) in the woods ---
-const blueSpot = INGREDIENT_SPOTS[3]; // bluecap @ [14.5, 0, -13.0]
-await page.evaluate(([sx, , sz]) => {
+// --- 4. Capture 3: Close-range natural foraging (aimed directly at Bluecap in undergrowth patch) ---
+const blueSpot = FORAGE_SPOTS[3]; // bluecap on damp mossy stump @ [-15.8, 0.52, -12.4]
+await page.evaluate(([sx, sy, sz]) => {
   const z = window.__zf;
-  const cx = sx - 1.55;
-  const cz = sz + 1.25;
+  const cx = sx + 1.55;
+  const cz = sz + 1.05;
   z.teleport(cx, 0, cz);
-  const yaw = Math.atan2(-(sx - cx), -(sz - cz));
-  z.look(yaw, -0.34);
+  const eyeY = 1.45;
+  const dx = sx - cx;
+  const dy = sy + 0.16 - eyeY;
+  const dz = sz - cz;
+  const yaw = Math.atan2(-dx, -dz);
+  const pitch = Math.atan2(dy, Math.hypot(dx, dz));
+  z.look(yaw, pitch);
   const vm = z.viewmodel();
   if (vm?.scene) vm.scene.visible = true;
 }, blueSpot.pos);
 await sleep(900);
+const aimedHint = await page.evaluate(() => document.getElementById('hud-hint')?.textContent ?? '');
+console.log('SHOT3 HINT:', JSON.stringify(aimedHint));
 await page.screenshot({ path: `${OUT}/03-forest-ingredient-find.png` });
 console.log('shot 03-forest-ingredient-find');
 
-// --- 5. Capture 4: Elevated overview of the clearing & moonlit night forest ---
+// --- 5. Capture 4: Elevated overview of the clearing, 4 trails & 4 natural biotopes ---
 await page.evaluate(() => {
   const z = window.__zf;
   z.timeScale = 0;
@@ -170,47 +174,80 @@ await sleep(900);
 await page.screenshot({ path: `${OUT}/04-forest-overview-night.png` });
 console.log('shot 04-forest-overview-night');
 
-// --- 6. End-to-end foraging + cauldron pouring + brewing gameplay verification ---
+// --- 6. End-to-end aim-based foraging + soft disappearance + brewing verification ---
 const gameplay = await page.evaluate(async ([bPos, mPos, cPos]) => {
   const z = window.__zf;
   z.timeScale = 1;
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  // Gather Bluecap (spot 3)
-  z.teleport(bPos[0] - 1.1, 0, bPos[2] + 0.9);
+  const aimAt = (cx, cz, tx, ty, tz) => {
+    z.teleport(cx, 0, cz);
+    const dx = tx - cx;
+    const dy = ty + 0.16 - 1.45;
+    const dz = tz - cz;
+    z.look(Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz)));
+  };
+
+  // Standing close to Bluecap but looking AWAY: hint must be empty
+  z.teleport(bPos[0] + 1.4, 0, bPos[2] + 0.9);
+  z.look(0, 0.1);
+  await wait(250);
+  const hintLookingAway = document.getElementById('hud-hint')?.textContent ?? '';
+
+  // Aim directly at Bluecap (spot 3) and gather
+  aimAt(bPos[0] + 1.4, bPos[2] + 0.9, bPos[0], bPos[1], bPos[2]);
   await wait(300);
+  const hintAimed = document.getElementById('hud-hint')?.textContent ?? '';
   z.verbs.use();
   await wait(500);
   const picked1 = z.lab.hand;
+  const spot3Hidden = z.lab.picked.has(3);
+
   // Carry to cauldron & pour
   z.teleport(cPos[0], 0, cPos[2] + 1.5);
+  z.look(0, -0.2);
   await wait(300);
   z.verbs.use();
   await wait(500);
   const cauldronAfter1 = [...(z.lab.cauldron ?? [])];
-  // Gather Moon Dust (spot 2)
-  z.teleport(mPos[0], 0, mPos[2] + 1.3);
+
+  // Aim directly at Moon Dust (spot 2) in the rocky crag and gather
+  aimAt(mPos[0] - 1.3, mPos[2] + 0.9, mPos[0], mPos[1], mPos[2]);
   await wait(300);
   z.verbs.use();
   await wait(500);
   const picked2 = z.lab.hand;
+
   // Carry to cauldron, pour & brew
   z.teleport(cPos[0], 0, cPos[2] + 1.5);
+  z.look(0, -0.2);
   await wait(300);
   z.verbs.use();
   await wait(500);
   const cauldronAfter2 = [...(z.lab.cauldron ?? [])];
   z.verbs.brew();
   await wait(800);
+
   return {
+    hintLookingAway,
+    hintAimed,
     picked1,
+    spot3Hidden,
     cauldronAfter1,
     picked2,
     cauldronAfter2,
     potionsCount: z.lab.potions.size,
   };
-}, [INGREDIENT_SPOTS[3].pos, INGREDIENT_SPOTS[2].pos, CAULDRON]);
+}, [FORAGE_SPOTS[3].pos, FORAGE_SPOTS[2].pos, CAULDRON]);
+
 console.log('GAMEPLAY:', JSON.stringify(gameplay));
-if (gameplay.picked1 !== 'bluecap' || gameplay.picked2 !== 'moondust' || gameplay.potionsCount < 1) {
+if (
+  gameplay.hintLookingAway !== '' ||
+  !gameplay.hintAimed.includes('Bluecap') ||
+  gameplay.picked1 !== 'bluecap' ||
+  !gameplay.spot3Hidden ||
+  gameplay.picked2 !== 'moondust' ||
+  gameplay.potionsCount < 1
+) {
   errors.push(`Gameplay verification failed: ${JSON.stringify(gameplay)}`);
 }
 
