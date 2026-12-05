@@ -85,7 +85,7 @@ def mat(name, color, rough=0.82, emit=None, strength=0.0, metal=0.0):
 
 
 M = dict(
-    # cool slate floor so the warm sandstone, the bordeaux carpets and the emerald acid pop
+    # cool slate floor so the warm sandstone, the brass sanctum and the emerald acid pop
     floorA=mat("M_Floor_Slate", "#7e8891"),
     floorB=mat("M_Floor_SlateLight", "#939ca2"),
     floorC=mat("M_Floor_SlateDark", "#6a737e"),
@@ -105,8 +105,6 @@ M = dict(
     lead=mat("M_Window_Lead", "#4a3d35", rough=0.5, metal=0.4),
     glass=mat("M_Window_Glow", "#ffe2a0", rough=0.3, emit="#ffd27a", strength=2.4),
     glassBlue=mat("M_Window_GlowBlue", "#a9d8ff", rough=0.3, emit="#8cc8ff", strength=1.8),
-    carpet=mat("M_Carpet_Bordeaux", "#8c1f2c"),
-    carpetGold=mat("M_Carpet_Gold", "#e0a83a"),
     bannerRed=mat("M_Banner_Bordeaux", "#9c2333"),
     bannerBlue=mat("M_Banner_Blue", "#264f9a"),
     bannerGold=mat("M_Banner_Gold", "#f2c14e", rough=0.55, metal=0.3),
@@ -622,15 +620,6 @@ for side in (-1, 1):
     beams.box((side * 2.6 - 0.14, 9.72, -22.2), (side * 2.6 + 0.14, 9.98, 12.2), mi=1, bevel=0.03)
 beams.build(COL_ARCH)
 
-# --- carpets (clear of the cauldron sanctum) ------------------------------------------------
-car = Builder("Dungeon_Carpet", [M["carpet"], M["carpetGold"]])
-for z0, z1 in ((7.75, 11.4), (0.75, 3.25)):
-    car.box((-0.85, 0.0, z0), (0.85, 0.014, z1), mi=1, bevel=0.004)
-    car.box((-0.72, 0.014, z0 + 0.1), (0.72, 0.02, z1 - 0.1), mi=0, bevel=0.003)
-    for x in (-0.5, 0.5):
-        car.box((x - 0.03, 0.02, z0 + 0.25), (x + 0.03, 0.023, z1 - 0.25), mi=1, bevel=0)
-car.build(COL_ARCH)
-
 # --- banners: on the pier faces, below the window sills -------------------------------------
 ban = Builder("Dungeon_Banners", [M["bannerRed"], M["bannerBlue"], M["bannerGold"], M["rod"]])
 for i, z in enumerate(BANNER_Z):
@@ -830,14 +819,17 @@ for zf, facing in ((TUN["maxZ"], 1), (TUN["minZ"], -1)):
     fac.fbox(f, -5.0, 5.0, 7.05, 7.3, -0.05, 0.26, mi=4, bevel=0.05)            # facade cornice
 fac.build(COL_PLAY)
 
-# --- cauldron sanctum: dark stone circle with brass inlays (flush, below the carpets) --------
+# --- cauldron sanctum: dark stone circle with brass inlays ------------------------------------
+# Stepped layers, no coplanar faces: floor tiles (top 0, none under the square) < dark slab
+# (+1.5 cm, chamfered) < carved stones (+2.5 cm) < brass inlays (+3.0..4.0 cm, each a distinct height).
+SANCT_TOP, STONE_TOP, BRASS_TOP = 0.015, 0.025, 0.030
 san = Builder("Cauldron_Sanctum", [M["sanctDark"], M["sanctStone"], M["brass"]])
 cx, cz = CAULDRON[0], CAULDRON[2]
-san.box((SANCT["minX"], -0.14, SANCT["minZ"]), (SANCT["maxX"], -0.004, SANCT["maxZ"]), mi=0, bevel=0.03)
-san.cyl((cx, -0.1, cz), 1.1, 0.096, mi=1, sides=24, bevel=0.0)                             # hearth stone
-san.ring(cx, cz, -0.1, -0.004, 1.17, 1.84, 12, 1, gap=0.05, a_off=0.13)                   # carved ring
-san.ring(cx, cz, -0.05, 0.0, 1.88, 1.96, 32, 2, gap=0.0)                                  # brass circle
-san.ring(cx, cz, -0.05, 0.0, 1.11, 1.15, 24, 2, gap=0.0)                                  # brass inner circle
+san.box((SANCT["minX"], -0.11, SANCT["minZ"]), (SANCT["maxX"], SANCT_TOP, SANCT["maxZ"]), mi=0, bevel=0.012, seg=2)
+san.cyl((cx, -0.08, cz), 1.1, STONE_TOP + 0.08, mi=1, sides=24, bevel=0.0)                 # hearth stone
+san.ring(cx, cz, -0.08, STONE_TOP, 1.17, 1.84, 12, 1, gap=0.05, a_off=0.13)               # carved ring
+san.ring(cx, cz, -0.05, BRASS_TOP, 1.88, 1.96, 32, 2, gap=0.0)                            # brass circle
+san.ring(cx, cz, -0.05, BRASS_TOP + 0.01, 1.11, 1.15, 24, 2, gap=0.0)                     # brass inner circle
 for k in range(3):                                                                         # brass triangle
     a0, a1 = math.pi / 2 + k * math.tau / 3, math.pi / 2 + (k + 1) * math.tau / 3
     p0 = (cx + 1.84 * math.cos(a0), cz + 1.84 * math.sin(a0))
@@ -845,12 +837,13 @@ for k in range(3):                                                              
     dx, dz = p1[0] - p0[0], p1[1] - p0[1]
     L = math.hypot(dx, dz)
     nx, nz = -dz / L * 0.025, dx / L * 0.025
-    san.hexa(lambda sx, sy, sz, p0=p0, p1=p1, nx=nx, nz=nz: (
-        (p0 if sx < 0 else p1)[0] + sz * nx, -0.05 if sy < 0 else 0.0, (p0 if sx < 0 else p1)[1] + sz * nz), 2, 0.0)
+    top = BRASS_TOP + 0.003 * k                       # crossing bars never share a top plane
+    san.hexa(lambda sx, sy, sz, p0=p0, p1=p1, nx=nx, nz=nz, top=top: (
+        (p0 if sx < 0 else p1)[0] + sz * nx, -0.05 if sy < 0 else top, (p0 if sx < 0 else p1)[1] + sz * nz), 2, 0.0)
 for sxn in (-1, 1):                                                                         # corner rune diamonds
     for szn in (-1, 1):
         px, pz = cx + sxn * 1.78, cz + szn * 1.78
-        san.hexa(lambda sx, sy, sz, px=px, pz=pz: (px + (sx - sz) * 0.5 * 0.14, -0.05 if sy < 0 else 0.0,
+        san.hexa(lambda sx, sy, sz, px=px, pz=pz: (px + (sx - sz) * 0.5 * 0.14, -0.05 if sy < 0 else BRASS_TOP,
                                                    pz + (sx + sz) * 0.5 * 0.14), 2, 0.0)
 san.build(COL_PLAY, smooth_angle=40)
 
@@ -984,10 +977,6 @@ door = place(dobjs, "Dungeon_Door", (0, 0, 11.42), yaw=math.pi, coll=COL_ARCH)
 for o in dobjs:
     if o.type == "MESH":
         o.name = "Dungeon_Door_" + o.name
-
-# Entry rug at the spawn
-robjs = import_glb("decor_rug.glb", COL_ARCH)
-place(robjs, "Dungeon_Carpet_Round", (0, 0.024, SPAWN_Z + 0.1), coll=COL_ARCH)
 
 empty("Spawn_Point", (0, 0, SPAWN_Z), COL_PLAY)
 empty("Pit_Respawn", (0, 0, 1.2), COL_PLAY)
