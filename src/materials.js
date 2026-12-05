@@ -28,6 +28,7 @@ import {
   positionViewDirection,
   positionLocal,
   positionWorld,
+  cameraPosition,
   uv,
 } from 'three/tsl';
 
@@ -76,7 +77,16 @@ const STONE_NAME_RE = /(stone|marble|wall|floor|template|gate|door)/i;
  */
 export function toPeakToon(
   source,
-  { rim = 0.13, warmStone = true, tint = null, emissive = null, emissiveIntensity = 0, liftDark = 0 } = {}
+  {
+    rim = 0.13,
+    rimWarm = 0xfff0cc,
+    rimCool = 0xb8d6ff,
+    warmStone = true,
+    tint = null,
+    emissive = null,
+    emissiveIntensity = 0,
+    liftDark = 0,
+  } = {}
 ) {
   const baseColor = source?.color ? source.color.clone() : new THREE.Color(0xffffff);
   const matName = source?.name ?? '';
@@ -106,7 +116,7 @@ export function toPeakToon(
   });
   mat.name = matName;
 
-  const rimNode = rim > 0 ? rimLightNode(rim) : null;
+  const rimNode = rim > 0 ? rimLightNode(rim, 3.0, rimWarm, rimCool) : null;
   const srcEmissive = source?.emissive;
   const hasSrcEmissive = srcEmissive && srcEmissive.r + srcEmissive.g + srcEmissive.b > 1e-4;
   if (emissive && emissiveIntensity > 0) {
@@ -308,15 +318,15 @@ export function createWindowGlowMaterial() {
 }
 
 /** Rich dark forged-iron material for the cauldron body (crisp cel bands + warm hearth bounce). */
-export function createCauldronIronMaterial(hex = 0x353344) {
+export function createCauldronIronMaterial(hex = 0x1b1d28) {
   const mat = new THREE.MeshToonNodeMaterial({
     color: hex,
     gradientMap: TOON_GRADIENT,
   });
-  const underBounce = smoothstep(0.2, -0.8, normalWorld.y).mul(smoothstep(1.15, 0.05, positionWorld.y));
-  const flicker = sin(time.mul(6.2)).mul(0.07).add(sin(time.mul(10.7)).mul(0.04)).add(0.94);
-  const emberGlow = color(0xff7e2e).mul(underBounce).mul(flicker).mul(0.36);
-  mat.emissiveNode = rimLightNode(0.2, 2.8, 0xffe0b2, 0xa8c6f0).add(emberGlow);
+  const underBounce = smoothstep(0.22, -0.78, normalWorld.y).mul(smoothstep(1.12, 0.04, positionWorld.y));
+  const flicker = sin(time.mul(6.2)).mul(0.08).add(sin(time.mul(10.7)).mul(0.05)).add(0.95);
+  const emberGlow = color(0xff7422).mul(underBounce).mul(flicker).mul(0.42);
+  mat.emissiveNode = rimLightNode(0.18, 3.1, 0xb8d8ff, 0x3b4860).add(emberGlow);
   return mat;
 }
 
@@ -764,6 +774,72 @@ export function createSpotAuraMaterial(hex = '#8be04e') {
   const mask = max(softCore, ring).mul(smoothstep(1.0, 0.84, r));
   mat.colorNode = color(hex).mul(1.22).mul(pulse);
   mat.opacityNode = mask.mul(0.62);
+  return mat;
+}
+
+/**
+ * Animated moonlit night pond water shader for Blender `Forest_Pond_Water`:
+ * world-space organic ripples, subtle Fresnel twilight reflection, soft perturbed-normal
+ * moon reflection path (organic shimmer, zero harsh square highlight), and feathered banks.
+ */
+export function createNightPondWaterMaterial(pond = { x: -16.2, z: 16.0, rx: 3.9, rz: 3.1 }, moonDir = MOON_DIR) {
+  const mat = new THREE.MeshBasicNodeMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+
+  const wx = positionWorld.x;
+  const wz = positionWorld.z;
+  const rx = wx.sub(float(pond.x)).div(float(pond.rx));
+  const rz = wz.sub(float(pond.z)).div(float(pond.rz));
+  const r = length(vec2(rx, rz)).clamp(0.0, 1.25);
+
+  // Two gentle scrolling ripple octaves + subtle concentric breathing
+  const t1 = time.mul(0.85);
+  const t2 = time.mul(0.62);
+  const waveA = sin(wx.mul(2.4).add(t1)).mul(cos(wz.mul(2.1).sub(t2)));
+  const waveB = sin(wx.mul(4.1).sub(wz.mul(3.3)).add(time.mul(1.15))).mul(0.5);
+  const rings = sin(r.mul(14.0).sub(time.mul(1.35))).mul(0.25);
+  const rippleVal = waveA.mul(0.55).add(waveB.mul(0.35)).add(rings).mul(0.5).add(0.5);
+
+  // Perturbed water surface normal for soft organic moon shimmer & Fresnel sky bounce
+  const nx = cos(wx.mul(2.4).add(t1)).mul(0.075).add(cos(wx.mul(4.1).sub(wz.mul(3.3)).add(time.mul(1.15))).mul(0.045));
+  const nz = sin(wz.mul(2.1).sub(t2)).mul(0.075).sub(cos(wx.mul(4.1).sub(wz.mul(3.3)).add(time.mul(1.15))).mul(0.035));
+  const waterN = normalize(vec3(nx, float(1.0), nz));
+
+  const viewDir = normalize(cameraPosition.sub(positionWorld));
+  const mDir = vec3(moonDir.x, moonDir.y, moonDir.z);
+  const halfVec = normalize(mDir.add(viewDir));
+  const ndotv = dot(waterN, viewDir).clamp(0.0, 1.0);
+  const ndoth = dot(waterN, halfVec).clamp(0.0, 1.0);
+
+  // Deep velvety night pond base + gentle cel-blended ripple bands
+  const deepWater = color(0x0b223a);
+  const midWater = color(0x163f5f);
+  const lightWater = color(0x276282);
+  let water = mix(deepWater, midWater, smoothstep(0.28, 0.7, rippleVal));
+  water = mix(water, lightWater, smoothstep(0.68, 0.92, rippleVal).mul(0.45));
+
+  // Soft Fresnel sky reflection at grazing viewing angles
+  const fresnel = pow(ndotv.oneMinus(), float(2.8));
+  water = mix(water, color(0x3a6496), fresnel.mul(0.52));
+
+  // Organic broken moonlight reflection across ripples (soft smoothstep falloff, no square glint)
+  const moonSpecWide = pow(ndoth, float(14.0)).mul(smoothstep(0.95, 0.2, r));
+  const moonSpecSparkle = pow(ndoth, float(48.0)).mul(smoothstep(0.35, 0.85, rippleVal)).mul(smoothstep(0.92, 0.15, r));
+  water = water.add(color(0x8ec4f4).mul(moonSpecWide).mul(0.34));
+  water = water.add(color(0xd8eeff).mul(moonSpecSparkle).mul(0.58));
+
+  // Subtle silvery-foam shore caress along the pond rim
+  const shoreBand = smoothstep(0.76, 0.94, r).mul(smoothstep(1.06, 0.95, r));
+  const shoreFoam = shoreBand.mul(smoothstep(0.35, 0.78, rippleVal));
+  water = mix(water, color(0x98cedc), shoreFoam.mul(0.42));
+
+  mat.colorNode = water;
+  // Slightly translucent near edges so Blender's sculpted M_Pond_Bed reads cleanly underneath
+  const depthAlpha = mix(float(0.88), float(0.64), smoothstep(0.55, 1.02, r));
+  mat.opacityNode = depthAlpha.mul(smoothstep(1.12, 0.94, r));
   return mat;
 }
 

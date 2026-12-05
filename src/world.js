@@ -3,7 +3,8 @@ import { BLOCKS, CYLINDERS, FOREST_RADIUS } from '../shared/level.js';
 import { buildNightForest } from './forest.js';
 
 // The Night Forest level (shared/level.js): tree/rock/cauldron colliders, circular forest
-// boundary containment, and instanced moonlit woodland geometry (src/forest.js).
+// boundary containment, and dynamic atmospheric accents (src/forest.js) paired with Blender V2
+// `public/models/lab/night_forest.glb` (mounted in src/assets.js).
 
 /** Axis-aligned boxes the player collides with and can stand on (empty in Night Forest). */
 export const colliders = BLOCKS.map(({ min, max }) => new THREE.Box3(new THREE.Vector3(...min), new THREE.Vector3(...max)));

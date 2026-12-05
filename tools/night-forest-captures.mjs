@@ -1,9 +1,9 @@
-// Night Forest live WebGPU Retina benchmark + 4 beauty captures + aim-foraging verification.
+// Night Forest Blender V2 live WebGPU Retina benchmark + 4 beauty captures + gameplay verification.
 //   npm run dev & (cd server && npm start) &
 //   node tools/night-forest-captures.mjs [out dir] [game url] [--headed]
 import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
-import { FORAGE_SPOTS, CAULDRON } from '../shared/level.js';
+import { FORAGE_SPOTS, CAULDRON, POND } from '../shared/level.js';
 
 const OUT = process.argv[2] ?? 'docs/captures-night-forest';
 const GAME_URL = process.argv[3] ?? 'http://localhost:5173';
@@ -44,19 +44,24 @@ page.on('response', (res) => {
 await page.addInitScript(() => localStorage.setItem('zfusion-name', 'Forager'));
 const url = `${GAME_URL}/?room=forest${Date.now() % 100000}&bots=1`;
 await page.goto(url);
-await page.waitForFunction(() => window.__zf?.lab?.ingredients?.length === 8 && !!window.__zf?.viewmodel?.(), null, {
-  timeout: 60000,
-});
+await page.waitForFunction(
+  () =>
+    window.__zf?.lab?.ingredients?.length === 8 &&
+    !!window.__zf?.viewmodel?.() &&
+    !!window.__zf?.scene?.getObjectByName('night_forest'),
+  null,
+  { timeout: 60000 }
+);
 await page.evaluate(() => {
   document.getElementById('overlay')?.classList.add('hidden');
   window.__zf.scripted = true;
 });
-await sleep(4500);
+await sleep(3500); // let all GLBs, shaders, and bots settle
 
 // --- 1. Live WebGPU Retina FPS & per-frame draw-call benchmark (?bots=1) ------
 const bench = await page.evaluate(async () => {
   const z = window.__zf;
-  z.teleport(0, 0, 5.5);
+  z.teleport(0, 0, 5.2);
   z.look(0, -0.05);
   await new Promise((r) => setTimeout(r, 900));
 
@@ -94,6 +99,8 @@ const bench = await page.evaluate(async () => {
     else if (o.isSprite) spriteCount++;
   });
 
+  const nf = z.scene.getObjectByName('night_forest');
+  const anchor = nf?.getObjectByName('Cauldron_Anchor');
   return {
     backend: z.renderer.backend?.isWebGPUBackend ? 'WebGPU' : 'WebGL',
     dpr: window.devicePixelRatio,
@@ -103,76 +110,74 @@ const bench = await page.evaluate(async () => {
     p95Ms: +p95Ms.toFixed(2),
     callsPerFrame,
     sceneStats: { meshCount, instancedCount, spriteCount },
+    anchorPos: anchor ? anchor.position.toArray() : null,
     remotes: z.net()?.remotes?.size ?? 0,
   };
 });
 console.log('BENCHMARK:', JSON.stringify(bench));
 
-// --- 2. Capture 1: Central clearing facing cauldron & campfire under full moon ---
+// --- 2. Shot 05: Blender central clearing + dark forged-iron cauldron + flames + full moon ---
 await page.evaluate(() => {
   const z = window.__zf;
   z.timeScale = 1;
-  z.teleport(0, 0, 5.5);
+  z.teleport(0, 0, 5.2);
   z.look(0, -0.05);
   const vm = z.viewmodel();
   if (vm?.scene) vm.scene.visible = true;
 });
 await sleep(900);
-await page.screenshot({ path: `${OUT}/01-forest-clearing-cauldron.png` });
-console.log('shot 01-forest-clearing-cauldron');
+await page.screenshot({ path: `${OUT}/05-blender-clearing.png` });
+console.log('shot 05-blender-clearing');
 
-// --- 3. Capture 2: Natural forest trail approaching the NW Mossy Undergrowth patch ---
-// Zero beacons, zero floating labels — just natural trees, trail, stumps, ferns & concentrated ingredients
+// --- 3. Shot 06: SW Moonlit Pond zone + shimmering water + Toad Slime & Newt Eye ---
+await page.evaluate(([px, pz]) => {
+  const z = window.__zf;
+  const cx = -11.1;
+  const cz = 12.8;
+  z.teleport(cx, 0, cz);
+  const yaw = Math.atan2(-(px - cx), -(pz - cz));
+  z.look(yaw, -0.2);
+  const vm = z.viewmodel();
+  if (vm?.scene) vm.scene.visible = true;
+}, [POND.x, POND.z]);
+await sleep(900);
+await page.screenshot({ path: `${OUT}/06-blender-pond.png` });
+console.log('shot 06-blender-pond');
+
+// --- 4. Shot 07: NE Moonstone Standing Stones / Menhirs + Moon Dust & Black Salt ---
 await page.evaluate(() => {
   const z = window.__zf;
-  const cx = -9.6;
-  const cz = -7.8;
+  const cx = 12.0;
+  const cz = -9.6;
   z.teleport(cx, 0, cz);
-  const yaw = Math.atan2(-(-14.6 - cx), -(-13.4 - cz));
-  z.look(yaw, -0.14);
+  const yaw = Math.atan2(-(16.5 - cx), -(-13.6 - cz));
+  z.look(yaw, -0.08);
   const vm = z.viewmodel();
   if (vm?.scene) vm.scene.visible = true;
 });
 await sleep(900);
-await page.screenshot({ path: `${OUT}/02-forest-trail-night.png` });
-console.log('shot 02-forest-trail-night');
+await page.screenshot({ path: `${OUT}/07-blender-menhirs.png` });
+console.log('shot 07-blender-menhirs');
 
-// --- 4. Capture 3: Close-range natural foraging (aimed directly at Bluecap in undergrowth patch) ---
+// --- 5. Shot 08: Close-range natural aim foraging in the NW Mossy Undergrowth ---
 const blueSpot = FORAGE_SPOTS[3]; // bluecap on damp mossy stump @ [-15.8, 0.52, -12.4]
 await page.evaluate(([sx, sy, sz]) => {
   const z = window.__zf;
   const cx = sx + 1.55;
   const cz = sz + 1.05;
   z.teleport(cx, 0, cz);
-  const eyeY = 1.45;
   const dx = sx - cx;
-  const dy = sy + 0.16 - eyeY;
+  const dy = sy + 0.16 - 1.45;
   const dz = sz - cz;
-  const yaw = Math.atan2(-dx, -dz);
-  const pitch = Math.atan2(dy, Math.hypot(dx, dz));
-  z.look(yaw, pitch);
+  z.look(Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz)));
   const vm = z.viewmodel();
   if (vm?.scene) vm.scene.visible = true;
 }, blueSpot.pos);
 await sleep(900);
 const aimedHint = await page.evaluate(() => document.getElementById('hud-hint')?.textContent ?? '');
-console.log('SHOT3 HINT:', JSON.stringify(aimedHint));
-await page.screenshot({ path: `${OUT}/03-forest-ingredient-find.png` });
-console.log('shot 03-forest-ingredient-find');
-
-// --- 5. Capture 4: Elevated overview of the clearing, 4 trails & 4 natural biotopes ---
-await page.evaluate(() => {
-  const z = window.__zf;
-  z.timeScale = 0;
-  z.teleport(0, 21.5, 25.5);
-  z.look(0, -0.66);
-  const vm = z.viewmodel();
-  if (vm?.scene) vm.scene.visible = false;
-  z.camera.position.set(0, 23.0, 25.5);
-});
-await sleep(900);
-await page.screenshot({ path: `${OUT}/04-forest-overview-night.png` });
-console.log('shot 04-forest-overview-night');
+console.log('SHOT08 HINT:', JSON.stringify(aimedHint));
+await page.screenshot({ path: `${OUT}/08-blender-forage.png` });
+console.log('shot 08-blender-forage');
 
 // --- 6. End-to-end aim-based foraging + soft disappearance + brewing verification ---
 const gameplay = await page.evaluate(async ([bPos, mPos, cPos]) => {
