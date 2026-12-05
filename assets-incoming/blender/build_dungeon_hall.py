@@ -85,42 +85,53 @@ def mat(name, color, rough=0.82, emit=None, strength=0.0, metal=0.0):
 
 
 M = dict(
-    floorA=mat("M_Floor_Flagstone", "#d9c3a0"),
-    floorB=mat("M_Floor_FlagstoneWarm", "#e3c79a"),
-    floorC=mat("M_Floor_FlagstoneCool", "#c9b9a2"),
-    grout=mat("M_Floor_Grout", "#7a6656"),
-    plaster=mat("M_Wall_Plaster", "#eed3aa"),
-    wallstone=mat("M_Wall_Stone", "#b99a78"),
-    wallstone2=mat("M_Wall_StoneLight", "#d4b48c"),
-    pillar=mat("M_Pillar_Sandstone", "#e1c193"),
-    pillarDark=mat("M_Pillar_Trim", "#b88f62"),
-    arch=mat("M_Arch_Stone", "#d3ad7e"),
-    archKey=mat("M_Arch_Keystone", "#f2c46a", rough=0.6),
-    wood=mat("M_Beam_Timber", "#8b5a35"),
-    woodDark=mat("M_Beam_TimberDark", "#6a4128"),
-    frame=mat("M_Window_Frame", "#c9a679"),
-    glass=mat("M_Window_Glow", "#ffe2a0", rough=0.3, emit="#ffd27a", strength=2.2),
+    # cool slate floor so the warm sandstone, the bordeaux carpets and the emerald acid pop
+    floorA=mat("M_Floor_Slate", "#7e8891"),
+    floorB=mat("M_Floor_SlateLight", "#939ca2"),
+    floorC=mat("M_Floor_SlateDark", "#6a737e"),
+    grout=mat("M_Floor_Grout", "#353a41"),
+    plaster=mat("M_Wall_Sandstone", "#e3b47c"),
+    wallstone=mat("M_Wall_Stone", "#c08a55"),
+    wallstone2=mat("M_Wall_StoneLight", "#d9a66c"),
+    nicheBack=mat("M_Niche_Back", "#2d5870"),
+    pillar=mat("M_Pillar_Stone", "#f1d5a4"),
+    pillarDark=mat("M_Pillar_Trim", "#c4945e"),
+    arch=mat("M_Arch_Stone", "#efcf98"),
+    archKey=mat("M_Arch_Keystone", "#d8a24a", rough=0.6),
+    wood=mat("M_Beam_Oak", "#5a3620"),
+    woodDark=mat("M_Beam_OakDark", "#3e2516"),
+    iron=mat("M_Beam_Iron", "#34353d", rough=0.45, metal=0.7),
+    frame=mat("M_Window_Frame", "#f0d3a0"),
+    lead=mat("M_Window_Lead", "#4a3d35", rough=0.5, metal=0.4),
+    glass=mat("M_Window_Glow", "#ffe2a0", rough=0.3, emit="#ffd27a", strength=2.4),
     glassBlue=mat("M_Window_GlowBlue", "#a9d8ff", rough=0.3, emit="#8cc8ff", strength=1.8),
-    carpet=mat("M_Carpet_Red", "#b5302b"),
-    carpetGold=mat("M_Carpet_Gold", "#eab14a"),
-    bannerRed=mat("M_Banner_Red", "#c23a33"),
-    bannerBlue=mat("M_Banner_Blue", "#2f5fae"),
+    carpet=mat("M_Carpet_Bordeaux", "#8c1f2c"),
+    carpetGold=mat("M_Carpet_Gold", "#e0a83a"),
+    bannerRed=mat("M_Banner_Bordeaux", "#9c2333"),
+    bannerBlue=mat("M_Banner_Blue", "#264f9a"),
     bannerGold=mat("M_Banner_Gold", "#f2c14e", rough=0.55, metal=0.3),
-    rod=mat("M_Banner_Rod", "#5a3a24"),
-    pitWall=mat("M_Pit_Stone", "#6c6070"),
-    pitRim=mat("M_Pit_Rim", "#cdb48e"),
-    pitFloor=mat("M_Pit_Floor", "#3e4a3a"),
-    rock=mat("M_Pit_Rock", "#7d7385"),
-    acid=mat("M_Acid", "#6ef03a", rough=0.15, emit="#5fe830", strength=1.6),
-    ledge=mat("M_Ledge_Stone", "#bfa17c"),
-    ledgeLight=mat("M_Ledge_StoneLight", "#dbc097"),
-    moss=mat("M_Moss", "#7fae3c"),
-    tunnel=mat("M_Tunnel_Wall", "#c8a983"),
-    brick=mat("M_Tunnel_Brick", "#b8694a"),
-    brickLight=mat("M_Tunnel_BrickLight", "#d48a5e"),
-    tunnelInner=mat("M_Tunnel_Inner", "#5b4740"),
-    panel=mat("M_Tunnel_Panel", "#4f86a8"),
-    runes=mat("M_Rune_Glow", "#ffd45a", rough=0.4, emit="#ffc23a", strength=2.5),
+    rod=mat("M_Banner_Rod", "#3e2516"),
+    pitWall=mat("M_Pit_Stone", "#56535f"),
+    pitWallLight=mat("M_Pit_StoneLight", "#6b6774"),
+    pitRim=mat("M_Pit_Rim", "#bba78a"),
+    pitFloor=mat("M_Pit_Floor", "#22332a"),
+    moss=mat("M_Moss", "#4f7f2c"),
+    mossLight=mat("M_MossLight", "#6fa23a"),
+    acid=mat("M_Acid", "#14c45e", rough=0.12, emit="#0fbf58", strength=0.9),
+    ledge=mat("M_Ledge_Stone", "#a59684"),
+    ledgeLight=mat("M_Ledge_StoneLight", "#c2b096"),
+    ledgeDark=mat("M_Ledge_StoneDark", "#8a7d70"),
+    tunnel=mat("M_Tunnel_Wall", "#dcab76"),
+    tunnelRecess=mat("M_Tunnel_Recess", "#a65f3b"),
+    tunnelInner=mat("M_Tunnel_Glow", "#ffb36a", rough=0.6, emit="#ff9438", strength=0.9),
+    runes=mat("M_Rune_Glow", "#ffd45a", rough=0.4, emit="#ffc23a", strength=3.0),
+    sanctDark=mat("M_Sanctum_Dark", "#2f2d38"),
+    sanctStone=mat("M_Sanctum_Stone", "#47434f"),
+    brass=mat("M_Sanctum_Brass", "#e0a940", rough=0.35, metal=0.65),
+    dais=mat("M_Dais_Stone", "#d3bd9b"),
+    daisDark=mat("M_Dais_Trim", "#a88c6c"),
+    portalRecess=mat("M_Portal_Recess", "#27305f"),
+    reveal=mat("M_Window_Reveal", "#f3cf98"),
 )
 
 
@@ -159,6 +170,12 @@ class Builder:
         self.hexa(lambda sx, sy, sz: (mn[0] if sx < 0 else mx[0], mn[1] if sy < 0 else mx[1],
                                       mn[2] if sz < 0 else mx[2]), mi, bevel, seg)
 
+    def fbox(self, frame, u0, u1, y0, y1, t0, t1, mi=0, bevel=0.03, seg=1):
+        """Box in a local frame: u along the wall, y up, t out of the wall (towards the room)."""
+        bevel = min(bevel, 0.45 * min(abs(u1 - u0), abs(y1 - y0), abs(t1 - t0)))
+        self.hexa(lambda sx, sy, sz: frame(u0 if sx < 0 else u1, y0 if sy < 0 else y1, t0 if sz < 0 else t1),
+                  mi, bevel, seg)
+
     def cyl(self, c, r, h, mi=0, sides=12, bevel=0.03, r_top=None):
         """Upright cylinder, base centre c (three.js)."""
         rt = r if r_top is None else r_top
@@ -168,6 +185,15 @@ class Builder:
         for v in verts:
             v.co = v.co + P(c[0], c[1], c[2]) + Vector((0, 0, h / 2))
         self._finish_part(verts, mi, bevel, 1)
+
+    def ring(self, cx, cz, y0, y1, r0, r1, n, mi, gap=0.03, bevel=0.0, a_off=0.0):
+        """Flat annulus of n segments on the floor plane (centre cx, cz)."""
+        for i in range(n):
+            a0 = a_off + i * math.tau / n + gap / max(r0, 0.2) * 0.5
+            a1 = a_off + (i + 1) * math.tau / n - gap / max(r0, 0.2) * 0.5
+            self.hexa(lambda sx, sy, sz, a0=a0, a1=a1: (
+                cx + (r0 if sz < 0 else r1) * math.cos(a0 if sx < 0 else a1), y0 if sy < 0 else y1,
+                cz + (r0 if sz < 0 else r1) * math.sin(a0 if sx < 0 else a1)), mi, bevel)
 
     def arch_ring(self, center, u, v, w, r_in, r_out, a0, a1, d0, d1, n, mi, gap=0.025, bevel=0.025,
                   key=None):
@@ -246,69 +272,276 @@ def empty(name, three_pos, coll, size=0.4):
     return e
 
 
-# --- floor --------------------------------------------------------------------------------
-def floor_rows(b, x0, x1, z0, z1, top, skip=None):
-    """Flagstone rows between z0 > z1 (walking towards -Z), tiles with random widths."""
+# --- local frames: (u along the wall, y up, t out of the wall towards the room) -------------
+def side_frame(s, zc):
+    return lambda u, y, t: (s * (5.0 - t), y, zc + u)
+
+
+def zwall_frame(zf, facing, xc=0.0):
+    """Wall face at z = zf whose room side is towards facing (+1 = +z)."""
+    return lambda u, y, t: (xc + u * facing, y, zf + facing * t)
+
+
+# --- pointed (two-centred) arches ----------------------------------------------------------
+def pointed(half, rise, c_frac=0.5):
+    """Left arc of a pointed arch springing at (-half, 0) and meeting its twin at (0, rise)."""
+    c = half * c_frac
+    yc = (rise * rise - half * half - 2 * half * c) / (2 * rise)
+    R = math.hypot(half + c, yc)
+    a_s = math.atan2(-yc, -half - c)
+    if a_s < 0:                 # centre above the springing line: keep the sweep on the left side
+        a_s += math.tau
+    return c, yc, R, a_s, math.atan2(rise - yc, -c)
+
+
+def pointed_profile(half, spring, rise, bottom, n=8, c_frac=0.5):
+    c, yc, R, a_s, a_c = pointed(half, rise, c_frac)
+    left = [(c + R * math.cos(a_s + (a_c - a_s) * i / n), spring + yc + R * math.sin(a_s + (a_c - a_s) * i / n))
+            for i in range(n + 1)]
+    right = [(-x, y) for x, y in reversed(left[:-1])]
+    return [(-half, bottom)] + left + right + [(half, bottom)]
+
+
+def pointed_ring(b, frame, half, spring, rise, band, t0, t1, n, mi, key_mi, bevel=0.025, c_frac=0.5,
+                 kw=0.2, rune=None):
+    """Voussoirs along both arcs of a pointed opening, plus a proud keystone (and a rune inlay)."""
+    c, yc, R, a_s, a_c = pointed(half, rise, c_frac)
+    a_k = math.acos(max(-1.0, min(1.0, (-kw - c) / R)))  # stop where the keystone starts
+    g = 0.025 / R
+    for s in (-1, 1):
+        for i in range(n):
+            lo = a_s + (a_k - a_s) * i / n - g
+            hi = a_s + (a_k - a_s) * (i + 1) / n + g
+
+            def corner(sx, sy, sz, lo=lo, hi=hi, s=s):
+                a = lo if sx < 0 else hi
+                r = R if sy < 0 else R + band
+                x = c + r * math.cos(a)
+                return frame(x if s < 0 else -x, spring + yc + r * math.sin(a), t0 if sz < 0 else t1)
+            b.hexa(corner, mi, bevel)
+    crown = spring + rise
+    b.hexa(lambda sx, sy, sz: frame(sx * (kw if sy < 0 else kw * 1.55), crown - 0.1 if sy < 0 else crown + band + 0.12,
+                                    t0 - 0.02 if sz < 0 else t1 + 0.05), key_mi, bevel)
+    if rune is not None:
+        ym = crown + band * 0.55
+        b.hexa(lambda sx, sy, sz: frame((sy - sz) * 0.5 * 0.12, ym + (sy + sz) * 0.5 * 0.12,
+                                        t1 + 0.05 + (0.0 if sx < 0 else 0.02)), rune, 0.0)
+
+
+# --- cutters (exact booleans) ---------------------------------------------------------------
+def prism(bm, frame, prof_a, t_a, prof_b, t_b):
+    va = [bm.verts.new(P(*frame(u, y, t_a))) for u, y in prof_a]
+    vb = [bm.verts.new(P(*frame(u, y, t_b))) for u, y in prof_b]
+    fs = [bm.faces.new(va), bm.faces.new(list(reversed(vb)))]
+    n = len(va)
+    for i in range(n):
+        j = (i + 1) % n
+        fs.append(bm.faces.new((va[i], va[j], vb[j], vb[i])))
+    bmesh.ops.recalc_face_normals(bm, faces=fs)
+
+
+def apply_cut(ob, cbm, cut_mat):
+    bmesh.ops.triangulate(cbm, faces=cbm.faces[:])
+    bmesh.ops.recalc_face_normals(cbm, faces=cbm.faces[:])
+    cme = bpy.data.meshes.new("cutter")
+    cbm.to_mesh(cme)
+    cbm.free()
+    cme.materials.append(cut_mat)
+    cutter = bpy.data.objects.new("cutter", cme)
+    scene.collection.objects.link(cutter)
+    mod = ob.modifiers.new("cut", "BOOLEAN")
+    mod.operation = "DIFFERENCE"
+    mod.object = cutter
+    mod.solver = "EXACT"
+    try:
+        mod.material_mode = "TRANSFER"
+    except Exception:
+        pass
+    bpy.context.view_layer.objects.active = ob
+    n0 = len(ob.data.polygons)
+    bpy.ops.object.modifier_apply(modifier="cut")
+    print("@@CUT", ob.name, n0, len(ob.data.polygons))
+    bpy.data.objects.remove(cutter)
+    for p in ob.data.polygons:
+        p.use_smooth = True
+    try:
+        ob.data.set_sharp_from_angle(angle=math.radians(35))
+    except Exception:
+        pass
+    uv_project(ob)
+
+
+# --- layout ---------------------------------------------------------------------------------
+PILLAR_Z = [11.55, 8.25, 3.25, 0.6, -6.6, -12.5, -16.55, -21.55]
+ARCH_Z = [8.25, 3.25, -6.6, -16.55]
+NICHE_Z = [2.0, 4.5, 7.0, 9.5]                           # one alcove behind each pedestal
+WINDOWS = [(z, 4.0) for z in NICHE_Z] + [(-2.0, 4.0), (-9.7, 4.6), (-19.0, 4.6)]   # (z, sill)
+BANNER_Z = [8.25, 3.25, -6.6, -12.5]
+SANCT = dict(minX=-2.1, maxX=2.1, minZ=3.4, maxZ=7.6)    # cauldron sanctum square
+CAPITAL_Y = 6.0
+PIER_IN = 4.6                                             # pier face (x), shallow enough to walk past
+
+
+def base_y(z):
+    return LEDGE_Y if z < LEDGE_MAXZ else 0.0
+
+
+# --- floor ----------------------------------------------------------------------------------
+def floor_rows(b, x0, x1, z0, z1, top):
+    """Slate rows between z0 > z1 (walking towards -Z), tiles with random widths."""
     z = z0
     depths = [1.0, 1.2, 0.9]
     row = 0
     while z > z1 + 1e-3:
         d = min(depths[row % 3], z - z1)
+        if z - d - z1 < 0.3:
+            d = z - z1
         x = x0
         while x < x1 - 1e-3:
-            w = min(random.choice([0.9, 1.1, 1.3, 0.8, 1.5]), x1 - x)
+            w = min(random.choice([1.1, 1.3, 1.5, 1.7, 1.2]), x1 - x)
             if x1 - (x + w) < 0.35:
                 w = x1 - x
-            cx, cz = x + w / 2, z - d / 2
-            if not (skip and skip(cx, cz)):
-                tilt = random.uniform(-0.012, 0.0)  # tiles never rise above the walk height
-                b.box((x + 0.03, top - 0.14, z - d + 0.03), (x + w - 0.03, top + tilt, z - 0.03),
-                      mi=random.choice([0, 0, 1, 2]), bevel=0.035)
+            tilt = random.uniform(-0.012, 0.0)  # tiles never rise above the walk height
+            b.box((x + 0.03, top - 0.14, z - d + 0.03), (x + w - 0.03, top + tilt, z - 0.03),
+                  mi=random.choice([0, 0, 1, 2]), bevel=0.035)
             x += w
         z -= d
         row += 1
 
 
 floor = Builder("Dungeon_Floor", [M["floorA"], M["floorB"], M["floorC"], M["grout"]])
-floor_rows(floor, -5, 5, 12, 0.45, 0.0)                       # lab
-floor_rows(floor, -5, 5, -4.45, -9, 0.0)                      # landing before the ledge
-in_tunnel_wall = lambda x, z: TUN["minZ"] - 0.05 < z < TUN["maxZ"] + 0.05
-floor_rows(floor, -5, 5, LEDGE_MAXZ - 0.42, TUN["maxZ"], LEDGE_Y)       # deck, front of tunnel
-floor_rows(floor, -0.6, 0.6, TUN["maxZ"], TUN["minZ"], LEDGE_Y)         # tunnel passage floor
-floor_rows(floor, -5, 5, TUN["minZ"], LEDGE_MINZ, LEDGE_Y)              # exit deck
-# grout beds just under the tiles so the gaps read dark, never see-through
-floor.box((-5, -0.16, 0.45), (5, -0.12, 12), mi=3, bevel=0)
-floor.box((-5, -0.16, -9), (5, -0.12, -4.45), mi=3, bevel=0)
-floor.box((-5, LEDGE_Y - 0.16, TUN["maxZ"]), (5, LEDGE_Y - 0.12, LEDGE_MAXZ - 0.42), mi=3, bevel=0)
-floor.box((-5, LEDGE_Y - 0.16, LEDGE_MINZ), (5, LEDGE_Y - 0.12, TUN["minZ"]), mi=3, bevel=0)
-floor.box((-0.6, LEDGE_Y - 0.16, TUN["minZ"]), (0.6, LEDGE_Y - 0.12, TUN["maxZ"]), mi=3, bevel=0)
+floor_rows(floor, -5, 5, 12, SANCT["maxZ"], 0.0)                                  # spawn end
+floor_rows(floor, -5, SANCT["minX"], SANCT["maxZ"], SANCT["minZ"], 0.0)          # beside the sanctum
+floor_rows(floor, SANCT["maxX"], 5, SANCT["maxZ"], SANCT["minZ"], 0.0)
+floor_rows(floor, -5, 5, SANCT["minZ"], 0.45, 0.0)                                # up to the pit rim
+floor_rows(floor, -5, 5, -4.45, -9, 0.0)                                          # landing
+floor_rows(floor, -5, 5, LEDGE_MAXZ - 0.42, TUN["maxZ"], LEDGE_Y)                 # deck before the tunnel
+floor_rows(floor, -0.6, 0.6, TUN["maxZ"], TUN["minZ"], LEDGE_Y)                   # tunnel passage
+floor_rows(floor, -5, 5, TUN["minZ"], LEDGE_MINZ, LEDGE_Y)                        # exit deck
+for (a, b_, c, d, y) in ((-5, 5, 0.45, 12, 0), (-5, 5, -9, -4.45, 0), (-5, 5, TUN["maxZ"], LEDGE_MAXZ - 0.42, LEDGE_Y),
+                         (-5, 5, LEDGE_MINZ, TUN["minZ"], LEDGE_Y), (-0.6, 0.6, TUN["minZ"], TUN["maxZ"], LEDGE_Y)):
+    floor.box((a, y - 0.16, c), (b_, y - 0.12, d), mi=3, bevel=0)   # grout bed: gaps read dark
 floor.build(COL_ARCH)
 
-# --- walls --------------------------------------------------------------------------------
-walls = Builder("Dungeon_Walls", [M["plaster"]])
-walls.box((-6, -1.6, -23), (-5, WALL_H, 13), bevel=0.04)          # west (BLOCKS[0])
-walls.box((5, -1.6, -23), (6, WALL_H, 13), bevel=0.04)            # east
-walls.box((-6, -1.6, 12), (6, WALL_H, 13), bevel=0.04)            # behind the lab
-walls.box((-6, -1.6, -23), (6, WALL_H, -22), bevel=0.04)          # behind the exit
-walls.build(COL_ARCH)
+# --- walls: one massive sandstone shell, alcoves and embrasures cut into it ----------------
+WALL_MATS = [M["plaster"], M["nicheBack"], M["portalRecess"], M["reveal"]]
+NICHE = dict(half=0.55, bottom=0.35, spring=1.9, rise=0.75, depth=0.55)
+WIN = dict(half=0.46, rise=0.75, h=1.45, splay=1.32, depth=0.72)
+PORTAL_ARCH = dict(half=2.55, spring=LEDGE_Y + 3.3, rise=2.75, depth=0.45)
+wall_parts = []
+for name, mn, mx in (("west", (-6, -1.6, -22), (-5, WALL_H, 12)), ("east", (5, -1.6, -22), (6, WALL_H, 12)),
+                     ("back", (-6, -1.6, 12), (6, WALL_H, 13)), ("front", (-6, -1.6, -23), (6, WALL_H, -22))):
+    wb = Builder("Wall_" + name, WALL_MATS)
+    wb.box(mn, mx, bevel=0.04)
+    ob = wb.build(COL_ARCH)
+    wall_parts.append(ob)
+    if name in ("west", "east"):
+        s = -1 if name == "west" else 1
+        cbm = bmesh.new()                       # alcoves behind the pedestals: deep teal backs
+        for z in NICHE_Z:
+            pr = pointed_profile(NICHE["half"], NICHE["spring"], NICHE["rise"], NICHE["bottom"])
+            prism(cbm, side_frame(s, z), pr, 0.1, pr, -NICHE["depth"])
+        apply_cut(ob, cbm, M["nicheBack"])
+        cbm = bmesh.new()                       # splayed window embrasures
+        for z, sill in WINDOWS:
+            outer = pointed_profile(WIN["half"], sill + WIN["h"], WIN["rise"], sill + 0.12)
+            inner = pointed_profile(WIN["half"] * WIN["splay"], sill + WIN["h"] + 0.05, WIN["rise"] * 1.2, sill - 0.08)
+            prism(cbm, side_frame(s, z), inner, 0.1, outer, -WIN["depth"])
+        apply_cut(ob, cbm, M["reveal"])
+    if name == "front":                         # deep indigo recess behind the exit portal
+        cbm = bmesh.new()
+        pr = pointed_profile(PORTAL_ARCH["half"], PORTAL_ARCH["spring"], PORTAL_ARCH["rise"], LEDGE_Y + 0.1)
+        prism(cbm, zwall_frame(-22.0, 1), pr, 0.1, pr, -PORTAL_ARCH["depth"])
+        apply_cut(ob, cbm, M["portalRecess"])
+bpy.ops.object.select_all(action="DESELECT")
+for ob in wall_parts:
+    ob.select_set(True)
+bpy.context.view_layer.objects.active = wall_parts[0]
+bpy.ops.object.join()
+walls_ob = bpy.context.view_layer.objects.active
+walls_ob.name = walls_ob.data.name = "Dungeon_Walls"
+uv_project(walls_ob)
 
-# Stone wainscot, string course and crowning cornice: chunky blocks on the plaster
+# Window glass, lead cames and stone frames
+win = Builder("Dungeon_Windows", [M["frame"], M["glass"], M["glassBlue"], M["lead"]])
+for s in (-1, 1):
+    for z, sill in WINDOWS:
+        f = side_frame(s, z)
+        sp = sill + WIN["h"]
+        pane = pointed_profile(WIN["half"] + 0.02, sp, WIN["rise"], sill + 0.1)
+        pbm = win.bm
+        va = [pbm.verts.new(P(*f(u, y, -WIN["depth"] + 0.04))) for u, y in pane]
+        vb = [pbm.verts.new(P(*f(u, y, -WIN["depth"] + 0.02))) for u, y in pane]
+        faces = [pbm.faces.new(va), pbm.faces.new(list(reversed(vb)))]
+        for i in range(len(va)):
+            j = (i + 1) % len(va)
+            faces.append(pbm.faces.new((va[i], va[j], vb[j], vb[i])))
+        for fc in faces:
+            fc.material_index = 1
+        t0, t1 = -WIN["depth"] + 0.04, -WIN["depth"] + 0.08
+        win.fbox(f, -0.025, 0.025, sill + 0.1, sp + WIN["rise"], t0, t1, mi=3, bevel=0)       # mullion
+        for yy in (sill + 0.6, sp):
+            win.fbox(f, -WIN["half"], WIN["half"], yy - 0.025, yy + 0.025, t0, t1, mi=3, bevel=0)
+        # stone frame: sill, jamb blocks and voussoirs on the splayed inner opening
+        hi_ = WIN["half"] * WIN["splay"]
+        win.fbox(f, -hi_ - 0.16, hi_ + 0.16, sill - 0.24, sill - 0.08, -0.05, 0.1, mi=0, bevel=0.03)
+        for k, (y0, y1) in enumerate(((sill - 0.08, sill + 0.55), (sill + 0.55, sill + 1.05), (sill + 1.05, sp + 0.05))):
+            wdt = 0.16 if k % 2 == 0 else 0.11
+            for side in (-1, 1):
+                u0, u1 = sorted((side * hi_, side * (hi_ + wdt)))
+                win.fbox(f, u0, u1, y0 + 0.012, y1 - 0.012, -0.05, 0.07, mi=0, bevel=0.0)
+        pointed_ring(win, f, hi_, sp + 0.05, WIN["rise"] * 1.2, 0.15, -0.05, 0.07, 3, 0, 0, bevel=0.0, kw=0.12)
+# Rose window over the lab door (back wall)
+for zc, y, r, facing in ((12.0, 7.0, 0.95, -1),):
+    win.arch_ring((0, y, zc), (1, 0, 0), (0, 1, 0), (0, 0, 1), 0.0, r, 0, 2 * math.pi,
+                  facing * 0.02 - 0.01, facing * 0.02 + 0.01, 1, 2, gap=0, bevel=0)
+    win.arch_ring((0, y, zc), (1, 0, 0), (0, 1, 0), (0, 0, 1), r, r + 0.28, 0, 2 * math.pi,
+                  min(0, facing * 0.16), max(0, facing * 0.16), 12, 0, bevel=0.02)
+    for k in range(4):
+        a = k * math.pi / 4
+        c, sn = math.cos(a), math.sin(a)
+        win.hexa(lambda sx, sy, sz, c=c, sn=sn: (sx * r * c - sy * 0.04 * sn, y + sx * r * sn + sy * 0.04 * c,
+                                                 zc + facing * (0.03 if sz < 0 else 0.1)), 3, 0.0)
+win.build(COL_ARCH)
+
+# Alcove frames: proud pointed surrounds, jambs and a stone shelf behind every pedestal
+alc = Builder("Dungeon_Alcoves", [M["pillar"], M["pillarDark"], M["archKey"], M["runes"]])
+for s in (-1, 1):
+    for z in NICHE_Z:
+        f = side_frame(s, z)
+        h = NICHE["half"]
+        alc.fbox(f, -h - 0.14, h + 0.14, NICHE["bottom"] - 0.14, NICHE["bottom"] + 0.02, -0.05, 0.12, mi=1, bevel=0.03)
+        for k, (y0, y1) in enumerate(((NICHE["bottom"], 0.9), (0.9, 1.45), (1.45, NICHE["spring"]))):
+            wdt = 0.15 if k % 2 == 0 else 0.11
+            for side in (-1, 1):
+                u0, u1 = sorted((side * h, side * (h + wdt)))
+                alc.fbox(f, u0, u1, y0 + 0.012, y1 - 0.012, -0.05, 0.08, mi=0, bevel=0.0)
+        pointed_ring(alc, f, h, NICHE["spring"], NICHE["rise"], 0.15, -0.05, 0.08, 3, 0, 2, bevel=0.0, kw=0.11,
+                     rune=3)
+alc.build(COL_ARCH)
+
+# Plinth course, string course and crowning cornice (kept clear of alcoves and the portal)
 ws = Builder("Dungeon_WallStones", [M["wallstone"], M["wallstone2"]])
 
 
-def wainscot_x(side, z0, z1, base):
-    x_in = side * 5.0
+def wainscot_x(side, z0, z1, base, holes=()):
     z = z0
     while z > z1 + 1e-3:
         w = min(random.choice([0.9, 1.2, 1.5]), z - z1)
-        for k, (y0, y1) in enumerate(((base, base + 0.5), (base + 0.5, base + 0.95))):
+        for k, (y0, y1) in enumerate(((base, base + 0.42), (base + 0.42, base + 0.8))):
             off = 0.0 if k == 0 else random.choice([0.3, -0.3])
             za, zb = max(z1, z - w + off), min(z0, z + off)
+            for hz in holes:
+                if za < hz + 0.75 and zb > hz - 0.75:
+                    if (za + zb) / 2 > hz:
+                        za = max(za, hz + 0.75)
+                    else:
+                        zb = min(zb, hz - 0.75)
             if zb - za < 0.2:
                 continue
-            depth = random.uniform(0.07, 0.1)
-            x0, x1 = (x_in - depth, x_in + 0.05) if side > 0 else (x_in - 0.05, x_in + depth)
-            ws.box((x0, y0 + 0.02, za + 0.02), (x1, y1 - 0.02, zb - 0.02), mi=random.choice([0, 0, 1]), bevel=0.035)
+            depth = random.uniform(0.06, 0.09)
+            f = side_frame(side, 0)
+            ws.fbox(f, za + 0.02, zb - 0.02, y0 + 0.02, y1 - 0.02, -0.05, depth, mi=random.choice([0, 0, 1]), bevel=0.035)
         z -= w
 
 
@@ -316,206 +549,176 @@ def wainscot_z(zf, facing, x0, x1, base):
     x = x0
     while x < x1 - 1e-3:
         w = min(random.choice([0.9, 1.2, 1.5]), x1 - x)
-        depth = random.uniform(0.07, 0.1)
+        depth = random.uniform(0.06, 0.09)
         za, zb = (zf, zf + depth) if facing > 0 else (zf - depth, zf)
-        ws.box((x + 0.02, base + 0.02, za), (x + w - 0.02, base + 0.95, zb), mi=random.choice([0, 1]), bevel=0.035)
+        ws.box((x + 0.02, base + 0.02, za), (x + w - 0.02, base + 0.8, zb), mi=random.choice([0, 1]), bevel=0.035)
         x += w
 
 
 for side in (-1, 1):
-    wainscot_x(side, 12, 0.45, 0.0)
+    wainscot_x(side, 12, 0.45, 0.0, NICHE_Z)
     wainscot_x(side, -4.45, -9.0, 0.0)
     wainscot_x(side, -9.0, -22, LEDGE_Y)
-    # string course and cornice, full length
-    for y0, y1, d in ((6.05, 6.3, 0.14), (8.55, 9.0, 0.22)):
+    for y0, y1, d in ((7.3, 7.52, 0.14), (8.55, 9.0, 0.24)):
         x0, x1 = (5 - d, 5.02) if side > 0 else (-5.02, -5 + d)
         ws.box((x0, y0, -22), (x1, y1, 12), mi=1, bevel=0.05)
-for y0, y1, d in ((6.05, 6.3, 0.14), (8.55, 9.0, 0.22)):
+for y0, y1, d in ((7.3, 7.52, 0.14), (8.55, 9.0, 0.24)):
     ws.box((-5, y0, 12 - d), (5, y1, 12.02), mi=1, bevel=0.05)
     ws.box((-5, y0, -22.02), (5, y1, -22 + d), mi=1, bevel=0.05)
+    for zf, facing in ((TUN["maxZ"], 1), (TUN["minZ"], -1)):
+        za, zb = sorted((zf, zf + facing * d))
+        ws.box((-5, y0, za), (5, y1, zb), mi=1, bevel=0.05)
 wainscot_z(12.0, -1, -5, -2.1, 0)
 wainscot_z(12.0, -1, 2.1, 5, 0)
-wainscot_z(-22.0, 1, -5, 5, LEDGE_Y)
+wainscot_z(-22.0, 1, -5, -3.9, LEDGE_Y)
+wainscot_z(-22.0, 1, 3.9, 5, LEDGE_Y)
 ws.build(COL_ARCH)
 
-# --- pillars ------------------------------------------------------------------------------
-PILLAR_Z = [11.5, 8.25, 3.25, 0.75, -6.6, -12.5, -16.5, -21.5]
+# --- massive piers with stepped plinths, moulded capitals and corbels -----------------------
 pil = Builder("Dungeon_Pillars", [M["pillar"], M["pillarDark"]])
 for z in PILLAR_Z:
-    base = LEDGE_Y if z < LEDGE_MAXZ else 0.0
-    for side in (-1, 1):
-        x = side * 5.0
-        pil.box((x - 0.45, base, z - 0.45), (x + 0.45, base + 0.45, z + 0.45), mi=1, bevel=0.06)
-        pil.cyl((side * 4.98, base + 0.45, z), 0.36, 0.12, mi=1, sides=12, bevel=0.02)
-        pil.cyl((side * 4.98, base + 0.57, z), 0.3, 6.0 - (base + 0.57), mi=0, sides=12, bevel=0.0, r_top=0.27)
-        pil.cyl((side * 4.98, 5.9, z), 0.33, 0.14, mi=1, sides=12, bevel=0.02)
-        pil.box((x - 0.44, 6.04, z - 0.44), (x + 0.44, 6.36, z + 0.44), mi=1, bevel=0.06)
+    base = base_y(z)
+    for s in (-1, 1):
+        f = side_frame(s, z)
+        pil.fbox(f, -0.52, 0.52, base, base + 0.28, -0.05, 0.5, mi=1, bevel=0.05)          # plinth
+        pil.fbox(f, -0.47, 0.47, base + 0.28, base + 0.5, -0.05, 0.45, mi=1, bevel=0.06)
+        pil.fbox(f, -0.42, 0.42, base + 0.5, CAPITAL_Y - 0.5, -0.05, 0.4, mi=0, bevel=0.08)  # shaft
+        pil.fbox(f, -0.46, 0.46, CAPITAL_Y - 0.5, CAPITAL_Y - 0.36, -0.05, 0.44, mi=1, bevel=0.04)  # necking
+        pil.fbox(f, -0.5, 0.5, CAPITAL_Y - 0.36, CAPITAL_Y - 0.14, -0.05, 0.5, mi=0, bevel=0.07)
+        pil.fbox(f, -0.56, 0.56, CAPITAL_Y - 0.14, CAPITAL_Y, -0.05, 0.56, mi=1, bevel=0.03)  # abacus
+        pil.fbox(f, -0.3, 0.3, CAPITAL_Y, 8.0, -0.05, 0.22, mi=0, bevel=0.04)                 # pilaster
+        for k, (y0, y1, t) in enumerate(((8.0, 8.25, 0.34), (8.25, 8.5, 0.5), (8.5, 8.75, 0.66))):
+            pil.fbox(f, -0.26, 0.26, y0, y1, -0.05, t, mi=k % 2, bevel=0.04)                 # corbel
 pil.build(COL_ARCH)
 
-# --- arches -------------------------------------------------------------------------------
-ARCH_Z = [8.25, 3.25, -6.6, -12.5, -16.5]
-arches = Builder("Dungeon_Arches", [M["arch"], M["archKey"]])
-span, rise, spring = 9.0, 2.25, 6.36
-R = (span * span / 4 + rise * rise) / (2 * rise)
-half = math.asin(span / 2 / R)
+# --- pointed transverse arches --------------------------------------------------------------
+arches = Builder("Dungeon_Arches", [M["arch"], M["archKey"], M["runes"]])
+ARCH_HALF, ARCH_RISE = PIER_IN, 2.45
 for z in ARCH_Z:
-    arches.arch_ring((0, spring + rise - R, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), R, R + 0.55,
-                     math.pi / 2 - half, math.pi / 2 + half, z - 0.3, z + 0.3, 13, mi=0, key=1)
-# Portal arch on the exit wall and a matching one over the lab door
-arches.arch_ring((0, 4.9, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), 2.9, 3.45, 0, math.pi, -22.0, -21.62, 11, 0, key=1)
+    f = lambda u, y, t, z=z: (u, y, z + t)
+    pointed_ring(arches, f, ARCH_HALF, CAPITAL_Y, ARCH_RISE, 0.55, -0.32, 0.32, 6, 0, 1, bevel=0.03, kw=0.26)
+# Lab door arch (back wall)
 arches.arch_ring((0, 4.3, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), 2.3, 2.8, 0, math.pi, 11.62, 12.0, 9, 0, key=1)
-for x in (-3.17, 3.17):
-    arches.box((x - 0.3, LEDGE_Y, -22.0), (x + 0.3, 4.9, -21.62), mi=0, bevel=0.05)
-    arches.box((x - 0.38, LEDGE_Y, -22.0), (x + 0.38, LEDGE_Y + 0.4, -21.55), mi=1, bevel=0.05)
 for x in (-2.55, 2.55):
     arches.box((x - 0.25, 0, 11.62), (x + 0.25, 4.3, 12.0), mi=0, bevel=0.05)
 arches.build(COL_ARCH)
 
-# --- open timber roof ---------------------------------------------------------------------
-beams = Builder("Dungeon_Beams", [M["wood"], M["woodDark"]])
-for z in ARCH_Z + [11.5, -21.5, 0.75]:
-    beams.box((-5.2, 8.75, z - 0.17), (5.2, 9.15, z + 0.17), mi=0, bevel=0.04)
-    beams.box((-0.15, 9.15, z - 0.15), (0.15, 10.3, z + 0.15), mi=1, bevel=0.03)
+# --- open dark-oak roof with iron straps ----------------------------------------------------
+beams = Builder("Dungeon_Beams", [M["wood"], M["woodDark"], M["iron"]])
+for z in PILLAR_Z:
+    beams.box((-4.95, 8.75, z - 0.18), (4.95, 9.17, z + 0.18), mi=0, bevel=0.04)
+    beams.box((-0.16, 9.17, z - 0.16), (0.16, 10.3, z + 0.16), mi=1, bevel=0.03)
     for side in (-1, 1):
-        a = math.atan2(1.3, 5.2)
         def rafter(sx, sy, sz, side=side, z=z):
             t = 0.0 if sx < 0 else 1.0
-            x = side * (5.3 - 5.3 * t)
-            y = 9.1 + 1.35 * t + (0.0 if sy < 0 else 0.3)
-            return (x, y, z + 0.14 * sz)
+            return (side * (5.3 - 5.3 * t), 9.1 + 1.35 * t + (0.0 if sy < 0 else 0.3), z + 0.14 * sz)
         beams.hexa(rafter, 0, 0.03)
-# ridge + purlins along the hall
+        # iron straps: beam ends on the corbels and the king-post joint
+        beams.box((side * 4.35 - 0.06, 8.72, z - 0.2), (side * 4.35 + 0.06, 9.2, z + 0.2), mi=2, bevel=0.01)
+        beams.box((side * 0.32 - 0.05, 8.72, z - 0.2), (side * 0.32 + 0.05, 9.2, z + 0.2), mi=2, bevel=0.01)
+    beams.box((-0.19, 9.45, z - 0.19), (0.19, 9.55, z + 0.19), mi=2, bevel=0.01)
 beams.box((-0.18, 10.25, -22.2), (0.18, 10.6, 12.2), mi=1, bevel=0.04)
 for side in (-1, 1):
     beams.box((side * 2.6 - 0.14, 9.72, -22.2), (side * 2.6 + 0.14, 9.98, 12.2), mi=1, bevel=0.03)
 beams.build(COL_ARCH)
 
-# --- windows ------------------------------------------------------------------------------
-WIN_Z = [9.9, 5.75, 2.0, -2.0, -9.6, -19.0]
-win = Builder("Dungeon_Windows", [M["frame"], M["glass"], M["glassBlue"]])
-for z in WIN_Z:
-    sill = 3.3 if z > LEDGE_MAXZ else 3.8
-    for side in (-1, 1):
-        xin = side * 5.0
-        xs = sorted((xin, xin - side * 0.12))
-        # glowing pane set 2 cm into the plaster, flush frame around it
-        win.box((xin - side * 0.02 - 0.01, sill, z - 0.62), (xin - side * 0.02 + 0.01, sill + 1.55, z + 0.62),
-                mi=1, bevel=0)
-        win.arch_ring((side * 4.99, sill + 1.55, z), (0, 0, 1), (0, 1, 0), (1, 0, 0), 0.0, 0.62,
-                      0, math.pi, -0.01, 0.01, 1, 1, gap=0, bevel=0)
-        win.box((xs[0], sill - 0.18, z - 0.85), (xs[1], sill, z + 0.85), mi=0, bevel=0.03)
-        for zz in (z - 0.75, z + 0.75):
-            win.box((xs[0], sill, zz - 0.12), (xs[1], sill + 1.55, zz + 0.12), mi=0, bevel=0.0)
-        win.box((xs[0], sill, z - 0.04), (xs[1], sill + 2.1, z + 0.04), mi=0, bevel=0.01)  # mullion
-        win.box((xs[0], sill + 1.0, z - 0.62), (xs[1], sill + 1.06, z + 0.62), mi=0, bevel=0.01)
-        a, b = (xin, xin - side * 0.14) if side < 0 else (xin - side * 0.14, xin)
-        win.arch_ring((side * 5.0, sill + 1.55, z), (0, 0, 1), (0, 1, 0), (-side, 0, 0), 0.62, 0.87,
-                      0, math.pi, 0.0, 0.14, 7, 0, bevel=0.0)
-# Rose windows over the portal and the lab door
-for zc, y, r, facing in ((-22.0, 7.3, 1.05, 1), (12.0, 7.0, 0.95, -1)):
-    win.arch_ring((0, y, zc), (1, 0, 0), (0, 1, 0), (0, 0, 1), 0.0, r, 0, 2 * math.pi,
-                  facing * 0.02 - 0.01, facing * 0.02 + 0.01, 1, 2, gap=0, bevel=0)
-    win.arch_ring((0, y, zc), (1, 0, 0), (0, 1, 0), (0, 0, 1), r, r + 0.28, 0, 2 * math.pi,
-                  min(0, facing * 0.16), max(0, facing * 0.16), 12, 0, bevel=0.02)
-    for k in range(4):
-        a = k * math.pi / 4
-        c, s = math.cos(a), math.sin(a)
-        win.hexa(lambda sx, sy, sz, c=c, s=s: (sx * r * c - sy * 0.04 * s, y + sx * r * s + sy * 0.04 * c,
-                                               zc + facing * (0.03 if sz < 0 else 0.1)), 0, 0.01)
-win.build(COL_ARCH)
-
-# --- carpets ------------------------------------------------------------------------------
+# --- carpets (clear of the cauldron sanctum) ------------------------------------------------
 car = Builder("Dungeon_Carpet", [M["carpet"], M["carpetGold"]])
-for z0, z1 in ((6.7, 9.0), (0.75, 4.55)):
+for z0, z1 in ((7.75, 11.4), (0.75, 3.25)):
     car.box((-0.85, 0.0, z0), (0.85, 0.014, z1), mi=1, bevel=0.004)
     car.box((-0.72, 0.014, z0 + 0.1), (0.72, 0.02, z1 - 0.1), mi=0, bevel=0.003)
     for x in (-0.5, 0.5):
         car.box((x - 0.03, 0.02, z0 + 0.25), (x + 0.03, 0.023, z1 - 0.25), mi=1, bevel=0)
 car.build(COL_ARCH)
 
-# --- banners ------------------------------------------------------------------------------
+# --- banners: on the pier faces, below the window sills -------------------------------------
 ban = Builder("Dungeon_Banners", [M["bannerRed"], M["bannerBlue"], M["bannerGold"], M["rod"]])
-for i, z in enumerate([8.25, 3.25, -6.6, -12.5, -16.5]):
+for i, z in enumerate(BANNER_Z):
+    base = base_y(z)
     for side in (-1, 1):
-        base = LEDGE_Y if z < LEDGE_MAXZ else 0.0
-        xc = side * 4.6                      # hangs just off the pillar shaft (r 0.3 at x = +-4.98)
-        top, bottom, w = 5.75, 3.2 + base * 0.5, 0.46
+        f = side_frame(side, z)
+        top, bottom, w = base + 3.35, base + 1.2, 0.36
         cloth = 0 if (i + (side > 0)) % 2 == 0 else 1
-        # gold-capped rod tied back to the pillar
-        ban.box((xc - 0.04, top - 0.08, z - 0.58), (xc + 0.04, top, z + 0.58), mi=3, bevel=0.02)
-        for zz in (z - 0.62, z + 0.62):
-            ban.cyl((xc, top - 0.11, zz), 0.06, 0.14, mi=2, sides=8, bevel=0.01)
-        # cloth strip + swallow tail
-        def strip(sx, sy, sz, xc=xc, top=top, bottom=bottom):
-            return (xc + sx * 0.012, bottom + 0.35 if sy < 0 else top - 0.05, z + sz * w)
-        ban.hexa(strip, cloth, 0.004)
+        t = 0.44                                                    # just proud of the pier face
+        ban.fbox(f, -0.44, 0.44, top - 0.07, top, t, t + 0.07, mi=3, bevel=0.02)
+        for u in (-0.47, 0.47):
+            ban.fbox(f, u - 0.05, u + 0.05, top - 0.09, top + 0.02, t - 0.01, t + 0.09, mi=2, bevel=0.01)
+        ban.hexa(lambda sx, sy, sz: f(sz * w, bottom + 0.3 if sy < 0 else top - 0.06, t + 0.03 + 0.012 * (sx + 1)), cloth, 0.0)
         for tz in (-1, 1):
-            def tail(sx, sy, sz, xc=xc, tz=tz, bottom=bottom):
+            def tail(sx, sy, sz, tz=tz):
+                tt = t + 0.03 + 0.012 * (sx + 1)
                 if sy > 0:
-                    return (xc + sx * 0.012, bottom + 0.35, z + (tz * w if sz * tz > 0 else 0.0))
-                return (xc + sx * 0.012, bottom, z + tz * (w if sz * tz > 0 else w - 0.1))
+                    return f(tz * w if sz * tz > 0 else 0.0, bottom + 0.3, tt)
+                return f(tz * (w if sz * tz > 0 else w - 0.09), bottom, tt)
             ban.hexa(tail, cloth, 0.0)
-        # gold diamond emblem and a gold hem under the rod
-        def diamond(sx, sy, sz, xc=xc, side=side):
-            u, v = (sy - sz) * 0.5, (sy + sz) * 0.5
-            return (xc - side * (0.014 if sx < 0 else 0.03), 4.55 + u * 0.26, z + v * 0.26)
-        ban.hexa(diamond, 2, 0.0)
-        hx = xc - side * 0.02
-        ban.box((min(xc, hx) - 0.005, top - 0.22, z - w), (max(xc, hx) + 0.005, top - 0.14, z + w), mi=2, bevel=0)
+        ban.hexa(lambda sx, sy, sz: f((sy - sz) * 0.5 * 0.2, base + 2.45 + (sy + sz) * 0.5 * 0.2,
+                                      t + 0.06 + (0.0 if sx < 0 else 0.015)), 2, 0.0)
+        ban.fbox(f, -w, w, top - 0.24, top - 0.17, t + 0.055, t + 0.07, mi=2, bevel=0)
 ban.build(COL_ARCH)
 
-# --- acid pit -----------------------------------------------------------------------------
-pit = Builder("Acid_Pit_Walls", [M["pitWall"], M["pitFloor"], M["rock"]])
+# --- acid pit: battered dark masonry, eroded coping, two carved spouts ----------------------
+pit = Builder("Acid_Pit_Walls", [M["pitWall"], M["pitWallLight"], M["pitFloor"]])
 x0, x1, zN, zS = PIT["minX"], PIT["maxX"], PIT["minZ"], PIT["maxZ"]
-pit.box((x0, -PIT_DEPTH - 0.1, zN - 0.45), (x1, -PIT_DEPTH, zS + 0.45), mi=1, bevel=0)
-# masonry courses on the two long faces and the two short faces
-for course, (y0, y1) in enumerate(((-1.4, -0.95), (-0.95, -0.5), (-0.5, -0.12))):
+pit.box((x0, -PIT_DEPTH - 0.1, zN - 0.45), (x1, -PIT_DEPTH, zS + 0.45), mi=2, bevel=0)
+for course, (y0, y1) in enumerate(((-1.4, -1.02), (-1.02, -0.62), (-0.62, -0.3))):
+    batter = 0.05 * (2 - course)                    # lower courses step out: a battered, sturdy base
     off = 0.35 * (course % 2)
     x = x0 - off
     while x < x1:
-        w = random.choice([0.9, 1.1, 1.3])
-        a, b = max(x, x0), min(x + w, x1)
-        if b - a > 0.15:
-            d = random.uniform(0.0, 0.04)
-            pit.box((a + 0.02, y0 + 0.02, zS - 0.04 - d), (b - 0.02, y1 - 0.02, zS + 0.45), mi=0, bevel=0.04)
-            pit.box((a + 0.02, y0 + 0.02, zN - 0.45), (b - 0.02, y1 - 0.02, zN + 0.04 + d), mi=0, bevel=0.04)
+        w = random.choice([0.7, 0.9, 1.1, 1.3])
+        a, b_ = max(x, x0), min(x + w, x1)
+        if b_ - a > 0.15:
+            d = random.uniform(0.0, 0.035) + batter
+            mi_ = random.choice([0, 0, 1])
+            pit.box((a + 0.025, y0 + 0.02, zS - 0.04 - d), (b_ - 0.025, y1 - 0.02, zS + 0.45), mi=mi_, bevel=0.05, seg=1)
+            pit.box((a + 0.025, y0 + 0.02, zN - 0.45), (b_ - 0.025, y1 - 0.02, zN + 0.04 + d), mi=mi_, bevel=0.05, seg=1)
         x += w
     for side in (-1, 1):
         z = zN
-        while z < zS:
-            w = random.choice([0.9, 1.2])
-            a, b = z, min(z + w, zS)
-            xi = side * 5.0
-            xs = sorted((xi, xi - side * 0.06))
-            pit.box((xs[0], y0 + 0.02, a + 0.02), (xs[1] + (0.4 if side > 0 else 0) - (0.4 if side < 0 else 0) * 0 ,
-                                                  y1 - 0.02, b - 0.02), mi=0, bevel=0.04)
+        while z < zS - 1e-3:
+            w = min(random.choice([0.9, 1.2]), zS - z)
+            f = side_frame(side, 0)
+            pit.fbox(f, z + 0.025, z + w - 0.025, y0 + 0.02, y1 - 0.02, -0.4, 0.04 + batter, mi=random.choice([0, 1]),
+                     bevel=0.05, seg=1)
             z += w
-# rounded rocks poking out of the acid
-for (rx, rz, rs) in ((-3.2, -1.3, 0.45), (2.6, -2.7, 0.55), (0.4, -0.9, 0.3), (4.1, -1.2, 0.35)):
-    r = bmesh.ops.create_icosphere(pit.bm, subdivisions=1, radius=rs)
-    for v in r["verts"]:
-        v.co = Vector((v.co.x * 1.25, v.co.y, v.co.z * 0.85)) + P(rx, ACID_Y + rs * 0.15, rz)
-        for f in v.link_faces:
-            f.material_index = 2
-pit.build(COL_PLAY, smooth_angle=60)
+pit.build(COL_PLAY, smooth_angle=50)
 
-rim = Builder("Acid_Pit_Rim", [M["pitRim"], M["moss"]])
-for zr0, zr1, inner in ((zS, zS + 0.45, zS), (zN - 0.45, zN, zN)):
+# Eroded coping: chunky rounded stones, a few chipped lower, overhanging the acid a little
+rim = Builder("Acid_Pit_Rim", [M["pitRim"], M["moss"], M["mossLight"]])
+for edge, (zr0, zr1) in enumerate(((zS - 0.08, zS + 0.45), (zN - 0.45, zN + 0.08))):
     x = x0
     while x < x1 - 1e-3:
-        w = min(random.choice([0.8, 1.0, 1.2]), x1 - x)
+        w = min(random.choice([0.7, 0.9, 1.1, 1.3]), x1 - x)
         if x1 - (x + w) < 0.3:
             w = x1 - x
-        rim.box((x + 0.025, -0.3, zr0 + 0.02), (x + w - 0.025, 0.0, zr1 - 0.02), mi=0, bevel=0.06, seg=2)
+        top = -random.choice([0.0, 0.0, 0.012, 0.03])
+        rim.box((x + 0.03, -0.32, zr0 + 0.02), (x + w - 0.03, top, zr1 - 0.02), mi=0, bevel=0.075, seg=2)
         x += w
-    for mx_ in (-3.6, 1.4, 3.9):
-        mz = (zr0 + zr1) / 2
-        r = bmesh.ops.create_icosphere(rim.bm, subdivisions=1, radius=0.16)
+for (mx_, mz, sx_) in ((-3.7, zS + 0.38, 1.0), (2.1, zS + 0.4, 0.7), (-1.2, zN - 0.4, 0.8), (3.8, zN - 0.38, 1.1)):
+    for k, (rr, mi_) in enumerate(((0.2, 1), (0.13, 2))):
+        r = bmesh.ops.create_icosphere(rim.bm, subdivisions=1, radius=rr * sx_)
         for v in r["verts"]:
-            v.co = Vector((v.co.x * 1.8, v.co.y * 0.9, v.co.z * 0.35)) + P(mx_ + random.uniform(-0.3, 0.3), -0.05, mz)
-            for f in v.link_faces:
-                f.material_index = 1
-rim.build(COL_PLAY, smooth_angle=50)
+            v.co = Vector((v.co.x * 1.9, v.co.y * 0.8, v.co.z * 0.3)) + P(mx_ + k * 0.18, -0.07, mz)
+            for fc in v.link_faces:
+                fc.material_index = mi_
+rim.build(COL_PLAY, smooth_angle=55)
+
+# Two carved spouts in the side walls, pouring acid into the basin
+spo = Builder("Acid_Pit_Spouts", [M["pitRim"], M["pitWall"], M["pitFloor"]])
+streams = Builder("Acid_Spout_Streams", [M["acid"]])
+for s in (-1, 1):
+    f = side_frame(s, (zN + zS) / 2)
+    spo.fbox(f, -0.42, 0.42, -0.62, -0.02, -0.1, 0.18, mi=1, bevel=0.05, seg=2)                 # wall boss
+    spo.fbox(f, -0.26, 0.26, -0.5, -0.12, 0.18, 0.42, mi=0, bevel=0.06, seg=2)                  # carved head
+    spo.fbox(f, -0.14, 0.14, -0.4, -0.26, 0.4, 0.43, mi=2, bevel=0.0)                           # dark mouth
+    spo.fbox(f, -0.17, 0.17, -0.44, -0.38, 0.38, 0.68, mi=0, bevel=0.02)                        # trough floor
+    for u in (-0.17, 0.13):
+        spo.fbox(f, u, u + 0.04, -0.44, -0.3, 0.38, 0.68, mi=0, bevel=0.01)                     # trough sides
+    streams.hexa(lambda sx, sy, sz: f(sz * (0.1 if sy > 0 else 0.15),
+                                      -0.39 if sy > 0 else ACID_Y - 0.02,
+                                      (0.6 if sy > 0 else 0.74) + (0.0 if sx < 0 else 0.07)), 0, 0.0)
+spo.build(COL_PLAY, smooth_angle=50)
+streams.build(COL_PLAY)
 
 acid_me = bpy.data.meshes.new("Acid_Surface")
 abm = bmesh.new()
@@ -530,120 +733,146 @@ acid.location = P(0, ACID_Y, (zN + zS) / 2)
 COL_PLAY.objects.link(acid)
 uv_project(acid)
 
-# --- high ledge ---------------------------------------------------------------------------
-led = Builder("Obstacle_Ledge", [M["ledge"], M["ledgeLight"], M["moss"]])
-led.box((-5, -0.16, LEDGE_MINZ), (5, LEDGE_Y - 0.16, LEDGE_MAXZ - 0.2), mi=0, bevel=0)  # hidden core
-for course, (y0, y1) in enumerate(((0.0, 0.62), (0.62, 1.2))):
-    x = -5 - 0.45 * (course % 2)
+# --- high ledge: massive courses of mixed sizes, chamfered coping, stylized moss -------------
+led = Builder("Obstacle_Ledge", [M["ledge"], M["ledgeLight"], M["ledgeDark"], M["moss"], M["mossLight"]])
+led.box((-5, -0.16, LEDGE_MINZ), (5, LEDGE_Y - 0.16, LEDGE_MAXZ - 0.25), mi=0, bevel=0)  # hidden core
+for course, (y0, y1, widths) in enumerate(((0.0, 0.66, [1.3, 1.7, 2.1]), (0.66, 1.1, [0.8, 1.0, 1.3]),
+                                           (1.1, 1.44, [0.6, 0.8, 1.1]))):
+    x = -5 - random.uniform(0.2, 0.6)
     while x < 5:
-        w = random.choice([1.0, 1.3, 1.6])
-        a, b = max(x, -5), min(x + w, 5)
-        if b - a > 0.2:
-            front = LEDGE_MAXZ + random.uniform(-0.03, 0.0)
-            led.box((a + 0.025, y0 + 0.025, LEDGE_MAXZ - 0.35), (b - 0.025, y1 - 0.025, front),
-                    mi=random.choice([0, 0, 1]), bevel=0.06, seg=2)
+        w = random.choice(widths)
+        a, b_ = max(x, -5), min(x + w, 5)
+        if b_ - a > 0.2:
+            front = LEDGE_MAXZ + random.uniform(-0.04, 0.0)
+            led.box((a + 0.03, y0 + 0.03, LEDGE_MAXZ - 0.4), (b_ - 0.03, y1 - 0.03, front),
+                    mi=random.choice([0, 0, 1, 2]), bevel=0.07, seg=2)
         x += w
-# coping slabs: the edge of the deck, flush with the deck tiles
 x = -5
-while x < 5 - 1e-3:
-    w = min(random.choice([1.2, 1.5]), 5 - x)
-    if 5 - (x + w) < 0.4:
+while x < 5 - 1e-3:                       # coping: the deck's chamfered edge, flush with the tiles
+    w = min(random.choice([1.4, 1.8]), 5 - x)
+    if 5 - (x + w) < 0.5:
         w = 5 - x
-    led.box((x + 0.02, 1.2 + 0.02, LEDGE_MAXZ - 0.42), (x + w - 0.02, LEDGE_Y, LEDGE_MAXZ + 0.06), mi=1, bevel=0.06, seg=2)
+    led.box((x + 0.02, 1.44 + 0.02, LEDGE_MAXZ - 0.42), (x + w - 0.02, LEDGE_Y, LEDGE_MAXZ + 0.07), mi=1, bevel=0.07, seg=2)
     x += w
-# hand holds (purely visual, they read as "climb here")
-for hx, hy in ((-2.6, 0.75), (-1.1, 1.0), (0.6, 0.55), (2.2, 0.9), (3.6, 0.6)):
-    led.box((hx - 0.2, hy, LEDGE_MAXZ - 0.05), (hx + 0.2, hy + 0.12, LEDGE_MAXZ + 0.08), mi=1, bevel=0.04)
-for mx_ in (-4.1, -0.3, 2.9):
-    r = bmesh.ops.create_icosphere(led.bm, subdivisions=1, radius=0.2)
-    for v in r["verts"]:
-        v.co = Vector((v.co.x * 1.8, v.co.y * 0.6, v.co.z * 0.4)) + P(mx_, 1.2, LEDGE_MAXZ + 0.02)
-        for f in v.link_faces:
-            f.material_index = 2
+for hx, hy in ((-2.6, 0.82), (0.7, 0.6), (2.9, 0.95)):          # a few proud stones read as holds
+    led.box((hx - 0.22, hy, LEDGE_MAXZ - 0.05), (hx + 0.22, hy + 0.14, LEDGE_MAXZ + 0.1), mi=1, bevel=0.05, seg=2)
+for (mx_, my, sc) in ((-4.0, 1.42, 0.8), (1.8, 1.44, 0.7), (4.1, 0.66, 0.6)):
+    for k, (rr, mi_) in enumerate(((0.22, 3), (0.14, 4))):        # moss draped over joints
+        r = bmesh.ops.create_icosphere(led.bm, subdivisions=1, radius=rr * sc)
+        for v in r["verts"]:
+            v.co = Vector((v.co.x * 2.0, v.co.y * 0.25, v.co.z * 0.75)) + P(mx_ + k * 0.2, my - 0.05 - k * 0.06, LEDGE_MAXZ + 0.03)
+            for fc in v.link_faces:
+                fc.material_index = mi_
 led.build(COL_PLAY, smooth_angle=45)
 
-# --- low tunnel wall ----------------------------------------------------------------------
-tw = Builder("Obstacle_Tunnel", [M["tunnel"], M["tunnelInner"]])
+# --- the low-tunnel wall: a monumental facade on both faces --------------------------------
+tw = Builder("Obstacle_Tunnel", [M["tunnel"], M["tunnelInner"], M["tunnelRecess"]])
 tw.box((-5, LEDGE_Y, TUN["minZ"]), (5, WALL_H, TUN["maxZ"]), mi=0, bevel=0.04)
 tunnel = tw.build(COL_PLAY)
-# cut the passage: straight jambs to 0.75 m, segmental vault crowning at exactly the clearance
 jamb, crown, hw = 0.75, TUN["clearance"], TUN["maxX"]
 Rv = (hw * hw + (crown - jamb) ** 2) / (2 * (crown - jamb))
 cy = crown - Rv
-prof = [(-hw, 0.0)]
+passage = [(-hw, -0.05)]
 for i in range(13):
     a = math.pi / 2 + math.asin(hw / Rv) * (1 - 2 * i / 12)
-    prof.append((Rv * math.cos(a), cy + Rv * math.sin(a)))
-prof[1] = (-hw, jamb)
-prof[-1] = (hw, jamb)
-prof.append((hw, 0.0))
+    passage.append((Rv * math.cos(a), cy + Rv * math.sin(a)))
+passage[1] = (-hw, jamb)
+passage[-1] = (hw, jamb)
+passage.append((hw, -0.05))
+passage = [(u, LEDGE_Y + y) for u, y in passage]
+FAC = dict(half=2.0, spring=LEDGE_Y + 2.55, rise=2.25, depth=0.5, sill=LEDGE_Y + 0.42)
 cbm = bmesh.new()
-f0 = [cbm.verts.new(P(x, LEDGE_Y + y - (0.05 if y == 0 else 0), TUN["maxZ"] + 0.5)) for x, y in prof]
-f1 = [cbm.verts.new(P(x, LEDGE_Y + y - (0.05 if y == 0 else 0), TUN["minZ"] - 0.5)) for x, y in prof]
-n = len(prof)
-cbm.faces.new(f0)
-cbm.faces.new(list(reversed(f1)))
-for i in range(n):
-    j = (i + 1) % n
-    cbm.faces.new((f0[i], f0[j], f1[j], f1[i]))
-bmesh.ops.recalc_face_normals(cbm, faces=cbm.faces)
-cme = bpy.data.meshes.new("cutter")
-cbm.to_mesh(cme)
-cbm.free()
-cme.materials.append(M["tunnelInner"])
-cutter = bpy.data.objects.new("cutter", cme)
-scene.collection.objects.link(cutter)
-mod = tunnel.modifiers.new("cut", "BOOLEAN")
-mod.operation = "DIFFERENCE"
-mod.object = cutter
-mod.solver = "EXACT"
-try:
-    mod.material_mode = "TRANSFER"
-except Exception:
-    pass
-bpy.context.view_layer.objects.active = tunnel
-bpy.ops.object.modifier_apply(modifier="cut")
-bpy.data.objects.remove(cutter)
-uv_project(tunnel)
-
-# brick dressing on both faces + the vault lining
-brk = Builder("Obstacle_Tunnel_Bricks", [M["brick"], M["brickLight"], M["panel"], M["arch"], M["archKey"], M["runes"]])
+prism(cbm, zwall_frame(TUN["maxZ"], 1), passage, 0.5, passage, -3.5)
+apply_cut(tunnel, cbm, M["tunnelInner"])
 for zf, facing in ((TUN["maxZ"], 1), (TUN["minZ"], -1)):
-    d0, d1 = (0.0, 0.12) if facing > 0 else (-0.12, 0.0)
-    # brick ring around the passage
-    brk.arch_ring((0, LEDGE_Y + cy, zf), (1, 0, 0), (0, 1, 0), (0, 0, 1), Rv + 0.02, Rv + 0.3,
-                  math.pi / 2 - math.asin(hw / Rv) - 0.08, math.pi / 2 + math.asin(hw / Rv) + 0.08,
-                  d0, d1, 7, 1, gap=0.02, bevel=0.02, key=4)
+    cbm = bmesh.new()
+    pr = pointed_profile(FAC["half"], FAC["spring"], FAC["rise"], LEDGE_Y - 0.05)
+    prism(cbm, zwall_frame(zf, facing), pr, 0.1, pr, -FAC["depth"])
+    apply_cut(tunnel, cbm, M["tunnelRecess"])
+
+fac = Builder("Obstacle_Tunnel_Facade", [M["arch"], M["archKey"], M["runes"], M["pillar"], M["pillarDark"],
+                                         M["tunnelRecess"], M["wallstone"]])
+for zf, facing in ((TUN["maxZ"], 1), (TUN["minZ"], -1)):
+    f = zwall_frame(zf, facing)
+    back = -FAC["depth"]
+    # recess sill: the deep recess reads as solid masonry, only the passage channel is open
+    for side in (-1, 1):
+        u0, u1 = sorted((side * (hw + 0.2), side * FAC["half"]))
+        fac.fbox(f, u0, u1, LEDGE_Y, FAC["sill"], back, 0.04, mi=6, bevel=0.04)
+        u0, u1 = sorted((side * hw, side * (hw + 0.2)))
+        fac.fbox(f, u0, u1, LEDGE_Y, FAC["sill"] + 0.06, back, 0.06, mi=4, bevel=0.03)
+    # chunky bevelled voussoirs around the passage, on the recess back face, rune keystone
+    d0, d1 = sorted((zf + facing * (back - 0.02), zf + facing * (back + 0.1)))
+    fac.arch_ring((0, LEDGE_Y + cy, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), Rv + 0.02, Rv + 0.42,
+                  math.pi / 2 - math.asin(hw / Rv) - 0.1, math.pi / 2 + math.asin(hw / Rv) + 0.1,
+                  d0, d1, 7, 0, gap=0.03, bevel=0.035, key=1)
     for side in (-1, 1):
         for k in range(3):
             y0 = LEDGE_Y + k * 0.25
-            xa = side * (hw + 0.02)
-            xb = side * (hw + (0.32 if k % 2 == 0 else 0.22))
-            brk.box((min(xa, xb), y0 + 0.01, zf + d0 * 1.0), (max(xa, xb), y0 + 0.24, zf + d1), mi=k % 2, bevel=0.02)
-    # big blind arch framing the wall: columns + voussoir ring + recessed tinted panel
-    for side in (-1, 1):
-        brk.box((side * 2.55 - 0.25, LEDGE_Y, zf + d0), (side * 2.55 + 0.25, LEDGE_Y + 3.0, zf + d1), mi=3, bevel=0.04)
-        brk.box((side * 2.55 - 0.33, LEDGE_Y, zf + d0 * 1.4), (side * 2.55 + 0.33, LEDGE_Y + 0.35, zf + d1 * 1.4), mi=3, bevel=0.04)
-    brk.arch_ring((0, LEDGE_Y + 3.0, zf), (1, 0, 0), (0, 1, 0), (0, 0, 1), 2.3, 2.8, 0, math.pi, d0, d1, 11, 3, key=4)
-    pz = (zf + 0.005, zf + 0.02) if facing > 0 else (zf - 0.02, zf - 0.005)
-    brk.box((-2.3, LEDGE_Y + 1.25, pz[0]), (2.3, LEDGE_Y + 3.0, pz[1]), mi=2, bevel=0)
-    brk.arch_ring((0, LEDGE_Y + 3.0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), 0.0, 2.3, 0, math.pi, pz[0], pz[1], 1, 2,
-                  gap=0, bevel=0)
-    # rune medallion over the passage
-    brk.arch_ring((0, LEDGE_Y + 3.4, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), 0.42, 0.55, 0, 2 * math.pi,
-                  pz[0] + facing * 0.01, pz[1] + facing * 0.03, 10, 5, gap=0.05, bevel=0.01)
-    # brick courses at the foot of the wall
-    for course in range(2):
-        x = -5 + 0.3 * course
-        while x < 5:
-            w = random.choice([0.5, 0.6, 0.7])
-            a, b = max(x, -5), min(x + w, 5)
-            if b - a > 0.15 and not (-hw - 0.35 < (a + b) / 2 < hw + 0.35) and not (abs(abs((a + b) / 2) - 2.55) < 0.45):
-                y0 = LEDGE_Y + course * 0.22
-                brk.box((a + 0.015, y0 + 0.015, zf + d0 * 0.6), (b - 0.015, y0 + 0.215, zf + d1 * 0.6),
-                        mi=random.choice([0, 1]), bevel=0.02)
-            x += w
-brk.build(COL_PLAY)
+            u0, u1 = sorted((side * (hw + 0.02), side * (hw + (0.34 if k % 2 == 0 else 0.24))))
+            fac.fbox(f, u0, u1, y0 + 0.012, y0 + 0.238, back - 0.02, back + 0.1, mi=3, bevel=0.025)
+    fac.hexa(lambda sx, sy, sz: f((sy - sz) * 0.5 * 0.1, LEDGE_Y + crown + 0.3 + (sy + sz) * 0.5 * 0.1,
+                                  back + 0.14 + (0.0 if sx < 0 else 0.02)), 2, 0.0)
+    # great pointed arch framing the recess, keystone carved with a glowing rune
+    pointed_ring(fac, f, FAC["half"], FAC["spring"], FAC["rise"], 0.62, -0.05, 0.22, 6, 0, 1, bevel=0.04, kw=0.28,
+                 rune=2)
+    for side in (-1, 1):                    # jamb blocks carrying the arch down to the deck
+        for k, (y0, y1) in enumerate(((LEDGE_Y, LEDGE_Y + 0.7), (LEDGE_Y + 0.7, LEDGE_Y + 1.35),
+                                      (LEDGE_Y + 1.35, LEDGE_Y + 1.95), (LEDGE_Y + 1.95, FAC["spring"]))):
+            wdt = 0.62 if k % 2 == 0 else 0.48
+            u0, u1 = sorted((side * FAC["half"], side * (FAC["half"] + wdt)))
+            fac.fbox(f, u0, u1, y0 + 0.015, y1 - 0.015, -0.05, 0.2, mi=0, bevel=0.04)
+        # buttress piers framing the facade
+        u = side * 3.75
+        fac.fbox(f, u - 0.45, u + 0.45, LEDGE_Y, LEDGE_Y + 0.4, -0.05, 0.3, mi=4, bevel=0.05)
+        fac.fbox(f, u - 0.38, u + 0.38, LEDGE_Y + 0.4, 6.75, -0.05, 0.22, mi=3, bevel=0.06)
+        fac.fbox(f, u - 0.46, u + 0.46, 6.75, 7.05, -0.05, 0.3, mi=4, bevel=0.04)
+    fac.fbox(f, -5.0, 5.0, 7.05, 7.3, -0.05, 0.26, mi=4, bevel=0.05)            # facade cornice
+fac.build(COL_PLAY)
+
+# --- cauldron sanctum: dark stone circle with brass inlays (flush, below the carpets) --------
+san = Builder("Cauldron_Sanctum", [M["sanctDark"], M["sanctStone"], M["brass"]])
+cx, cz = CAULDRON[0], CAULDRON[2]
+san.box((SANCT["minX"], -0.14, SANCT["minZ"]), (SANCT["maxX"], -0.004, SANCT["maxZ"]), mi=0, bevel=0.03)
+san.cyl((cx, -0.1, cz), 1.1, 0.096, mi=1, sides=24, bevel=0.0)                             # hearth stone
+san.ring(cx, cz, -0.1, -0.004, 1.17, 1.84, 12, 1, gap=0.05, a_off=0.13)                   # carved ring
+san.ring(cx, cz, -0.05, 0.0, 1.88, 1.96, 32, 2, gap=0.0)                                  # brass circle
+san.ring(cx, cz, -0.05, 0.0, 1.11, 1.15, 24, 2, gap=0.0)                                  # brass inner circle
+for k in range(3):                                                                         # brass triangle
+    a0, a1 = math.pi / 2 + k * math.tau / 3, math.pi / 2 + (k + 1) * math.tau / 3
+    p0 = (cx + 1.84 * math.cos(a0), cz + 1.84 * math.sin(a0))
+    p1 = (cx + 1.84 * math.cos(a1), cz + 1.84 * math.sin(a1))
+    dx, dz = p1[0] - p0[0], p1[1] - p0[1]
+    L = math.hypot(dx, dz)
+    nx, nz = -dz / L * 0.025, dx / L * 0.025
+    san.hexa(lambda sx, sy, sz, p0=p0, p1=p1, nx=nx, nz=nz: (
+        (p0 if sx < 0 else p1)[0] + sz * nx, -0.05 if sy < 0 else 0.0, (p0 if sx < 0 else p1)[1] + sz * nz), 2, 0.0)
+for sxn in (-1, 1):                                                                         # corner rune diamonds
+    for szn in (-1, 1):
+        px, pz = cx + sxn * 1.78, cz + szn * 1.78
+        san.hexa(lambda sx, sy, sz, px=px, pz=pz: (px + (sx - sz) * 0.5 * 0.14, -0.05 if sy < 0 else 0.0,
+                                                   pz + (sx + sz) * 0.5 * 0.14), 2, 0.0)
+san.build(COL_PLAY, smooth_angle=40)
+
+# --- exit sanctum: carved dais, great pointed arch and indigo recess behind the portal ------
+ex = Builder("Exit_Sanctum", [M["dais"], M["daisDark"], M["arch"], M["archKey"], M["runes"], M["pillar"], M["brass"]])
+EZ0 = -22.0
+for (hx, zf, top, mi_) in ((3.9, -16.9, LEDGE_Y + 0.08, 1), (2.55, -17.75, LEDGE_Y + 0.16, 0)):
+    ex.box((-hx, LEDGE_Y - 0.05, EZ0), (hx, top, zf), mi=mi_, bevel=0.035, seg=2)
+    ex.box((-hx + 0.15, top - 0.004, zf - 0.09), (hx - 0.15, top + 0.0, zf - 0.06), mi=6, bevel=0)  # brass nosing inlay
+f = zwall_frame(-22.0, 1)
+pointed_ring(ex, f, PORTAL_ARCH["half"], PORTAL_ARCH["spring"], PORTAL_ARCH["rise"], 0.6, -0.05, 0.34, 6, 2, 3,
+             bevel=0.04, kw=0.3, rune=4)
+for side in (-1, 1):
+    for k, (y0, y1) in enumerate(((LEDGE_Y + 0.08, LEDGE_Y + 0.9), (LEDGE_Y + 0.9, LEDGE_Y + 1.7),
+                                  (LEDGE_Y + 1.7, LEDGE_Y + 2.5), (LEDGE_Y + 2.5, PORTAL_ARCH["spring"]))):
+        wdt = 0.6 if k % 2 == 0 else 0.46
+        u0, u1 = sorted((side * PORTAL_ARCH["half"], side * (PORTAL_ARCH["half"] + wdt)))
+        ex.fbox(f, u0, u1, y0 + 0.015, y1 - 0.015, -0.05, 0.32, mi=2, bevel=0.04, seg=2)
+    u = side * (PORTAL_ARCH["half"] + 0.3)
+    ex.fbox(f, u - 0.42, u + 0.42, PORTAL_ARCH["spring"] - 0.02, PORTAL_ARCH["spring"] + 0.22, -0.05, 0.42, mi=5,
+            bevel=0.04, seg=2)
+ex.build(COL_PLAY)
 
 # --- imported CC0 / Blender models --------------------------------------------------------
 def import_glb(fname, coll):
@@ -692,18 +921,6 @@ cauldron = place(cobjs, "Cauldron", (CAULDRON[0], -0.05, CAULDRON[2]), scale=0.8
 empty("Cauldron_Anchor", (CAULDRON[0], 1.24 * 0.82, CAULDRON[2]), COL_PLAY, 0.3)
 fobjs = import_glb("fire_pit.glb", COL_PLAY)
 place(fobjs, "FirePit", (CAULDRON[0], 0, CAULDRON[2]))
-# hearth ring: a low stone kerb around cauldron + fire, flush below the collider top
-hearth = Builder("Hearth_Ring", [M["pitRim"], M["runes"]])
-for i in range(16):
-    a0, a1 = i * math.tau / 16 + 0.02, (i + 1) * math.tau / 16 - 0.02
-    def seg(sx, sy, sz, a0=a0, a1=a1):
-        a = a0 if sx < 0 else a1
-        r = 1.0 if sz < 0 else 1.3
-        return (CAULDRON[0] + r * math.cos(a), 0.0 if sy < 0 else 0.05, CAULDRON[2] + r * math.sin(a))
-    hearth.hexa(seg, 0, 0.03)
-hearth.arch_ring((CAULDRON[0], 0.0, CAULDRON[2]), (1, 0, 0), (0, 0, 1), (0, 1, 0), 1.42, 1.5, 0, math.tau,
-                 0.0, 0.006, 24, 1, gap=0.06, bevel=0)
-hearth.build(COL_PLAY, smooth_angle=50)
 
 # Ingredient pedestals 0..7 (index-aligned with shared/level.js PEDESTALS), pivots at their feet
 for i, (x, z) in enumerate(PEDESTALS):
@@ -715,7 +932,7 @@ for i, (x, z) in enumerate(PEDESTALS):
 # warm sandstone instead of the CC0 model's cold marble, to match the hall
 for m in bpy.data.materials:
     if m.name.startswith("Marble") and m.use_nodes:
-        m.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = hexrgb("#e6cfa6")
+        m.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = hexrgb("#efd9b0")
 
 # Exit portal on the deck, rune ring kept as Portal_Ring for the game's shader
 eobjs = import_glb("exit_portal.glb", COL_PLAY)
@@ -733,17 +950,33 @@ for v in vbm.verts:
 vme = bpy.data.meshes.new("Portal_Vortex")
 vbm.to_mesh(vme)
 vbm.free()
-vme.materials.append(mat("M_Portal_Vortex", "#ff9f1c", rough=0.3, emit="#ff8a12", strength=0.9))
+vme.materials.append(mat("M_Portal_Vortex", "#ffd36b", rough=0.3, emit="#ffb340", strength=1.4))
 vortex = bpy.data.objects.new("Portal_Vortex", vme)
 vortex.location = rc
 COL_PLAY.objects.link(vortex)
 uv_project(vortex)
+vm = vme.materials[0]
+vb = vm.node_tree.nodes["Principled BSDF"]
+vb.inputs["Alpha"].default_value = 0.55
+for attr, val in (("surface_render_method", "BLENDED"), ("blend_method", "BLEND")):
+    try:
+        setattr(vm, attr, val)
+    except Exception:
+        pass
 for o in eobjs:
     for ms in o.material_slots:
-        if ms.material and ms.material.name.startswith("M_stone_light"):
-            ms.material.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = hexrgb("#c8a57a")
-        elif ms.material and ms.material.name == "M_stone":
-            ms.material.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = hexrgb("#b99a78")
+        m = ms.material
+        if not m or not m.use_nodes:
+            continue
+        b = m.node_tree.nodes["Principled BSDF"]
+        if m.name.startswith("M_stone_light"):
+            b.inputs["Base Color"].default_value = hexrgb("#e6d2ae")
+        elif m.name.startswith("M_stone"):
+            b.inputs["Base Color"].default_value = hexrgb("#cdb592")
+        elif m.name.startswith("M_yellow"):          # the rune ring: bright readable gold
+            b.inputs["Base Color"].default_value = hexrgb("#ffc93c")
+            b.inputs["Emission Color"].default_value = hexrgb("#ffb020")
+            b.inputs["Emission Strength"].default_value = 1.2
 
 # Lab door in the back wall
 dobjs = import_glb("door_arch.glb", COL_ARCH)
@@ -792,7 +1025,7 @@ scene.world = world
 world.use_nodes = True
 bg = world.node_tree.nodes["Background"]
 bg.inputs[0].default_value = (0.42, 0.66, 1.0, 1.0)
-bg.inputs[1].default_value = 0.9
+bg.inputs[1].default_value = 0.75
 
 
 def add_light(name, kind, three_pos, energy, color, size=0.5, rot=None):
@@ -813,13 +1046,15 @@ def add_light(name, kind, three_pos, energy, color, size=0.5, rot=None):
     return o
 
 
-add_light("Sun", "SUN", (0, 30, 0), 4.2, (1.0, 0.9, 0.76), rot=(math.radians(28), math.radians(-18), math.radians(20)))
+add_light("Sun", "SUN", (0, 30, 0), 5.2, (1.0, 0.86, 0.68), rot=(math.radians(28), math.radians(-18), math.radians(20)))
 add_light("Hearth", "POINT", (0, 1.3, 5.5), 260, (1.0, 0.55, 0.22), 0.4)
-add_light("AcidGlow", "AREA", (0, -0.2, -2), 600, (0.45, 1.0, 0.35), 6.0)
+add_light("AcidGlow", "AREA", (0, -0.2, -2), 260, (0.35, 1.0, 0.55), 6.0)
 add_light("PortalGlow", "POINT", (0, 3.6, -19.2), 140, (1.0, 0.8, 0.35), 0.8)
-add_light("HallFill", "AREA", (0, 8.4, 4), 900, (1.0, 0.92, 0.82), 9.0)
-add_light("DeckFill", "AREA", (0, 8.4, -17), 300, (1.0, 0.92, 0.82), 9.0)
-add_light("LandingFill", "AREA", (0, 8.4, -8), 500, (1.0, 0.92, 0.82), 8.0)
+add_light("HallFill", "AREA", (0, 8.4, 4), 550, (1.0, 0.92, 0.82), 9.0)
+add_light("DeckFill", "AREA", (0, 8.4, -17), 220, (1.0, 0.92, 0.82), 9.0)
+add_light("LandingFill", "AREA", (0, 8.4, -8), 350, (1.0, 0.92, 0.82), 8.0)
+add_light("TunnelGlow", "POINT", (0, 2.2, -14.5), 120, (1.0, 0.6, 0.28), 0.3)
+add_light("TunnelGlowExit", "POINT", (0, 2.4, -16.6), 60, (1.0, 0.6, 0.28), 0.3)
 
 
 def camera(name, eye, target, lens):
