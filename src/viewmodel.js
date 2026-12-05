@@ -25,24 +25,27 @@ export const ACTIONS = {
   punch:     { clip: 'fp_punch',         at: 0.20, startAt: 0,    endAt: 0.54, fadeIn: 0.05, fadeOut: 0.13 },
   punchLeft: { clip: 'fp_punch_left',    at: 0.20, startAt: 0,    endAt: 0.54, fadeIn: 0.05, fadeOut: 0.13 },
   // Skip frames 0..5 (t < 0.18s) where the off-screen IK pole flips 179 deg before rising into view
-  bookOpen:  { clip: 'fp_book_open',     at: 1.10, startAt: 0.18, endAt: 1.42, fadeIn: 0.09, fadeOut: 0.16 },
+  bookOpen:  { clip: 'fp_book_open',     at: 1.10, startAt: 0.18, endAt: 1.42, fadeIn: 0.14, fadeOut: 0.16 },
   // Land the turning page flat on the left before the clip's f31..f32 reset back to the right
   bookFlip:  { clip: 'fp_book_flip',     at: 0.96, startAt: 0,    endAt: 0.99, fadeIn: 0.05, fadeOut: 0.06 },
   // End once the grimoire has exited below frame (t ~ 1.22s), before the off-screen f40 IK flip
   bookClose: { clip: 'fp_book_close',    at: 1.22, startAt: 0,    endAt: 1.24, fadeIn: 0.08, fadeOut: 0.16 },
 };
 
+// Resting clips: soft, except the take-off, which has to read at once
 const REST_FADES = {
-  fp_jump: 0.08,
-  fp_run: 0.14,
-  fp_walk: 0.16,
-  fp_book_idle: 0.12,
-  fp_hold: 0.18,
-  fp_hold_potion: 0.18,
-  fp_idle: 0.20,
+  fp_jump: 0.1,
+  fp_run: 0.2,
+  fp_walk: 0.22,
+  fp_book_idle: 0.16,
+  fp_hold: 0.24,
+  fp_hold_potion: 0.24,
+  fp_idle: 0.28,
 };
 
-const STATIC_PAGES = ['Grimoire_PageL', 'Grimoire_PageR'];
+const LOCOMOTION = new Set(['fp_walk', 'fp_run']);
+
+const STATIC_PAGES =['Grimoire_PageL', 'Grimoire_PageR'];
 const FLIP_PAGES = ['Grimoire_PageFlip', 'Grimoire_PageFlipBack'];
 const PAGES = [...STATIC_PAGES, ...FLIP_PAGES];
 
@@ -118,6 +121,60 @@ export class Spring {
       this.x += this.v * h;
     }
     return this.x;
+  }
+}
+
+/** Smooth limit of `x` to ±`max`: linear near 0, never a hard plateau. */
+export function softClamp(x, max) {
+  return max * Math.tanh(x / max);
+}
+
+/**
+ * Crossfade weights driven by the viewmodel itself instead of AnimationAction.fadeIn/fadeOut.
+ * three.js restarts a fade from full weight (fadeOut schedules 1 -> 0 whatever the current
+ * weight), so cutting an action short mid-fade made the arms snap. Here a new fade freezes the
+ * weights on screen as they are and scales them down while the new layer eases in: every weight
+ * is continuous through any interruption, and they always sum to 1 (no bind pose leaking in).
+ */
+export class WeightBlend {
+  constructor() {
+    /** @type {Map<any, number>} weights frozen when the current fade started */
+    this.from = new Map();
+    this.key = null;
+    this.p = 1; // progress of the current fade
+    this.rate = Infinity;
+  }
+
+  /** Current weight of `key`, between 0 and 1. */
+  raw(key) {
+    const e = THREE.MathUtils.smoothstep(this.p, 0, 1);
+    return (this.from.get(key) ?? 0) * (1 - e) + (key === this.key ? e : 0);
+  }
+
+  /** Make `key` the only layer heading to full weight, over `fade` seconds. */
+  to(key, fade) {
+    const frozen = new Map();
+    for (const [k, w] of this.weights()) if (w > 1e-4) frozen.set(k, w);
+    this.from = fade > 0 ? frozen : new Map();
+    this.key = key;
+    this.p = fade > 0 && frozen.size ? 0 : 1;
+    this.rate = fade > 0 ? 1 / fade : Infinity;
+  }
+
+  /** Advance the fade; returns the layers that just reached zero (to stop). */
+  step(dt) {
+    if (this.p >= 1) return [];
+    this.p = Math.min(1, this.p + this.rate * dt);
+    if (this.p < 1) return [];
+    const done = [...this.from.keys()].filter((k) => k !== this.key);
+    this.from.clear();
+    return done;
+  }
+
+  /** Every layer on screen with its weight. */
+  *weights() {
+    for (const k of this.from.keys()) yield [k, this.raw(k)];
+    if (this.key !== null && !this.from.has(this.key)) yield [this.key, this.raw(this.key)];
   }
 }
 
@@ -256,14 +313,17 @@ function actionAccent(oneShot, out) {
       break;
     }
     case 'stir': {
-      // Subtle circular shoulder momentum synced to the ladle's 1.467s circle
+      // fp_stir draws one circle with the fist (x = cos, z = -sin of the clip's phase, ~7 cm
+      // radius). The shoulders follow it a beat behind, in the same direction, so the circle reads
+      // rounder and heavier; the wrist rolls into each pass and the body dips on the far side
       const dur = oneShot.action.getClip().duration || 1.467;
-      const phase = (t / dur) * Math.PI * 2;
+      const phase = (t / dur) * Math.PI * 2 - 0.6;
       const w = envelope(t, 0, 0.18, 1.18, 1.34);
-      out.dx = Math.cos(phase) * 0.010 * w;
-      out.dy = Math.sin(phase * 2) * 0.005 * w;
-      out.dz = Math.sin(phase) * 0.010 * w;
-      out.rz = -Math.cos(phase) * 0.022 * w;
+      out.dx = Math.cos(phase) * 0.012 * w;
+      out.dz = -Math.sin(phase) * 0.012 * w;
+      out.dy = -Math.max(0, Math.sin(phase)) * 0.006 * w;
+      out.rz = -Math.cos(phase) * 0.026 * w;
+      out.rx = -Math.sin(phase) * 0.012 * w;
       break;
     }
     case 'bookOpen': {
@@ -334,11 +394,20 @@ export class Viewmodel {
     sanitizeClips(gltf.animations);
     this.mixer = new THREE.AnimationMixer(model);
     this.actions = Object.fromEntries(gltf.animations.map((c) => [c.name, this.mixer.clipAction(c)]));
+    // Clips that restart on each use get a twin action on a copy of the clip: a punch thrown
+    // while the previous one still fades out starts on the twin and blends from the pose on
+    // screen, instead of yanking the same action back to frame 0
+    this.twins = {};
     for (const name of ['fp_jump', ...Object.values(ACTIONS).map((a) => a.clip)]) {
-      if (!this.actions[name]) continue;
-      this.actions[name].setLoop(THREE.LoopOnce, 1);
-      this.actions[name].clampWhenFinished = true;
+      const first = this.actions[name];
+      if (!first || this.twins[name]) continue;
+      this.twins[name] = [first, this.mixer.clipAction(first.getClip().clone())];
+      for (const a of this.twins[name]) {
+        a.setLoop(THREE.LoopOnce, 1);
+        a.clampWhenFinished = true;
+      }
     }
+    this.blend = new WeightBlend();
     this.current = null;
     this.held = null; // null | 'ingredient' | 'potion'
     this.oneShot = null; // { name, def, action, aim: Quaternion | null, at: callback | null }
@@ -416,6 +485,9 @@ export class Viewmodel {
     this.landSpring = new Spring(170, 18); // jump takeoff dip & landing bounce (Y)
     this.landPitch = new Spring(150, 18);  // subtle pitch dip on landing
     this._accent = { dx: 0, dy: 0, dz: 0, rx: 0, ry: 0, rz: 0 };
+    this.heldChild = null;
+    this.heldPop = new Spring(420, 26); // held object scale: shrink away / land with overshoot
+    this.heldPop.x = 1;
   }
 
   /**
@@ -444,36 +516,43 @@ export class Viewmodel {
     return mesh;
   }
 
-  /** Stop or quickly fade any stale clips left over from rapid input chaining. */
-  _cleanStaleActions(keepA, keepB) {
-    for (const action of Object.values(this.actions)) {
-      if (action === keepA || action === keepB) continue;
-      if (action.isRunning()) {
-        if (action.getEffectiveWeight() < 0.02) action.stop();
-        else action.fadeOut(0.06);
-      }
-    }
-  }
-
+  /**
+   * Blend to `clip` over `fade` seconds. A resting clip already on screen keeps playing; one
+   * still fading out comes back from its current time and weight. `restart` replays a one-shot
+   * from `startAt`, on whichever twin weighs least.
+   */
   play(clip, fade = REST_FADES[clip] ?? 0.18, { restart = false, startAt = 0 } = {}) {
-    const next = this.actions[clip];
+    const twins = this.twins[clip];
+    let next = this.actions[clip];
     if (!next) return null;
+    if (twins) next = restart ? (this.blend.raw(twins[0]) <= this.blend.raw(twins[1]) ? twins[0] : twins[1]) : twins.includes(this.current) ? this.current : next;
     if (next === this.current && !restart) return next;
     const prev = this.current;
-    this._cleanStaleActions(prev, next);
-    next.enabled = true;
-    next.reset();
-    if (startAt > 0) next.time = startAt;
-    next.setEffectiveTimeScale(1);
-    next.setEffectiveWeight(1);
-    next.play();
-    if (prev && prev !== next && fade > 0) {
-      next.crossFadeFrom(prev, fade, false);
-    } else if (prev && prev !== next) {
-      prev.stop();
+    if (restart || this.blend.raw(next) <= 0) {
+      next.reset();
+      next.time = startAt;
+      // Walk <-> run: start in step with the stride being left, so the arms don't hitch
+      const prevName = prev?.getClip().name;
+      if (!restart && LOCOMOTION.has(clip) && LOCOMOTION.has(prevName) && prevName !== clip) {
+        next.time = (prev.time / prev.getClip().duration) * next.getClip().duration;
+      }
+      next.setEffectiveTimeScale(1);
+      next.play();
     }
+    this.blend.to(next, prev ? fade : 0);
     this.current = next;
     return next;
+  }
+
+  /** Advance the crossfades and hand the weights to the mixer. */
+  _applyWeights(dt) {
+    for (const done of this.blend.step(dt)) done.stop();
+    for (const [action, w] of this.blend.weights()) action.setEffectiveWeight(w);
+  }
+
+  /** Weight of `clip` on screen (both twins), between 0 and 1. */
+  weightOf(clip) {
+    return (this.twins[clip] ?? [this.actions[clip]]).reduce((sum, a) => sum + this.blend.raw(a), 0);
   }
 
   /** What the right hand holds between actions; sets the resting pose. */
@@ -587,6 +666,7 @@ export class Viewmodel {
 
     // Advance one-shot state: fire key callback, check trimmed endAt, fade cleanly to rest
     let aimWeight = 0;
+    const lookTilt = this.cameraPitch; // what the game took off the camera this frame
     this.cameraPitch = 0;
     let exitFade = null;
     const s = this.oneShot;
@@ -606,26 +686,36 @@ export class Viewmodel {
     // Visibility of held objects, ladle, and grimoire (including separate turning-page meshes)
     const activeShot = this.oneShot;
     this.ladle.visible = activeShot?.name === 'stir';
-    const closing = this.actions.fp_book_close;
-    const isClosingBook =
-      activeShot?.name === 'bookClose' || (closing.isRunning() && closing.getEffectiveWeight() > 0.01 && closing.time < BOOK_CLOSE_HIDE_AT);
-    const showBook =
-      this.bookOpen || activeShot?.name === 'bookOpen' || activeShot?.name === 'bookFlip' || (isClosingBook && closing.time < BOOK_CLOSE_HIDE_AT);
+    // The close clip counts while it still shows the book, on either twin (a twin never played
+    // has no layer, hence no weight)
+    const closingBook = this.twins.fp_book_close.some((a) => this.blend.raw(a) > 0.01 && a.time < BOOK_CLOSE_HIDE_AT);
+    const showBook = this.bookOpen || activeShot?.name === 'bookOpen' || activeShot?.name === 'bookFlip' || closingBook;
     const showFlipPage = activeShot?.name === 'bookFlip' && activeShot.action.time < BOOK_FLIP_HIDE_AT;
     for (const m of this.bookStaticMeshes) m.visible = showBook;
     for (const m of this.bookFlipMeshes) m.visible = showFlipPage;
-    this.socket.visible = !showBook && !this.ladle.visible;
-    // Keep async-loaded dressed props un-culled in the viewmodel scene
-    if (this.socket.visible && this.socket.children.length) {
-      for (const child of this.socket.children) {
-        child.traverse((o) => {
-          if (o.isMesh && o.frustumCulled) {
+    // Held ingredient or potion: tucked away (a quick shrink, not a pop) while both hands hold the
+    // grimoire or the ladle; a new one lands in the palm with a small overshoot
+    const heldChild = this.socket.children[0] ?? null;
+    if (heldChild !== this.heldChild) {
+      this.heldChild = heldChild;
+      if (heldChild) {
+        this.heldPop.x = 0.35;
+        this.heldPop.v = 0;
+        // Keep async-loaded dressed props un-culled and shadowless in the viewmodel scene
+        heldChild.traverse((o) => {
+          if (o.isMesh) {
             o.frustumCulled = false;
             o.castShadow = o.receiveShadow = false;
           }
         });
       }
     }
+    const stowed = showBook || this.ladle.visible;
+    this.heldPop.k = stowed ? 900 : 420;
+    this.heldPop.d = stowed ? 60 : 26;
+    this.heldPop.step(stowed ? 0 : 1, dt);
+    if (this.heldPop.x < 0) this.heldPop.x = this.heldPop.v = 0;
+    this.socket.visible = this.heldPop.x > 0.02;
 
     // Resting locomotion / hold clip selection (with clean jump takeoff crossfade)
     if (!this.oneShot) {
@@ -654,8 +744,8 @@ export class Viewmodel {
     this.wasGrounded = grounded;
     this.prevVerticalSpeed = verticalSpeed;
     const airTarget = grounded ? 0 : THREE.MathUtils.clamp(-verticalSpeed * 0.0045, -0.026, 0.024) * motionScale;
-    const jumpY = THREE.MathUtils.clamp(this.landSpring.step(airTarget, dt), -0.048, 0.036);
-    const jumpPitch = THREE.MathUtils.clamp(this.landPitch.step(0, dt), -0.07, 0.09);
+    const jumpY = softClamp(this.landSpring.step(airTarget, dt), 0.045);
+    const jumpPitch = softClamp(this.landPitch.step(0, dt), 0.08);
 
     // 2. Idle breathing (subtle organic dual-frequency float)
     const speedFactor = THREE.MathUtils.clamp(speed / 2.2, 0, 1);
@@ -680,16 +770,19 @@ export class Viewmodel {
     const bobRoll = Math.cos(this.bobPhase) * bobAmp * 1.4;
     const bank = this.strafeBank.step(grounded ? THREE.MathUtils.clamp(strafe, -1, 1) * motionScale : 0, dt);
 
-    // 4. Spring-damped look sway (arms lag behind camera rotation with weight)
+    // 4. Spring-damped look sway (arms lag behind camera rotation with weight). The pick-up tilt
+    // (`lookTilt`, already taken off the camera by the game) is the arms' own move, not a look:
+    // put it back so it doesn't kick the sway
+    const lookPitch = camera.rotation.x + lookTilt;
     if (!this.hasPrevLook) {
       this.prevYaw = camera.rotation.y;
-      this.prevPitch = camera.rotation.x;
+      this.prevPitch = lookPitch;
       this.hasPrevLook = true;
     }
     const dYaw = Math.atan2(Math.sin(camera.rotation.y - this.prevYaw), Math.cos(camera.rotation.y - this.prevYaw));
-    const dPitch = camera.rotation.x - this.prevPitch;
+    const dPitch = lookPitch - this.prevPitch;
     this.prevYaw = camera.rotation.y;
-    this.prevPitch = camera.rotation.x;
+    this.prevPitch = lookPitch;
     if (dt > 0) {
       const v = 1 - Math.exp(-dt / 0.07);
       this.lookVelocity.x += (dYaw / dt - this.lookVelocity.x) * v;
@@ -721,7 +814,9 @@ export class Viewmodel {
       this.offset.quaternion.slerp(_q, aimWeight);
     }
 
+    this._applyWeights(dt);
     this.mixer.update(dt);
+    this.socket.scale.setScalar(Math.max(this.heldPop.x, 0.001));
     this.root.updateMatrixWorld(true);
     this._updateUpperArmBridges();
     if (this.ladle.parent !== this.grip) {
