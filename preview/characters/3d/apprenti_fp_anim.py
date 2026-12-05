@@ -419,15 +419,18 @@ BOOK_REST = Matrix.Translation((0, 0.30, -0.62)) @ Matrix(((1, 0, 0, 0), (0, 0, 
 BOOK_KEYS = ('p', 'pitch', 'yaw', 'roll', 'L', 'R', 'C1', 'C2', 'F1', 'F2', 'FS')
 # grips: (bone, contact point of hand_<side>_socket, finger direction, palm normal), in book space at rest
 BOOK_GRIPS = {
-    'edgeR': ('Grimoire_CoverR', (0.168, -0.035, -0.038), (-0.55, 0.85, 0.0), (0.1, 0.0, 1.0)),
-    'edgeL': ('Grimoire_CoverL', (-0.168, -0.035, -0.038), (0.55, 0.85, 0.0), (-0.1, 0.0, 1.0)),
+    'edgeR': ('Grimoire_CoverR', (0.125, -0.035, -0.020), (-0.55, 0.85, 0.0), (0.1, 0.0, 1.0)),
+    'edgeL': ('Grimoire_CoverL', (-0.125, -0.035, -0.020), (0.55, 0.85, 0.0), (-0.1, 0.0, 1.0)),
     'spineL': ('Grimoire_CoverR', (0.022, -0.035, -0.038), (0.55, 0.85, 0.0), (-0.1, 0.0, 1.0)),
 }
 # open book held in front of the eye: about 65 % of the picture, top tilted away a little,
 # covers in a shallow V so each page turns towards the eye
 BOOK_IDLE = dict(p=(0.0, 0.41, -0.012), pitch=14, yaw=0, roll=0, L=8, R=-8, C1=70, C2=10, F1=-8, F2=0, FS=0)
-# closed book out of frame below the camera (start of fp_book_open, end of fp_book_close)
-BOOK_LOW = dict(BOOK_IDLE, p=(-0.06, 0.30, -0.44), pitch=55, roll=-8, L=180, R=0, C1=-90, C2=-90)
+# closed book out of frame below the camera (start of fp_book_open, end of fp_book_close). It sits
+# 50 cm forward and 55 cm down: at the first version's (0.30, -0.44) the wrists came within 7 cm of the
+# shoulders, the arm IK hit its folded singularity and both elbows flipped 170-180 degrees out of frame
+# (fp_book_open frames 2-4, fp_book_close frames 40-41); now no arm bone turns more than 24 degrees a frame.
+BOOK_LOW = dict(BOOK_IDLE, p=(-0.06, 0.50, -0.55), pitch=55, roll=-8, L=180, R=0, C1=-90, C2=-90)
 CLOSED_DX = -0.09  # a closed book is held centred: shift it left by half a cover
 
 
@@ -525,6 +528,7 @@ def key_book_clip(n, keys, hands):
     hands(f) -> {side: (grip_a, grip_b, t, curl, thumb, (du, dv, dw) offset in camera space)}
     """
     for f in range(n + 1):
+        bpy.context.scene.frame_set(f)    # the thumb pass reads the evaluated pose of this frame
         s = book_track(keys, f)
         bases = book_bases(s)
         for name, m in bases.items():
@@ -543,7 +547,54 @@ def key_book_clip(n, keys, hands):
             pos, fi, pa = _blend_grip(side, ga, gb, t, bases)
             key_hand(side, f, pos=pos + Vector(off) - POS_OFFSET, fingers=fi, palm=pa, curl=curl, thumb=thumb)
         key_root(f)
+        # thumbs over the page margin: needs the IK result of this frame, so evaluate it first
+        bpy.context.view_layer.update()
+        for side, (ga, gb, t, curl, thumb, off) in hands(f).items():
+            k = min(max(thumb / HOLD_THUMB, 0.0), 1.0)
+            ta, tb = BOOK_THUMB.get(ga), BOOK_THUMB.get(gb)
+            te = _ease(min(t, 1.0))
+            if gb is None or t <= 0:
+                path, w = ta, 1.0
+            elif ta is not None and tb is not None:
+                path, w = [Vector(a).lerp(Vector(b), te) for a, b in zip(ta, tb)], 1.0
+            else:                                   # one grip has no thumb path: fade the wrap out / in
+                path, w = (ta, 1 - te) if ta is not None else (tb, te)
+            if path is not None:
+                bone = BOOK_GRIPS[ga if ta is not None else gb][0]
+                key_book_thumb(side, f, bone, path, k * w, bases)
     return n
+
+
+# Thumb wrap per grip (book space at rest, like BOOK_GRIPS): one way-point per thumb bone. The thumb
+# root sits behind the cover (palm and fingers flat on its back), so Thumb1 goes round the cover edge
+# (u = +-0.182), Thumb2 comes up past the page surface (w = 0.024 at the edge) and Thumb3 lays the tip
+# on the margin, about 1 cm inside the page edge. The spine grip (closed book) has none: its thumb
+# keeps the plain curl.
+_THUMB_PATH = ((0.188, -0.02, -0.004), (0.172, -0.022, 0.042), (0.130, -0.026, 0.034))
+BOOK_THUMB = {
+    'edgeR': _THUMB_PATH,
+    'edgeL': tuple((-u, v, w) for u, v, w in _THUMB_PATH),
+}
+
+
+def key_book_thumb(side, frame, bone, path, k, bases):
+    """Aim Thumb1-3 in turn at their way-points on the book, so the thumb wraps round the page edge; k
+    blends between key_hand's plain curl (0) and the full wrap (1), so a thumb that lets go unwraps."""
+    if k <= 0:
+        return
+    m = bone_pose_matrix(bone, bases) @ fp.data.bones[bone].matrix_local.inverted() @ BOOK_REST
+    for i, p in enumerate(path, 1):
+        pb = PB[f'Thumb{i}_{side}']
+        cur = (pb.tail - pb.head).normalized()
+        want = (m @ Vector(p) - pb.head).normalized()
+        d = Quaternion().slerp(cur.rotation_difference(want), k)
+        # armature-space turn about the bone's head, moved into the bone's local frame (rotation only:
+        # setting pb.matrix would also bake a scale into the thumb)
+        m3 = pb.matrix.to_3x3().normalized()
+        pb.rotation_quaternion = pb.rotation_quaternion @ (m3.inverted() @ d.to_matrix() @ m3).to_quaternion()
+        # key before re-evaluating: an update replays the action and would drop the unkeyed change
+        pb.keyframe_insert('rotation_quaternion', frame=frame)
+        bpy.context.view_layer.update()
 
 
 def _bk(base, **over):
@@ -576,8 +627,10 @@ def clip_book_open():
     ]
 
     def hands(f):
-        t = _ramp(f, 17, 28)       # left hand: from the spine to under the landing cover
-        lift = 0.035 * math.sin(math.pi * t)   # it passes a little behind the book
+        # left hand: stays behind the spine while the front cover swings over (frames 18-31: it would
+        # pass in front of the cover otherwise), then slides out behind the landed cover to its edge
+        t = _ramp(f, 28, 37)
+        lift = 0.05 * math.sin(math.pi * t)    # it passes behind the book
         return {
             'R': ('edgeR', None, 0, HOLD_CURL, HOLD_THUMB - (0.35 * math.sin(math.pi * _ramp(f, 14, 21))), (0, 0, 0)),
             'L': ('spineL', 'edgeL', t, HOLD_CURL, HOLD_THUMB, (0, lift, 0)),
@@ -626,7 +679,9 @@ def clip_book_flip():
     def hands(f):
         lift = math.sin(math.pi * _ramp(f, 1, 11))      # the right thumb lifts the corner, then rests again
         return {
-            'R': ('edgeR', None, 0, HOLD_CURL, HOLD_THUMB - 0.45 * lift, (-0.008 * lift, -0.006 * lift, 0.006 * lift)),
+            # the thumb stays wrapped on the margin and the hand rises a little with the corner it lifts
+            # (unwrapping it hid the thumb behind the turning page)
+            'R': ('edgeR', None, 0, HOLD_CURL, HOLD_THUMB, (-0.01 * lift, -0.012 * lift, 0.012 * lift)),
             'L': ('edgeL', None, 0, HOLD_CURL, HOLD_THUMB, (0, 0, 0.003 * math.sin(math.pi * _ramp(f, 20, 30)))),
         }
     return key_book_clip(n, keys, hands)
@@ -649,8 +704,10 @@ def clip_book_close():
     ]
 
     def hands(f):
-        t = _ramp(f, 3, 15)        # the left hand flicks the cover up, lets go and goes back behind the spine
-        lift = 0.035 * math.sin(math.pi * t)
+        # the left hand gives the cover a short push from behind its edge, lets go as it rises (it would come
+        # into the picture, big, riding a cover that swings towards the eye) and goes back behind the spine
+        t = _ramp(f, 3, 13)
+        lift = 0.05 * math.sin(math.pi * t)
         return {
             'R': ('edgeR', None, 0, HOLD_CURL, HOLD_THUMB, (0, 0, 0)),
             'L': ('edgeL', 'spineL', t, HOLD_CURL, HOLD_THUMB, (0, lift, 0)),
