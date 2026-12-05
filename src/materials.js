@@ -17,6 +17,7 @@ import {
   abs,
   length,
   fract,
+  fwidth,
   floor,
   time,
   normalView,
@@ -135,32 +136,33 @@ export function createPeakFlagstoneFloorMaterial() {
   const fx = fract(gx);
   const fz = fract(gz);
 
-  // Subtle organic edge wobble so stones look hand-cut rather than rigid grid squares
-  const wobbleX = sin(gz.mul(3.1)).mul(0.018);
-  const wobbleZ = cos(gx.mul(2.9)).mul(0.018);
+  // Slight hand-cut wobble on the joints (kept small: big wobble reads as blurry shadow stripes)
+  const wobbleX = sin(gz.mul(3.1)).mul(0.008);
+  const wobbleZ = cos(gx.mul(2.9)).mul(0.008);
   const edgeX = min(fx.add(wobbleX), fx.oneMinus().sub(wobbleX));
   const edgeZ = min(fz.add(wobbleZ), fz.oneMinus().sub(wobbleZ));
-  const mortar = smoothstep(0.025, 0.065, min(edgeX, edgeZ));
+  const edge = min(edgeX, edgeZ);
+  // Crisp, screen-space anti-aliased mortar line (~2.5 cm) + a sunlit bevel just inside it
+  const aa = fwidth(edge).max(0.0005);
+  const mortar = smoothstep(float(0.011).sub(aa), float(0.011).add(aa), edge);
+  const bevel = smoothstep(float(0.011).add(aa), float(0.016).add(aa), edge).oneMinus().mul(mortar);
 
-  // Per-flagstone warm limestone colour variation
+  // Per-flagstone colour: warm sand & cream limestone, with rarer ochre, terracotta and cool slabs
   const h1 = fract(sin(cellX.mul(127.1).add(cellZ.mul(311.7))).mul(43758.5453));
   const h2 = fract(sin(cellX.mul(269.5).add(cellZ.mul(183.3))).mul(43758.5453));
 
-  const stoneCream = color(0xdfd3be);
-  const stoneSand = color(0xd2c2a8);
-  const stoneWarmGrey = color(0xc4b8a6);
-  const stoneAccent = color(0xc9b398);
-  const grout = color(0x8e8070);
+  let tile = mix(color(0xdcc5a0), color(0xeadbc0), step(0.45, h1));
+  tile = mix(tile, color(0xd9b993), step(0.82, h2)); // ochre
+  tile = mix(tile, color(0xd6a684), step(0.96, h2)); // terracotta
+  tile = mix(tile, color(0xc4c0b4), step(0.9, h1).mul(step(h2, 0.5))); // cool grey slab
+  const grout = color(0x7e6a56);
 
-  let tile = mix(stoneSand, stoneCream, step(0.45, h1));
-  tile = mix(tile, stoneWarmGrey, step(0.74, h2).mul(0.75));
-  tile = mix(tile, stoneAccent, step(0.86, h1).mul(0.55));
-
-  // Subtle hand-painted centre highlight on each flagstone + gentle wall-contact AO
-  const innerBevel = smoothstep(0.06, 0.22, min(edgeX, edgeZ));
-  tile = tile.mul(mix(float(0.93), float(1.02), innerBevel));
-  const wallAO = smoothstep(5.05, 4.15, abs(x));
-  tile = tile.mul(mix(float(0.84), float(1.0), wallAO));
+  // Hand-painted centre highlight on each flagstone + wall-contact AO
+  const innerBevel = smoothstep(0.03, 0.2, edge);
+  tile = tile.mul(mix(float(0.94), float(1.02), innerBevel));
+  tile = mix(tile, tile.mul(1.08), bevel);
+  const wallAO = smoothstep(5.05, 4.25, abs(x));
+  tile = tile.mul(mix(float(0.86), float(1.0), wallAO));
 
   mat.colorNode = mix(grout, tile, mortar);
   mat.emissiveNode = rimLightNode(0.04, 4.0);
@@ -220,6 +222,40 @@ export function createWorkshopStoneMaterial() {
   const floorAO = smoothstep(0.0, 0.28, y);
   mat.colorNode = withRail.mul(mix(float(0.84), float(1.0), floorAO));
   mat.emissiveNode = rimLightNode(0.05, 3.8);
+  return mat;
+}
+
+/**
+ * Inner walls of the recessed acid pit: wet coursed stone darkening with depth, stained and lit
+ * from below by a shimmering toxic-green band just above the acid line (`acidY`).
+ */
+export function createPitWallMaterial(acidY = -0.46) {
+  const mat = new THREE.MeshToonNodeMaterial({ gradientMap: TOON_GRADIENT, side: THREE.BackSide });
+  const x = positionWorld.x;
+  const y = positionWorld.y;
+  const z = positionWorld.z;
+  const u = x.add(z);
+
+  const rowH = float(4.2);
+  const row = floor(y.mul(rowH));
+  const gu = u.mul(1.6).add(fract(row.mul(0.5)).mul(0.5));
+  const cell = floor(gu);
+  const h = fract(sin(row.mul(57.3).add(cell.mul(13.7))).mul(43758.5453));
+  const mortar = min(smoothstep(0.04, 0.1, fract(y.mul(rowH))), smoothstep(0.03, 0.08, fract(gu)));
+
+  const topStone = mix(color(0x9a8a76), color(0x8a7b69), step(0.5, h));
+  const wetStone = mix(color(0x3f4f3b), color(0x4b5a42), step(0.5, h));
+  const depth = smoothstep(0.0, acidY, y); // 0 at floor level, 1 at the acid line
+  let c = mix(topStone, wetStone, depth);
+  c = mix(color(0x2a2a24), c, mix(float(0.55), float(1.0), mortar));
+  // Bright lip just under the floor edge reads as a clean cut into the flagstones
+  c = mix(c, color(0xc9b79c), smoothstep(-0.05, -0.01, y));
+  mat.colorNode = c;
+
+  // Toxic glow climbing the walls above the acid, with a slow shimmer
+  const shimmer = sin(time.mul(2.2).add(u.mul(3.0))).mul(0.15).add(0.85);
+  const glowBand = smoothstep(acidY + 0.42, acidY + 0.02, y).mul(step(acidY - 0.05, y));
+  mat.emissiveNode = color(0x46e01f).mul(glowBand.mul(shimmer).mul(0.55));
   return mat;
 }
 
@@ -376,15 +412,15 @@ export function createPortalVortexMaterial() {
   const ripple = sin(r.mul(14.0).sub(time.mul(3.4))).mul(0.5).add(0.5);
   const bandVal = spiral.mul(0.62).add(ripple.mul(0.38));
 
-  const core = color(0xfff7c8);
-  const mid = color(0xffc233);
-  const outer = color(0xe06d1b);
-  const arcaneAccent = color(0x6be8d4);
-  const rimGlow = color(0xffe678);
+  const core = color(0xf2fffb);
+  const mid = color(0x3ee6d2);
+  const outer = color(0x1679a8);
+  const arcaneAccent = color(0xffd45e);
+  const rimGlow = color(0xffe08a);
 
   let c = mix(outer, mid, step(0.34, bandVal));
   c = mix(c, core, step(0.72, bandVal));
-  // Subtle shimmering teal-magic sparkle ribbon near the outer swirl
+  // Golden sparkle ribbon near the outer swirl (echoes the gold ring)
   const sparkle = step(0.88, sin(spiralAngle.mul(8.0).add(time.mul(2.5))).mul(0.5).add(0.5)).mul(smoothstep(0.35, 0.82, r));
   c = mix(c, arcaneAccent, sparkle.mul(0.45));
   c = mix(core, c, smoothstep(0.06, 0.36, r));
@@ -392,7 +428,7 @@ export function createPortalVortexMaterial() {
 
   const fadeEdge = smoothstep(1.0, 0.86, r);
   const shimmer = sin(time.mul(3.0).add(r.mul(6.0))).mul(0.05).add(0.9);
-  mat.colorNode = c.mul(1.06);
+  mat.colorNode = c.mul(1.3); // HDR: the white-teal core feeds the bloom
   mat.opacityNode = fadeEdge.mul(shimmer);
   return mat;
 }

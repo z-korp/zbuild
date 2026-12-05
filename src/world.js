@@ -5,6 +5,7 @@ import { dress } from './assets.js';
 import {
   createPeakFlagstoneFloorMaterial,
   createWorkshopStoneMaterial,
+  createPitWallMaterial,
   createPortalRingMaterial,
   createPortalVortexMaterial,
   createExitRunePadMaterial,
@@ -12,6 +13,10 @@ import {
 import { BLOCKS, CYLINDERS, PIT, EXIT, TUNNEL, LEDGE } from '../shared/level.js';
 
 // The lab level (shared/level.js) as meshes, and the player's box colliders.
+
+/** How far the acid is sunk below the model's original level, and the resulting acid height. */
+const PIT_DROP = 0.55;
+const PIT_ACID_Y = -0.15 - PIT_DROP;
 
 /** Axis-aligned boxes the player collides with and can stand on. */
 export const colliders = BLOCKS.map(({ min, max }) => new THREE.Box3(new THREE.Vector3(...min), new THREE.Vector3(...max)));
@@ -62,8 +67,27 @@ export function buildWorld(scene) {
   acidSmoke(scene, PIT);
   pit.rotation.x = -Math.PI / 2;
   pit.position.set((PIT.minX + PIT.maxX) / 2, 0.012, (PIT.minZ + PIT.maxZ) / 2);
-  dress(pit, 'acid_pit', { Acid_Surface: acidSurfaceMat });
+  // The model's acid sits only 0.15 m under its rim rocks: sink the acid and bones into a deep
+  // basin (meshes inside the model are upright, local y = world up).
+  dress(pit, 'acid_pit', { Acid_Surface: acidSurfaceMat }, (model) => {
+    model.traverse((o) => {
+      if (!o.isMesh) return;
+      if (o.name.startsWith('Acid_Surface')) o.position.y -= PIT_DROP;
+      else if (o.material.name === 'M_stone_dark') o.visible = false; // shallow tray, replaced by the basin
+      else if (o.material.name === 'M_green') o.visible = false; // slime blobs would float
+      else if (o.material.name === 'M_white') o.position.y -= PIT_DROP - 0.04; // bones poke out of the acid
+    });
+  });
   scene.add(pit);
+
+  // Deep basin: four stone walls + floor cut down into the flagstones (no top face)
+  const basinDepth = 1.4;
+  const basin = new THREE.Mesh(new THREE.BoxGeometry(pitW, basinDepth, pitD), createPitWallMaterial(PIT_ACID_Y));
+  basin.geometry.groups = basin.geometry.groups.filter((g) => g.start !== 12); // drop the +Y face
+  basin.position.set((PIT.minX + PIT.maxX) / 2, -basinDepth / 2, (PIT.minZ + PIT.maxZ) / 2);
+  basin.receiveShadow = true;
+  basin.raycast = () => {};
+  scene.add(basin);
 
   // Exit portal: pulsing rune ring + swirling golden cel-shaded vortex + glowing floor rune circle
   const exitZ = (EXIT.minZ + EXIT.maxZ) / 2;
