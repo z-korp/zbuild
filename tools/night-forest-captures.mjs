@@ -1,0 +1,223 @@
+// Night Forest live WebGPU Retina benchmark + 4 beauty captures + gameplay verification.
+//   npm run dev & (cd server && npm start) &
+//   node tools/night-forest-captures.mjs [out dir] [game url] [--headed]
+import { chromium } from 'playwright';
+import { mkdirSync } from 'node:fs';
+import { INGREDIENT_SPOTS, CAULDRON } from '../shared/level.js';
+
+const OUT = process.argv[2] ?? 'docs/captures-night-forest';
+const GAME_URL = process.argv[3] ?? 'http://localhost:5173';
+const headed = process.argv.includes('--headed');
+mkdirSync(OUT, { recursive: true });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const errors = [];
+const browser = await chromium.launch({
+  headless: !headed,
+  args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'],
+});
+const ctx = await browser.newContext({
+  viewport: { width: 1280, height: 720 },
+  deviceScaleFactor: 2, // Retina WebGPU benchmark
+});
+const page = await ctx.newPage();
+page.on('pageerror', (e) => {
+  const msg = `[pageerror] ${e.message}`;
+  console.error(msg);
+  errors.push(msg);
+});
+page.on('console', (m) => {
+  if (m.type() === 'error') {
+    const msg = `[console] ${m.text().slice(0, 300)}`;
+    console.error(msg);
+    errors.push(msg);
+  }
+});
+page.on('response', (res) => {
+  if (res.status() >= 400) {
+    const msg = `[http ${res.status()}] ${res.url()}`;
+    console.error(msg);
+    errors.push(msg);
+  }
+});
+
+await page.addInitScript(() => localStorage.setItem('zfusion-name', 'Forager'));
+const url = `${GAME_URL}/?room=forest${Date.now() % 100000}&bots=1`;
+await page.goto(url);
+await page.waitForFunction(() => window.__zf?.lab?.ingredients?.length === 8 && !!window.__zf?.viewmodel?.(), null, {
+  timeout: 60000,
+});
+await page.evaluate(() => {
+  document.getElementById('overlay')?.classList.add('hidden');
+  window.__zf.scripted = true;
+});
+await sleep(4500); // let cauldron.glb, fire_pit.glb, 8 ingredient GLBs, bot, and shaders warm up
+
+// --- 1. Live WebGPU Retina FPS & per-frame draw-call benchmark (?bots=1) ------
+const bench = await page.evaluate(async () => {
+  const z = window.__zf;
+  z.teleport(0, 0, 5.5);
+  z.look(0, -0.06);
+  await new Promise((r) => setTimeout(r, 900));
+
+  const samples = [];
+  let prev = performance.now();
+  const startCalls = z.renderer.info.render.calls;
+  const startTris = z.renderer.info.render.triangles;
+  const startRenderFrame = z.renderer.info.frame;
+  const N = 120;
+  await new Promise((resolve) => {
+    let n = 0;
+    const step = (now) => {
+      samples.push(now - prev);
+      prev = now;
+      if (++n >= N) resolve();
+      else requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
+  const endCalls = z.renderer.info.render.calls;
+  const endTris = z.renderer.info.render.triangles;
+  const endRenderFrame = z.renderer.info.frame;
+  const renderedFrames = Math.max(1, endRenderFrame - startRenderFrame);
+  const callsPerFrame = endCalls >= startCalls ? +((endCalls - startCalls) / renderedFrames).toFixed(1) : endCalls;
+  const trisPerFrame = endTris >= startTris ? Math.round((endTris - startTris) / renderedFrames) : endTris;
+
+  const trimmed = samples.slice(5);
+  const meanMs = trimmed.reduce((a, b) => a + b, 0) / trimmed.length;
+  const sorted = [...trimmed].sort((a, b) => a - b);
+  const p95Ms = sorted[Math.floor(sorted.length * 0.95)];
+
+  // Count scene objects & InstancedMeshes for architecture report
+  let meshCount = 0;
+  let instancedCount = 0;
+  let spriteCount = 0;
+  z.scene.traverse((o) => {
+    if (o.isInstancedMesh) instancedCount++;
+    else if (o.isMesh) meshCount++;
+    else if (o.isSprite) spriteCount++;
+  });
+
+  return {
+    backend: z.renderer.backend?.isWebGPUBackend ? 'WebGPU' : 'WebGL',
+    dpr: window.devicePixelRatio,
+    pixelRatio: z.renderer.getPixelRatio(),
+    meanFps: +(1000 / meanMs).toFixed(1),
+    meanMs: +meanMs.toFixed(2),
+    p95Ms: +p95Ms.toFixed(2),
+    callsPerFrame,
+    trisPerFrame,
+    rawCallsLast: endCalls,
+    sceneStats: { meshCount, instancedCount, spriteCount },
+    remotes: z.net()?.remotes?.size ?? 0,
+  };
+});
+console.log('BENCHMARK:', JSON.stringify(bench));
+
+// --- 2. Capture 1: Central clearing facing cauldron & campfire under full moon ---
+await page.evaluate(() => {
+  const z = window.__zf;
+  z.timeScale = 1;
+  z.teleport(0, 0, 5.5);
+  z.look(0, -0.05);
+  const vm = z.viewmodel();
+  if (vm?.scene) vm.scene.visible = true;
+});
+await sleep(900);
+await page.screenshot({ path: `${OUT}/01-forest-clearing-cauldron.png` });
+console.log('shot 01-forest-clearing-cauldron');
+
+// --- 3. Capture 2: POV on forest dirt trail looking toward warm cauldron glow & moon ---
+await page.evaluate(() => {
+  const z = window.__zf;
+  z.teleport(10.8, 0, 7.6);
+  const yaw = Math.atan2(-(0 - 10.8), -(0 - 7.6));
+  z.look(yaw, -0.02);
+  const vm = z.viewmodel();
+  if (vm?.scene) vm.scene.visible = true;
+});
+await sleep(900);
+await page.screenshot({ path: `${OUT}/02-forest-trail-night.png` });
+console.log('shot 02-forest-trail-night');
+
+// --- 4. Capture 3: Discovering & gathering a glowing ingredient (Bluecap) in the woods ---
+const blueSpot = INGREDIENT_SPOTS[3]; // bluecap @ [14.5, 0, -13.0]
+await page.evaluate(([sx, , sz]) => {
+  const z = window.__zf;
+  const cx = sx - 1.55;
+  const cz = sz + 1.25;
+  z.teleport(cx, 0, cz);
+  const yaw = Math.atan2(-(sx - cx), -(sz - cz));
+  z.look(yaw, -0.34);
+  const vm = z.viewmodel();
+  if (vm?.scene) vm.scene.visible = true;
+}, blueSpot.pos);
+await sleep(900);
+await page.screenshot({ path: `${OUT}/03-forest-ingredient-find.png` });
+console.log('shot 03-forest-ingredient-find');
+
+// --- 5. Capture 4: Elevated overview of the clearing & moonlit night forest ---
+await page.evaluate(() => {
+  const z = window.__zf;
+  z.timeScale = 0;
+  z.teleport(0, 21.5, 25.5);
+  z.look(0, -0.66);
+  const vm = z.viewmodel();
+  if (vm?.scene) vm.scene.visible = false;
+  z.camera.position.set(0, 23.0, 25.5);
+});
+await sleep(900);
+await page.screenshot({ path: `${OUT}/04-forest-overview-night.png` });
+console.log('shot 04-forest-overview-night');
+
+// --- 6. End-to-end foraging + cauldron pouring + brewing gameplay verification ---
+const gameplay = await page.evaluate(async ([bPos, mPos, cPos]) => {
+  const z = window.__zf;
+  z.timeScale = 1;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  // Gather Bluecap (spot 3)
+  z.teleport(bPos[0] - 1.1, 0, bPos[2] + 0.9);
+  await wait(300);
+  z.verbs.use();
+  await wait(500);
+  const picked1 = z.lab.hand;
+  // Carry to cauldron & pour
+  z.teleport(cPos[0], 0, cPos[2] + 1.5);
+  await wait(300);
+  z.verbs.use();
+  await wait(500);
+  const cauldronAfter1 = [...(z.lab.cauldron ?? [])];
+  // Gather Moon Dust (spot 2)
+  z.teleport(mPos[0], 0, mPos[2] + 1.3);
+  await wait(300);
+  z.verbs.use();
+  await wait(500);
+  const picked2 = z.lab.hand;
+  // Carry to cauldron, pour & brew
+  z.teleport(cPos[0], 0, cPos[2] + 1.5);
+  await wait(300);
+  z.verbs.use();
+  await wait(500);
+  const cauldronAfter2 = [...(z.lab.cauldron ?? [])];
+  z.verbs.brew();
+  await wait(800);
+  return {
+    picked1,
+    cauldronAfter1,
+    picked2,
+    cauldronAfter2,
+    potionsCount: z.lab.potions.size,
+  };
+}, [INGREDIENT_SPOTS[3].pos, INGREDIENT_SPOTS[2].pos, CAULDRON]);
+console.log('GAMEPLAY:', JSON.stringify(gameplay));
+if (gameplay.picked1 !== 'bluecap' || gameplay.picked2 !== 'moondust' || gameplay.potionsCount < 1) {
+  errors.push(`Gameplay verification failed: ${JSON.stringify(gameplay)}`);
+}
+
+await browser.close();
+
+if (errors.length) {
+  console.error(`FAILED with ${errors.length} error(s):`, errors);
+  process.exit(1);
+}
+console.log('ALL CAPTURES & CHECKS PASSED WITH 0 ERRORS.');

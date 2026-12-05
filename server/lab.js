@@ -136,9 +136,9 @@ export class Lab {
     return ended;
   }
 
-  /** The whole team is in the exit: game over, the grimoire is revealed. */
-  checkVictory(players, now = Date.now()) {
-    if (this.over || !players.length || !players.every((pl) => inExit(pl.p))) return null;
+  /** The whole team is in the exit (when a level defines one): game over, grimoire revealed. */
+  checkVictory(players, now = Date.now(), isExit = inExit) {
+    if (this.over || !players.length || !players.every((pl) => isExit(pl.p))) return null;
     this.over = true;
     return {
       reveal: this.grimoire.reveal(),

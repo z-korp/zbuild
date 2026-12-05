@@ -1,14 +1,14 @@
 import * as THREE from 'three/webgpu';
-import { CAULDRON, PEDESTALS } from '../shared/level.js';
+import { CAULDRON, PEDESTALS, SPAWN } from '../shared/level.js';
 import { collide } from './world.js';
 
 // Demo players (?bots=N): each bot is a real connection to the relay, driven from this page.
-// Everyone in the room sees them as ordinary apprentices: they wander the lab, take
-// ingredients, pour and brew, pick up potions and drink them. The relay flags them as bots,
-// so the team never needs them at the exit to win.
+// Everyone in the room sees them as ordinary apprentices: they forage ingredients out in the
+// Night Forest, carry them back to the central cauldron, brew potions, and drink them.
 
 const NAMES = ['Lila', 'Basil', 'Ondine', 'Pippin', 'Mira', 'Gaspard', 'Iris'];
-const WALK = 1.2; // m/s, the player's walk speed
+const FORAGE_SPEED = 2.6; // m/s while foraging through the woods
+const STROLL_SPEED = 1.3; // m/s while strolling in the clearing
 const SEND_HZ = 10;
 const RADIUS = 0.3;
 
@@ -19,7 +19,7 @@ class Bot {
   constructor(url, index, count) {
     this.name = `Bot ${NAMES[index % NAMES.length]}`;
     this.hue = ((index + 0.5) / count) * Math.PI * 2;
-    this.p = new THREE.Vector3(rand(-2, 2), 0, rand(9, 11));
+    this.p = new THREE.Vector3(rand(SPAWN.minX, SPAWN.maxX), 0, rand(SPAWN.minZ, SPAWN.maxZ));
     this.yaw = 0;
     this.anim = 'idle';
     this.hand = null;
@@ -30,6 +30,8 @@ class Bot {
     this.target = null; // where it walks to
     this.wait = rand(0.5, 2); // seconds before the next step
     this.sendTimer = 0;
+    this.stuckTime = 0;
+    this.sidestepDir = 1;
     this.actName = null;
     this.actSeq = 0;
     this.url = url;
@@ -62,7 +64,7 @@ class Bot {
     }
   }
 
-  /** Next errand: brew something, or fetch a potion and drink it, then stroll a little. */
+  /** Next errand: forage ingredients to brew, or drink a ready potion, then stroll the clearing. */
   newPlan() {
     const shelf = () => Math.floor(Math.random() * Math.max(this.ingredients, 1));
     const free = this.potions.filter((p) => p.holder === null && p.p[1] < 0.5);
@@ -77,7 +79,7 @@ class Bot {
   /** Spot in front of the cauldron on this bot's side. */
   cauldronSpot() {
     const a = Math.atan2(this.p.z - CAULDRON[2], this.p.x - CAULDRON[0]) + rand(-0.3, 0.3);
-    return new THREE.Vector3(CAULDRON[0] + Math.cos(a) * 1.45, 0, CAULDRON[2] + Math.sin(a) * 1.45);
+    return new THREE.Vector3(CAULDRON[0] + Math.cos(a) * 1.5, 0, CAULDRON[2] + Math.sin(a) * 1.5);
   }
 
   /** Walk target for a step, or null when it acts on the spot. */
@@ -85,7 +87,13 @@ class Bot {
     switch (step.do) {
       case 'take': {
         const [x, , z] = PEDESTALS[step.i];
-        return new THREE.Vector3(x * 0.78, 0, z + rand(-0.3, 0.3));
+        const len = Math.hypot(x - CAULDRON[0], z - CAULDRON[2]) || 1;
+        const inset = 1.25;
+        return new THREE.Vector3(
+          x - ((x - CAULDRON[0]) / len) * inset,
+          0,
+          z - ((z - CAULDRON[2]) / len) * inset
+        );
       }
       case 'pour':
       case 'brew':
@@ -96,15 +104,17 @@ class Bot {
         const away = new THREE.Vector3(potion.p[0] - CAULDRON[0], 0, potion.p[2] - CAULDRON[2]).setLength(0.7);
         return new THREE.Vector3(potion.p[0], 0, potion.p[2]).add(away);
       }
-      case 'stroll':
-        return new THREE.Vector3(rand(-3.2, 3.2), 0, rand(7.5, 11.2));
+      case 'stroll': {
+        const a = rand(0, Math.PI * 2);
+        const r = rand(3.2, 6.2);
+        return new THREE.Vector3(CAULDRON[0] + Math.cos(a) * r, 0, CAULDRON[2] + Math.sin(a) * r);
+      }
       default:
         return null;
     }
   }
 
   act(step) {
-    // Shown on the bot's body like a player's action (see Apprentice.action)
     const shown = { take: 'grab', pour: 'throw', brew: 'stir', pick: 'pickup', drink: 'drink' }[step.do];
     if (shown) {
       this.actName = shown;
@@ -133,18 +143,40 @@ class Bot {
   update(dt) {
     if (!this.ws) return;
     let moving = false;
+    let speed = STROLL_SPEED;
     if (this.target) {
+      const step = this.plan[0];
+      speed = step?.do === 'stroll' ? STROLL_SPEED : FORAGE_SPEED;
       const d = new THREE.Vector3(this.target.x - this.p.x, 0, this.target.z - this.p.z);
       const dist = d.length();
-      if (dist < 0.15) {
+      if (dist < 0.25) {
         this.target = null;
+        this.stuckTime = 0;
         this.act(this.plan.shift());
         this.wait = rand(0.6, 1.8);
       } else {
-        d.multiplyScalar(Math.min(WALK * dt, dist) / dist);
-        this.p.add(d);
-        collide(this.p, RADIUS, 1.6, 0.35); // slides around the cauldron and pedestals
-        this.yaw = Math.atan2(d.x, d.z);
+        const dir = d.clone().divideScalar(dist);
+        if (this.stuckTime > 0.35) {
+          // Gently steer around a tree trunk or boulder
+          dir.set(dir.x - dir.z * 0.85 * this.sidestepDir, 0, dir.z + dir.x * 0.85 * this.sidestepDir).normalize();
+        }
+        const prevX = this.p.x;
+        const prevZ = this.p.z;
+        const move = Math.min(speed * dt, dist);
+        this.p.x += dir.x * move;
+        this.p.z += dir.z * move;
+        collide(this.p, RADIUS, 1.6, 0.35);
+        const moved = Math.hypot(this.p.x - prevX, this.p.z - prevZ);
+        if (moved < move * 0.35) {
+          this.stuckTime += dt;
+          if (this.stuckTime > 2.2) {
+            this.sidestepDir *= -1;
+            this.stuckTime = 0.4;
+          }
+        } else {
+          this.stuckTime = Math.max(0, this.stuckTime - dt * 1.5);
+        }
+        this.yaw = Math.atan2(dir.x, dir.z);
         moving = true;
       }
     } else if ((this.wait -= dt) <= 0) {
@@ -157,13 +189,22 @@ class Bot {
         this.wait = rand(1, 2.5);
       }
     }
-    this.anim = moving ? 'walk' : 'idle';
+    this.anim = moving ? (speed > 2.0 ? 'run' : 'walk') : 'idle';
 
     this.sendTimer -= dt;
     if (this.sendTimer > 0) return;
     this.sendTimer = 1 / SEND_HZ;
     const r = (v) => Math.round(v * 100) / 100;
-    this.send({ t: 'state', p: [r(this.p.x), r(this.p.y), r(this.p.z)], yaw: this.yaw, pitch: -0.2, anim: this.anim, back: false, act: this.actName, actSeq: this.actSeq });
+    this.send({
+      t: 'state',
+      p: [r(this.p.x), r(this.p.y), r(this.p.z)],
+      yaw: this.yaw,
+      pitch: -0.1,
+      anim: this.anim,
+      back: false,
+      act: this.actName,
+      actSeq: this.actSeq,
+    });
   }
 }
 

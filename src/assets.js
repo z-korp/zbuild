@@ -1,9 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { fract, float, sin, cos, time, vec2, vec3, PI, texture, modelPosition } from 'three/tsl';
-import { CAULDRON, PIT, LEDGE, EXIT } from '../shared/level.js';
-import { acidMaterial, acidStreamMaterial } from './liquids.js';
+import { CAULDRON } from '../shared/level.js';
 import {
   toPeakToon,
   createCauldronIronMaterial,
@@ -12,13 +10,11 @@ import {
   createWarmGlowMaterial,
   createSlimeJellyMaterial,
   createJarGlassMaterial,
-  createPortalRingMaterial,
-  createPortalVortexMaterial,
 } from './materials.js';
 
-// Blender dungeon hall (public/models/lab/dungeon_hall.glb) + interactive item GLBs (8 ingredients,
-// mystery potion flask, ladle) harmonized under our Peak-style toon & TSL shader system.
-// Gameplay code keeps all colliders and interaction ranges from shared/level.js.
+// Standalone sanctuary models (cauldron.glb, fire_pit.glb) + interactive item GLBs (8 ingredients,
+// mystery potion flask, ladle, books) harmonized under our Peak-style toon & TSL shader system.
+// All collisions and interaction ranges come from shared/level.js.
 
 /**
  * The cauldron model is drawn at 82 % (1.56 m wide, 1.09 m tall) to fit its collider
@@ -31,43 +27,35 @@ export const BREW_RADIUS = 0.48 * CAULDRON_SCALE;
 
 // Harmonized stylized material overrides bridging CC0 & Blender assets seamlessly
 const cauldronBody = createCauldronIronMaterial(0x3a3542);
-const cauldronRim = createCauldronIronMaterial(0x504858);
-const portalRunes = toPeakToon(
-  { color: new THREE.Color(0xf7c948), name: 'M_yellow' },
-  { rim: 0.25, warmStone: false, emissive: 0xffc83b, emissiveIntensity: 0.7 }
-);
+const cauldronRim = createCauldronIronMaterial(0x544b5e);
 const jelly = createSlimeJellyMaterial();
 const jarGlass = createJarGlassMaterial();
 const phoenixTip = toPeakToon(
   { color: new THREE.Color(0xffc038), name: 'M_yellow' },
-  { rim: 0.28, warmStone: false, emissive: 0xff8c1a, emissiveIntensity: 0.4 }
+  { rim: 0.28, warmStone: false, emissive: 0xff8c1a, emissiveIntensity: 0.48 }
 );
 const phoenixMid = toPeakToon(
   { color: new THREE.Color(0xeb5e20), name: 'M_orange' },
-  { rim: 0.24, warmStone: false, emissive: 0xd94814, emissiveIntensity: 0.24 }
+  { rim: 0.24, warmStone: false, emissive: 0xd94814, emissiveIntensity: 0.28 }
 );
 const blackSaltCrystal = toPeakToon(
-  { color: new THREE.Color(0x332d4a), name: 'Atlas' },
-  { rim: 0.36, warmStone: false, emissive: 0x453a6e, emissiveIntensity: 0.2 }
+  { color: new THREE.Color(0x473d66), name: 'Atlas' },
+  { rim: 0.42, warmStone: false, emissive: 0x6250a8, emissiveIntensity: 0.3 }
 );
-// Named glow materials of the Blender pass (26984b6): moon dust and the fire pit's embers
-const moondustGlow = createWarmGlowMaterial(0xc6dcff, 1.15, 2.6);
+const moondustGlow = createWarmGlowMaterial(0xc6dcff, 1.25, 2.6);
 const hearthEmbers = createEmberMaterial();
 const moondustStyle = {
-  rim: 0.34,
+  rim: 0.36,
   warmStone: false,
   liftDark: 0.24,
   tint: 0xf0f6ff,
   emissive: 0xb8d4ff,
-  emissiveIntensity: 0.2,
+  emissiveIntensity: 0.26,
 };
 
-const ITEM_STYLE = { rim: 0.26, warmStone: false };
+const ITEM_STYLE = { rim: 0.3, warmStone: false };
 
-/**
- * Interactive item models (potions, ladle, 8 ingredients). All static room architecture,
- * cauldron, hearth, pedestals, acid pit, ledge, tunnel and exit portal live in dungeon_hall.glb.
- */
+/** Interactive item models (potions, ladle, books, 8 ingredients). */
 const MODELS = {
   potion: { file: 'potion_flask.glb', style: ITEM_STYLE, receiveShadow: false },
   ladle: { file: 'ladle.glb', at: [0, 0.13, 0], rot: [Math.PI, 0, 0], style: ITEM_STYLE, receiveShadow: false },
@@ -79,22 +67,45 @@ const MODELS = {
     receiveShadow: false,
     materials: { M_moondust: moondustGlow, M_glass: jarGlass },
   },
-  'ingredient:bluecap': { file: 'ing_bluecap.glb', style: ITEM_STYLE, receiveShadow: false },
-  'ingredient:blacksalt': { file: 'ing_blacksalt.glb', style: ITEM_STYLE, receiveShadow: false, materials: { Atlas: blackSaltCrystal } },
-  'ingredient:emberroot': {
-    file: 'ing_emberroot.glb',
-    style: { ...ITEM_STYLE, emissive: 0xc23426, emissiveIntensity: 0.16 },
+  'ingredient:bluecap': {
+    file: 'ing_bluecap.glb',
+    style: { ...ITEM_STYLE, emissive: 0x2688e8, emissiveIntensity: 0.22 },
     receiveShadow: false,
   },
-  'ingredient:mandrake': { file: 'ing_mandrake.glb', style: ITEM_STYLE, receiveShadow: false },
-  'ingredient:newt': { file: 'ing_newt_eye.glb', style: ITEM_STYLE, receiveShadow: false, materials: { M_glass: jarGlass } },
+  'ingredient:blacksalt': {
+    file: 'ing_blacksalt.glb',
+    style: ITEM_STYLE,
+    receiveShadow: false,
+    materials: { Atlas: blackSaltCrystal },
+  },
+  'ingredient:emberroot': {
+    file: 'ing_emberroot.glb',
+    style: { ...ITEM_STYLE, emissive: 0xd9385a, emissiveIntensity: 0.26 },
+    receiveShadow: false,
+  },
+  'ingredient:mandrake': {
+    file: 'ing_mandrake.glb',
+    style: { ...ITEM_STYLE, emissive: 0x528828, emissiveIntensity: 0.14 },
+    receiveShadow: false,
+  },
+  'ingredient:newt': {
+    file: 'ing_newt_eye.glb',
+    style: { ...ITEM_STYLE, emissive: 0xd4a61e, emissiveIntensity: 0.16 },
+    receiveShadow: false,
+    materials: { M_glass: jarGlass },
+  },
   'ingredient:phoenix': {
     file: 'ing_phoenix_feather.glb',
     style: ITEM_STYLE,
     receiveShadow: false,
     materials: { M_yellow: phoenixTip, M_orange: phoenixMid },
   },
-  'ingredient:toadslime': { file: 'ing_toad_slime.glb', style: ITEM_STYLE, receiveShadow: false, materials: { M_green: jelly } },
+  'ingredient:toadslime': {
+    file: 'ing_toad_slime.glb',
+    style: ITEM_STYLE,
+    receiveShadow: false,
+    materials: { M_green: jelly },
+  },
 };
 
 const loader = new GLTFLoader();
@@ -193,162 +204,88 @@ export function fitted(name, size) {
 /** Ingredient of the public catalogue, by id. */
 export const dressIngredient = (obj, id) => dress(obj, `ingredient:${id}`);
 
-/** Flickering toon flames tucked into the dungeon's FirePit under the cauldron (merged single draw call). */
+/** Flickering toon flames tucked into the campfire hearth under the cauldron (merged single draw call). */
 function addHearthFlames(scene, [cx, , cz]) {
   const flames = [
-    { pos: [0, 0.1, 0], r: 0.2, h: 0.44 },
-    { pos: [0.22, 0.08, 0.24], r: 0.13, h: 0.35 },
-    { pos: [-0.22, 0.08, 0.24], r: 0.13, h: 0.34 },
-    { pos: [0.0, 0.09, 0.32], r: 0.11, h: 0.32 },
-    { pos: [0.2, 0.08, -0.22], r: 0.12, h: 0.31 },
-    { pos: [-0.2, 0.08, -0.22], r: 0.12, h: 0.33 },
+    { pos: [0, 0.08, 0], r: 0.24, h: 0.5 },
+    { pos: [0.28, 0.06, 0.28], r: 0.16, h: 0.42 },
+    { pos: [-0.28, 0.06, 0.28], r: 0.16, h: 0.4 },
+    { pos: [0.0, 0.07, 0.38], r: 0.14, h: 0.38 },
+    { pos: [0.26, 0.06, -0.26], r: 0.15, h: 0.38 },
+    { pos: [-0.26, 0.06, -0.26], r: 0.15, h: 0.39 },
+    { pos: [0.36, 0.06, 0.0], r: 0.13, h: 0.35 },
+    { pos: [-0.36, 0.06, 0.0], r: 0.13, h: 0.35 },
   ];
   const flameGeos = flames.map((f) => {
     const geo = new THREE.ConeGeometry(f.r, f.h, 6);
     geo.translate(f.pos[0], f.pos[1] + f.h * 0.5, f.pos[2]);
     return geo;
   });
-  const flameMesh = new THREE.Mesh(mergeGeometries(flameGeos), createFlameMaterial(0xfff0a0, 0xff6a18));
-  flameMesh.position.set(cx, 0.04, cz);
+  const flameMesh = new THREE.Mesh(mergeGeometries(flameGeos), createFlameMaterial(0xfff4b0, 0xff6e18));
+  flameMesh.position.set(cx, 0.05, cz);
   flameMesh.raycast = () => {};
   for (const g of flameGeos) g.dispose();
   scene.add(flameMesh);
 }
 
-/** Helper: check whether `obj` or any ancestor matches a predicate on `name`. */
-function hasAncestorName(obj, test) {
-  for (let cur = obj; cur; cur = cur.parent) {
-    if (cur.name && test(cur.name)) return true;
-  }
-  return false;
-}
-
-const DUNGEON_CAST_RE = /^(Cauldron|Pedestal_\d|Dungeon_Pillars|Dungeon_Door|Obstacle_Ledge|Obstacle_Tunnel_Facade|Exit_Portal|Portal_Stones|Portal_Ring|Portal_Slab)/;
-const DUNGEON_NO_RECV_RE = /^(Acid_Surface|Acid_Spout_Streams|Portal_Vortex|Portal_Ring|Portal_Crystals|Portal_Runes|Cauldron|FirePit|Dungeon_Windows|Dungeon_Banners|Dungeon_Beams|Dungeon_Arches)/;
-const DUNGEON_LOW_RIM_RE = /^(Dungeon_Floor|Dungeon_Walls|Dungeon_WallStones|Cauldron_Sanctum|Exit_Sanctum|Acid_Pit_Walls)/;
-const DUNGEON_GLOW_MATS = new Set(['M_Window_Glow', 'M_Window_GlowBlue', 'M_Rune_Glow', 'M_Tunnel_Glow']);
-
-/**
- * Load the Blender V2 dungeon hall (`public/models/lab/dungeon_hall.glb`), apply Peak toon
- * shading while preserving its high-contrast V2 palette, bind animated TSL shaders to the acid
- * pool/spouts, portal ring/vortex, cauldron iron and hearth embers, and tune per-object shadows.
- */
-function loadDungeonHall(scene) {
-  const pitW = PIT.maxX - PIT.minX;
-  const pitD = PIT.maxZ - PIT.minZ;
-  const acidSurfaceMat = acidMaterial(pitW, pitD, { displaceY: true });
-  const acidStreamMat = acidStreamMaterial();
-  const portalRingMat = createPortalRingMaterial();
-  const portalVortexMat = createPortalVortexMaterial();
-  const matCache = new Map();
-
-  loader.loadAsync('/models/lab/dungeon_hall.glb').then(
-    ({ scene: hall }) => {
-      hall.name = 'dungeon_hall';
-      hall.traverse((o) => {
+/** Load the central sanctuary cauldron.glb + fire_pit.glb at CAULDRON. */
+function loadSanctuaryCauldron(scene, [cx, , cz]) {
+  loader.loadAsync('/models/lab/cauldron.glb').then(
+    ({ scene: cauldron }) => {
+      cauldron.name = 'forest_cauldron';
+      cauldron.position.set(cx, 0, cz);
+      cauldron.scale.setScalar(CAULDRON_SCALE);
+      cauldron.traverse((o) => {
         if (!o.isMesh) return;
         o.raycast = () => {};
-
-        const isAcidSurface = hasAncestorName(o, (n) => n === 'Acid_Surface');
-        const isAcidStream = hasAncestorName(o, (n) => n === 'Acid_Spout_Streams');
-        const isPortalVortex = hasAncestorName(o, (n) => n === 'Portal_Vortex');
-        const isPortalRing = hasAncestorName(o, (n) => n === 'Portal_Ring');
-        const isPortalAccent = hasAncestorName(o, (n) => n === 'Portal_Crystals' || n === 'Portal_Runes');
-        const isCauldron = hasAncestorName(o, (n) => n === 'Cauldron');
-        const isEmbers = hasAncestorName(o, (n) => n === 'FirePit_Embers');
-
-        if (isAcidSurface) {
-          o.material = acidSurfaceMat;
-        } else if (isAcidStream) {
-          o.material = acidStreamMat;
-        } else if (isPortalVortex) {
-          o.material = portalVortexMat;
-        } else if (isPortalRing) {
-          o.material = portalRingMat;
-        } else if (isPortalAccent) {
-          o.material = portalRunes;
-        } else if (isCauldron && o.material?.name === 'DarkMetal') {
-          o.material = cauldronBody;
-        } else if (isCauldron && o.material?.name === 'Stone') {
-          o.material = cauldronRim;
-        } else if (isEmbers || o.material?.name === 'M_embers') {
-          o.material = hearthEmbers;
-        } else {
-          const rawName = o.material?.name ?? '';
-          const normName = rawName.replace(/\.\d+$/, ''); // share Marble.001..007 on 1 shader/material
-          const lowRim = hasAncestorName(o, (n) => DUNGEON_LOW_RIM_RE.test(n));
-          const rim = DUNGEON_GLOW_MATS.has(normName) ? 0 : lowRim ? 0.05 : 0.13;
-          const cacheKey = `${normName}:${rim}:${o.material?.map?.uuid ?? ''}`;
-          let mat = matCache.get(cacheKey);
-          if (!mat) {
-            mat = toPeakToon(o.material, {
-              rim,
-              warmStone: false,
-              emissiveIntensity: DUNGEON_GLOW_MATS.has(normName) ? 1.12 : 0,
-            });
-            matCache.set(cacheKey, mat);
-          }
-          o.material = mat;
-        }
-
-        o.castShadow = hasAncestorName(o, (n) => DUNGEON_CAST_RE.test(n));
-        o.receiveShadow = !hasAncestorName(o, (n) => DUNGEON_NO_RECV_RE.test(n));
+        if (o.material?.name === 'DarkMetal') o.material = cauldronBody;
+        else if (o.material?.name === 'Stone') o.material = cauldronRim;
+        else o.material = toPeakToon(o.material, { rim: 0.2, warmStone: false });
+        o.castShadow = true;
+        o.receiveShadow = false;
       });
-
-      scene.add(hall);
+      scene.add(cauldron);
       onAssetAdded?.();
     },
-    (err) => console.error('dungeon_hall.glb:', err)
+    (err) => console.error('cauldron.glb:', err)
+  );
+
+  loader.loadAsync('/models/lab/fire_pit.glb').then(
+    ({ scene: firePit }) => {
+      firePit.name = 'forest_fire_pit';
+      firePit.position.set(cx, 0, cz);
+      firePit.scale.setScalar(1.42);
+      firePit.traverse((o) => {
+        if (!o.isMesh) return;
+        o.raycast = () => {};
+        if (o.name === 'FirePit_Embers' || o.material?.name === 'M_embers') {
+          o.material = hearthEmbers;
+          o.castShadow = false;
+          o.receiveShadow = false;
+        } else {
+          o.material = toPeakToon(o.material, { rim: 0.16, warmStone: false });
+          o.castShadow = true;
+          o.receiveShadow = true;
+        }
+      });
+      scene.add(firePit);
+      onAssetAdded?.();
+    },
+    (err) => console.error('fire_pit.glb:', err)
   );
 }
 
-/** Floating golden arcane dust motes drifting gently around the Exit Portal (single shared TSL shader). */
-function addPortalMotes(scene, exitZ) {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 32;
-  const ctx = canvas.getContext('2d');
-  const g = ctx.createRadialGradient(16, 16, 1, 16, 16, 15);
-  g.addColorStop(0, 'rgba(255, 245, 190, 1)');
-  g.addColorStop(0.5, 'rgba(255, 205, 80, 0.65)');
-  g.addColorStop(1, 'rgba(255, 205, 80, 0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 32, 32);
-  const moteTexture = new THREE.CanvasTexture(canvas);
-  moteTexture.colorSpace = THREE.SRGBColorSpace;
-
-  const mat = new THREE.SpriteNodeMaterial({ map: moteTexture, transparent: true, depthWrite: false });
-  const seed = modelPosition.x.mul(3.11).add(modelPosition.z.mul(5.17)).add(modelPosition.y.mul(2.43));
-  const speed = float(0.18).add(fract(seed.mul(0.29)).mul(0.12));
-  const phase = fract(time.mul(speed).add(seed));
-  mat.positionNode = vec3(sin(time.mul(1.1).add(seed)).mul(0.22), phase.mul(1.9), cos(time.mul(0.9).add(seed)).mul(0.18));
-  // opacityNode replaces the map's alpha: multiply it back in, or the mote draws as a square
-  mat.opacityNode = texture(moteTexture).a.mul(sin(phase.mul(PI)).mul(0.85));
-  mat.scaleNode = vec2(sin(phase.mul(PI)).mul(0.12).add(0.06));
-
-  for (let i = 0; i < 12; i++) {
-    const angle = (i / 12) * Math.PI * 2;
-    const radius = 0.7 + (i % 4) * 0.38;
-    const mote = new THREE.Sprite(mat);
-    mote.position.set(Math.cos(angle) * radius, LEDGE.max[1] + 0.8 + (i % 3) * 0.55, exitZ + Math.sin(angle) * 0.45);
-    mote.raycast = () => {};
-    scene.add(mote);
-  }
-}
-
 /**
- * Mount the Blender V2 dungeon hall (`dungeon_hall.glb`), animated hearth flames, and portal
- * motes around the gameplay colliders of src/world.js.
+ * Mount the Night Forest central sanctuary cauldron + campfire hearth and preload
+ * the mystery potion flask GLB so the first brew never stalls.
  */
 export function furnishLevel(scene, { grid, floor } = {}) {
   grid?.removeFromParent();
   floor?.removeFromParent();
 
-  loadDungeonHall(scene);
+  loadSanctuaryCauldron(scene, CAULDRON);
   addHearthFlames(scene, CAULDRON);
 
   // Preload potion flask GLB so first brew never stalls on network
   load(MODELS.potion.file, MODELS.potion.style, MODELS.potion.receiveShadow);
-
-  // Floating golden dust motes around the Exit Portal
-  addPortalMotes(scene, (EXIT.minZ + EXIT.maxZ) / 2);
 }

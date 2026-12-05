@@ -19,7 +19,10 @@ import {
   fract,
   fwidth,
   floor,
+  normalize,
+  texture,
   time,
+  instanceIndex,
   normalView,
   normalWorld,
   positionViewDirection,
@@ -518,5 +521,266 @@ export function createRunnerRugMaterial() {
   c = mix(c, gold, max(max(trimX, trimY), diamond.mul(0.85)));
   mat.colorNode = c;
   mat.emissiveNode = rimLightNode(0.04, 4.0);
+  return mat;
+}
+
+// ============================================================================
+// Night Forest Peak-style stylized shaders
+// ============================================================================
+
+/** Moon direction shared by the Night Sky Dome and the directional moonlight rig. */
+export const MOON_DIR = new THREE.Vector3(-0.26, 0.42, -0.87).normalize();
+
+/**
+ * Stylized Peak moonlit night sky dome: deep twilight-indigo zenith, luminous periwinkle
+ * horizon mist (keeps tree silhouettes crisp), glowing full moon with soft halo, twinkling
+ * stars, and slow-drifting moonlit clouds.
+ */
+export function createNightSkyDome(moonDir = MOON_DIR) {
+  const geo = new THREE.SphereGeometry(150, 36, 24);
+  const mat = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false, fog: false });
+  const dir = normalize(positionLocal);
+  const dirY = dir.y.clamp(-0.2, 1.0);
+
+  const horizon = color(0x243d66);
+  const lowSky = color(0x16294e);
+  const midSky = color(0x0f1d3c);
+  const zenith = color(0x081126);
+
+  let sky = mix(horizon, lowSky, smoothstep(0.0, 0.16, dirY));
+  sky = mix(sky, midSky, smoothstep(0.14, 0.46, dirY));
+  sky = mix(sky, zenith, smoothstep(0.42, 0.9, dirY));
+
+  // Full moon + soft atmospheric glow
+  const mDir = vec3(moonDir.x, moonDir.y, moonDir.z);
+  const moonDot = dot(dir, mDir).clamp(-1.0, 1.0);
+  const moonDisc = smoothstep(0.9960, 0.9969, moonDot);
+  const moonHaloTight = pow(max(moonDot, float(0.0)), float(42.0));
+  const moonHaloWide = pow(max(moonDot, float(0.0)), float(6.0));
+  const maria = sin(dir.x.mul(58.0).add(dir.y.mul(31.0))).mul(cos(dir.y.mul(44.0).sub(dir.z.mul(22.0)))).mul(0.5).add(0.5);
+  const moonColor = mix(color(0xd8e5f8), color(0xfff8e6), smoothstep(0.28, 0.72, maria)).mul(1.38);
+
+  sky = sky.add(color(0x3a64a8).mul(moonHaloWide).mul(0.32));
+  sky = sky.add(color(0xa8d0ff).mul(moonHaloTight).mul(0.75));
+
+  // Twinkling procedural stars (planar projection above horizon, masked away from moon)
+  const starUV = dir.xz.div(max(dir.y.add(0.16), float(0.24))).mul(44.0);
+  const starCell = floor(starUV);
+  const starF = fract(starUV).sub(0.5);
+  const sh1 = fract(sin(dot(starCell, vec2(127.1, 311.7))).mul(43758.5453));
+  const sh2 = fract(sin(dot(starCell, vec2(269.5, 183.3))).mul(43758.5453));
+  const sh3 = fract(sin(dot(starCell, vec2(419.2, 371.9))).mul(43758.5453));
+  const starOffset = vec2(sh2.sub(0.5), sh3.sub(0.5)).mul(0.55);
+  const starDist = length(starF.sub(starOffset));
+  const starDot = smoothstep(0.14, 0.02, starDist).mul(step(0.92, sh1));
+  const twinkle = sin(time.mul(sh2.mul(2.6).add(1.4)).add(sh3.mul(18.0))).mul(0.35).add(0.65);
+  const starMask = smoothstep(0.07, 0.24, dirY).mul(smoothstep(0.985, 0.94, moonDot));
+  const starTint = mix(color(0xcce2ff), color(0xfff1cc), step(0.62, sh2));
+  sky = sky.add(starTint.mul(starDot.mul(twinkle).mul(starMask).mul(0.95)));
+
+  // Soft moonlit Peak-style drifting clouds
+  const cloudUV = dir.xz.div(max(dir.y.add(0.28), float(0.34))).mul(2.1);
+  const drift = cloudUV.add(vec2(time.mul(0.008), time.mul(-0.005)));
+  const c1 = sin(drift.x.mul(1.8).add(cos(drift.y.mul(1.5)))).mul(0.5).add(0.5);
+  const c2 = cos(drift.y.mul(2.4).sub(sin(drift.x.mul(2.1)).mul(0.75))).mul(0.5).add(0.5);
+  const cloudVal = c1.mul(0.56).add(c2.mul(0.44));
+  const cloudMask = smoothstep(0.12, 0.34, dirY).mul(smoothstep(0.66, 0.78, cloudVal));
+  const cloudCol = mix(color(0x28436e), color(0x7ca8de), moonHaloWide.mul(0.85));
+  sky = mix(sky, cloudCol, cloudMask.mul(0.42));
+
+  // Crisp full moon over sky & clouds
+  sky = mix(sky, moonColor, moonDisc);
+
+  mat.colorNode = sky;
+  const dome = new THREE.Mesh(geo, mat);
+  dome.renderOrder = -10;
+  dome.raycast = () => {};
+  return dome;
+}
+
+/**
+ * Hand-painted Peak moonlit forest ground shader: blends lush clearing grass, mossy woods,
+ * pine-needle shadow floor, warm campfire-lit central earth, and baked packed-earth dirt trails.
+ * `trailTexture` channels: R = dirt trail / clearing center, G = lush glades, B = pond bank.
+ */
+export function createForestGroundMaterial(trailTexture, worldSpan = 96) {
+  const mat = new THREE.MeshToonNodeMaterial({ gradientMap: TOON_GRADIENT });
+  const x = positionWorld.x;
+  const z = positionWorld.z;
+  const mapUV = vec2(x.div(float(worldSpan)).add(0.5), z.div(float(worldSpan)).add(0.5));
+  const mask = texture(trailTexture, mapUV);
+
+  // Stylized cel-stepped organic mottling (clean painted patches, never muddy noise)
+  const p1 = sin(x.mul(0.34).add(cos(z.mul(0.29)))).mul(0.5).add(0.5);
+  const p2 = cos(z.mul(0.52).sub(sin(x.mul(0.47)))).mul(0.5).add(0.5);
+  const patch = p1.mul(0.6).add(p2.mul(0.4));
+  const fine = sin(x.mul(3.8).add(z.mul(2.9))).mul(cos(z.mul(4.3).sub(x.mul(3.1)))).mul(0.5).add(0.5);
+  const micro = sin(x.mul(7.1).sub(z.mul(6.4))).mul(0.5).add(0.5);
+
+  const deepNeedles = color(0x213a34);
+  const forestMoss = color(0x2f5342);
+  const clearingGrass = color(0x3c684b);
+  const gladeHighlight = color(0x497a55);
+
+  let grass = mix(deepNeedles, forestMoss, smoothstep(0.32, 0.62, patch));
+  grass = mix(grass, clearingGrass, smoothstep(0.65, 0.88, patch).mul(0.65));
+  grass = mix(grass, gladeHighlight, mask.g.mul(0.75));
+  // Subtle crisp painted grass blade tone shift
+  grass = grass.mul(mix(float(0.95), float(1.05), smoothstep(0.35, 0.72, fine)));
+
+  // Packed-earth dirt trail (warm readable ochre-taupe contrasting cleanly against cool grass)
+  const dirtDark = color(0x5e4c3b);
+  const dirtMid = color(0x76614a);
+  const dirtWarm = color(0x887258);
+  let dirt = mix(dirtDark, dirtMid, smoothstep(0.26, 0.74, patch));
+  dirt = mix(dirt, dirtWarm, smoothstep(0.55, 0.9, fine.mul(0.6).add(micro.mul(0.4))).mul(0.28));
+
+  // Blend grass -> dirt along trail mask with gentle painterly organic edge
+  const trailEdge = smoothstep(0.22, 0.68, mask.r.add(fine.sub(0.5).mul(0.1)));
+  let ground = mix(grass, dirt, trailEdge);
+
+  // Dark wet mossy bank around the tranquil pond
+  const pondBank = smoothstep(0.15, 0.65, mask.b);
+  ground = mix(ground, color(0x1b3332), pondBank.mul(0.75));
+
+  // Subtle warm hearth bounce right around the central cauldron fire
+  const distCenter = length(vec2(x, z));
+  const hearthWarmth = smoothstep(7.5, 1.2, distCenter);
+  ground = mix(ground, ground.mul(vec3(1.16, 1.04, 0.9)), hearthWarmth.mul(0.65));
+
+  mat.colorNode = ground;
+  mat.emissiveNode = rimLightNode(0.035, 4.2, 0x9ec4ff, 0x26444a);
+  return mat;
+}
+
+/** Stylized Peak pine & broadleaf foliage with subtle GPU wind sway & cool moonlit rim. */
+export function createFoliageMaterial(rimStrength = 0.17) {
+  const mat = new THREE.MeshToonNodeMaterial({ color: 0xffffff, gradientMap: TOON_GRADIENT });
+  const swayPhase = float(instanceIndex).mul(1.73);
+  const swayAmt = max(positionLocal.y.sub(1.2), float(0.0)).mul(0.018);
+  const swayX = sin(time.mul(1.35).add(swayPhase)).mul(swayAmt);
+  const swayZ = cos(time.mul(1.1).add(swayPhase.mul(1.3))).mul(swayAmt);
+  mat.positionNode = vec3(positionLocal.x.add(swayX), positionLocal.y, positionLocal.z.add(swayZ));
+
+  const moonTop = smoothstep(0.15, 0.9, normalWorld.y).mul(0.07);
+  mat.emissiveNode = rimLightNode(rimStrength, 2.7, 0x9fd0ff, 0x2a5458).add(color(0x6ea6dc).mul(moonTop));
+  return mat;
+}
+
+/** Warm readable cedar & oak bark for instanced tree trunks and hollow stumps. */
+export function createBarkMaterial() {
+  const mat = new THREE.MeshToonNodeMaterial({ color: 0xffffff, gradientMap: TOON_GRADIENT });
+  mat.emissiveNode = rimLightNode(0.18, 2.7, 0xb8d8ff, 0x5d4b3f).add(color(0x2e231c).mul(0.28));
+  return mat;
+}
+
+/** Vertex-colored Peak mossy boulders (mossy emerald crowns over moonlit cool slate sides). */
+export function createMossyRockMaterial() {
+  const mat = new THREE.MeshToonNodeMaterial({
+    color: 0xffffff,
+    vertexColors: true,
+    gradientMap: TOON_GRADIENT,
+  });
+  mat.emissiveNode = rimLightNode(0.14, 2.9, 0xaad4ff, 0x355066);
+  return mat;
+}
+
+/** Gentle swaying forest grass/fern tufts (instanced, zero shadow cost). */
+export function createGrassTuftMaterial() {
+  const mat = new THREE.MeshToonNodeMaterial({
+    color: 0xffffff,
+    side: THREE.DoubleSide,
+    gradientMap: TOON_GRADIENT,
+  });
+  const phase = float(instanceIndex).mul(2.17);
+  const bend = positionLocal.y.clamp(0.0, 1.0);
+  const sway = sin(time.mul(2.1).add(phase)).mul(0.065).mul(bend);
+  mat.positionNode = vec3(positionLocal.x.add(sway), positionLocal.y, positionLocal.z.add(sway.mul(0.5)));
+  mat.emissiveNode = rimLightNode(0.09, 3.0, 0x8bc2ff, 0x264d42);
+  return mat;
+}
+
+/** Bioluminescent mushroom cap material (feeds quarter-res bloom subtly at night). */
+export function createBiolumCapMaterial() {
+  const mat = new THREE.MeshToonNodeMaterial({ color: 0xffffff, gradientMap: TOON_GRADIENT });
+  const pulse = sin(time.mul(2.2).add(positionWorld.x.mul(0.9)).add(positionWorld.z.mul(1.1))).mul(0.14).add(0.86);
+  mat.emissiveNode = color(0x3ad6ff).mul(pulse.mul(0.62)).add(rimLightNode(0.24, 2.4, 0xc8f8ff, 0x46b8ff));
+  return mat;
+}
+
+/** Peaceful moonlit forest pond surface (cel-banded ripples + silver moon shimmer, non-toxic). */
+export function createForestPondMaterial() {
+  const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, opacity: 0.9 });
+  const p = uv().sub(0.5).mul(2.0);
+  const r = length(p);
+  const w1 = sin(p.x.mul(7.5).add(time.mul(1.2))).mul(cos(p.y.mul(6.2).sub(time.mul(0.95)))).mul(0.5).add(0.5);
+  const ring = sin(r.mul(14.0).sub(time.mul(1.6))).mul(0.5).add(0.5);
+  const wave = w1.mul(0.6).add(ring.mul(0.4));
+
+  const deepWater = color(0x12324c);
+  const midWater = color(0x1f5370);
+  const shimmer = color(0x8cd8e6);
+  const foam = color(0xcaf2f8);
+
+  let c = mix(deepWater, midWater, step(0.42, wave));
+  c = mix(c, shimmer, step(0.82, wave).mul(smoothstep(0.92, 0.25, r)));
+  const shore = smoothstep(0.84, 0.96, r).mul(step(0.45, w1));
+  c = mix(c, foam, shore.mul(0.55));
+  mat.colorNode = c.mul(1.06);
+  mat.opacityNode = smoothstep(1.0, 0.88, r).mul(0.88);
+  return mat;
+}
+
+/** Soft additive silver moonbeam descending onto the Moon Dust runestone shrine. */
+export function createMoonbeamMaterial() {
+  const mat = new THREE.MeshBasicNodeMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+  });
+  const ndotv = abs(dot(normalView, positionViewDirection)).clamp(0.0, 1.0);
+  const edgeFade = pow(ndotv, float(1.7));
+  const vertFade = smoothstep(0.0, 0.14, uv().y).mul(smoothstep(1.0, 0.22, uv().y));
+  const shimmer = sin(time.mul(1.4).add(uv().x.mul(12.56))).mul(0.12).add(0.88);
+  mat.colorNode = color(0xaed6ff).mul(shimmer);
+  mat.opacityNode = edgeFade.mul(vertFade).mul(0.24);
+  return mat;
+}
+
+/** Soft pulsing ground glow aura beneath each forest foraging spot (medium-range beckon). */
+export function createSpotAuraMaterial(hex = '#8be04e') {
+  const mat = new THREE.MeshBasicNodeMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+  });
+  const p = uv().sub(0.5).mul(2.0);
+  const r = length(p);
+  const pulse = sin(time.mul(2.3)).mul(0.14).add(0.86);
+  const softCore = smoothstep(1.0, 0.08, r).mul(0.32);
+  const ring = smoothstep(0.14, 0.0, abs(r.sub(0.68))).mul(0.68);
+  const mask = max(softCore, ring).mul(smoothstep(1.0, 0.84, r));
+  mat.colorNode = color(hex).mul(1.22).mul(pulse);
+  mat.opacityNode = mask.mul(0.62);
+  return mat;
+}
+
+/** GPU-animated glowing forest firefly material (used by InstancedMesh with per-instance colors). */
+export function createFireflyMaterial() {
+  const mat = new THREE.MeshBasicNodeMaterial({
+    color: 0xffffff,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const seed = float(instanceIndex).mul(2.399);
+  const bobX = sin(time.mul(1.25).add(seed)).mul(0.32);
+  const bobY = sin(time.mul(1.8).add(seed.mul(1.4))).mul(0.22);
+  const bobZ = cos(time.mul(1.1).add(seed.mul(0.9))).mul(0.32);
+  mat.positionNode = positionLocal.add(vec3(bobX, bobY, bobZ));
+  const blink = sin(time.mul(2.9).add(seed.mul(2.1))).mul(0.42).add(0.58);
+  mat.opacityNode = blink.mul(0.92);
   return mat;
 }

@@ -18,11 +18,11 @@ import { GrimoirePages } from './grimoirePages.js';
 import { GameAudio } from './audio.js';
 import { GAME_NAME } from '../shared/game.js';
 import { body, NEUTRAL } from '../shared/physics.js';
-import { inPit, PIT_RESPAWN, SPAWN, PEDESTALS, CAULDRON } from '../shared/level.js';
+import { SPAWN, PEDESTALS, INGREDIENT_SPOTS, CAULDRON } from '../shared/level.js';
 
-// The game: a co-op party game. A secret grimoire, drawn by the server, gives every
-// ingredient hidden properties; potions brewed from them change your body when drunk. Find the
-// recipes that get the whole team over the pit, up the ledge and through the tunnel.
+// The game: a co-op alchemy party game in a moonlit Night Forest. A secret grimoire, drawn by
+// the server, gives every ingredient hidden properties; forage ingredients in the woods, bring
+// them back to the central cauldron, brew secret potions, and watch what happens when drunk.
 
 document.title = GAME_NAME;
 document.getElementById('game-name').textContent = GAME_NAME;
@@ -335,7 +335,8 @@ const verbs = {
     const shelf = lab.nearestShelf(player.position);
     if (shelf >= 0) {
       const [x, , z] = PEDESTALS[shelf];
-      viewmodel?.act('grab', { target: new THREE.Vector3(x, 1, z), at: refreshHeld });
+      const itemY = INGREDIENT_SPOTS[shelf]?.itemY ?? 0.9;
+      viewmodel?.act('grab', { target: new THREE.Vector3(x, itemY, z), at: refreshHeld });
       net?.send({ t: 'take', i: shelf });
     }
   },
@@ -581,13 +582,6 @@ function updatePlayer(dt) {
     grounded = false; // walked off an edge
   }
   wasGrounded = grounded;
-  if (inPit(player.position.toArray())) {
-    vfx.acidSplash(player.position.clone().add(new THREE.Vector3(0, 0.12, 0)));
-    player.position.fromArray(PIT_RESPAWN);
-    velocity.set(0, 0, 0);
-    audio.blip('boom');
-    banner('<b>Splash! The acid throws you back to the edge.</b>', 2);
-  }
 
   const speed = Math.hypot(velocity.x, velocity.z);
   airTime = grounded ? 0 : airTime + dt;
@@ -703,7 +697,7 @@ function updateHud() {
         if (lab.aimedPotion(camera, player.position) !== null) parts.push(lab.belt.length < 3 ? '[E] pick up the potion' : 'satchel full');
         else {
           const shelf = lab.nearestShelf(player.position);
-          if (shelf >= 0) parts.push(`[E] take ${lab.ingredients[shelf].name}`);
+          if (shelf >= 0) parts.push(`[E] gather ${lab.ingredients[shelf].name}`);
         }
         if (lab.belt.length) parts.push(aimedTeammate() !== null ? '[click] drink · [G] throw at this teammate' : '[click] drink · [G] throw · [Q] put down');
       }
@@ -750,7 +744,7 @@ renderer.setAnimationLoop((t) => {
   const dt = Math.min(timer.getDelta(), 0.05) * devTimeScale;
   const speed = Math.hypot(velocity.x, velocity.z);
   updatePlayer(dt);
-  lab.update(dt);
+  lab.update(dt, player.position);
   demoBots?.update(dt);
   // 3D VFX: local + remote player effect auras, target highlight, and subtle vignette feedback
   vfx.updatePlayerEffect('local', player.position, effect.fx, speed, grounded, true, dt);
@@ -804,6 +798,7 @@ renderer.setAnimationLoop((t) => {
 if (import.meta.env.DEV) {
   window.__zf = {
     renderer,
+    scene,
     player,
     camera,
     keys,

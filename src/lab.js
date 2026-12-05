@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { color, sin, time, uniform } from 'three/tsl';
-import { CAULDRON, PEDESTALS, PEDESTAL_RANGE, CAULDRON_RANGE } from '../shared/level.js';
+import { CAULDRON, PEDESTALS, INGREDIENT_SPOTS, PEDESTAL_RANGE, CAULDRON_RANGE } from '../shared/level.js';
 import { cauldronLiquid, cauldronSteam } from './liquids.js';
 import { BREW_RADIUS, BREW_SURFACE, dress, dressIngredient } from './assets.js';
 import { TOON_GRADIENT, rimLightNode } from './materials.js';
@@ -95,6 +95,7 @@ export class LabView {
     this._prevCauldronLen = 0;
     this._localPourUntil = 0;
     this.shelves = new THREE.Group();
+    this.spotLabels = [];
     scene.add(this.shelves);
     this.buildCauldron();
   }
@@ -107,21 +108,28 @@ export class LabView {
     this.ingredients = list;
     this.byId = new Map(list.map((i) => [i.id, i]));
     this.shelves.clear();
+    this.spotLabels = [];
     list.forEach((ing, i) => {
-      const [x, , z] = PEDESTALS[i];
-      // Pedestal_0..7 geometry lives in dungeon_hall.glb (top at y = 0.9); mount only the interactive item + label
+      const spot = INGREDIENT_SPOTS[i];
+      const [x, , z] = spot ? spot.pos : PEDESTALS[i];
+      const itemY = spot?.itemY ?? 0.85;
       const item = ingredientMesh(ing);
-      item.position.set(x, 0.9, z);
+      item.position.set(x, itemY, z);
+      item.scale.setScalar(1.22);
       item.userData.spin = true;
+      item.userData.baseY = itemY;
+      item.userData.phase = i * 0.85;
       const label = textSprite(ing.name, ing.color);
-      label.position.set(x, 1.55, z);
+      label.position.set(x, itemY + 0.68, z);
+      label.material.opacity = 0;
+      this.spotLabels.push({ sprite: label, x, z });
       this.shelves.add(item, label);
     });
   }
 
   buildCauldron() {
     const [x, , z] = CAULDRON;
-    // Cauldron geometry & FirePit live in dungeon_hall.glb (Cauldron_Anchor at y = 1.017 = BREW_SURFACE).
+    // Cauldron geometry & FirePit are mounted by src/assets.js (mouth at y = 1.017 = BREW_SURFACE).
     // Toon brew (src/liquids.js): colour and murk follow the contents, swirl follows the ladle
     const { material, uniforms } = cauldronLiquid(BREW_RADIUS);
     this.brew = uniforms;
@@ -403,12 +411,13 @@ export class LabView {
     const shelf = this.nearestShelf(feet);
     if (shelf >= 0 && this.ingredients[shelf]) {
       const [x, , z] = PEDESTALS[shelf];
+      const itemY = INGREDIENT_SPOTS[shelf]?.itemY ?? 0.85;
       const ing = this.ingredients[shelf];
       return {
-        position: new THREE.Vector3(x, 0.93, z),
-        radius: 0.36,
+        position: new THREE.Vector3(x, itemY + 0.04, z),
+        radius: 0.42,
         color: ing.color ?? 0xe1c6ff,
-        haloOffsetY: 0.22,
+        haloOffsetY: 0.24,
       };
     }
     if (this.belt.length && aimedTeammateRoot) {
@@ -431,13 +440,28 @@ export class LabView {
     return null;
   }
 
-  update(dt) {
+  update(dt, playerPos = null) {
+    const nowSec = performance.now() / 1000;
     const spin = (o) => {
-      if (o.userData.spin) o.rotation.y += dt * 1.2;
+      if (o.userData.spin) {
+        o.rotation.y += dt * 1.2;
+        if (o.userData.baseY !== undefined) {
+          o.position.y = o.userData.baseY + Math.sin(nowSec * 2.2 + o.userData.phase) * 0.055;
+        }
+      }
     };
     this.shelves.children.forEach(spin);
     this.contents.children.forEach(spin);
-    this.contents.position.y = 1.6 + Math.sin(performance.now() / 400) * 0.06;
+    // Fade ingredient name badges gently by distance: mysterious glow from afar, crisp name up close
+    if (playerPos) {
+      for (const entry of this.spotLabels) {
+        const d = Math.hypot(playerPos.x - entry.x, playerPos.z - entry.z);
+        const alpha = THREE.MathUtils.clamp((15.5 - d) / 7.5, 0, 1);
+        entry.sprite.visible = alpha > 0.02;
+        entry.sprite.material.opacity = alpha;
+      }
+    }
+    this.contents.position.y = 1.6 + Math.sin(nowSec * 2.5) * 0.06;
     // Brew eases toward its contents; the vortex follows the ladle while stirring
     const k = 1 - Math.exp(-2.5 * dt);
     const stirring = this.stirPoint !== null;

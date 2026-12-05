@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Lab } from '../lab.js';
 import { createGrimoire } from '../grimoire.js';
-import { CAULDRON, PEDESTALS, EXIT } from '../../shared/level.js';
+import { CAULDRON, PEDESTALS, INGREDIENT_SPOTS, FOREST_RADIUS, EXIT, BLOCKS } from '../../shared/level.js';
 
 const player = (id, p = [...CAULDRON]) => ({ id, name: `P${id}`, p, hand: null, belt: [], fx: null });
 
@@ -110,15 +110,28 @@ test('dropping a potion leaves it on the floor; leaving drops it too', () => {
   assert.equal(l.potions.get(id).holder, null);
 });
 
-test('victory only when the whole team stands in the exit, then the grimoire is revealed', () => {
+test('Night Forest is an open foraging level with 8 forest spots and no obstacle exit', () => {
   const l = lab();
-  const inExit = [(EXIT.minX + EXIT.maxX) / 2, EXIT.minY + 0.3, (EXIT.minZ + EXIT.maxZ) / 2];
-  const a = player(1, inExit);
+  assert.equal(EXIT, null);
+  assert.equal(BLOCKS.length, 0);
+  assert.equal(INGREDIENT_SPOTS.length, 8);
+  for (const spot of INGREDIENT_SPOTS) {
+    const dist = Math.hypot(spot.pos[0] - CAULDRON[0], spot.pos[2] - CAULDRON[2]);
+    assert.ok(dist > 12 && dist < FOREST_RADIUS - 3, `${spot.id} placed cleanly inside forest (${dist.toFixed(1)} m)`);
+  }
+  const a = player(1, [0, 0, -20]);
+  assert.equal(l.checkVictory([a]), null, 'no obstacle exit triggers victory in open forest');
+});
+
+test('victory reveals the grimoire once when the whole team meets an exit predicate', () => {
+  const l = lab();
+  const exitZone = (p) => p[2] <= -18;
+  const a = player(1, [0, 0, -20]);
   const b = player(2);
-  assert.equal(l.checkVictory([a, b]), null);
-  b.p = [...inExit];
-  const v = l.checkVictory([a, b]);
+  assert.equal(l.checkVictory([a, b], Date.now(), exitZone), null);
+  b.p = [0, 0, -20];
+  const v = l.checkVictory([a, b], Date.now(), exitZone);
   assert.equal(v.reveal.table.length, 8);
   assert.equal(v.commitment, l.grimoire.commitment);
-  assert.equal(l.checkVictory([a, b]), null, 'only once');
+  assert.equal(l.checkVictory([a, b], Date.now(), exitZone), null, 'only once');
 });

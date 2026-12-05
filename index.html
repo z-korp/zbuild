@@ -3,9 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
     <title>Blind Brew</title>
     <style>
-      html, body { margin: 0; height: 100%; background: #2a2140; overflow: hidden; font-family: system-ui, sans-serif; }
+      html, body { margin: 0; height: 100%; background: #0d1930; overflow: hidden; font-family: system-ui, sans-serif; }
       canvas { display: block; }
       #crosshair {
         position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px;
@@ -91,11 +92,10 @@
     <div id="overlay">
       <div>
         <h1 id="game-name">Blind Brew</h1>
-        <div class="pitch">A secret grimoire gives every ingredient hidden properties. Brew, drink, watch:
-          cross the pit, the ledge and the tunnel, and get out <b>all together</b>.</div>
+        <div class="pitch">Explore the moonlit forest, forage hidden ingredients, and bring them back to the cauldron to brew secret potions.</div>
         <b>Click to play</b><br /><input id="name-input" maxlength="20" placeholder="Your name" />
-        <div class="keys">WASD move · Shift run · Space jump · E take / pour / pick up<br />
-          R brew · X empty the cauldron · 1-3 pick a potion · click drink · G throw at a teammate · Q put down · N grimoire · K back to the lab · Enter chat</div>
+        <div class="keys">WASD move · Shift run · Space jump · E gather / pour / pick up<br />
+          R brew · X empty the cauldron · 1-3 pick a potion · click drink · G throw at a teammate · Q put down · N grimoire · K back to the clearing · Enter chat</div>
       </div>
     </div>
     <script type="module" src="/src/main.js"></script>
