@@ -691,23 +691,26 @@ function banner(html, seconds = 5) {
 }
 
 function updateHud() {
+  const paused = !overlay.classList.contains('hidden');
   const hand = lab.hand;
   const parts = [];
-  if (viewmodel?.bookOpen) parts.push('[click] turn the page · [N] close the grimoire');
-  else {
-    if (hand) {
-      parts.push(lab.nearCauldron(player.position) ? `[E] pour ${ingredientNames.get(hand)} into the cauldron` : `[E] drop ${ingredientNames.get(hand)}`);
-    } else {
-      if (lab.aimedPotion(camera, player.position) !== null) parts.push(lab.belt.length < 3 ? '[E] pick up the potion' : 'satchel full');
-      else {
-        const shelf = lab.nearestShelf(player.position);
-        if (shelf >= 0) parts.push(`[E] take ${lab.ingredients[shelf].name}`);
+  if (!paused) {
+    if (viewmodel?.bookOpen) parts.push('[click] turn the page · [N] close the grimoire');
+    else {
+      if (hand) {
+        parts.push(lab.nearCauldron(player.position) ? `[E] pour ${ingredientNames.get(hand)} into the cauldron` : `[E] drop ${ingredientNames.get(hand)}`);
+      } else {
+        if (lab.aimedPotion(camera, player.position) !== null) parts.push(lab.belt.length < 3 ? '[E] pick up the potion' : 'satchel full');
+        else {
+          const shelf = lab.nearestShelf(player.position);
+          if (shelf >= 0) parts.push(`[E] take ${lab.ingredients[shelf].name}`);
+        }
+        if (lab.belt.length) parts.push(aimedTeammate() !== null ? '[click] drink · [G] throw at this teammate' : '[click] drink · [G] throw · [Q] put down');
       }
-      if (lab.belt.length) parts.push(aimedTeammate() !== null ? '[click] drink · [G] throw at this teammate' : '[click] drink · [G] throw · [Q] put down');
-    }
-    if (lab.nearCauldron(player.position) && lab.cauldron?.length) {
-      const inside = lab.cauldron.map((id) => ingredientNames.get(id) ?? id).join(' + ');
-      parts.push(`Cauldron: ${inside}${lab.cauldron.length >= 2 ? ' · [R] brew' : ''} · [X] empty`);
+      if (lab.nearCauldron(player.position) && lab.cauldron?.length) {
+        const inside = lab.cauldron.map((id) => ingredientNames.get(id) ?? id).join(' + ');
+        parts.push(`Cauldron: ${inside}${lab.cauldron.length >= 2 ? ' · [R] brew' : ''} · [X] empty`);
+      }
     }
   }
   const text = parts.join('   ');

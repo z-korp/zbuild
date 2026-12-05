@@ -22,10 +22,13 @@
         background: radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0) 56%, var(--fx-color, rgba(179, 136, 255, 0.24)) 100%);
       }
       #overlay {
-        position: fixed; inset: 0; display: grid; place-items: center; cursor: pointer;
+        position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; cursor: pointer;
         background: rgba(18, 10, 30, 0.72); color: #f3e9ff; text-align: center; line-height: 1.6;
       }
       #overlay.hidden { display: none; }
+      body:has(#overlay:not(.hidden)) #hud-hint,
+      body:has(#overlay:not(.hidden)) #crosshair,
+      body:has(#overlay:not(.hidden)) #hud-banner { display: none; }
       #overlay h1 { margin: 0 0 4px; font: 800 44px ui-serif, Georgia, serif; color: #d1b3ff; letter-spacing: 1px; }
       #overlay .pitch { max-width: 620px; margin: 0 auto 10px; opacity: 0.9; }
       #overlay .keys { font: 13px/1.8 ui-monospace, Menlo, monospace; opacity: 0.8; }
@@ -57,7 +60,7 @@
       #belt { left: 12px; top: 64px; font-size: 12px; }
       #belt .slot { margin-bottom: 4px; padding: 4px 9px; background: rgba(20, 10, 30, 0.72); border-left: 3px solid #7c4dff; }
       #belt .slot.sel { background: rgba(124, 77, 255, 0.8); color: #fff; }
-      #reveal { position: fixed; inset: 0; display: none; place-content: center; text-align: center; padding: 20px;
+      #reveal { position: fixed; inset: 0; z-index: 30; display: none; place-content: center; text-align: center; padding: 20px;
         background: rgba(18, 10, 30, 0.9); color: #f3e9ff; font: 14px/1.6 system-ui, sans-serif; overflow: auto; }
       #reveal.visible { display: grid; }
       #reveal h2 { margin: 0; font: 800 40px ui-serif, Georgia, serif; color: #ffd54f; }
