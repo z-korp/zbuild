@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { POND } from '../shared/level.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { CAULDRON } from '../shared/level.js';
 import {
   toPeakToon,
   createCauldronIronMaterial,
@@ -9,23 +10,23 @@ import {
   createWarmGlowMaterial,
   createSlimeJellyMaterial,
   createJarGlassMaterial,
-  createNightPondWaterMaterial,
 } from './materials.js';
 
-// Blender V2 Night Forest (`public/models/lab/night_forest.glb`) + interactive item GLBs
-// (8 ingredients, mystery potion flask, ladle, books) harmonized under our Peak-style toon &
-// TSL shader system. All gameplay colliders and foraging zones live in shared/level.js.
+// Standalone CC0 sanctuary models (cauldron.glb in dark forged iron, fire_pit.glb) + interactive
+// item GLBs (8 ingredients, mystery potion flask, ladle, books) harmonized under our Peak-style
+// toon & TSL shader system. All forest vegetation/rocks/stumps are mounted via InstancedMesh in
+// src/forest.js from public/models/forest/ (Kenney CC0).
 
 /**
  * The cauldron model is drawn at 82 % (1.56 m wide, 1.09 m tall) to fit its collider
  * (shared/level.js CYLINDERS: radius 0.88, height 1.08) and let a player see the brew; the
- * brew's surface sits in its mouth at Cauldron_Anchor (y = 1.017).
+ * brew's surface sits in its mouth, under the rim.
  */
 const CAULDRON_SCALE = 0.82;
 export const BREW_SURFACE = 1.24 * CAULDRON_SCALE;
 export const BREW_RADIUS = 0.48 * CAULDRON_SCALE;
 
-// Harmonized stylized material overrides bridging CC0 & Blender V2 Night Forest assets
+// Harmonized stylized material overrides bridging CC0 & Blender assets seamlessly
 const cauldronBody = createCauldronIronMaterial(0x1b1d28);
 const cauldronRim = createCauldronIronMaterial(0x262a38);
 const jelly = createSlimeJellyMaterial();
@@ -44,8 +45,6 @@ const blackSaltCrystal = toPeakToon(
 );
 const moondustGlow = createWarmGlowMaterial(0xd2e4ff, 0.98, 2.2);
 const hearthEmbers = createEmberMaterial();
-const flameOuterMat = createFlameMaterial(0xffc454, 0xff5a12);
-const flameCoreMat = createFlameMaterial(0xfff7c8, 0xffb228);
 const moondustStyle = {
   rim: 0.28,
   warmStone: false,
@@ -206,113 +205,87 @@ export function fitted(name, size) {
 /** Ingredient of the public catalogue, by id. */
 export const dressIngredient = (obj, id) => dress(obj, `ingredient:${id}`);
 
-/** Helper: check whether `obj` or any ancestor matches a predicate on `name`. */
-function hasAncestorName(obj, test) {
-  for (let cur = obj; cur; cur = cur.parent) {
-    if (cur.name && test(cur.name)) return true;
-  }
-  return false;
+/** Flickering toon flames tucked into the campfire hearth under the cauldron (merged single draw call). */
+function addHearthFlames(scene, [cx, , cz]) {
+  const flames = [
+    { pos: [0, 0.08, 0], r: 0.24, h: 0.5 },
+    { pos: [0.28, 0.06, 0.28], r: 0.16, h: 0.42 },
+    { pos: [-0.28, 0.06, 0.28], r: 0.16, h: 0.4 },
+    { pos: [0.0, 0.07, 0.38], r: 0.14, h: 0.38 },
+    { pos: [0.26, 0.06, -0.26], r: 0.15, h: 0.38 },
+    { pos: [-0.26, 0.06, -0.26], r: 0.15, h: 0.39 },
+    { pos: [0.36, 0.06, 0.0], r: 0.13, h: 0.35 },
+    { pos: [-0.36, 0.06, 0.0], r: 0.13, h: 0.35 },
+  ];
+  const flameGeos = flames.map((f) => {
+    const geo = new THREE.ConeGeometry(f.r, f.h, 6);
+    geo.translate(f.pos[0], f.pos[1] + f.h * 0.5, f.pos[2]);
+    return geo;
+  });
+  const flameMesh = new THREE.Mesh(mergeGeometries(flameGeos), createFlameMaterial(0xfff4b0, 0xff6a14));
+  flameMesh.position.set(cx, 0.05, cz);
+  flameMesh.raycast = () => {};
+  for (const g of flameGeos) g.dispose();
+  scene.add(flameMesh);
 }
 
-const RENDER_ONLY_RE = /Render_Only/i;
-const FOREST_CAST_RE = /^(Forest_Pines|Forest_Oaks|Forest_Boulders|Forest_Standing_Stones|Forest_Stumps_Logs|Cauldron_Mesh|FirePit_Logs|FirePit_LogEnds|FirePit_Stones|FirePit_StonesDark)/;
-const FOREST_NO_RECV_RE = /^(Forest_Pond_Water|Forest_Reeds_Ferns|Cauldron|FirePit_Flames|FirePit_Embers)/;
-const FOREST_LOW_RIM_RE = /^(Forest_Ground|Forest_Trails)/;
-const FOREST_FOLIAGE_MAT_RE = /^M_(Pine|Oak)_/;
-const FOREST_SOFT_EMISSIVE = {
-  M_Moonstone_Rune: 0.78,
-  M_Moonstone_Lichen: 0.52,
-  M_Lily_Flower: 0.35,
-  M_Cauldron_Rim: 0.55,
-};
-
-/**
- * Load the Blender V2 Night Forest (`public/models/lab/night_forest.glb`), preserving its
- * V2 palette and vertex-color AO under Peak night toon shading, binding animated TSL water
- * to `Forest_Pond_Water`, animated flames/embers to `FirePit`, dark forged iron to `Cauldron`,
- * hiding any `Render_Only` meshes, and tuning per-object shadows for 60 FPS with zero acne.
- */
-function loadNightForest(scene) {
-  const pondWaterMat = createNightPondWaterMaterial(POND);
-  const matCache = new Map();
-
-  loader.loadAsync('/models/lab/night_forest.glb').then(
-    ({ scene: forest }) => {
-      forest.name = 'night_forest';
-      forest.traverse((o) => {
-        if (o.name && RENDER_ONLY_RE.test(o.name)) {
-          o.visible = false;
-          return;
-        }
+/** Load the central sanctuary dark forged-iron cauldron.glb + fire_pit.glb at CAULDRON. */
+function loadSanctuaryCauldron(scene, [cx, , cz]) {
+  loader.loadAsync('/models/lab/cauldron.glb').then(
+    ({ scene: cauldron }) => {
+      cauldron.name = 'forest_cauldron';
+      cauldron.position.set(cx, 0, cz);
+      cauldron.scale.setScalar(CAULDRON_SCALE);
+      cauldron.traverse((o) => {
         if (!o.isMesh) return;
-        if (hasAncestorName(o, (n) => RENDER_ONLY_RE.test(n))) {
-          o.visible = false;
-          return;
-        }
         o.raycast = () => {};
-
-        const rawMatName = o.material?.name ?? '';
-        const normMatName = rawMatName.replace(/\.\d+$/, '');
-        const isPondWater = hasAncestorName(o, (n) => n === 'Forest_Pond_Water') || normMatName === 'M_Pond_Water';
-        const isCauldronMesh = hasAncestorName(o, (n) => n === 'Cauldron_Mesh');
-        const isFlameOuter = normMatName === 'M_Flame_Outer';
-        const isFlameCore = normMatName === 'M_Flame_Core';
-        const isEmbers = hasAncestorName(o, (n) => n === 'FirePit_Embers') || normMatName === 'M_embers' || normMatName === 'M_Ember_Glow';
-
-        if (isPondWater) {
-          o.material = pondWaterMat;
-        } else if (isCauldronMesh && normMatName === 'DarkMetal') {
-          o.material = cauldronBody;
-        } else if (isCauldronMesh && normMatName === 'Stone') {
-          o.material = cauldronRim;
-        } else if (isFlameOuter) {
-          o.material = flameOuterMat;
-        } else if (isFlameCore) {
-          o.material = flameCoreMat;
-        } else if (isEmbers) {
-          o.material = hearthEmbers;
-        } else {
-          const lowRim = hasAncestorName(o, (n) => FOREST_LOW_RIM_RE.test(n)) || normMatName === 'M_Pond_Bed';
-          const rim = lowRim ? 0.03 : 0.13;
-          const emissiveIntensity = FOREST_SOFT_EMISSIVE[normMatName] ?? 0;
-          const hasVC = !!o.material?.vertexColors;
-          const cacheKey = `${normMatName}:${rim}:${emissiveIntensity}:${hasVC}:${o.material?.side ?? 0}`;
-          let mat = matCache.get(cacheKey);
-          if (!mat) {
-            mat = toPeakToon(o.material, {
-              rim,
-              rimWarm: 0xb4d8ff,
-              rimCool: 0x2c4e5e,
-              warmStone: false,
-              emissiveIntensity,
-            });
-            matCache.set(cacheKey, mat);
-          }
-          o.material = mat;
-        }
-
-        const isFoliageMat = FOREST_FOLIAGE_MAT_RE.test(normMatName);
-        o.castShadow = hasAncestorName(o, (n) => FOREST_CAST_RE.test(n));
-        o.receiveShadow = !isFoliageMat && !hasAncestorName(o, (n) => FOREST_NO_RECV_RE.test(n));
+        if (o.material?.name === 'DarkMetal') o.material = cauldronBody;
+        else if (o.material?.name === 'Stone') o.material = cauldronRim;
+        else o.material = toPeakToon(o.material, { rim: 0.18, rimWarm: 0xb8d8ff, rimCool: 0x3b4860, warmStone: false });
+        o.castShadow = true;
+        o.receiveShadow = false;
       });
-
-      scene.add(forest);
+      scene.add(cauldron);
       onAssetAdded?.();
     },
-    (err) => console.error('night_forest.glb:', err)
+    (err) => console.error('cauldron.glb:', err)
+  );
+
+  loader.loadAsync('/models/lab/fire_pit.glb').then(
+    ({ scene: firePit }) => {
+      firePit.name = 'forest_fire_pit';
+      firePit.position.set(cx, 0, cz);
+      firePit.scale.setScalar(1.42);
+      firePit.traverse((o) => {
+        if (!o.isMesh) return;
+        o.raycast = () => {};
+        if (o.name === 'FirePit_Embers' || o.material?.name === 'M_embers') {
+          o.material = hearthEmbers;
+          o.castShadow = false;
+          o.receiveShadow = false;
+        } else {
+          o.material = toPeakToon(o.material, { rim: 0.15, rimWarm: 0xb8d8ff, rimCool: 0x3b4860, warmStone: false });
+          o.castShadow = true;
+          o.receiveShadow = true;
+        }
+      });
+      scene.add(firePit);
+      onAssetAdded?.();
+    },
+    (err) => console.error('fire_pit.glb:', err)
   );
 }
 
 /**
- * Mount the Blender V2 Night Forest (`night_forest.glb`, which includes terrain, trails,
- * pines, oaks, boulders, standing stones, pond, cauldron & fire pit) and preload the mystery
- * potion flask GLB so the first brew never stalls.
+ * Mount the Night Forest central sanctuary cauldron + campfire hearth and preload
+ * the mystery potion flask GLB so the first brew never stalls.
  */
 export function furnishLevel(scene, { grid, floor } = {}) {
   grid?.removeFromParent();
   floor?.removeFromParent();
 
-  loadNightForest(scene);
+  loadSanctuaryCauldron(scene, CAULDRON);
+  addHearthFlames(scene, CAULDRON);
 
   // Preload potion flask GLB so first brew never stalls on network
   load(MODELS.potion.file, MODELS.potion.style, MODELS.potion.receiveShadow);
