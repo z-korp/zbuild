@@ -169,16 +169,24 @@ M = dict(
     mossLight=mat("M_MossLight", "#72a83c", rough=0.84),
     acid=mat("M_Acid", "#14c85e", rough=0.10, emit="#10c458", strength=0.95, vcol=False),
     acidFoam=mat("M_Acid_Foam", "#84ff9e", rough=0.20, emit="#5ef082", strength=1.5, vcol=False),
-    # High ledge rampart & monumental tunnel facade
+    # High ledge rampart & monumental tunnel facade (deep obsidian void + warm lantern ember)
     ledge=mat("M_Ledge_Stone", "#a39482", rough=0.82),
     ledgeLight=mat("M_Ledge_StoneLight", "#c4b196", rough=0.78),
     ledgeDark=mat("M_Ledge_StoneDark", "#807366", rough=0.86),
     tunnel=mat("M_Tunnel_Wall", "#dba972", rough=0.84),
     tunnelRecess=mat("M_Tunnel_Recess", "#6d4234", rough=0.86),
-    tunnelDark=mat("M_Tunnel_Dark", "#463138", rough=0.84),
-    tunnelInner=mat("M_Tunnel_Glow", "#ffb36a", rough=0.55, emit="#ff9234", strength=1.0, vcol=False),
+    tunnelDark=mat("M_Tunnel_Dark", "#3a2a32", rough=0.86),
+    tunnelInner=mat("M_Tunnel_Glow", "#14111c", rough=0.95, vcol=False),
+    tunnelEmber=mat("M_Tunnel_Ember", "#ffaa3c", rough=0.25, emit="#ff8418", strength=3.8, vcol=False),
+    # Interactive gameplay accents: cauldron brew, hearth flames, high-contrast dark pedestals
+    flameOuter=mat("M_Flame_Outer", "#ff6210", rough=0.25, emit="#ff5a0a", strength=4.6, vcol=False),
+    flameCore=mat("M_Flame_Core", "#ffe870", rough=0.20, emit="#ffdc44", strength=6.2, vcol=False),
+    brewViolet=mat("M_Brew_Violet", "#a632ff", rough=0.14, emit="#be48ff", strength=3.6, vcol=False),
+    brewBubble=mat("M_Brew_Bubble", "#dda0ff", rough=0.12, emit="#cf72ff", strength=4.2, vcol=False),
+    pedestalDark=mat("M_Pedestal_Dark", "#34394a", rough=0.62, metal=0.18),
+    pedestalGold=mat("M_Pedestal_Gold", "#ffd44d", rough=0.28, metal=0.65, emit="#ffb828", strength=1.45, vcol=False),
     # Sanctum stones, polished brass, glowing runes, Peak monoliths
-    runes=mat("M_Rune_Glow", "#ffd85e", rough=0.35, emit="#ffc436", strength=3.2, vcol=False),
+    runes=mat("M_Rune_Glow", "#ffd85e", rough=0.35, emit="#ffc436", strength=3.0, vcol=False),
     sanctDark=mat("M_Sanctum_Dark", "#282734", rough=0.76),
     sanctStone=mat("M_Sanctum_Stone", "#464354", rough=0.78),
     sanctSlate=mat("M_Sanctum_Slate", "#373e52", rough=0.76),
@@ -186,8 +194,8 @@ M = dict(
     brassBright=mat("M_Sanctum_BrassBright", "#f5ca5e", rough=0.26, metal=0.75),
     dais=mat("M_Dais_Stone", "#dac29e", rough=0.76),
     daisDark=mat("M_Dais_Trim", "#a68967", rough=0.82),
-    monolith=mat("M_Monolith_Stone", "#565a73", rough=0.76),
-    monolithDark=mat("M_Monolith_Dark", "#3a3d52", rough=0.82),
+    monolith=mat("M_Monolith_Stone", "#4a4f69", rough=0.76),
+    monolithDark=mat("M_Monolith_Dark", "#33364b", rough=0.82),
 )
 
 
@@ -329,7 +337,7 @@ class Builder:
             f.material_index = mi
         if bevel > 0 and verts:
             edges = list({e for v in verts for e in v.link_edges})
-            bmesh.ops.bevel(
+            res = bmesh.ops.bevel(
                 self.bm,
                 geom=edges + verts,
                 offset=bevel,
@@ -338,6 +346,9 @@ class Builder:
                 affect="EDGES",
                 clamp_overlap=True,
             )
+            if isinstance(res, dict):
+                for f in res.get("faces", ()):
+                    f.material_index = mi
 
     def hexa(self, corners, mi=0, bevel=0.03, seg=1):
         """corners(sx, sy, sz) -> three.js point for sx, sy, sz in {-1, 1}."""
@@ -758,32 +769,40 @@ def base_y(z):
 def floor_rows(b, x0, x1, z0, z1, top):
     """Staggered slate courses between z0 > z1 (walking towards -Z), never rising above top."""
     z = z0
-    depths = [1.22, 1.42, 1.12, 1.32]
+    depths = [1.38, 1.58, 1.26, 1.46]
     row = 0
     while z > z1 + 1e-3:
         d = min(depths[row % len(depths)], z - z1)
-        if z - d - z1 < 0.36:
+        if z - d - z1 < 0.40:
             d = z - z1
         x = x0
-        stagger = (row % 2) * 0.50
+        stagger = (row % 2) * 0.55
         first = True
         while x < x1 - 1e-3:
-            if first and stagger > 0.1 and (x1 - x) > 1.3:
-                w = min(0.95 + stagger * 0.4, x1 - x)
+            if first and stagger > 0.1 and (x1 - x) > 1.5:
+                w = min(1.05 + stagger * 0.4, x1 - x)
                 first = False
             else:
-                w = min(random.choice([1.22, 1.45, 1.68, 1.90, 1.35]), x1 - x)
+                w = min(random.choice([1.42, 1.68, 1.95, 1.54]), x1 - x)
                 first = False
-            if x1 - (x + w) < 0.42:
+            if x1 - (x + w) < 0.48:
                 w = x1 - x
             tilt = random.uniform(-0.011, 0.0)
             mi = random.choice([0, 0, 1, 2, 0, 3])
-            b.box(
-                (x + 0.028, top - 0.14, z - d + 0.028),
-                (x + w - 0.028, top + tilt, z - 0.028),
+            # Hand-chamfered top flagstone (crisp sunlit bevel lip, 1/3 the glTF verts of bmesh bevel)
+            c = 0.026
+            xa, xb = x + 0.022, x + w - 0.022
+            za, zb = z - d + 0.022, z - 0.022
+            y_bot, y_mid, y_top = top - 0.14, top + tilt - c, top + tilt
+            b.loft(
+                [
+                    [(xa, y_bot, za), (xb, y_bot, za), (xb, y_bot, zb), (xa, y_bot, zb)],
+                    [(xa, y_mid, za), (xb, y_mid, za), (xb, y_mid, zb), (xa, y_mid, zb)],
+                    [(xa + c, y_top, za + c), (xb - c, y_top, za + c), (xb - c, y_top, zb - c), (xa + c, y_top, zb - c)],
+                ],
                 mi=mi,
-                bevel=0.032,
-                seg=1,
+                bevel=0.0,
+                cap=True,
             )
             x += w
         z -= d
@@ -794,17 +813,17 @@ floor = Builder("Dungeon_Floor", [M["floorA"], M["floorB"], M["floorC"], M["floo
 floor_rows(floor, -5.0, 5.0, 12.0, SANCT["maxZ"], 0.0)                           # spawn end
 floor_rows(floor, -5.0, SANCT["minX"], SANCT["maxZ"], SANCT["minZ"], 0.0)        # west of sanctum
 floor_rows(floor, SANCT["maxX"], 5.0, SANCT["maxZ"], SANCT["minZ"], 0.0)         # east of sanctum
-floor_rows(floor, -5.0, 5.0, SANCT["minZ"], 0.45, 0.0)                           # sanctum -> acid pit rim
-floor_rows(floor, -5.0, 5.0, -4.45, -9.0, 0.0)                                   # landing before ledge
+floor_rows(floor, -5.0, 5.0, SANCT["minZ"], 0.30, 0.0)                           # sanctum -> compact acid pit rim
+floor_rows(floor, -5.0, 5.0, -4.30, -9.0, 0.0)                                   # landing before ledge
 floor_rows(floor, -5.0, 5.0, LEDGE_MAXZ - 0.42, TUN["maxZ"], LEDGE_Y)            # ledge deck before tunnel
-floor_rows(floor, -0.6, 0.6, TUN["maxZ"], TUN["minZ"], LEDGE_Y)                  # tunnel floor
+floor_rows(floor, -0.80, 0.80, TUN["maxZ"], TUN["minZ"], LEDGE_Y)                # widened tunnel floor
 floor_rows(floor, -5.0, 5.0, TUN["minZ"], LEDGE_MINZ, LEDGE_Y)                   # exit deck
 for (a, b_, c, d, y) in (
-    (-5.0, 5.0, 0.45, 12.0, 0.0),
-    (-5.0, 5.0, -9.0, -4.45, 0.0),
+    (-5.0, 5.0, 0.30, 12.0, 0.0),
+    (-5.0, 5.0, -9.0, -4.30, 0.0),
     (-5.0, 5.0, TUN["maxZ"], LEDGE_MAXZ - 0.42, LEDGE_Y),
     (-5.0, 5.0, LEDGE_MINZ, TUN["minZ"], LEDGE_Y),
-    (-0.6, 0.6, TUN["minZ"], TUN["maxZ"], LEDGE_Y),
+    (-0.80, 0.80, TUN["minZ"], TUN["maxZ"], LEDGE_Y),
 ):
     floor.box((a, y - 0.17, c), (b_, y - 0.125, d), mi=4, bevel=0.0)             # dark mortar bed
 floor.build(COL_ARCH, smooth_angle=38, vcol_mode="floor")
@@ -870,7 +889,7 @@ for s in (-1, 1):
     for z, sill, gm in WINDOWS:
         f = side_frame(s, z)
         sp = sill + WIN["h"]
-        pane = pointed_profile(WIN["half"] + 0.02, sp, WIN["rise"], sill + 0.10, n=5)
+        pane = pointed_profile(WIN["half"] + 0.02, sp, WIN["rise"], sill + 0.10, n=4)
         pbm = win.bm
         va = [pbm.verts.new(P(*f(u, y, -WIN["depth"] + 0.04))) for u, y in pane]
         vb = [pbm.verts.new(P(*f(u, y, -WIN["depth"] + 0.02))) for u, y in pane]
@@ -890,8 +909,8 @@ for s in (-1, 1):
         # Twin lancet mini-arches branching off the central mullion
         for side in (-1, 1):
             pts = []
-            for k in range(4):
-                a = math.pi * k / 3.0
+            for k in range(3):
+                a = math.pi * k / 2.0
                 uu = side * (WIN["half"] * 0.50 + WIN["half"] * 0.46 * math.cos(a))
                 yy = sp - 0.04 + 0.34 * math.sin(a)
                 pts.append(f(uu, yy, (t0 + t1) * 0.5))
@@ -900,7 +919,7 @@ for s in (-1, 1):
         oy = sp + WIN["rise"] * 0.50
         win.hexa(
             lambda sx, sy, sz, f=f, oy=oy, t0=t0, t1=t1: f(
-                (sy - sz) * 0.5 * 0.16, oy + (sy + sz) * 0.5 * 0.16, t0 if sx < 0 else t1
+                (sy - sz) * 0.5 * 0.15, oy + (sy + sz) * 0.5 * 0.15, t0 if sx < 0 else t1
             ),
             0,
             0.0,
@@ -921,18 +940,18 @@ for s in (-1, 1):
                 u0, u1 = sorted((side * hi_, side * (hi_ + wdt)))
                 win.fbox(f, u0, u1, y0 + 0.014, y1 - 0.014, -0.06, 0.09, mi=0 if k % 2 == 0 else 4, bevel=0.0)
         pointed_ring(
-            win, f, hi_, sp + 0.06, WIN["rise"] * 1.22, 0.17, -0.06, 0.09, 3, 0, 4,
+            win, f, hi_, sp + 0.06, WIN["rise"] * 1.22, 0.17, -0.06, 0.09, 2, 0, 4,
             bevel=0.0, kw=0.13, alt_band=0.03,
         )
-        pointed_hood(win, f, hi_, sp + 0.06, WIN["rise"] * 1.22, 0.22, 0.05, 0.15, 3, 4, finial=True, fin_mi=0, normal_hint=(1, 0, 0))
+        pointed_hood(win, f, hi_, sp + 0.06, WIN["rise"] * 1.22, 0.22, 0.05, 0.15, 2, 4, finial=True, fin_mi=0, normal_hint=(1, 0, 0))
 
 # Grand Alchemical Rose Window over the lab entrance (back wall, z = 12.0, cleanly above door arch)
 rzc, ry, rr = 12.0, 7.62, 0.86
-win.arch_ring((0, ry, rzc), (1, 0, 0), (0, 1, 0), (0, 0, 1), 0.0, rr, 0, math.tau, -0.05, -0.02, 16, 2, gap=0, bevel=0)
-win.arch_ring((0, ry, rzc), (1, 0, 0), (0, 1, 0), (0, 0, 1), rr, rr + 0.24, 0, math.tau, -0.20, 0.05, 12, 0, bevel=0.018, alt_out=0.04)
-win.arch_ring((0, ry, rzc), (1, 0, 0), (0, 1, 0), (0, 0, 1), rr * 0.40, rr * 0.48, 0, math.tau, -0.14, -0.01, 12, 5, gap=0, bevel=0.0)
-for k in range(8):
-    a = k * math.pi / 4.0
+win.arch_ring((0, ry, rzc), (1, 0, 0), (0, 1, 0), (0, 0, 1), 0.0, rr, 0, math.tau, -0.05, -0.02, 12, 2, gap=0, bevel=0)
+win.arch_ring((0, ry, rzc), (1, 0, 0), (0, 1, 0), (0, 0, 1), rr, rr + 0.24, 0, math.tau, -0.20, 0.05, 12, 0, bevel=0.0, alt_out=0.04)
+win.arch_ring((0, ry, rzc), (1, 0, 0), (0, 1, 0), (0, 0, 1), rr * 0.40, rr * 0.48, 0, math.tau, -0.14, -0.01, 8, 5, gap=0, bevel=0.0)
+for k in range(6):
+    a = k * math.pi / 3.0
     p0 = (rr * 0.44 * math.cos(a), ry + rr * 0.44 * math.sin(a), rzc - 0.08)
     p1 = (rr * math.cos(a), ry + rr * math.sin(a), rzc - 0.08)
     win.sweep_beam([p0, p1], w=0.07, h=0.06, normal_hint=(0, 0, 1), mi=0, bevel=0.0)
@@ -940,11 +959,11 @@ win.build(COL_ARCH, smooth_angle=40, vcol_mode="arch")
 
 
 # ============================================================================================
-# 4. GOTHIC RELIQUARY ALCOVES (Dungeon_Alcoves) - ribbed backs, brass halos & floor collars
+# 4. GOTHIC RELIQUARY ALCOVES (Dungeon_Alcoves) - ribbed backs, hex sigils & pedestal circles
 # ============================================================================================
 alc = Builder(
     "Dungeon_Alcoves",
-    [M["pillar"], M["pillarDark"], M["archKey"], M["runes"], M["nicheRib"], M["brass"], M["sanctDark"]],
+    [M["pillar"], M["pillarDark"], M["archKey"], M["pedestalGold"], M["nicheRib"], M["brass"], M["sanctDark"]],
 )
 for s in (-1, 1):
     for z in NICHE_Z:
@@ -952,52 +971,41 @@ for s in (-1, 1):
         h = NICHE["half"]
         nb = -NICHE["depth"]
 
-        # Ribbed blue-night interior back (3 slender ribs + gothic inner arc)
+        # Ribbed blue-night interior back (3 slender ribs)
         for ru in (-0.30, 0.0, 0.30):
             top_y = NICHE["spring"] + (NICHE["rise"] - 0.08 if ru == 0.0 else NICHE["rise"] * 0.48)
-            alc.fbox(f, ru - 0.032, ru + 0.032, NICHE["bottom"] + 0.02, top_y, nb, nb + 0.07, mi=4, bevel=0.0)
-        # Interior hexagonal brass halo behind the ingredient height (~1.42 m)
+            alc.fbox(f, ru - 0.030, ru + 0.030, NICHE["bottom"] + 0.02, top_y, nb, nb + 0.065, mi=4, bevel=0.0)
+        # Clean hexagonal brass sigil ONLY on the 8 useful ingredient alcoves (no distracting glowing dot)
         hy = 1.42
         for k in range(6):
             a0 = k * math.tau / 6.0
             a1 = (k + 1) * math.tau / 6.0
-            p0 = f(0.32 * math.cos(a0), hy + 0.32 * math.sin(a0), nb + 0.085)
-            p1 = f(0.32 * math.cos(a1), hy + 0.32 * math.sin(a1), nb + 0.085)
-            alc.sweep_beam([p0, p1], w=0.03, h=0.035, normal_hint=(1, 0, 0), mi=5, bevel=0.0)
-        # Glowing small rune diamond at halo center
-        alc.hexa(
-            lambda sx, sy, sz: f(
-                (sy - sz) * 0.5 * 0.09,
-                hy + (sy + sz) * 0.5 * 0.09,
-                nb + 0.09 + (0.0 if sx < 0 else 0.025),
-            ),
-            3,
-            0.0,
-        )
+            p0 = f(0.30 * math.cos(a0), hy + 0.30 * math.sin(a0), nb + 0.08)
+            p1 = f(0.30 * math.cos(a1), hy + 0.30 * math.sin(a1), nb + 0.08)
+            alc.sweep_beam([p0, p1], w=0.028, h=0.032, normal_hint=(1, 0, 0), mi=5, bevel=0.0)
 
         # Molded shelf sill + 2 carved stone corbel brackets under the alcove
-        alc.fbox(f, -h - 0.22, h + 0.22, NICHE["bottom"] - 0.14, NICHE["bottom"] + 0.03, -0.06, 0.18, mi=1, bevel=0.02)
+        alc.fbox(f, -h - 0.22, h + 0.22, NICHE["bottom"] - 0.14, NICHE["bottom"] + 0.03, -0.06, 0.18, mi=1, bevel=0.0)
         for cu in (-h - 0.04, h + 0.04):
             alc.chamfer_fbox(f, cu, 0.07, 0.11, 0.0, NICHE["bottom"] - 0.14, -0.06, 0.08, 0.15, ch=0.03, mi=1, bevel=0.0)
 
-        # Engaged flanking colonnettes with bases & capitals framing the niche
+        # Streamlined engaged flanking colonnettes framing the niche
         for side in (-1, 1):
             cu = side * (h + 0.11)
-            alc.chamfer_fbox(f, cu, 0.13, 0.10, NICHE["bottom"] + 0.03, NICHE["bottom"] + 0.24, -0.06, 0.16, 0.13, ch=0.04, mi=1, bevel=0.0)
-            alc.chamfer_fbox(f, cu, 0.09, 0.08, NICHE["bottom"] + 0.24, NICHE["spring"] - 0.18, -0.06, 0.12, 0.11, ch=0.035, mi=0, bevel=0.0)
-            alc.chamfer_fbox(f, cu, 0.09, 0.14, NICHE["spring"] - 0.18, NICHE["spring"] + 0.02, -0.06, 0.12, 0.18, ch=0.04, mi=1, bevel=0.0)
+            alc.chamfer_fbox(f, cu, 0.10, 0.09, NICHE["bottom"] + 0.03, NICHE["spring"] + 0.02, -0.06, 0.14, 0.13, ch=0.035, mi=0, bevel=0.0)
 
-        # Pointed archivolt + proud brass-rune keystone + sculpted gothic gable hood
+        # Pointed archivolt + sculpted golden keystone (no noisy glowing diamond!) + gothic hood
         pointed_ring(
-            alc, f, h, NICHE["spring"], NICHE["rise"], 0.17, -0.06, 0.12, 3, 0, 2,
-            bevel=0.0, kw=0.12, rune=3, alt_band=0.025,
+            alc, f, h, NICHE["spring"], NICHE["rise"], 0.17, -0.06, 0.12, 2, 0, 2,
+            bevel=0.0, kw=0.12, alt_band=0.025,
         )
-        pointed_hood(alc, f, h, NICHE["spring"], NICHE["rise"], 0.22, 0.06, 0.17, 3, 1, finial=True, fin_mi=2, normal_hint=(1, 0, 0))
+        pointed_hood(alc, f, h, NICHE["spring"], NICHE["rise"], 0.22, 0.06, 0.17, 2, 1, finial=True, fin_mi=2, normal_hint=(1, 0, 0))
 
-        # Low sculpted octagonal stone plinth pad on the floor anchoring Pedestal_i (y=0.022, brass rim at y=0.026)
+        # High-contrast dark slate base plinth + crisp engraved gold floor circle (stepped, 0 z-fighting, lean tris!)
         px = s * 4.1
-        alc.cyl((px, -0.03, z), 0.56, 0.052, mi=6, sides=8, bevel=0.0, r_top=0.52)
-        alc.cyl((px, -0.02, z), 0.49, 0.046, mi=5, sides=8, bevel=0.0, r_top=0.47)
+        alc.cyl((px, -0.02, z), 0.64, 0.032, mi=6, sides=12, bevel=0.0, r_top=0.62)              # engraved dark outer groove (y=0.012)
+        alc.cyl((px, -0.02, z), 0.59, 0.040, mi=3, sides=12, bevel=0.0, r_top=0.58)              # luminous engraved gold circle (y=0.020)
+        alc.cyl((px, -0.02, z), 0.52, 0.056, mi=6, sides=12, bevel=0.0, r_top=0.46)              # dark stepped pedestal base (y=0.036)
 
 alc.build(COL_ARCH, smooth_angle=40, vcol_mode="alcove")
 
@@ -1048,7 +1056,7 @@ def wainscot_x(side, z0, z1, base, holes=()):
                 depth = random.uniform(0.065, 0.105)
                 ws.fbox(
                     f, za + 0.018, zb - 0.018, y0 + 0.016, y1 - 0.016,
-                    -0.06, depth, mi=random.choice([0, 0, 1, 2]), bevel=0.025,
+                    -0.06, depth, mi=random.choice([0, 0, 1, 2]), bevel=0.0,
                 )
                 z -= w
 
@@ -1063,13 +1071,13 @@ def wainscot_z(zf, facing, x0, x1, base):
         if x1 - (x + w) < 0.32:
             w = x1 - x
         depth = random.uniform(0.065, 0.10)
-        ws.fbox(f, x + 0.018, x + w - 0.018, base + 0.16, base + 0.84, -0.06, depth, mi=random.choice([0, 1, 2]), bevel=0.025)
+        ws.fbox(f, x + 0.018, x + w - 0.018, base + 0.16, base + 0.84, -0.06, depth, mi=random.choice([0, 1, 2]), bevel=0.0)
         x += w
 
 
 for side in (-1, 1):
-    wainscot_x(side, 12.0, 0.45, 0.0, NICHE_Z)
-    wainscot_x(side, -4.45, -9.0, 0.0)
+    wainscot_x(side, 12.0, 0.30, 0.0, NICHE_Z)
+    wainscot_x(side, -4.30, -9.0, 0.0)
     wainscot_x(side, -9.0, -22.0, LEDGE_Y)
 
     # Multi-stepped horizontal string course right beneath window corbels (y = 3.36..3.56, clear of piers)
@@ -1086,27 +1094,26 @@ for side in (-1, 1):
         (8.64, 9.00, 0.28, 3),
     ):
         x0_, x1_ = (5.0 - d, 5.04) if side > 0 else (-5.04, -5.0 + d)
-        ws.box((x0_, y0, -22.0), (x1_, y1, 12.0), mi=mi_, bevel=0.03)
+        ws.box((x0_, y0, -22.0), (x1_, y1, 12.0), mi=mi_, bevel=0.0)
     # Modillion brackets beneath the top cornice along the whole nave
     zm = -21.2
     while zm < 11.3:
         if all(abs(zm - pz) > 0.45 for pz in PILLAR_Z):
             ws.fbox(f0, zm - 0.10, zm + 0.10, 8.28, 8.48, -0.05, 0.22, mi=4, bevel=0.0)
-        zm += 1.05
+        zm += 1.25
 
-    # Blind gothic wall arcades on the wide side bays (over acid pit & landing) to break flat expanses!
-    for bz, by0, by1 in ((-2.0, 0.48, 3.25), (-5.25, 0.96, 3.25), (-10.8, LEDGE_Y + 0.96, 4.15)):
+    # Blind gothic wall arcades tucked cleanly UNDER the y=3.36 string course (peak <= 3.22!)
+    for bz, by0, by1 in ((-2.0, 0.48, 2.62), (-5.25, 0.96, 2.62), (-10.8, LEDGE_Y + 0.96, 3.85)):
         fb = side_frame(side, bz)
-        ws.fbox(fb, -0.78, -0.62, by0, by1 - 0.45, -0.06, 0.08, mi=4, bevel=0.0)
-        ws.fbox(fb, 0.62, 0.78, by0, by1 - 0.45, -0.06, 0.08, mi=4, bevel=0.0)
-        pointed_ring(ws, fb, 0.62, by1 - 0.45, 0.58, 0.14, -0.06, 0.08, 3, 4, 3, bevel=0.0, kw=0.10)
+        ws.fbox(fb, -0.78, -0.62, by0, by1 - 0.42, -0.06, 0.08, mi=4, bevel=0.0)
+        ws.fbox(fb, 0.62, 0.78, by0, by1 - 0.42, -0.06, 0.08, mi=4, bevel=0.0)
+        pointed_ring(ws, fb, 0.62, by1 - 0.42, 0.56, 0.14, -0.06, 0.08, 2, 4, 3, bevel=0.0, kw=0.10)
 
     # Subtle scattered dressed relief stones on upper/mid wall expanses (breaks flat plaster!)
     relief_spots = [
-        (10.6, 5.4, 0.55, 0.30), (8.9, 6.2, 0.48, 0.26), (5.8, 6.4, 0.62, 0.28),
-        (3.8, 2.2, 0.42, 0.24), (0.0, 6.5, 0.58, 0.28), (-3.8, 5.8, 0.52, 0.26),
-        (-5.5, 4.9, 0.60, 0.28), (-8.0, 2.4, 0.50, 0.28), (-8.1, 6.1, 0.56, 0.26),
-        (-11.2, 5.5, 0.54, 0.28), (-17.8, 3.2, 0.52, 0.28), (-20.4, 6.2, 0.56, 0.28),
+        (10.6, 5.4, 0.55, 0.30), (5.8, 6.4, 0.62, 0.28),
+        (0.0, 6.5, 0.58, 0.28), (-5.5, 4.9, 0.60, 0.28),
+        (-8.1, 6.1, 0.56, 0.26), (-11.2, 5.5, 0.54, 0.28), (-20.4, 6.2, 0.56, 0.28),
     ]
     for rz, ry_, rw, rh in relief_spots:
         ws.fbox(
@@ -1114,13 +1121,16 @@ for side in (-1, 1):
             -0.06, random.uniform(0.035, 0.06), mi=random.choice([0, 1, 2]), bevel=0.0,
         )
 
-# Transverse upper cornices on back, front and top of tunnel walls (tunnel mid cornice owned by Obstacle_Tunnel_Facade)
-for y0, y1, d, mi_ in ((7.28, 7.46, 0.16, 4), (8.50, 8.98, 0.26, 3)):
-    ws.box((-5.0, y0, 12.0 - d), (5.0, y1, 12.04), mi=mi_, bevel=0.03)
-    ws.box((-5.0, y0, -22.04), (5.0, y1, -22.0 + d), mi=mi_, bevel=0.03)
+# Transverse upper cornices on back, front (split clear of portal arch!) and top of tunnel walls
+ws.box((-5.0, 7.28, 12.0 - 0.16), (5.0, 7.46, 12.04), mi=4, bevel=0.0)
+ws.box((-5.0, 8.50, 12.0 - 0.26), (5.0, 8.98, 12.04), mi=3, bevel=0.0)
+for sx_ in (-1, 1):
+    x_a, x_b = sorted((sx_ * 3.05, sx_ * 5.0))
+    ws.box((x_a, 7.28, -22.04), (x_b, 7.46, -22.0 + 0.16), mi=4, bevel=0.0)
+ws.box((-5.0, 8.50, -22.04), (5.0, 8.98, -22.0 + 0.26), mi=3, bevel=0.0)
 for zf, facing in ((TUN["maxZ"], 1), (TUN["minZ"], -1)):
     za, zb = sorted((zf, zf + facing * 0.26))
-    ws.box((-5.0, 8.50, za), (5.0, 8.98, zb), mi=3, bevel=0.03)
+    ws.box((-5.0, 8.50, za), (5.0, 8.98, zb), mi=3, bevel=0.0)
 
 # Alternating corner quoins on the back and front end walls
 for zf, facing, y_start in ((12.0, -1, 0.96), (-22.0, 1, LEDGE_Y + 0.96)):
@@ -1191,25 +1201,14 @@ for z in ARCH_Z:
     f = lambda u, y, t, z=z: (u, y, z + t)
     # Inner molded soffit rib (narrower, deeper profile)
     pointed_ring(
-        arches, f, ARCH_HALF, CAPITAL_Y, ARCH_RISE, 0.26, -0.18, 0.18, 6, 1, 2,
+        arches, f, ARCH_HALF, CAPITAL_Y, ARCH_RISE, 0.26, -0.18, 0.18, 5, 1, 2,
         bevel=0.0, kw=0.22,
     )
-    # Outer grand voussoir arch (alternating deep/shallow voussoirs + pendant golden keystone with runes!)
+    # Outer grand voussoir arch (glowing keystone diamond ONLY on the 2 primary hero arches!)
+    rune_mi = 3 if z in (3.25, -6.6) else None
     pointed_ring(
-        arches, f, ARCH_HALF - 0.12, CAPITAL_Y + 0.14, ARCH_RISE + 0.12, 0.48, -0.34, 0.34, 6, 0, 2,
-        bevel=0.025, kw=0.28, rune=3, alt_band=0.09, pendant=0.16,
-    )
-    # Back-side glowing rune on the pendant keystone too (readable from both directions!)
-    crown = CAPITAL_Y + 0.14 + ARCH_RISE + 0.12
-    ym = crown + 0.48 * 0.52
-    arches.hexa(
-        lambda sx, sy, sz, f=f, ym=ym: f(
-            (sy - sz) * 0.5 * 0.13,
-            ym + (sy + sz) * 0.5 * 0.13,
-            -0.402 - (0.0 if sx < 0 else 0.025),
-        ),
-        3,
-        0.0,
+        arches, f, ARCH_HALF - 0.12, CAPITAL_Y + 0.14, ARCH_RISE + 0.12, 0.48, -0.34, 0.34, 5, 0, 2,
+        bevel=0.0, kw=0.28, rune=rune_mi, alt_band=0.09, pendant=0.16,
     )
 
 # Longitudinal wall formeret ribs arching gracefully between bays along the upper nave walls
@@ -1223,19 +1222,19 @@ for s in (-1, 1):
         rise = min(1.35, half * 0.48)
         fs = side_frame(s, zc)
         pts = []
-        for i in range(7):
-            a = math.pi * i / 6.0
+        for i in range(5):
+            a = math.pi * i / 4.0
             uu = -half * math.cos(a)
             yy = CAPITAL_Y + 0.15 + rise * math.sin(a)
             pts.append(fs(uu, yy, 0.12))
         arches.sweep_beam(pts, w=0.20, h=0.22, normal_hint=(1, 0, 0), mi=4, bevel=0.0)
 
 # Grand lab entrance arch on the back wall (z = 12.0, cleanly below the rose window)
-arches.arch_ring((0, 4.00, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), 2.08, 2.54, 0, math.pi, 11.58, 12.0, 9, 0, key=2, alt_out=0.05)
-arches.arch_ring((0, 4.00, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), 1.90, 2.10, 0, math.pi, 11.72, 12.0, 9, 1, bevel=0.0)
+arches.arch_ring((0, 4.00, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), 2.08, 2.54, 0, math.pi, 11.58, 12.0, 7, 0, key=2, alt_out=0.05, bevel=0.0)
+arches.arch_ring((0, 4.00, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), 1.90, 2.10, 0, math.pi, 11.72, 12.0, 7, 1, bevel=0.0)
 for x in (-2.31, 2.31):
-    arches.box((x - 0.26, 0.0, 11.58), (x + 0.26, 4.00, 12.0), mi=0, bevel=0.04)
-    arches.box((x - 0.32, 3.86, 11.50), (x + 0.32, 4.12, 12.0), mi=4, bevel=0.03)
+    arches.box((x - 0.26, 0.0, 11.58), (x + 0.26, 4.00, 12.0), mi=0, bevel=0.0)
+    arches.box((x - 0.32, 3.86, 11.50), (x + 0.32, 4.12, 12.0), mi=4, bevel=0.0)
 arches.build(COL_ARCH, smooth_angle=40, vcol_mode="arch")
 
 
@@ -1245,13 +1244,13 @@ arches.build(COL_ARCH, smooth_angle=40, vcol_mode="arch")
 beams = Builder("Dungeon_Beams", [M["wood"], M["woodDark"], M["iron"], M["brass"]])
 RIDGE_Y = 11.75
 COLLAR_Y = 9.72
-# Intermediate hammerbeam bays sit right over the cauldron, acid pit, high ledge & exit portal,
-# alternating with the stone arches with ZERO stone/timber intersection!
-HAMMER_BAYS = [11.55, 5.75, -2.0, -9.6, -12.5, -19.0, -21.55]
+# Hammerbeam bays sit cleanly over cauldron, acid pit, ledge & exit portal (zero stone-arch overlap)
+HAMMER_BAYS = [11.55, 5.75, -2.0, -9.6, -19.0, -21.55]
 ALL_TRUSS_Z = sorted(set(PILLAR_Z + HAMMER_BAYS), reverse=True)
 
 for z in ALL_TRUSS_Z:
     has_stone_arch = z in ARCH_Z
+    is_hammer = z in HAMMER_BAYS
     # Raised collar tie-beam sitting cleanly above every stone arch keystone (y = 9.56..9.90)
     beams.box((-4.75, COLLAR_Y - 0.16, z - 0.16), (4.75, COLLAR_Y + 0.18, z + 0.16), mi=0, bevel=0.0)
 
@@ -1263,14 +1262,14 @@ for z in ALL_TRUSS_Z:
 
         # Openwork curved queen-struts above the collar beam framing the blue sky!
         q_pts = []
-        for k in range(4):
-            u = k / 3.0
+        for k in range(3):
+            u = k / 2.0
             qx = side * (0.14 + 2.10 * u)
             qy = COLLAR_Y + 0.12 + 0.98 * math.sin(math.pi * 0.5 * u)
             q_pts.append((qx, qy, z))
         beams.sweep_beam(q_pts, w=0.15, h=0.17, normal_hint=(0, 0, 1), mi=1, bevel=0.0)
 
-        if not has_stone_arch:
+        if is_hammer and not has_stone_arch:
             # Hammer-beam bracket & sweeping curved oak arch-brace springing from wall corbel!
             beams.box(
                 (min(side * 4.98, side * 3.50), 8.78, z - 0.16),
@@ -1279,15 +1278,14 @@ for z in ALL_TRUSS_Z:
                 bevel=0.0,
             )
             brace_pts = []
-            for k in range(6):
-                u = k / 5.0
+            for k in range(5):
+                u = k / 4.0
                 a = math.pi * 0.5 * u
                 bx = side * (4.74 - 3.05 * (1.0 - math.cos(a)))
                 by = 7.62 + 2.12 * math.sin(a)
                 brace_pts.append((bx, by, z))
             beams.sweep_beam(brace_pts, w=0.20, h=0.26, normal_hint=(0, 0, 1), mi=0, bevel=0.0)
             beams.box((side * 4.30 - 0.06, 8.74, z - 0.19), (side * 4.30 + 0.06, 9.16, z + 0.19), mi=2, bevel=0.0)
-            # Carved wooden corbel under intermediate hammerbeams (not on stone piers)
             if z not in PILLAR_Z:
                 f_c = side_frame(side, z)
                 beams.chamfer_fbox(f_c, 0.0, 0.22, 0.28, 7.60, 8.78, -0.06, 0.22, 0.54, ch=0.06, mi=1, bevel=0.0)
@@ -1299,13 +1297,13 @@ for z in ALL_TRUSS_Z:
     drop = 0.18 if has_stone_arch else 0.42
     beams.box((-0.16, COLLAR_Y - drop, z - 0.16), (0.16, RIDGE_Y + 0.05, z + 0.16), mi=1, bevel=0.0)
     beams.box((-0.20, COLLAR_Y - 0.20, z - 0.20), (0.20, COLLAR_Y + 0.20, z + 0.20), mi=2, bevel=0.0)
-    if not has_stone_arch:
+    if is_hammer and not has_stone_arch:
         beams.box((-0.11, COLLAR_Y - drop - 0.16, z - 0.11), (0.11, COLLAR_Y - drop, z + 0.11), mi=3, bevel=0.0)
 
 # Longitudinal ridge beam, mid-purlins & wall plates
-beams.box((-0.20, RIDGE_Y - 0.12, -22.2), (0.20, RIDGE_Y + 0.30, 12.2), mi=1, bevel=0.03)
+beams.box((-0.20, RIDGE_Y - 0.12, -22.2), (0.20, RIDGE_Y + 0.30, 12.2), mi=1, bevel=0.0)
 for side in (-1, 1):
-    beams.box((side * 2.55 - 0.15, 10.28, -22.2), (side * 2.55 + 0.15, 10.58, 12.2), mi=1, bevel=0.025)
+    beams.box((side * 2.55 - 0.15, 10.28, -22.2), (side * 2.55 + 0.15, 10.58, 12.2), mi=1, bevel=0.0)
     beams.box((side * 4.92 - 0.14, 9.00, -22.2), (side * 4.92 + 0.14, 9.26, 12.2), mi=1, bevel=0.0)
 
 # Curved longitudinal wind-braces between bays along the purlins
@@ -1317,8 +1315,8 @@ for i in range(len(ALL_TRUSS_Z) - 1):
     for side in (-1, 1):
         for dir_ in (-1, 1):
             wb_pts = []
-            for k in range(4):
-                u = k / 3.0
+            for k in range(3):
+                u = k / 2.0
                 wz = (za if dir_ > 0 else zb) - dir_ * half * u
                 wy = 9.75 + 0.68 * math.sin(math.pi * 0.5 * u)
                 wx = side * (3.55 - 0.98 * u)
@@ -1347,13 +1345,13 @@ for i, z in enumerate(BANNER_Z):
         for u in (-0.51, 0.51):
             ban.chamfer_fbox(f, u, 0.06, 0.03, top - 0.09, top + 0.04, t - 0.01, t + 0.08, t + 0.06, ch=0.02, mi=2, bevel=0.0)
 
-        # Gently undulating cloth body (3 vertical segments with subtle wave + slight taper)
+        # Gently undulating cloth body (2 vertical segments with subtle wave + slight taper)
         cloth_rings = []
-        segs = 3
+        segs = 2
         for k in range(segs + 1):
             v = k / segs
             yy = (top - 0.05) * (1.0 - v) + (bottom + 0.34) * v
-            wave = 0.028 * math.sin(v * math.pi * 1.35 + i * 0.8)
+            wave = 0.024 * math.sin(v * math.pi * 1.2 + i * 0.8)
             ww = w * (1.0 - 0.05 * v)
             tt = t + 0.035 + wave
             cloth_rings.append([
@@ -1363,7 +1361,7 @@ for i, z in enumerate(BANNER_Z):
         ban.loft(cloth_rings, mi=cloth, bevel=0.0, cap=True)
 
         # Swallowtail bottom forks
-        tb_wave = 0.028 * math.sin(math.pi * 1.35 + i * 0.8)
+        tb_wave = 0.024 * math.sin(math.pi * 1.2 + i * 0.8)
         tb_t = t + 0.035 + tb_wave
         for tz in (-1, 1):
             def tail(sx, sy, sz, tz=tz, tb_t=tb_t):
@@ -1373,34 +1371,18 @@ for i, z in enumerate(BANNER_Z):
                 return f(tz * (w * 0.94 if sz * tz > 0 else w * 0.66), bottom, tt)
             ban.hexa(tail, cloth, 0.0)
 
-        # Golden top band, vertical hem trims & layered alchemical diamond-and-star emblem
-        ban.fbox(f, -w * 0.98, w * 0.98, top - 0.26, top - 0.18, t + 0.052, t + 0.070, mi=2, bevel=0.0)
-        ey = base + 2.48
-        ewave = 0.028 * math.sin(0.42 * math.pi * 1.35 + i * 0.8)
-        et = t + 0.054 + ewave
-        # Outer gold diamond
-        ban.hexa(
-            lambda sx, sy, sz, et=et, ey=ey: f(
-                (sy - sz) * 0.5 * 0.24, ey + (sy + sz) * 0.5 * 0.24, et + (0.0 if sx < 0 else 0.016)
-            ),
-            2,
-            0.0,
-        )
-        # Inner dark-cloth cutout diamond + gold star core (distinct heights -> zero z-fighting!)
-        ban.hexa(
-            lambda sx, sy, sz, et=et, ey=ey: f(
-                (sy - sz) * 0.5 * 0.13, ey + (sy + sz) * 0.5 * 0.13, et + 0.016 + (0.0 if sx < 0 else 0.012)
-            ),
-            cloth,
-            0.0,
-        )
-        ban.hexa(
-            lambda sx, sy, sz, et=et, ey=ey: f(
-                (sy - sz) * 0.5 * 0.06, ey + (sy + sz) * 0.5 * 0.06, et + 0.028 + (0.0 if sx < 0 else 0.012)
-            ),
-            2,
-            0.0,
-        )
+        # Clean restrained heraldry: gold top hem + single diamond only on lab banners (no 3-layer noise)
+        ban.fbox(f, -w * 0.98, w * 0.98, top - 0.25, top - 0.18, t + 0.052, t + 0.068, mi=2, bevel=0.0)
+        if i % 2 == 0:
+            ey = base + 2.48
+            et = t + 0.055 + 0.024 * math.sin(0.5 * math.pi * 1.2 + i * 0.8)
+            ban.hexa(
+                lambda sx, sy, sz, et=et, ey=ey: f(
+                    (sy - sz) * 0.5 * 0.18, ey + (sy + sz) * 0.5 * 0.18, et + (0.0 if sx < 0 else 0.014)
+                ),
+                2,
+                0.0,
+            )
 ban.build(COL_ARCH, smooth_angle=45, vcol_mode="arch")
 
 
@@ -1409,61 +1391,61 @@ ban.build(COL_ARCH, smooth_angle=45, vcol_mode="arch")
 # ============================================================================================
 x0, x1, zN, zS = PIT["minX"], PIT["maxX"], PIT["minZ"], PIT["maxZ"]
 
-# Battered dark wet masonry + submerged vertical buttress ribs
+# Battered dark wet masonry + submerged vertical buttress ribs (unbeveled below acid line -> crisp & lean)
 pit = Builder("Acid_Pit_Walls", [M["pitWall"], M["pitWallLight"], M["pitFloor"]])
-pit.box((x0, -PIT_DEPTH - 0.12, zN - 0.45), (x1, -PIT_DEPTH, zS + 0.45), mi=2, bevel=0.0)
+pit.box((x0, -PIT_DEPTH - 0.12, zN - 0.32), (x1, -PIT_DEPTH, zS + 0.32), mi=2, bevel=0.0)
 for course, (y0, y1) in enumerate(((-1.40, -1.00), (-1.00, -0.62), (-0.62, -0.30))):
     batter = 0.06 * (2 - course)
     off = 0.38 * (course % 2)
     x = x0 - off
     while x < x1:
-        w = random.choice([0.92, 1.18, 1.42, 1.62])
+        w = random.choice([1.05, 1.35, 1.65])
         a, b_ = max(x, x0), min(x + w, x1)
-        if b_ - a > 0.22:
+        if b_ - a > 0.25:
             d = random.uniform(0.0, 0.04) + batter
             mi_ = random.choice([0, 0, 1])
-            pit.box((a + 0.022, y0 + 0.018, zS - 0.04 - d), (b_ - 0.022, y1 - 0.018, zS + 0.45), mi=mi_, bevel=0.04)
-            pit.box((a + 0.022, y0 + 0.018, zN - 0.45), (b_ - 0.022, y1 - 0.018, zN + 0.04 + d), mi=mi_, bevel=0.04)
+            pit.box((a + 0.022, y0 + 0.018, zS - 0.04 - d), (b_ - 0.022, y1 - 0.018, zS + 0.32), mi=mi_, bevel=0.0)
+            pit.box((a + 0.022, y0 + 0.018, zN - 0.32), (b_ - 0.022, y1 - 0.018, zN + 0.04 + d), mi=mi_, bevel=0.0)
         x += w
     for side in (-1, 1):
         z = zN
         while z < zS - 1e-3:
-            w = min(random.choice([1.0, 1.35]), zS - z)
+            w = min(random.choice([1.15, 1.45]), zS - z)
             f = side_frame(side, 0.0)
-            pit.fbox(f, z + 0.022, z + w - 0.022, y0 + 0.018, y1 - 0.018, -0.42, 0.04 + batter, mi=random.choice([0, 1]), bevel=0.04)
+            pit.fbox(f, z + 0.022, z + w - 0.022, y0 + 0.018, y1 - 0.018, -0.42, 0.04 + batter, mi=random.choice([0, 1]), bevel=0.0)
             z += w
 
 # Submerged gothic buttress ribs along north & south pit walls for architectural depth
 for bx in (-3.2, -1.1, 1.1, 3.2):
-    pit.box((bx - 0.14, -1.40, zS - 0.22), (bx + 0.14, -0.30, zS + 0.10), mi=1, bevel=0.035)
-    pit.box((bx - 0.14, -1.40, zN - 0.10), (bx + 0.14, -0.30, zN + 0.22), mi=1, bevel=0.035)
+    pit.box((bx - 0.14, -1.40, zS - 0.22), (bx + 0.14, -0.30, zS + 0.08), mi=1, bevel=0.0)
+    pit.box((bx - 0.14, -1.40, zN - 0.08), (bx + 0.14, -0.30, zN + 0.22), mi=1, bevel=0.0)
 pit.build(COL_PLAY, smooth_angle=50, vcol_mode="pit")
 
-# Asymmetrical sculpted coping stones, 4 corner stone bollards & organic moss clusters
+# Compact ~0.35 m coping rim for a super-clean pit leap + lowered 0.34 m corner bollards
 rim = Builder("Acid_Pit_Rim", [M["pitRim"], M["moss"], M["mossLight"], M["pitWall"], M["brass"]])
-for edge, (zr0, zr1) in enumerate(((zS - 0.10, zS + 0.46), (zN - 0.46, zN + 0.10))):
+for edge, (zr0, zr1) in enumerate(((zS - 0.05, zS + 0.30), (zN - 0.30, zN + 0.05))):
     x = x0
     while x < x1 - 1e-3:
-        w = min(random.choice([0.75, 1.05, 1.35, 0.90, 1.50]), x1 - x)
-        if x1 - (x + w) < 0.35:
+        w = min(random.choice([1.00, 1.32, 1.60]), x1 - x)
+        if x1 - (x + w) < 0.40:
             w = x1 - x
-        top = -random.choice([0.0, 0.0, 0.010, 0.024])
-        ovh = random.uniform(-0.02, 0.03)
+        top = -random.choice([0.0, 0.0, 0.010, 0.020])
+        ovh = random.uniform(-0.015, 0.02)
         z_a = zr0 - ovh if edge == 0 else zr0
         z_b = zr1 if edge == 0 else zr1 + ovh
-        rim.box((x + 0.026, -0.32, z_a + 0.018), (x + w - 0.026, top, z_b - 0.018), mi=0, bevel=0.065, seg=1)
+        rim.box((x + 0.024, -0.32, z_a + 0.015), (x + w - 0.024, top, z_b - 0.015), mi=0, bevel=0.05, seg=1)
         x += w
 
-# 4 sculpted corner bollards tucked cleanly against the side walls (|x| in [4.54, 5.0])
+# 4 compact sculpted corner bollards (height 0.34 m, tucked cleanly against the side walls)
 for sx_ in (-1, 1):
-    for sz_ in (zS + 0.22, zN - 0.22):
-        bx = sx_ * 4.76
-        rim.cyl((bx, -0.05, sz_), 0.24, 0.42, mi=3, sides=8, bevel=0.025, r_top=0.19)
-        rim.cyl((bx, 0.37, sz_), 0.21, 0.12, mi=0, sides=8, bevel=0.02, r_top=0.11)
-        rim.cyl((bx, 0.49, sz_), 0.09, 0.05, mi=4, sides=8, bevel=0.01, r_top=0.04)
+    for sz_ in (zS + 0.16, zN - 0.16):
+        bx = sx_ * 4.78
+        rim.cyl((bx, -0.04, sz_), 0.21, 0.26, mi=3, sides=8, bevel=0.0, r_top=0.17)
+        rim.cyl((bx, 0.22, sz_), 0.18, 0.08, mi=0, sides=8, bevel=0.0, r_top=0.10)
+        rim.cyl((bx, 0.30, sz_), 0.08, 0.04, mi=4, sides=8, bevel=0.0, r_top=0.04)
 
 # Multi-lobe organic moss tufts along damp joints
-for (mx_, mz, sc) in ((-3.5, zS + 0.36, 1.05), (2.2, zS + 0.38, 0.85), (-1.4, zN - 0.38, 0.95), (3.4, zN - 0.36, 1.10)):
+for (mx_, mz, sc) in ((-3.4, zS + 0.24, 0.90), (2.2, zS + 0.25, 0.78), (-1.4, zN - 0.25, 0.85), (3.3, zN - 0.24, 0.92)):
     rim.moss_cluster((mx_, -0.02, mz), scale=sc, drape="flat", mi_a=1, mi_b=2)
 rim.build(COL_PLAY, smooth_angle=55, vcol_mode="ledge")
 
@@ -1479,10 +1461,10 @@ for s in (-1, 1):
     f = side_frame(s, zc)
 
     # Octagonal carved stone backplate shield mounted on side wall with brass corner rivets
-    spo.chamfer_fbox(f, 0.0, 0.58, 0.54, -0.58, 0.46, -0.10, 0.16, 0.14, ch=0.18, mi=1, bevel=0.03)
+    spo.chamfer_fbox(f, 0.0, 0.58, 0.54, -0.58, 0.46, -0.10, 0.16, 0.14, ch=0.18, mi=1, bevel=0.0)
     for ru in (-0.36, 0.36):
         for ry_ in (-0.36, 0.26):
-            spo.fbox(f, ru - 0.045, ru + 0.045, ry_ - 0.045, ry_ + 0.045, 0.12, 0.19, mi=3, bevel=0.01)
+            spo.fbox(f, ru - 0.045, ru + 0.045, ry_ - 0.045, ry_ + 0.045, 0.12, 0.19, mi=3, bevel=0.0)
 
     # Sculpted angular dragon/gargoyle cranium & snout lofted out over the pit (t = 0.12 -> 0.78)
     head_rings = [
@@ -1495,7 +1477,7 @@ for s in (-1, 1):
         # Chiseled muzzle tip
         [f(-0.15, -0.13, 0.78), f(0.15, -0.13, 0.78), f(0.17, -0.02, 0.78), f(0.09, 0.09, 0.74), f(-0.09, 0.09, 0.74), f(-0.17, -0.02, 0.78)],
     ]
-    spo.loft(head_rings, mi=0, bevel=0.02, seg=1, cap=True)
+    spo.loft(head_rings, mi=0, bevel=0.015, seg=1, cap=True)
 
     # Furrowed brow ridges + glowing emerald-gold eyes + swept curved horns (both sides)
     for side_u in (-1, 1):
@@ -1507,14 +1489,14 @@ for s in (-1, 1):
                 0.26 if sz < 0 else 0.52,
             ),
             1,
-            0.02,
+            0.0,
         )
         # Glowing alchemical eye tucked under the brow
         spo.fbox(
             f,
             min(side_u * 0.14, side_u * 0.27),
             max(side_u * 0.14, side_u * 0.27),
-            0.02, 0.10, 0.40, 0.48, mi=4, bevel=0.01,
+            0.02, 0.10, 0.40, 0.48, mi=4, bevel=0.0,
         )
         # Sweeping 4-section curved horn curling back & upward
         horn_pts = [
@@ -1531,7 +1513,7 @@ for s in (-1, 1):
                 f(hu + hr * 0.8, hy + hr, ht),
                 f(hu - hr * 0.8, hy + hr, ht),
             ])
-        spo.loft(h_rings, mi=5, bevel=0.01, cap=True)
+        spo.loft(h_rings, mi=5, bevel=0.0, cap=True)
 
         # Sharp sculpted fangs flanking the open mouth
         spo.loft(
@@ -1547,17 +1529,17 @@ for s in (-1, 1):
         )
 
     # Dorsal nasal crest spine
-    spo.fbox(f, -0.045, 0.045, 0.16, 0.32, 0.18, 0.56, mi=1, bevel=0.018)
+    spo.fbox(f, -0.045, 0.045, 0.16, 0.32, 0.18, 0.56, mi=1, bevel=0.0)
     # Dark open maw recess
     spo.fbox(f, -0.17, 0.17, -0.34, -0.13, 0.44, 0.68, mi=2, bevel=0.0)
     # Lower jaw / hollowed stone trough pouring the acid out to t = 0.86
-    spo.fbox(f, -0.20, 0.20, -0.42, -0.33, 0.36, 0.84, mi=0, bevel=0.025)
+    spo.fbox(f, -0.20, 0.20, -0.42, -0.33, 0.36, 0.84, mi=0, bevel=0.0)
     for u_side in (-0.20, 0.14):
-        spo.fbox(f, u_side, u_side + 0.06, -0.40, -0.24, 0.40, 0.82, mi=1, bevel=0.015)
+        spo.fbox(f, u_side, u_side + 0.06, -0.40, -0.24, 0.40, 0.82, mi=1, bevel=0.0)
 
     # Parabolic curved glowing acid stream pouring from the gargoyle's jaw into the basin!
     st_rings = []
-    segs = 8
+    segs = 5
     for k in range(segs + 1):
         v = k / segs
         tt = 0.66 + 0.58 * v
@@ -1572,8 +1554,8 @@ for s in (-1, 1):
 
     # Concentric foaming splash rings at the impact point on the acid surface (strictly above ACID_Y)
     imp = f(0.0, 0.0, 1.24)
-    streams.ring(imp[0], imp[2], ACID_Y - 0.02, ACID_Y + 0.024, 0.10, 0.24, 12, 1, gap=0.0)
-    streams.ring(imp[0], imp[2], ACID_Y - 0.02, ACID_Y + 0.016, 0.32, 0.42, 14, 1, gap=0.04)
+    streams.ring(imp[0], imp[2], ACID_Y - 0.02, ACID_Y + 0.024, 0.10, 0.24, 8, 1, gap=0.0)
+    streams.ring(imp[0], imp[2], ACID_Y - 0.02, ACID_Y + 0.016, 0.32, 0.42, 10, 1, gap=0.04)
 
 spo.build(COL_PLAY, smooth_angle=48, vcol_mode="pit")
 streams.build(COL_PLAY, smooth_angle=50, vcol_mode=None)
@@ -1605,22 +1587,21 @@ led.box((-5.0, -0.16, LEDGE_MINZ), (5.0, LEDGE_Y - 0.16, LEDGE_MAXZ - 0.24), mi=
 
 # Massive battered cyclopean stone courses (slightly thicker at bottom for monumental strength)
 for course, (y0, y1, widths, batter) in enumerate((
-    (0.00, 0.66, [1.25, 1.65, 2.05], 0.05),
-    (0.66, 1.14, [0.85, 1.10, 1.40], 0.02),
-    (1.14, 1.46, [0.65, 0.85, 1.15], 0.00),
+    (0.00, 0.66, [1.55, 1.95, 2.35], 0.05),
+    (0.66, 1.14, [1.10, 1.45, 1.75], 0.02),
+    (1.14, 1.46, [0.95, 1.25, 1.50], 0.00),
 )):
     x = -5.0 - random.uniform(0.2, 0.55)
     while x < 5.0:
         w = random.choice(widths)
         a, b_ = max(x, -5.0), min(x + w, 5.0)
-        if b_ - a > 0.22:
+        if b_ - a > 0.25:
             front = LEDGE_MAXZ + batter + random.uniform(-0.035, 0.015)
             led.box(
                 (a + 0.026, y0 + 0.022, LEDGE_MAXZ - 0.42),
                 (b_ - 0.026, y1 - 0.022, front),
                 mi=random.choice([0, 0, 1, 2]),
-                bevel=0.06,
-                seg=1,
+                bevel=0.0,
             )
         x += w
 
@@ -1632,12 +1613,12 @@ for side in (-1, 1):
         [(ux0, 1.38, LEDGE_MAXZ - 0.35), (ux1, 1.38, LEDGE_MAXZ - 0.35), (ux1, 1.38, LEDGE_MAXZ + 0.14), (ux0, 1.38, LEDGE_MAXZ + 0.12)],
         [(ux0, 1.66, LEDGE_MAXZ - 0.35), (ux1, 1.66, LEDGE_MAXZ - 0.35), (ux1, 1.66, LEDGE_MAXZ + 0.06), (ux0, 1.66, LEDGE_MAXZ + 0.06)],
     ]
-    led.loft(but_rings, mi=2, bevel=0.035, cap=True)
+    led.loft(but_rings, mi=2, bevel=0.0, cap=True)
 
 # 4 sculpted corbel brackets under the overhanging coping deck
 for cx_ in (-3.1, -1.05, 1.05, 3.1):
-    led.box((cx_ - 0.15, 1.24, LEDGE_MAXZ - 0.04), (cx_ + 0.15, 1.46, LEDGE_MAXZ + 0.11), mi=2, bevel=0.03)
-    led.box((cx_ - 0.11, 1.08, LEDGE_MAXZ - 0.04), (cx_ + 0.11, 1.24, LEDGE_MAXZ + 0.06), mi=2, bevel=0.025)
+    led.box((cx_ - 0.15, 1.24, LEDGE_MAXZ - 0.04), (cx_ + 0.15, 1.46, LEDGE_MAXZ + 0.11), mi=2, bevel=0.0)
+    led.box((cx_ - 0.11, 1.08, LEDGE_MAXZ - 0.04), (cx_ + 0.11, 1.24, LEDGE_MAXZ + 0.06), mi=2, bevel=0.0)
 
 # Chamfered coping slabs along the top edge, flush at y = LEDGE_Y (1.70)
 x = -5.0
@@ -1672,8 +1653,8 @@ tw = Builder("Obstacle_Tunnel", [M["tunnel"], M["tunnelInner"], M["tunnelRecess"
 tw.box((-5.0, LEDGE_Y, TUN["minZ"]), (5.0, WALL_H, TUN["maxZ"]), mi=0, bevel=0.04)
 tunnel = tw.build(COL_PLAY, vcol_mode=None)
 
-# Exact low-tunnel passage cutout (100% clear across [-0.6, 0.6] x [1.7, 2.65])
-jamb, crown, hw = 0.75, TUN["clearance"], TUN["maxX"]
+# 1.3x visually wider tunnel mouth (hw_vis = 0.78) at exact collider height clearance = 0.95 m!
+jamb, crown, hw = 0.72, TUN["clearance"], 0.78
 Rv = (hw * hw + (crown - jamb) ** 2) / (2.0 * (crown - jamb))
 cy = crown - Rv
 passage = [(-hw, -0.05)]
@@ -1691,103 +1672,84 @@ prism(cbm, zwall_frame(TUN["maxZ"], 1), passage, 0.5, passage, -3.5)
 apply_cut(tunnel, cbm, M["tunnelInner"])
 for zf, facing in ((TUN["maxZ"], 1), (TUN["minZ"], -1)):
     cbm = bmesh.new()
-    pr = pointed_profile(FAC["half"], FAC["spring"], FAC["rise"], LEDGE_Y - 0.05, n=10)
+    pr = pointed_profile(FAC["half"], FAC["spring"], FAC["rise"], LEDGE_Y - 0.05, n=8)
     prism(cbm, zwall_frame(zf, facing), pr, 0.12, pr, -FAC["depth"])
     apply_cut(tunnel, cbm, M["tunnelRecess"])
 paint_vertex_colors(tunnel, mode="facade")
 
-# Monumental sculpted facade on BOTH sides of the tunnel wall!
+# Monumental sculpted facade on BOTH sides of the tunnel wall (tunnel mouth is the hero!)
 fac = Builder(
     "Obstacle_Tunnel_Facade",
     [
-        M["arch"], M["archKey"], M["runes"], M["pillar"], M["pillarDark"],
-        M["tunnelDark"], M["wallstone"], M["brass"], M["brassBright"], M["archInner"],
+        M["arch"], M["archKey"], M["tunnelEmber"], M["pillar"], M["pillarDark"],
+        M["tunnelDark"], M["wallstone"], M["brass"], M["iron"], M["archInner"],
     ],
 )
 for zf, facing in ((TUN["maxZ"], 1), (TUN["minZ"], -1)):
     f = zwall_frame(zf, facing)
     back = -FAC["depth"]
 
-    # Deep stepped plinth sill flanking the tunnel passage inside the recess
+    # Deep stepped plinth sill flanking the widened tunnel mouth inside the recess
     for side in (-1, 1):
         u0, u1 = sorted((side * (hw + 0.24), side * FAC["half"]))
-        fac.fbox(f, u0, u1, LEDGE_Y, FAC["sill"], back, 0.06, mi=6, bevel=0.035)
+        fac.fbox(f, u0, u1, LEDGE_Y, FAC["sill"], back, 0.06, mi=6, bevel=0.0)
         u0, u1 = sorted((side * hw, side * (hw + 0.24)))
-        fac.fbox(f, u0, u1, LEDGE_Y, FAC["sill"] + 0.08, back, 0.08, mi=4, bevel=0.03)
+        fac.fbox(f, u0, u1, LEDGE_Y, FAC["sill"] + 0.08, back, 0.08, mi=4, bevel=0.0)
 
-    # --- Sculpted 3D Alchemical Astrolabe / Rosette in the Tympanum (zero coplanar layers!) ---
-    ay = LEDGE_Y + 3.00                 # y = 4.70 (grand centerpiece above the low tunnel!)
-    ar = 1.24                           # outer radius fitting cleanly inside the pointed recess
-    # Layer 1 (t = back .. back + 0.08): Dark architectural stone rosette backing & radiating ribs
+    # --- Restrained, Refined Astrolabe Relief above the Tunnel (matte stone + antique brass, no glare) ---
+    ay = LEDGE_Y + 3.20                 # higher & smaller so the tunnel mouth commands focus
+    ar = 0.84
     for k in range(8):
         a = k * math.pi / 4.0
-        p0 = f(0.32 * math.cos(a), ay + 0.32 * math.sin(a), back + 0.04)
-        p1 = f((ar + 0.18) * math.cos(a), ay + (ar + 0.18) * math.sin(a), back + 0.04)
-        fac.sweep_beam([p0, p1], w=0.085, h=0.085, normal_hint=(0, 0, 1), mi=5, bevel=0.0)
-    # Layer 2 (t = back .. back + 0.12): Carved pale limestone outer astrolabe ring
-    d_st0, d_st1 = sorted((zf + facing * (back - 0.01), zf + facing * (back + 0.12)))
-    fac.arch_ring((0, ay, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), ar - 0.16, ar, 0, math.tau, d_st0, d_st1, 16, 0, gap=0.02, bevel=0.0)
-    # Layer 3 (t = back + 0.04 .. back + 0.16): Nested brass zodiacal rings & 12 carved ticks
-    d_br0, d_br1 = sorted((zf + facing * (back + 0.04), zf + facing * (back + 0.16)))
-    fac.arch_ring((0, ay, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), ar - 0.24, ar - 0.17, 0, math.tau, d_br0, d_br1, 16, 7, gap=0.0, bevel=0.0)
-    fac.arch_ring((0, ay, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), 0.50, 0.58, 0, math.tau, d_br0, d_br1, 12, 7, gap=0.0, bevel=0.0)
-    for k in range(12):
-        a = k * math.tau / 12.0
-        r_a = ar - 0.06 if k % 3 == 0 else ar - 0.10
-        r_b = ar + (0.08 if k % 3 == 0 else 0.03)
-        p0 = f(r_a * math.cos(a), ay + r_a * math.sin(a), back + 0.14)
-        p1 = f(r_b * math.cos(a), ay + r_b * math.sin(a), back + 0.14)
-        fac.sweep_beam([p0, p1], w=0.045, h=0.05, normal_hint=(0, 0, 1), mi=8, bevel=0.0)
-    # Layer 4 (t = back + 0.06 .. back + 0.20): 4 cardinal brass spears + central glowing sun-rune!
-    for k in range(4):
-        a = k * math.pi / 2.0 + math.pi / 4.0
-        p0 = f(0.32 * math.cos(a), ay + 0.32 * math.sin(a), back + 0.16)
-        p1 = f((ar - 0.24) * math.cos(a), ay + (ar - 0.24) * math.sin(a), back + 0.16)
-        fac.sweep_beam([p0, p1], w=0.05, h=0.055, normal_hint=(0, 0, 1), mi=8, bevel=0.0)
-    # Central stone boss + radiant golden rune diamond
-    d_c0, d_c1 = sorted((zf + facing * (back + 0.04), zf + facing * (back + 0.18)))
-    fac.arch_ring((0, ay, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), 0.0, 0.34, 0, math.tau, d_c0, d_c1, 8, 5, gap=0.0, bevel=0.0)
-    fac.hexa(
-        lambda sx, sy, sz, ay=ay, back=back: f(
-            (sy - sz) * 0.5 * 0.24, ay + (sy + sz) * 0.5 * 0.24, back + 0.185 + (0.0 if sx < 0 else 0.04)
-        ),
-        2,
-        0.0,
-    )
+        p0 = f(0.24 * math.cos(a), ay + 0.24 * math.sin(a), back + 0.035)
+        p1 = f((ar + 0.10) * math.cos(a), ay + (ar + 0.10) * math.sin(a), back + 0.035)
+        fac.sweep_beam([p0, p1], w=0.065, h=0.065, normal_hint=(0, 0, 1), mi=5, bevel=0.0)
+    d_st0, d_st1 = sorted((zf + facing * (back - 0.01), zf + facing * (back + 0.10)))
+    fac.arch_ring((0, ay, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), ar - 0.13, ar, 0, math.tau, d_st0, d_st1, 12, 9, gap=0.02, bevel=0.0)
+    d_br0, d_br1 = sorted((zf + facing * (back + 0.03), zf + facing * (back + 0.13)))
+    fac.arch_ring((0, ay, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), ar - 0.19, ar - 0.14, 0, math.tau, d_br0, d_br1, 12, 7, gap=0.0, bevel=0.0)
+    d_c0, d_c1 = sorted((zf + facing * (back + 0.03), zf + facing * (back + 0.14)))
+    fac.arch_ring((0, ay, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), 0.0, 0.24, 0, math.tau, d_c0, d_c1, 8, 5, gap=0.0, bevel=0.0)
 
-    # --- Sculpted Dwarf/Alchemist Portal around the Low Tunnel Opening (100% clear passage!) ---
-    d0, d1 = sorted((zf + facing * (back - 0.02), zf + facing * (back + 0.14)))
+    # --- Hero Widened Tunnel Portal: obsidian throat + warm glowing ember rim + 2 wrought-iron lanterns! ---
+    d0, d1 = sorted((zf + facing * (back - 0.02), zf + facing * (back + 0.18)))
     fac.arch_ring(
         (0, LEDGE_Y + cy, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1),
-        Rv + 0.02, Rv + 0.44,
-        math.pi / 2.0 - math.asin(hw / Rv) - 0.10, math.pi / 2.0 + math.asin(hw / Rv) + 0.10,
-        d0, d1, 7, 0, gap=0.025, bevel=0.03, key=1, alt_out=0.05,
+        Rv + 0.05, Rv + 0.48,
+        math.pi / 2.0 - math.asin(hw / Rv) - 0.08, math.pi / 2.0 + math.asin(hw / Rv) + 0.08,
+        d0, d1, 7, 0, gap=0.025, bevel=0.025, key=1, alt_out=0.05,
+    )
+    # Warm glowing amber inner arch trim framing the pitch-dark tunnel mouth
+    de0, de1 = sorted((zf + facing * (back - 0.01), zf + facing * (back + 0.12)))
+    fac.arch_ring(
+        (0, LEDGE_Y + cy, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1),
+        Rv + 0.008, Rv + 0.052,
+        math.pi / 2.0 - math.asin(hw / Rv) - 0.02, math.pi / 2.0 + math.asin(hw / Rv) + 0.02,
+        de0, de1, 7, 2, gap=0.0, bevel=0.0,
     )
     for side in (-1, 1):
         for k in range(3):
-            y0_ = LEDGE_Y + k * 0.25
-            u0, u1 = sorted((side * (hw + 0.02), side * (hw + (0.36 if k % 2 == 0 else 0.25))))
-            fac.fbox(f, u0, u1, y0_ + 0.012, y0_ + 0.238, back - 0.02, back + 0.13, mi=3, bevel=0.022)
-        # Brass chevron sconce plaque flanking the tunnel mouth
-        fac.fbox(f, side * (hw + 0.42) - 0.08, side * (hw + 0.42) + 0.08, LEDGE_Y + 0.50, LEDGE_Y + 0.92, back, back + 0.10, mi=7, bevel=0.015)
-    fac.hexa(
-        lambda sx, sy, sz, back=back: f(
-            (sy - sz) * 0.5 * 0.11, LEDGE_Y + crown + 0.30 + (sy + sz) * 0.5 * 0.11, back + 0.15 + (0.0 if sx < 0 else 0.028)
-        ),
-        2,
-        0.0,
-    )
+            y0_ = LEDGE_Y + k * 0.24
+            u0, u1 = sorted((side * (hw + 0.04), side * (hw + (0.38 if k % 2 == 0 else 0.28))))
+            fac.fbox(f, u0, u1, y0_ + 0.012, y0_ + 0.228, back - 0.02, back + 0.16, mi=3, bevel=0.0)
+        # Warm glowing vertical ember trim strips along tunnel jamb edges
+        u0, u1 = sorted((side * (hw + 0.006), side * (hw + 0.044)))
+        fac.fbox(f, u0, u1, LEDGE_Y + 0.02, LEDGE_Y + jamb, back - 0.01, back + 0.12, mi=2, bevel=0.0)
 
-    # --- Triple-Order Gothic Archivolt Framing the Great Recess ---
-    # Inner stepped order
-    pointed_ring(fac, f, FAC["half"], FAC["spring"], FAC["rise"], 0.24, -0.22, 0.08, 6, 9, 4, bevel=0.0, kw=0.22)
-    # Main monumental voussoir order with alternating stones & glowing rune keystone
+        # Stylized wrought-iron & glowing amber beacon lantern flanking each side of the tunnel mouth!
+        lu_l = side * (hw + 0.44)
+        fac.fbox(f, lu_l - 0.04, lu_l + 0.04, LEDGE_Y + 1.06, LEDGE_Y + 1.12, back, back + 0.28, mi=8, bevel=0.0)   # iron bracket
+        fac.fbox(f, lu_l - 0.10, lu_l + 0.10, LEDGE_Y + 0.98, LEDGE_Y + 1.06, back + 0.14, back + 0.32, mi=8, bevel=0.0)  # lantern cap
+        fac.fbox(f, lu_l - 0.075, lu_l + 0.075, LEDGE_Y + 0.76, LEDGE_Y + 0.98, back + 0.16, back + 0.30, mi=2, bevel=0.0)  # glowing glass
+        fac.fbox(f, lu_l - 0.10, lu_l + 0.10, LEDGE_Y + 0.70, LEDGE_Y + 0.76, back + 0.14, back + 0.32, mi=8, bevel=0.0)  # lantern base
+
+    # --- Double-Order Gothic Archivolt Framing the Great Recess (clean keystone, no extra glowing diamond) ---
+    pointed_ring(fac, f, FAC["half"], FAC["spring"], FAC["rise"], 0.24, -0.22, 0.08, 5, 9, 4, bevel=0.0, kw=0.22)
     pointed_ring(
-        fac, f, FAC["half"] + 0.04, FAC["spring"] + 0.04, FAC["rise"] + 0.08, 0.58, -0.06, 0.26, 6, 0, 1,
-        bevel=0.03, kw=0.30, rune=2, alt_band=0.08,
+        fac, f, FAC["half"] + 0.04, FAC["spring"] + 0.04, FAC["rise"] + 0.08, 0.58, -0.06, 0.26, 5, 0, 1,
+        bevel=0.0, kw=0.30, alt_band=0.08,
     )
-    # Sculpted gothic hood-molding & spire finial crowning the arch
-    pointed_hood(fac, f, FAC["half"] + 0.04, FAC["spring"] + 0.04, FAC["rise"] + 0.08, 0.66, 0.14, 0.32, 5, 4, finial=True, fin_mi=1, normal_hint=(0, 0, 1))
+    pointed_hood(fac, f, FAC["half"] + 0.04, FAC["spring"] + 0.04, FAC["rise"] + 0.08, 0.66, 0.14, 0.32, 4, 4, finial=True, fin_mi=1, normal_hint=(0, 0, 1))
 
     # Jamb quoins + engaged colonnettes + tapered flanking buttress piers + side lancet blind niches
     for side in (-1, 1):
@@ -1797,22 +1759,17 @@ for zf, facing in ((TUN["maxZ"], 1), (TUN["minZ"], -1)):
         )):
             wdt = 0.62 if k % 2 == 0 else 0.46
             u0, u1 = sorted((side * FAC["half"], side * (FAC["half"] + wdt)))
-            fac.fbox(f, u0, u1, y0_ + 0.015, y1_ - 0.015, -0.06, 0.22, mi=0 if k % 2 == 0 else 3, bevel=0.03)
+            fac.fbox(f, u0, u1, y0_ + 0.015, y1_ - 0.015, -0.06, 0.22, mi=0 if k % 2 == 0 else 3, bevel=0.0)
 
-        # Engaged slender colonnette tucked into the recess edge
         cu = side * (FAC["half"] - 0.08)
-        fac.chamfer_fbox(f, cu, 0.12, 0.10, FAC["sill"], FAC["spring"] - 0.12, -0.26, 0.06, 0.05, ch=0.04, mi=3, bevel=0.0)
-        fac.chamfer_fbox(f, cu, 0.11, 0.16, FAC["spring"] - 0.12, FAC["spring"] + 0.12, -0.26, 0.08, 0.16, ch=0.05, mi=4, bevel=0.0)
+        fac.chamfer_fbox(f, cu, 0.12, 0.10, FAC["sill"], FAC["spring"] + 0.10, -0.26, 0.06, 0.08, ch=0.04, mi=3, bevel=0.0)
 
-        # Heavy tapered flanking buttress piers at u = ±3.82
         u = side * 3.82
         fac.chamfer_fbox(f, u, 0.52, 0.44, LEDGE_Y, LEDGE_Y + 0.48, -0.06, 0.38, 0.32, ch=0.12, mi=4, bevel=0.0)
         fac.chamfer_fbox(f, u, 0.42, 0.34, LEDGE_Y + 0.48, 6.95, -0.06, 0.30, 0.22, ch=0.10, mi=3, bevel=0.0)
         fac.chamfer_fbox(f, u, 0.38, 0.48, 6.95, 7.28, -0.06, 0.26, 0.36, ch=0.12, mi=4, bevel=0.0)
-        # Brass band halfway up each buttress
         fac.chamfer_fbox(f, u, 0.40, 0.40, 4.35, 4.52, -0.06, 0.30, 0.30, ch=0.09, mi=7, bevel=0.0)
 
-        # Narrow decorative gothic blind lancet between the buttress and the grand arch
         lu = side * 3.05
         fac.fbox(f, lu - 0.22, lu + 0.22, LEDGE_Y + 1.05, LEDGE_Y + 2.85, -0.06, 0.05, mi=5, bevel=0.0)
         fac.fbox(f, lu - 0.28, lu - 0.20, LEDGE_Y + 1.00, LEDGE_Y + 2.90, -0.06, 0.11, mi=4, bevel=0.0)
@@ -1823,7 +1780,7 @@ for zf, facing in ((TUN["maxZ"], 1), (TUN["minZ"], -1)):
     # Grand facade crowning cornice + modillions (kept clear of the central finial peak)
     for side in (-1, 1):
         u0, u1 = sorted((side * 0.72, side * 5.0))
-        fac.fbox(f, u0, u1, 7.26, 7.56, -0.06, 0.30, mi=4, bevel=0.03)
+        fac.fbox(f, u0, u1, 7.26, 7.56, -0.06, 0.30, mi=4, bevel=0.0)
     for mx_ in (-4.4, -3.5, -2.6, -1.7, 1.7, 2.6, 3.5, 4.4):
         fac.fbox(f, mx_ - 0.11, mx_ + 0.11, 7.06, 7.28, -0.05, 0.24, mi=3, bevel=0.0)
 
@@ -1833,35 +1790,21 @@ fac.build(COL_PLAY, smooth_angle=42, vcol_mode="facade")
 # ============================================================================================
 # 13. CAULDRON SANCTUM (Cauldron_Sanctum) - sculpted 8-petal alchemical rosette, 0 z-fighting
 # ============================================================================================
-# Strictly distinct vertical heights (zero coplanar faces anywhere!):
-#   base slab      : 0.014
-#   hearth disc    : 0.018
-#   radial petals  : 0.020
-#   corner pads    : 0.022
-#   outer curb     : 0.026
-#   brass spokes   : 0.028
-#   corner brass   : 0.030
-#   outer brass    : 0.032
-#   hexagram bars  : 0.0330 .. 0.0400 (step +0.0014 per bar!)
-#   corner runes   : 0.035
-#   inner brass    : 0.038
-#   cardinal studs : 0.041
-#   hearth crown   : 0.045 (around r = 0.87..1.07 framing FirePit!)
 san = Builder(
     "Cauldron_Sanctum",
-    [M["sanctDark"], M["sanctStone"], M["sanctSlate"], M["brass"], M["brassBright"], M["runes"]],
+    [M["sanctDark"], M["sanctStone"], M["sanctSlate"], M["brass"], M["brassBright"]],
 )
 cx, cz = CAULDRON[0], CAULDRON[2]
 
 # Dark carved square base slab filling the floor cutout cleanly
-san.box((SANCT["minX"], -0.11, SANCT["minZ"]), (SANCT["maxX"], 0.014, SANCT["maxZ"]), mi=0, bevel=0.012, seg=2)
+san.box((SANCT["minX"], -0.11, SANCT["minZ"]), (SANCT["maxX"], 0.014, SANCT["maxZ"]), mi=0, bevel=0.012, seg=1)
 # Hearth floor disc under FirePit
-san.cyl((cx, -0.08, cz), 0.90, 0.098, mi=1, sides=24, bevel=0.0)
+san.cyl((cx, -0.08, cz), 0.90, 0.098, mi=1, sides=16, bevel=0.0)
 # 8 radial slate-indigo rosette petals
-san.ring(cx, cz, -0.05, 0.020, 1.12, 1.60, 8, 2, gap=0.06, bevel=0.006, a_off=math.pi / 8.0)
-# 16 carved stone curb voussoirs forming an ornate outer ring
-san.ring(cx, cz, -0.05, 0.026, 1.66, 1.98, 16, 1, gap=0.035, bevel=0.008, a_off=0.0)
-# 8 radiating brass spokes tucked between the petals (stop cleanly before rings)
+san.ring(cx, cz, -0.05, 0.020, 1.12, 1.60, 8, 2, gap=0.06, bevel=0.0, a_off=math.pi / 8.0)
+# 12 carved stone curb voussoirs forming an ornate outer ring
+san.ring(cx, cz, -0.05, 0.026, 1.66, 1.98, 12, 1, gap=0.035, bevel=0.0, a_off=0.0)
+# 8 radiating brass spokes tucked between the petals
 for k in range(8):
     a = k * math.pi / 4.0
     ca, sa_ = math.cos(a), math.sin(a)
@@ -1878,15 +1821,15 @@ for k in range(8):
         0.0,
     )
 # Graduated outer brass circle + 8 cardinal brass studs
-san.ring(cx, cz, -0.04, 0.032, 1.60, 1.66, 24, 3, gap=0.0)
+san.ring(cx, cz, -0.04, 0.032, 1.60, 1.66, 16, 3, gap=0.0)
 for k in range(8):
     a = k * math.pi / 4.0
     px, pz = cx + 1.63 * math.cos(a), cz + 1.63 * math.sin(a)
-    san.cyl((px, -0.02, pz), 0.052, 0.061, mi=4, sides=8, bevel=0.0)
+    san.cyl((px, -0.02, pz), 0.052, 0.061, mi=4, sides=6, bevel=0.0)
 # Inner brass collar framing the hearth crown
-san.ring(cx, cz, -0.04, 0.038, 1.07, 1.12, 18, 4, gap=0.0)
-# 12 carved hearth border stones cradling FirePit (low & chamfered, r = 0.87..1.07)
-san.ring(cx, cz, -0.04, 0.045, 0.87, 1.07, 12, 1, gap=0.032, bevel=0.01, a_off=math.pi / 12.0)
+san.ring(cx, cz, -0.04, 0.038, 1.07, 1.12, 12, 4, gap=0.0)
+# 12 carved hearth border stones cradling FirePit (r = 0.87..1.07)
+san.ring(cx, cz, -0.04, 0.045, 0.87, 1.07, 12, 1, gap=0.032, bevel=0.0, a_off=math.pi / 12.0)
 
 # Two interlaced brass triangles (alchemical hexagram) with strictly distinct heights per bar!
 bar_idx = 0
@@ -1911,26 +1854,17 @@ for tri_off in (math.pi / 2.0, -math.pi / 2.0):
             0.0,
         )
 
-# 4 sculpted corner stone medallions with brass bezels and glowing alchemical runes
+# 4 clean sculpted corner stone + antique brass medallions (no distracting bright glare)
 for sxn in (-1, 1):
     for szn in (-1, 1):
         px, pz = cx + sxn * 1.76, cz + szn * 1.76
-        san.cyl((px, -0.04, pz), 0.24, 0.062, mi=1, sides=8, bevel=0.008)
-        san.cyl((px, -0.03, pz), 0.16, 0.060, mi=3, sides=8, bevel=0.006)
-        san.hexa(
-            lambda sx, sy, sz, px=px, pz=pz: (
-                px + (sx - sz) * 0.5 * 0.10,
-                -0.02 if sy < 0 else 0.035,
-                pz + (sx + sz) * 0.5 * 0.10,
-            ),
-            5,
-            0.0,
-        )
+        san.cyl((px, -0.04, pz), 0.22, 0.062, mi=1, sides=8, bevel=0.0)
+        san.cyl((px, -0.03, pz), 0.13, 0.060, mi=3, sides=8, bevel=0.0)
 san.build(COL_PLAY, smooth_angle=40, vcol_mode="sanctum")
 
 
 # ============================================================================================
-# 14. EXIT SANCTUM (Exit_Sanctum) - radial dais, Peak runic monoliths & celestial indigo vault
+# 14. EXIT SANCTUM (Exit_Sanctum) - radial dais, Peak runic monoliths & clean indigo vault
 # ============================================================================================
 ex = Builder(
     "Exit_Sanctum",
@@ -1957,7 +1891,7 @@ for (rad_in, rad_out, y_bot, y_top, mi_stone, brass_top, segs) in (
                 return (r * math.cos(a), y, DAIS_CZ + r * math.sin(a))
             ring_b = [_pt(rad_in, am, y_bot), _pt(rad_out, am, y_bot), _pt(rad_out, an, y_bot), _pt(rad_in, an, y_bot)]
             ring_t = [_pt(rad_in, am, y_top), _pt(rad_out, am, y_top), _pt(rad_out, an, y_top), _pt(rad_in, an, y_top)]
-            ex.loft([ring_b, ring_t], mi=mi_stone, bevel=0.022, seg=1, cap=True)
+            ex.loft([ring_b, ring_t], mi=mi_stone, bevel=0.018, seg=1, cap=True)
         # Proud brass edge trim parallel to each stone facet chord (zero coplanar!)
         r_b0, r_b1 = rad_out - 0.13, rad_out - 0.06
         b_ring_b = [
@@ -1982,25 +1916,22 @@ ex.loft(
         [(x_, LEDGE_Y + 0.155, z_) for x_, z_ in dais_pts],
     ],
     mi=0,
-    bevel=0.028,
+    bevel=0.02,
     seg=1,
     cap=True,
 )
-# Clean back-strip behind tier 1 against wall z = -22.0 (strictly z <= DAIS_CZ, zero overlap with wedges!)
-ex.box((-3.85, LEDGE_Y - 0.04, EZ0), (3.85, LEDGE_Y + 0.078, DAIS_CZ), mi=1, bevel=0.025)
+ex.box((-3.85, LEDGE_Y - 0.04, EZ0), (3.85, LEDGE_Y + 0.078, DAIS_CZ), mi=1, bevel=0.0)
 
 # --- 2 Dramatic Tilted Peak / Zelda Runic Monoliths flanking the Exit Portal ---
 for side in (-1, 1):
     mx0 = side * 3.35
     mz0 = -19.55
     my0 = LEDGE_Y + 0.06
-    tilt_x = side * 0.19                        # outward heroic V-tilt (~11 deg)
-    tilt_z = 0.05                               # subtle lean forward toward player
+    tilt_x = side * 0.19
+    tilt_z = 0.05
 
-    # Carved dark stone socket base anchoring the monolith on the radial dais
-    ex.cyl((mx0, my0 - 0.04, mz0), 0.56, 0.24, mi=9, sides=6, bevel=0.03, r_top=0.46)
+    ex.cyl((mx0, my0 - 0.04, mz0), 0.56, 0.24, mi=9, sides=6, bevel=0.0, r_top=0.46)
 
-    # Faceted asymmetric hexagonal crystal-stone obelisk shaft (4 tapered sections -> chiseled apex)
     mono_levels = [
         (0.08, 0.38, 0.30),
         (1.15, 0.34, 0.27),
@@ -2016,13 +1947,11 @@ for side in (-1, 1):
         ring = []
         for k in range(6):
             a = k * math.tau / 6.0 + 0.22 * side
-            # Asymmetric rock facet modulation
             mod = 1.0 + 0.12 * math.cos(2.0 * a + side)
             ring.append((cx_ + rx_ * mod * math.cos(a), cy_, cz_ + rz_ * mod * math.sin(a)))
         m_rings.append(ring)
-    ex.loft(m_rings, mi=8, bevel=0.02, seg=1, cap=True)
+    ex.loft(m_rings, mi=8, bevel=0.0, cap=True)
 
-    # Two forged brass rings hugging the asymmetric monolith shaft at h = 0.95 and h = 2.05
     for bh, brx, brz in ((0.95, 0.38, 0.31), (2.05, 0.30, 0.25)):
         c_rings = []
         for dh in (-0.06, 0.06):
@@ -2038,8 +1967,8 @@ for side in (-1, 1):
             c_rings.append(ring)
         ex.loft(c_rings, mi=6, bevel=0.0, cap=True)
 
-    # 3 glowing vertical runic diamonds inlaid cleanly into the player-facing facet of each monolith
-    for rh, rsz, rz_surf in ((1.32, 0.11, 0.25), (1.66, 0.14, 0.23), (2.42, 0.10, 0.18)):
+    # 2 clean vertical glowing runic diamonds inlaid into the player-facing facet
+    for rh, rsz, rz_surf in ((1.50, 0.13, 0.24), (2.42, 0.10, 0.18)):
         cx_ = mx0 + tilt_x * rh
         cz_ = mz0 + tilt_z * rh
         cy_ = my0 + rh
@@ -2053,12 +1982,11 @@ for side in (-1, 1):
             0.0,
         )
 
-# --- Sculpted Celestial Indigo Vault Backdrop behind Exit_Portal (z = -22.0) ---
+# --- Clean Sculpted Celestial Indigo Vault Backdrop behind Exit_Portal (floating gold dot arc removed!) ---
 f = zwall_frame(-22.0, 1)
 pb = -PORTAL_ARCH["depth"]
 pc_y = LEDGE_Y + 2.30
 
-# 5 radiating gothic vault ribs inside the deep indigo recess
 for k in range(5):
     a = math.pi * (0.14 + 0.72 * k / 4.0)
     r_len = 2.45 if k in (0, 4) else (2.95 if k in (1, 3) else 3.45)
@@ -2066,34 +1994,16 @@ for k in range(5):
     p1 = f(r_len * math.cos(a), pc_y + r_len * math.sin(a), pb + 0.05)
     ex.sweep_beam([p0, p1], w=0.11, h=0.10, normal_hint=(0, 0, 1), mi=10, bevel=0.0)
 
-# Astral brass arc + glowing golden star diamonds suspended in the indigo niche
-astral_pts = []
-for k in range(11):
-    a = math.pi * (0.08 + 0.84 * k / 10.0)
-    astral_pts.append(f(2.20 * math.cos(a), pc_y + 2.20 * math.sin(a), pb + 0.08))
-ex.sweep_beam(astral_pts, w=0.05, h=0.05, normal_hint=(0, 0, 1), mi=7, bevel=0.0)
-for k in range(7):
-    a = math.pi * (0.12 + 0.76 * k / 6.0)
-    su = 2.20 * math.cos(a)
-    sy_ = pc_y + 2.20 * math.sin(a)
-    ex.hexa(
-        lambda sx, sy, sz, su=su, sy_=sy_, pb=pb: f(
-            su + (sy - sz) * 0.5 * 0.13, sy_ + (sy + sz) * 0.5 * 0.13, pb + 0.095 + (0.0 if sx < 0 else 0.03)
-        ),
-        4,
-        0.0,
-    )
-
-# Double monumental gothic archivolt + twin engaged colonnettes + royal rune keystone
+# Double monumental gothic archivolt + twin engaged colonnettes + royal keystone
 pointed_ring(
-    ex, f, PORTAL_ARCH["half"], PORTAL_ARCH["spring"], PORTAL_ARCH["rise"], 0.24, -0.26, 0.10, 6, 1, 3,
+    ex, f, PORTAL_ARCH["half"], PORTAL_ARCH["spring"], PORTAL_ARCH["rise"], 0.24, -0.26, 0.10, 5, 1, 3,
     bevel=0.0, kw=0.24,
 )
 pointed_ring(
-    ex, f, PORTAL_ARCH["half"] + 0.04, PORTAL_ARCH["spring"] + 0.04, PORTAL_ARCH["rise"] + 0.08, 0.62, -0.06, 0.36, 6, 2, 3,
-    bevel=0.03, kw=0.32, rune=4, alt_band=0.08,
+    ex, f, PORTAL_ARCH["half"] + 0.04, PORTAL_ARCH["spring"] + 0.04, PORTAL_ARCH["rise"] + 0.08, 0.62, -0.06, 0.36, 5, 2, 3,
+    bevel=0.025, kw=0.32, alt_band=0.08,
 )
-pointed_hood(ex, f, PORTAL_ARCH["half"] + 0.04, PORTAL_ARCH["spring"] + 0.04, PORTAL_ARCH["rise"] + 0.08, 0.70, 0.20, 0.42, 5, 3, finial=True, fin_mi=7, normal_hint=(0, 0, 1))
+pointed_hood(ex, f, PORTAL_ARCH["half"] + 0.04, PORTAL_ARCH["spring"] + 0.04, PORTAL_ARCH["rise"] + 0.08, 0.70, 0.20, 0.42, 4, 3, finial=True, fin_mi=7, normal_hint=(0, 0, 1))
 
 for side in (-1, 1):
     for k, (y0_, y1_) in enumerate((
@@ -2102,11 +2012,10 @@ for side in (-1, 1):
     )):
         wdt = 0.64 if k % 2 == 0 else 0.48
         u0, u1 = sorted((side * PORTAL_ARCH["half"], side * (PORTAL_ARCH["half"] + wdt)))
-        ex.fbox(f, u0, u1, y0_ + 0.015, y1_ - 0.015, -0.06, 0.34, mi=2 if k % 2 == 0 else 5, bevel=0.035)
-    # Engaged colonnette + royal abacus capital at springing
+        ex.fbox(f, u0, u1, y0_ + 0.015, y1_ - 0.015, -0.06, 0.34, mi=2 if k % 2 == 0 else 5, bevel=0.0)
     u = side * (PORTAL_ARCH["half"] + 0.32)
-    ex.chamfer_fbox(f, u, 0.38, 0.48, PORTAL_ARCH["spring"] - 0.06, PORTAL_ARCH["spring"] + 0.26, -0.06, 0.36, 0.48, ch=0.12, mi=5, bevel=0.03)
-    ex.chamfer_fbox(f, side * (PORTAL_ARCH["half"] - 0.06), 0.14, 0.12, LEDGE_Y + 0.16, PORTAL_ARCH["spring"], -0.26, 0.14, 0.12, ch=0.04, mi=5, bevel=0.015)
+    ex.chamfer_fbox(f, u, 0.38, 0.48, PORTAL_ARCH["spring"] - 0.06, PORTAL_ARCH["spring"] + 0.26, -0.06, 0.36, 0.48, ch=0.12, mi=5, bevel=0.0)
+    ex.chamfer_fbox(f, side * (PORTAL_ARCH["half"] - 0.06), 0.14, 0.12, LEDGE_Y + 0.16, PORTAL_ARCH["spring"], -0.26, 0.14, 0.12, ch=0.04, mi=5, bevel=0.0)
 
 ex.build(COL_PLAY, smooth_angle=42, vcol_mode="exit")
 
@@ -2148,25 +2057,109 @@ def place(objs, name, three_pos, yaw=0.0, scale=1.0, coll=COL_PLAY):
     return piv
 
 
-# Cauldron + hearth
+# --- Cauldron + bright highlight lip + visible emissive flames + Blender preview violet brew ---
 cobjs = import_glb("cauldron.glb", COL_PLAY)
-place(cobjs, "Cauldron", (CAULDRON[0], -0.05, CAULDRON[2]), scale=0.82)
-empty("Cauldron_Anchor", (CAULDRON[0], 1.24 * 0.82, CAULDRON[2]), COL_PLAY, 0.3)
-fobjs = import_glb("fire_pit.glb", COL_PLAY)
-place(fobjs, "FirePit", (CAULDRON[0], 0.0, CAULDRON[2]))
+cauldron_piv = place(cobjs, "Cauldron", (CAULDRON[0], -0.05, CAULDRON[2]), scale=0.82)
+# Brighten cauldron rim material ('Stone') so the upper lip detaches sharply against dark stone
+for o in cobjs:
+    for ms in o.material_slots:
+        m = ms.material
+        if not m or not m.node_tree or "Principled BSDF" not in m.node_tree.nodes:
+            continue
+        b = m.node_tree.nodes["Principled BSDF"]
+        if m.name.startswith("Stone"):
+            b.inputs["Base Color"].default_value = hexrgb("#f7e5be")
+            b.inputs["Roughness"].default_value = 0.34
+            b.inputs["Metallic"].default_value = 0.32
+            b.inputs["Emission Color"].default_value = hexrgb("#ffdfa0")
+            b.inputs["Emission Strength"].default_value = 0.28
+# Sleek sculpted bright-brass crown bead around the cauldron mouth in Cauldron local space (scale=0.82, y0=-0.05)
+crim = Builder("Cauldron_Rim_Highlight", [M["brassBright"]])
+crim.ring(0.0, 0.0, 1.288, 1.334, 0.548, 0.628, 20, 0, gap=0.0, bevel=0.0)
+crim_ob = crim.build(COL_PLAY, smooth_angle=50, vcol_mode=None)
+crim_ob.parent = cauldron_piv
 
-# Ingredient pedestals 0..7 (index-aligned with shared/level.js PEDESTALS)
+# Gameplay brew anchor (100% preserved for Three.js!)
+empty("Cauldron_Anchor", (CAULDRON[0], 1.24 * 0.82, CAULDRON[2]), COL_PLAY, 0.3)
+
+# Saturated violet-amethyst alchemical brew surface + glowing bubbles (Render_Only -> visible in Blender, never clashes with Three.js!)
+brew = Builder("Cauldron_Brew_Preview", [M["brewViolet"], M["brewBubble"]])
+brew.cyl((CAULDRON[0], 0.995, CAULDRON[2]), 0.43, 0.028, mi=0, sides=20, bevel=0.0)
+for (bx, by, bz, br) in (
+    (-0.14, 1.032, 5.42, 0.068),
+    (0.16, 1.040, 5.58, 0.056),
+    (0.02, 1.055, 5.46, 0.048),
+    (-0.08, 1.078, 5.62, 0.036),
+    (0.11, 1.028, 5.36, 0.044),
+):
+    r_sph = bmesh.ops.create_icosphere(brew.bm, subdivisions=1, radius=br)
+    for v in r_sph["verts"]:
+        v.co = v.co + P(bx, by, bz)
+        for fc in v.link_faces:
+            fc.material_index = 1
+brew.build(COL_RENDER, smooth_angle=60, vcol_mode=None)
+
+# Hearth + boosted glowing embers + sculpted visible licking flames beneath the cauldron!
+fobjs = import_glb("fire_pit.glb", COL_PLAY)
+fire_piv = place(fobjs, "FirePit", (CAULDRON[0], 0.0, CAULDRON[2]))
+for o in fobjs:
+    for ms in o.material_slots:
+        m = ms.material
+        if not m or not m.node_tree or "Principled BSDF" not in m.node_tree.nodes:
+            continue
+        b = m.node_tree.nodes["Principled BSDF"]
+        if "ember" in m.name.lower() or "fire" in m.name.lower():
+            b.inputs["Base Color"].default_value = hexrgb("#ff7218")
+            b.inputs["Emission Color"].default_value = hexrgb("#ff5e0c")
+            b.inputs["Emission Strength"].default_value = 5.5
+# Built in FirePit local space around (0, 0, 0) so parenting needs zero inverse transform
+flames = Builder("FirePit_Flames", [M["flameOuter"], M["flameCore"]])
+for k in range(8):
+    a = k * math.tau / 8.0 + 0.25
+    rf = 0.56 if k % 2 == 0 else 0.48
+    hf = 0.42 if k % 2 == 0 else 0.34
+    fx, fz = rf * math.cos(a), rf * math.sin(a)
+    ox, oz = 0.06 * math.cos(a), 0.06 * math.sin(a)
+    flames.loft(
+        [
+            [(fx - 0.09, 0.04, fz - 0.09), (fx + 0.09, 0.04, fz - 0.09), (fx + 0.09, 0.04, fz + 0.09), (fx - 0.09, 0.04, fz + 0.09)],
+            [(fx + ox - 0.06, 0.20, fz + oz - 0.06), (fx + ox + 0.06, 0.20, fz + oz - 0.06), (fx + ox + 0.06, 0.20, fz + oz + 0.06), (fx + ox - 0.06, 0.20, fz + oz + 0.06)],
+            [(fx + ox * 1.4 - 0.015, hf, fz + oz * 1.4 - 0.015), (fx + ox * 1.4 + 0.015, hf, fz + oz * 1.4 - 0.015), (fx + ox * 1.4 + 0.015, hf, fz + oz * 1.4 + 0.015), (fx + ox * 1.4 - 0.015, hf, fz + oz * 1.4 + 0.015)],
+        ],
+        mi=0,
+        bevel=0.0,
+        cap=True,
+    )
+    if k % 2 == 0:
+        flames.cyl((fx * 0.92, 0.06, fz * 0.92), 0.055, 0.22, mi=1, sides=5, bevel=0.0, r_top=0.012)
+flames_ob = flames.build(COL_PLAY, smooth_angle=50, vcol_mode=None)
+flames_ob.parent = fire_piv
+
+# --- Ingredient pedestals 0..7: dark slate-iron contrast + luminous gold crown ring on top! ---
 for i, (x, z) in enumerate(PEDESTALS):
     pobjs = import_glb("pedestal.glb", COL_PLAY)
     for o in pobjs:
         if o.type == "MESH":
             o.name = f"Pedestal_{i}_Mesh"
-    place(pobjs, f"Pedestal_{i}", (x, 0.0, z))
+    piv = place(pobjs, f"Pedestal_{i}", (x, 0.0, z))
+    # Built in Pedestal_i local space around (0, 0, 0): dark base collar + luminous gold crown & glowing top ring
+    ptrim = Builder(f"Pedestal_{i}_Crown", [M["pedestalGold"], M["pedestalDark"]])
+    ptrim.box((-0.355, 0.865, -0.355), (0.355, 0.902, 0.355), mi=0, bevel=0.0)
+    ptrim.cyl((0.0, 0.896, 0.0), 0.295, 0.018, mi=0, sides=12, bevel=0.0)       # luminous gold crown top disc (y=0.914)
+    ptrim.cyl((0.0, 0.900, 0.0), 0.215, 0.020, mi=1, sides=12, bevel=0.0)       # dark inner well -> forms glowing gold ring! (y=0.920)
+    ptrim.box((-0.365, 0.00, -0.365), (0.365, 0.075, 0.365), mi=1, bevel=0.0)
+    ptrim_ob = ptrim.build(COL_PLAY, smooth_angle=45, vcol_mode=None)
+    ptrim_ob.parent = piv
+
+# Restyle pedestal.glb's Marble to rich dark slate-ironstone (breaks cream-on-cream!)
 for m in bpy.data.materials:
     if m.name.startswith("Marble") and m.node_tree and "Principled BSDF" in m.node_tree.nodes:
-        m.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = hexrgb("#f0d9ae")
+        pb_ = m.node_tree.nodes["Principled BSDF"]
+        pb_.inputs["Base Color"].default_value = hexrgb("#34394a")
+        pb_.inputs["Roughness"].default_value = 0.62
+        pb_.inputs["Metallic"].default_value = 0.18
 
-# Exit portal on the radial dais, rune ring kept as Portal_Ring for Three.js shader
+# --- Exit portal on the radial dais: saturated cyan-blue-violet magical vortex membrane! ---
 eobjs = import_glb("exit_portal.glb", COL_PLAY)
 place(eobjs, "Exit_Portal", (0.0, LEDGE_Y, EXIT_Z))
 bpy.context.view_layer.update()
@@ -2174,26 +2167,88 @@ ring = next(o for o in eobjs if o.name.startswith("Portal_Ring"))
 pts = [ring.matrix_world @ Vector(c) for c in ring.bound_box]
 rc = sum(pts, Vector()) / 8.0
 rr = (max(p.z for p in pts) - min(p.z for p in pts)) / 2.0
+vrad = rr * 0.90
+
+# 2-ring radial disc so both Blender shader & glTF vertex-color fallback have a smooth cyan->violet gradient
 vbm = bmesh.new()
-bmesh.ops.create_circle(vbm, cap_ends=True, cap_tris=True, segments=40, radius=rr * 0.9)
-for v in vbm.verts:
-    v.co = Vector((v.co.x, 0.0, v.co.y))
+vc_center = vbm.verts.new(Vector((0.0, 0.0, 0.0)))
+n_v = 28
+r_mid = [vbm.verts.new(Vector((vrad * 0.50 * math.cos(k * math.tau / n_v), 0.0, vrad * 0.50 * math.sin(k * math.tau / n_v)))) for k in range(n_v)]
+r_out = [vbm.verts.new(Vector((vrad * math.cos(k * math.tau / n_v), 0.0, vrad * math.sin(k * math.tau / n_v)))) for k in range(n_v)]
+for k in range(n_v):
+    kn = (k + 1) % n_v
+    vbm.faces.new((vc_center, r_mid[k], r_mid[kn]))
+    vbm.faces.new((r_mid[k], r_out[k], r_out[kn], r_mid[kn]))
 vme = bpy.data.meshes.new("Portal_Vortex")
 vbm.to_mesh(vme)
 vbm.free()
-vme.materials.append(mat("M_Portal_Vortex", "#ffd56b", rough=0.28, emit="#ffb63c", strength=1.55, vcol=False))
-vortex = bpy.data.objects.new("Portal_Vortex", vme)
-vortex.location = rc
-COL_PLAY.objects.link(vortex)
-uv_project(vortex)
-vm = vme.materials[0]
-vb = vm.node_tree.nodes["Principled BSDF"]
-vb.inputs["Alpha"].default_value = 0.56
+for p in vme.polygons:
+    p.use_smooth = True
+
+# Saturated magical cyan -> cobalt blue -> royal violet shader (Blender 5.1 ValToRGB radial gradient)
+vm = bpy.data.materials.new("M_Portal_Vortex")
+try:
+    vm.use_nodes = True
+except Exception:
+    pass
+vnt = vm.node_tree
+vnodes, vlinks = vnt.nodes, vnt.links
+vb = vnodes["Principled BSDF"]
+vtc = vnodes.new(type="ShaderNodeTexCoord")
+vtc.location = (-820, 120)
+vlen = vnodes.new(type="ShaderNodeVectorMath")
+vlen.operation = "LENGTH"
+vlen.location = (-620, 120)
+vmap = vnodes.new(type="ShaderNodeMapRange")
+vmap.clamp = True
+vmap.inputs["From Min"].default_value = 0.0
+vmap.inputs["From Max"].default_value = max(vrad, 0.1)
+vmap.location = (-440, 120)
+vramp = vnodes.new(type="ShaderNodeValToRGB")
+vramp.location = (-240, 140)
+cr = vramp.color_ramp
+cr.elements[0].position = 0.0
+cr.elements[0].color = hexrgb("#46e8ff")        # bright electric cyan core
+e_mid = cr.elements.new(0.48)
+e_mid.color = hexrgb("#3d58ff")                 # vivid arcane cobalt blue
+cr.elements[-1].position = 1.0
+cr.elements[-1].color = hexrgb("#9224ff")       # saturated royal violet rim
+vlinks.new(vtc.outputs["Object"], vlen.inputs[0])
+vlinks.new(vlen.outputs["Value"], vmap.inputs["Value"])
+vlinks.new(vmap.outputs["Result"], vramp.inputs["Fac"])
+vlinks.new(vramp.outputs["Color"], vb.inputs["Base Color"])
+vlinks.new(vramp.outputs["Color"], vb.inputs["Emission Color"])
+vb.inputs["Emission Strength"].default_value = 3.2
+vb.inputs["Roughness"].default_value = 0.14
+vb.inputs["Alpha"].default_value = 0.88
+vm.diffuse_color = hexrgb("#5842ff")
 for attr_name, val in (("surface_render_method", "BLENDED"), ("blend_method", "BLEND")):
     try:
         setattr(vm, attr_name, val)
     except Exception:
         pass
+vme.materials.append(vm)
+vortex = bpy.data.objects.new("Portal_Vortex", vme)
+vortex.location = rc
+COL_PLAY.objects.link(vortex)
+uv_project(vortex)
+
+# Also bake matching cyan->blue->violet radial vertex colors on Portal_Vortex for glTF previews
+vattr = vme.color_attributes.new(name="Color", type="BYTE_COLOR", domain="CORNER")
+vme.color_attributes.active_color = vattr
+c0, c1, c2 = hexrgb("#46e8ff"), hexrgb("#3d58ff"), hexrgb("#9224ff")
+for poly in vme.polygons:
+    for li in poly.loop_indices:
+        co = vme.vertices[vme.loops[li].vertex_index].co
+        t_r = _clamp(math.hypot(co.x, co.z) / max(vrad, 0.1))
+        if t_r < 0.5:
+            u_ = t_r * 2.0
+            col = [c0[j] * (1.0 - u_) + c1[j] * u_ for j in range(3)]
+        else:
+            u_ = (t_r - 0.5) * 2.0
+            col = [c1[j] * (1.0 - u_) + c2[j] * u_ for j in range(3)]
+        vattr.data[li].color = (col[0], col[1], col[2], 1.0)
+
 for o in eobjs:
     for ms in o.material_slots:
         m = ms.material
@@ -2292,16 +2347,16 @@ def add_light(name, kind, three_pos, energy, color, size=0.5, rot=None):
 
 
 add_light("Sun", "SUN", (0, 30, 0), 5.4, (1.0, 0.85, 0.66), rot=(math.radians(30), math.radians(-18), math.radians(22)))
-add_light("Hearth", "POINT", (0, 1.3, 5.5), 290, (1.0, 0.56, 0.22), 0.45)
+add_light("Hearth", "POINT", (0, 0.80, 5.5), 390, (1.0, 0.52, 0.16), 0.35)
+add_light("BrewGlow", "POINT", (0, 1.35, 5.5), 110, (0.76, 0.34, 1.0), 0.35)
 add_light("AcidGlow", "AREA", (0, -0.2, -2.0), 300, (0.30, 1.0, 0.52), 6.0)
-add_light("PortalGlow", "POINT", (0, 3.6, -19.1), 190, (1.0, 0.82, 0.38), 0.9)
-add_light("PortalRimBlue", "POINT", (0, 5.2, -21.2), 110, (0.45, 0.65, 1.0), 1.2)
-add_light("HallFill", "AREA", (0, 8.4, 4.0), 520, (1.0, 0.92, 0.82), 9.0)
-add_light("DeckFill", "AREA", (0, 8.4, -17.0), 230, (0.94, 0.92, 1.0), 9.0)
+add_light("PortalGlow", "POINT", (0, 3.6, -19.0), 250, (0.46, 0.42, 1.0), 0.9)
+add_light("PortalRimBlue", "POINT", (0, 5.2, -21.1), 130, (0.38, 0.72, 1.0), 1.2)
+add_light("HallFill", "AREA", (0, 8.4, 4.0), 500, (1.0, 0.92, 0.82), 9.0)
+add_light("DeckFill", "AREA", (0, 8.4, -17.0), 220, (0.92, 0.90, 1.0), 9.0)
 add_light("LandingFill", "AREA", (0, 8.4, -8.0), 350, (1.0, 0.92, 0.82), 8.0)
-add_light("AstrolabeAccent", "POINT", (0, 4.8, -11.4), 95, (1.0, 0.82, 0.48), 0.7)
-add_light("TunnelGlow", "POINT", (0, 2.2, -14.5), 130, (1.0, 0.60, 0.28), 0.3)
-add_light("TunnelGlowExit", "POINT", (0, 2.4, -16.6), 65, (1.0, 0.60, 0.28), 0.3)
+add_light("TunnelLanternFront", "POINT", (0, 2.55, -12.6), 95, (1.0, 0.62, 0.22), 0.35)
+add_light("TunnelLanternBack", "POINT", (0, 2.55, -16.4), 70, (1.0, 0.62, 0.22), 0.35)
 
 
 def camera(name, eye, target, lens):
