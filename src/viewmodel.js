@@ -25,6 +25,14 @@ const PAGES = ['Grimoire_PageL', 'Grimoire_PageR', 'Grimoire_PageFlip', 'Grimoir
 const FADE = 0.18;
 const PICKUP_PITCH = THREE.MathUtils.degToRad(25);
 const MAX_AIM = THREE.MathUtils.degToRad(30);
+const BASE_TAN_HALF_V = Math.tan(THREE.MathUtils.degToRad(75) / 2);
+const AUTHORED_TAN_HALF_H = Math.tan(THREE.MathUtils.degToRad(78) / 2);
+
+/** Fixed POV vertical FOV (deg): 75° base with 78° horizontal floor, independent of world FOV surges. */
+export function viewmodelFov(aspect, zoom = 1) {
+  const tanHalfV = Math.max(AUTHORED_TAN_HALF_H / Math.max(aspect, 0.1), BASE_TAN_HALF_V) * zoom;
+  return THREE.MathUtils.radToDeg(2 * Math.atan(tanHalfV));
+}
 
 const _v = new THREE.Vector3();
 const _q = new THREE.Quaternion();
@@ -78,9 +86,9 @@ export class Viewmodel {
     /** Right palm: the held ingredient or potion hangs here. */
     this.socket = model.getObjectByName('hand_R_socket');
 
-    // Own camera with the authored 78° horizontal field of view, so narrow windows don't crop the arms
+    // Own camera with a fixed base FOV (75° V, 78° H floor), decoupled from dynamic world FOV
+    // (Giant/Tiny/Speed/Low-grav) so the arms and grimoire stay identically framed at any player scale
     this.camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.01, 10);
-    this.authoredTanHalfH = Math.tan(THREE.MathUtils.degToRad(78) / 2);
 
     this.mixer = new THREE.AnimationMixer(model);
     this.actions = Object.fromEntries(gltf.animations.map((c) => [c.name, this.mixer.clipAction(c)]));
@@ -177,6 +185,15 @@ export class Viewmodel {
     this.flush(); // a pending callback of a cut-short action still runs
     this.onAct?.(name); // other players see it on the full body
     const def = ACTIONS[name];
+    if (!def.clip.startsWith('fp_book')) {
+      // Any non-book action (stir, drink, throw, pickup, grab, punch) cleanly exits reading mode
+      // and stops any lingering close clip so the grimoire never floats out of the hands
+      if (this.bookOpen) {
+        this.bookOpen = false;
+        this.zoom = 1;
+      }
+      this.actions.fp_book_close?.stop();
+    }
     const action = this.actions[def.clip];
     const prev = this.current;
     action.reset().play();
@@ -257,21 +274,23 @@ export class Viewmodel {
     this.root.quaternion.copy(camera.quaternion);
     this.camera.position.copy(camera.position);
     this.camera.quaternion.copy(camera.quaternion);
-    // Lean in on the open grimoire so its handwriting reads at any window size
+    // Lean in on the open grimoire so its handwriting reads at any window size;
+    // keep FOV independent of world camera.fov surges (Giant/Tiny/Speed/Low-grav)
     this.zoom += ((this.bookOpen ? 0.62 : 1) - this.zoom) * (1 - Math.exp(-6 * dt));
-    const tanHalfV = Math.max(this.authoredTanHalfH / camera.aspect, Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) * this.zoom;
-    this.camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(tanHalfV));
+    this.camera.fov = viewmodelFov(camera.aspect, this.zoom);
     this.camera.aspect = camera.aspect;
     this.camera.updateProjectionMatrix();
 
     // One-shot: key moment, then fade back to the resting clip near its end
     this.ladle.visible = this.oneShot?.name === 'stir';
-    // The grimoire only shows in its own clips (others leave its bones in their last pose);
-    // the held ingredient or potion hides meanwhile. A clip never played reports an effective
-    // weight of 1, hence the isRunning() check on the close clip
+    // The grimoire only shows while actively reading or playing a fp_book_* clip (never during
+    // non-book one-shots like stir/drink/punch). A clip never played reports effective weight 1,
+    // hence the isRunning() check on the close clip
+    const isBookOneShot = !!this.oneShot?.def.clip.startsWith('fp_book');
+    const isBookRest = !this.oneShot && this.bookOpen;
     const closing = this.actions.fp_book_close;
-    const book =
-      this.bookOpen || !!this.oneShot?.def.clip.startsWith('fp_book') || (closing.isRunning() && closing.getEffectiveWeight() > 0 && closing.time < 1.33);
+    const isBookClosing = !this.oneShot && closing.isRunning() && closing.getEffectiveWeight() > 0 && closing.time < 1.33;
+    const book = isBookOneShot || isBookRest || isBookClosing;
     for (const m of this.bookMeshes) m.visible = book;
     this.socket.visible = !book;
     let aimWeight = 0;

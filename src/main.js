@@ -131,7 +131,7 @@ const effect = { fx: NEUTRAL, until: 0 };
 let effectMs = 30_000;
 let commitment = null;
 
-new GLTFLoader().load('/models/apprenti_fp.glb', (gltf) => {
+new GLTFLoader().load('/models/apprenti_fp.glb?v=10f2fae', (gltf) => {
   viewmodel = new Viewmodel(gltf);
   viewmodel.addLadleTo(scene);
   addViewmodelPass(viewmodel);
@@ -164,7 +164,7 @@ new GLTFLoader().load('/models/apprenti.glb', (gltf) => {
   localBody = kit.create(net.hue);
   localBody.model.position.z = -BODY_OFFSET;
   localBody.model.traverse((o) => {
-    if (o.isMesh) o.layers.set(PLAYER_BODY_LAYER);
+    o.layers.set(PLAYER_BODY_LAYER);
   });
   player.add(localBody.model);
   scheduleCompile();

@@ -45,11 +45,12 @@
       #hud-hint { left: 50%; top: calc(50% + 30px); transform: translateX(-50%); white-space: nowrap;
         background: rgba(20, 10, 30, 0.72); padding: 3px 9px; }
       #hud-hint:empty { display: none; }
-      #hud-hint.low { top: auto; bottom: 64px; }
+      #hud-hint.low { top: auto; bottom: 66px; }
       #hud-banner { left: 50%; top: 16%; transform: translateX(-50%); text-align: center; padding: 12px 18px; font-size: 15px;
         background: rgba(20, 10, 30, 0.85); border: 1px solid rgba(209, 179, 255, 0.5); opacity: 0; transition: opacity 0.3s; }
       #hud-banner.visible { opacity: 1; }
-      #hud-effect { left: 50%; bottom: 22px; transform: translateX(-50%); padding: 6px 14px; font-size: 15px;
+      #hud-effect { left: 50%; bottom: 18px; transform: translateX(-50%); padding: 6px 14px; font-size: 14px;
+        white-space: nowrap; max-width: calc(100vw - 24px); overflow: hidden; text-overflow: ellipsis;
         background: rgba(124, 77, 255, 0.85); color: #fff; border-radius: 4px; }
       #hud-effect:empty { display: none; }
       #hud-seal { left: 50%; top: 10px; transform: translateX(-50%); background: rgba(20, 10, 30, 0.72); padding: 5px 12px; font-size: 12px; }

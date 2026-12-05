@@ -71,6 +71,8 @@ const ITEM_STYLE = { rim: 0.26, warmStone: false };
 const MODELS = {
   potion: { file: 'potion_flask.glb', style: ITEM_STYLE, receiveShadow: false },
   ladle: { file: 'ladle.glb', at: [0, 0.13, 0], rot: [Math.PI, 0, 0], style: ITEM_STYLE, receiveShadow: false },
+  book: { file: 'decor_book.glb', style: ITEM_STYLE, receiveShadow: false },
+  grimoire: { file: 'decor_grimoire_open.glb', style: ITEM_STYLE, receiveShadow: false },
   'ingredient:moondust': {
     file: 'ing_moondust.glb',
     style: moondustStyle,
@@ -152,6 +154,9 @@ export function dress(obj, name, materials, onReady) {
       obj.traverse((o) => {
         if (o.isMesh) o.material = hidden;
       });
+      model.traverse((o) => {
+        o.layers.mask = obj.layers.mask;
+      });
       obj.add(model);
       onReady?.(model);
       onAssetAdded?.();
@@ -175,6 +180,7 @@ export function fitted(name, size) {
       box.setFromObject(model);
       model.position.sub(box.getCenter(new THREE.Vector3()));
       model.traverse((o) => {
+        o.layers.mask = group.layers.mask;
         if (o.isMesh) o.castShadow = true;
       });
       group.add(model);

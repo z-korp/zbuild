@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as THREE from 'three';
-import { ACTIONS, envelope, Viewmodel } from '../src/viewmodel.js';
+import { ACTIONS, envelope, viewmodelFov, Viewmodel } from '../src/viewmodel.js';
 
 function loadFpClips() {
   const buf = fs.readFileSync('public/models/apprenti_fp.glb');
@@ -66,4 +66,58 @@ test('Viewmodel.prototype.restClip selects the expected resting clip for each st
   assert.equal(restClip.call({ bookOpen: false, held: null }, 1.2, false, true), 'fp_walk');
   assert.equal(restClip.call({ bookOpen: false, held: null }, 3.1, true, true), 'fp_run');
   assert.equal(restClip.call({ bookOpen: false, held: null }, 0, false, true), 'fp_idle');
+});
+
+test('viewmodelFov stays fixed at 75 deg base (with 78 deg H floor) regardless of world FOV surges', () => {
+  // Standard 16:10 / 16:9 viewports keep exact 75 deg rest FOV and ~50.89 deg reading FOV
+  assert.ok(Math.abs(viewmodelFov(16 / 10, 1) - 75) < 1e-6);
+  assert.ok(Math.abs(viewmodelFov(16 / 9, 1) - 75) < 1e-6);
+  assert.ok(Math.abs(viewmodelFov(16 / 10, 0.62) - 50.89) < 0.05);
+  // Narrow square/portrait viewports expand vertical FOV to preserve the 78 deg horizontal floor
+  assert.ok(Math.abs(viewmodelFov(1, 1) - 78) < 1e-6);
+  assert.ok(viewmodelFov(0.6, 1) > 100);
+});
+
+test('non-book actions cleanly close an open grimoire while bookFlip keeps it open', () => {
+  const stubAction = () => ({
+    stopped: false,
+    reset() { return this; },
+    play() { return this; },
+    crossFadeFrom() { return this; },
+    stop() { this.stopped = true; },
+  });
+  for (const name of ['stir', 'drink', 'throw', 'pickup', 'grab', 'punch']) {
+    const closeAction = stubAction();
+    const vm = {
+      bookOpen: true,
+      zoom: 0.62,
+      punchLeft: false,
+      oneShot: null,
+      current: null,
+      actions: {
+        [ACTIONS[name].clip]: stubAction(),
+        fp_book_close: closeAction,
+      },
+      flush() {},
+      aimAt() { return null; },
+    };
+    Viewmodel.prototype.act.call(vm, name);
+    assert.equal(vm.bookOpen, false, `${name} should close bookOpen`);
+    assert.equal(vm.zoom, 1, `${name} should reset zoom`);
+    assert.equal(closeAction.stopped, true, `${name} should stop fp_book_close`);
+  }
+  // bookFlip preserves bookOpen
+  const vmBook = {
+    bookOpen: true,
+    zoom: 0.62,
+    punchLeft: false,
+    oneShot: null,
+    current: null,
+    actions: { [ACTIONS.bookFlip.clip]: stubAction(), fp_book_close: stubAction() },
+    flush() {},
+    aimAt() { return null; },
+  };
+  Viewmodel.prototype.act.call(vmBook, 'bookFlip');
+  assert.equal(vmBook.bookOpen, true);
+  assert.equal(vmBook.zoom, 0.62);
 });
