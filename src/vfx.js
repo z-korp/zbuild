@@ -177,9 +177,9 @@ export class VfxSystem {
     group.position.set(CAULDRON[0], BREW_SURFACE, CAULDRON[2]);
     this.scene.add(group);
 
-    // 10 stylized rising steam puffs (chunky low-poly icosahedrons)
+    // 8 stylized rising steam puffs (chunky low-poly icosahedrons)
     const steam = [];
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 8; i++) {
       const mat = new THREE.MeshBasicNodeMaterial({
         color: 0xe8ddff,
         transparent: true,
@@ -193,7 +193,7 @@ export class VfxSystem {
       steam.push({
         mesh,
         mat,
-        phase: i / 10,
+        phase: i / 8,
         angle: (i * 2.399) % (Math.PI * 2),
         radius: 0.05 + (i % 4) * 0.055,
         speed: 0.32 + (i % 3) * 0.07,
@@ -202,9 +202,9 @@ export class VfxSystem {
       });
     }
 
-    // 10 rising stylized 3D brew bubbles
+    // 8 rising stylized 3D brew bubbles
     const bubbles = [];
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 8; i++) {
       // Opaque toon bubbles: they pop by scale, so no alpha sorting against the steam
       const mat = new THREE.MeshToonNodeMaterial({ color: 0xffffff, gradientMap: TOON_GRADIENT });
       const mesh = new THREE.Mesh(GEO.bubble, mat);
@@ -1096,22 +1096,22 @@ const toon = () => new THREE.MeshToonNodeMaterial({ color: 0xffffff, gradientMap
 
 /** Pooled particle kinds: geometry, material factory, and how many to build and compile at load. */
 const KINDS = {
-  ring: { geo: GEO.torus, material: additive({ side: THREE.DoubleSide }), prewarm: 6 },
+  ring: { geo: GEO.torus, material: additive({ side: THREE.DoubleSide }), prewarm: 8 },
   ringSoft: {
     geo: GEO.torus,
     material: () => new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide }),
-    prewarm: 2,
+    prewarm: 3,
   },
-  core: { geo: GEO.puff, material: additive(), prewarm: 3 },
-  blast: { geo: GEO.puff, material: toon, prewarm: 30 },
-  puff: { geo: GEO.puff, material: toon, prewarm: 24 },
-  droplet: { geo: GEO.droplet, material: toon, prewarm: 24 },
-  spark: { geo: GEO.spark, material: additive(), prewarm: 24 },
-  bubble: { geo: GEO.bubble, material: additive(), prewarm: 12 },
+  core: { geo: GEO.puff, material: additive(), prewarm: 4 },
+  blast: { geo: GEO.puff, material: toon, prewarm: 54 },
+  puff: { geo: GEO.puff, material: toon, prewarm: 28 },
+  droplet: { geo: GEO.droplet, material: toon, prewarm: 28 },
+  spark: { geo: GEO.spark, material: additive(), prewarm: 36 },
+  bubble: { geo: GEO.bubble, material: additive(), prewarm: 14 },
   star: {
     sprite: true,
     material: () =>
       new THREE.SpriteNodeMaterial({ map: TEX.star, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
-    prewarm: 40,
+    prewarm: 50,
   },
 };

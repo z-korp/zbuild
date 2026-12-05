@@ -25,6 +25,7 @@ import {
   positionViewDirection,
   positionLocal,
   positionWorld,
+  uv,
 } from 'three/tsl';
 
 // Shared Peak-style stylized toon material system and procedural TSL shaders.
@@ -279,17 +280,18 @@ export function createTimberMaterial(hex = 0x7b4f32) {
   return mat;
 }
 
-/** Sunlit clerestory arched window pane shader (warm daylight glow + dark lead mullions). */
+/** Sunlit clerestory arched window pane shader (warm daylight glow + dark lead mullions, UV-based for merged panes). */
 export function createWindowGlowMaterial() {
   const mat = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide });
-  // Local plane coords: x in [-0.55, 0.55], y in [-0.95, 0.95]
-  const ny = positionLocal.y.add(0.95).div(1.9).clamp(0, 1);
-  const skyTint = mix(color(0xffebb8), color(0xbfe4ff), smoothstep(0.15, 0.88, ny));
+  // Pane UV -> local pane coords: lx in [-0.55, 0.55], ly in [-0.875, 0.875]
+  const lx = uv().x.sub(0.5).mul(1.1);
+  const ly = uv().y.sub(0.5).mul(1.75);
+  const skyTint = mix(color(0xffebb8), color(0xbfe4ff), smoothstep(0.15, 0.88, uv().y));
 
-  // Crisp medieval diamond / cross lead muntin bars
-  const barV = smoothstep(0.025, 0.055, abs(positionLocal.x));
-  const barH1 = smoothstep(0.025, 0.055, abs(positionLocal.y.sub(0.15)));
-  const barH2 = smoothstep(0.025, 0.055, abs(positionLocal.y.add(0.4)));
+  // Crisp medieval cross lead muntin bars
+  const barV = smoothstep(0.025, 0.055, abs(lx));
+  const barH1 = smoothstep(0.025, 0.055, abs(ly.sub(0.15)));
+  const barH2 = smoothstep(0.025, 0.055, abs(ly.add(0.4)));
   const lead = min(barV, min(barH1, barH2));
 
   mat.colorNode = mix(color(0x473a35), skyTint.mul(1.08), lead);
@@ -309,15 +311,16 @@ export function createCauldronIronMaterial(hex = 0x353344) {
   return mat;
 }
 
-/** Animated stylized toon flame material for the hearth fire & candles. */
-export function createFlameMaterial(innerHex = 0xfff5b5, outerHex = 0xff6e1a, phaseOffset = 0) {
+/** Animated stylized toon flame material for the hearth fire (shared single shader, spatial phase). */
+export function createFlameMaterial(innerHex = 0xfff5b5, outerHex = 0xff6e1a) {
   const mat = new THREE.MeshBasicNodeMaterial({
     transparent: true,
     opacity: 0.95,
     side: THREE.DoubleSide,
   });
-  const t = time.mul(5.8).add(float(phaseOffset));
-  const h = positionLocal.y.clamp(0, 1);
+  const phase = positionLocal.x.mul(5.3).add(positionLocal.z.mul(7.1));
+  const t = time.mul(5.8).add(phase);
+  const h = positionLocal.y.div(0.45).clamp(0, 1);
   const swayX = sin(t.mul(1.3).add(h.mul(4.0))).mul(0.05).mul(h);
   const swayZ = cos(t.mul(1.1).add(h.mul(3.5))).mul(0.05).mul(h);
   const stretch = sin(t.mul(1.9)).mul(0.08).add(1.0);

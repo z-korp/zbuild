@@ -6,7 +6,7 @@ import { pass, mix } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { Viewmodel } from './viewmodel.js';
 import { buildWorld, collide } from './world.js';
-import { BREW_SURFACE, BREW_RADIUS, furnishLevel } from './assets.js';
+import { BREW_SURFACE, BREW_RADIUS, furnishLevel, setAssetCompileHook } from './assets.js';
 import { setupAtmosphere } from './atmosphere.js';
 import { Net } from './net.js';
 import { ApprenticeKit } from './apprentice.js';
@@ -29,7 +29,7 @@ document.getElementById('game-name').textContent = GAME_NAME;
 
 // --- Renderer / scene -------------------------------------------------------
 const renderer = new THREE.WebGPURenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 document.body.appendChild(renderer.domElement);
@@ -42,12 +42,13 @@ camera.rotation.order = 'YXZ';
 const PLAYER_BODY_LAYER = 1;
 const atmosphere = setupAtmosphere(renderer, scene, PLAYER_BODY_LAYER);
 
-// World pass + soft bloom on what glows (portal, acid, flames, lanterns); the first-person arms
+// World pass + quarter-res soft bloom on what glows (portal, acid, flames); the first-person arms
 // are a second pass composited on top (transparent clear), so they never catch the bloom
 renderer.setClearColor(0x000000, 0);
 const pipeline = new THREE.RenderPipeline(renderer);
 const worldColour = pass(scene, camera).getTextureNode('output');
-const worldGraded = worldColour.add(bloom(worldColour, 0.32, 0.3, 1.08));
+const bloomPass = bloom(worldColour, 0.30, 0.3, 1.08).setResolutionScale(0.25);
+const worldGraded = worldColour.add(bloomPass);
 pipeline.outputNode = worldGraded;
 /** Composite the arms over the world once the viewmodel exists. */
 function addViewmodelPass(vm) {
@@ -63,6 +64,14 @@ scene.add(floor);
 const grid = new THREE.GridHelper(400, 400, 0x6d6280, 0x6d6280);
 grid.position.y = 0.002;
 scene.add(grid);
+let compileTimer = null;
+function scheduleCompile() {
+  clearTimeout(compileTimer);
+  compileTimer = setTimeout(() => {
+    if (renderer.hasInitialized()) renderer.compileAsync(scene, camera).catch(() => {});
+  }, 200);
+}
+setAssetCompileHook(scheduleCompile);
 buildWorld(scene);
 furnishLevel(scene, { grid, floor });
 
@@ -158,6 +167,7 @@ new GLTFLoader().load('/models/apprenti.glb', (gltf) => {
     if (o.isMesh) o.layers.set(PLAYER_BODY_LAYER);
   });
   player.add(localBody.model);
+  scheduleCompile();
 });
 
 /** Put pages (2s, 2s + 1) on the open grimoire. */
@@ -793,6 +803,7 @@ renderer.setAnimationLoop((t) => {
 // Test hook (dev server only): lets a script play without pointer lock
 if (import.meta.env.DEV) {
   window.__zf = {
+    renderer,
     player,
     camera,
     keys,
