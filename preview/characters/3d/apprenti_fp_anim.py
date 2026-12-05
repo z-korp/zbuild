@@ -44,6 +44,12 @@ def _curl_axis(bone_name, palm_rest=REST_PALM):
         axis = palm_rest * (1 if bone_name.endswith('_R') else -1)
     return (b.matrix_local.to_3x3().inverted() @ axis).normalized()
 
+# Shoulder joint in the animation, camera space (right, forward, up): beside and under the eye, out of the
+# picture. In the rest pose the upper arm continues the forearm in a straight line (apprenti_fp_hands.
+# set_shoulders); key_hand() moves the Shoulder bone from there to this point on every key, plus the
+# clip's own `shoulder` offset.
+SHOULDER_POSE_R = Vector((0.22, 0.0, -0.40))
+
 _LAST_Q = {}  # last IK_Hand key per side, reset for each clip
 
 
@@ -54,7 +60,10 @@ def key_hand(side, frame, pos, fingers, palm, curl=0.35, thumb=None, pole=None, 
     the short arms cannot reach far otherwise, and a straight arm hides the hand behind its cuff.
     """
     sh = PB[f'Shoulder_{side}']
-    sh.location = fp.data.bones[sh.name].matrix_local.to_3x3().inverted() @ Vector(shoulder)
+    sx = 1 if side == 'R' else -1
+    base = (Vector((sx * SHOULDER_POSE_R.x, SHOULDER_POSE_R.y, SHOULDER_POSE_R.z))
+            - fp.data.bones[f'UpperArm_{side}'].head_local)      # rest joint -> posed joint (out of the picture)
+    sh.location = fp.data.bones[sh.name].matrix_local.to_3x3().inverted() @ (base + Vector(shoulder))
     sh.keyframe_insert('location', frame=frame)
     pb = PB[f'IK_Hand_{side}']
     pb.rotation_mode = 'QUATERNION'
@@ -325,18 +334,20 @@ def clip_throw():
 # 0, 11, 22, 33, 44). The handle runs through the grip_R bone (crease between palm and curled
 # fingers), thumb side up, palm facing the player's left; the hand does not turn around the handle.
 # The fist sits 8 cm closer to the eye than in the first version (y 0.60 -> 0.52) so the hand reads
-# bigger in the picture, and the elbow pole is pulled back (y 0.2 -> -0.15) so the elbow rides above
-# the wrist: the forearm meets the handle at 103-110 degrees (natural hammer grip, ulnar side down)
-# instead of 79-92, for a wrist bend of 38-42 degrees. grip_R / grip_L were also moved 2 cm towards
-# the wrist and 1 cm into the palm (grip_R in Hand_R space: y 0.099 -> 0.080, z 0.056 -> 0.046;
-# grip_L the same offsets mirrored: y 0.093 -> 0.074, z -0.069 -> -0.058), so the handle
-# lies in the palm-finger crease with the fingers wrapped over it, not across the phalanges.
-STIR_CENTRE = Vector((0.06, 0.52, -0.03))          # fist centre in camera space (middle of the picture)
-STIR_BOWL = STIR_CENTRE + Vector((-0.07, 0.24, -0.32))   # ladle bowl / pivot, below and further: ~20 deg tilt
+# bigger in the picture. Since the shoulders moved back under the eye (apprenti_fp_hands.set_shoulders),
+# the circle sits a little lower (z -0.12), the ladle leans a little more towards the player (bowl 42 cm
+# further than the fist), the shoulder only comes 3 cm forward, and the elbow pole points out, back
+# and down: the elbow stays open (96-159 degrees) and below the picture on all but 2 of 23 sampled
+# frames, and the forearm meets the handle at 92-109 degrees (hammer grip, ulnar side down) over the turn.
+# grip_R / grip_L were also moved 2 cm towards the wrist and 1 cm into the palm (grip_R in Hand_R space:
+# y 0.099 -> 0.080, z 0.056 -> 0.046; grip_L the same offsets mirrored: y 0.093 -> 0.074,
+# z -0.069 -> -0.058), so the handle lies in the palm-finger crease with the fingers wrapped over it.
+STIR_CENTRE = Vector((0.08, 0.52, -0.12))          # fist centre in camera space (middle of the picture, a bit low)
+STIR_BOWL = STIR_CENTRE + Vector((-0.07, 0.42, -0.30))   # ladle bowl / pivot, below and further
 STIR_RADIUS = 0.07
 STIR_KNUCKLES = Vector((-0.5, 0.8, 0.0))           # wrist -> knuckles hint, made perpendicular to the handle
-STIR_SHOULDER = (0, 0.10, 0.25)
-STIR_POLE = (0.9, -0.15, -0.3)
+STIR_SHOULDER = (0, 0.03, 0.06)
+STIR_POLE = (0.9, -0.3, -0.45)
 
 
 def clip_stir():
@@ -749,9 +760,10 @@ def build(only=None):
     """(Re)create every fp_* action and put each one in its own NLA track."""
     ad = fp.animation_data or fp.animation_data_create()
     ad.action = None
-    # pole angles measured so each elbow points at its Pole bone (Mixamo rolls differ per side)
-    PB['ForeArm_L'].constraints['IK'].pole_angle = math.radians(-130)
-    PB['ForeArm_R'].constraints['IK'].pole_angle = math.radians(-50)
+    # pole angles measured so each elbow points at its Pole bone (re-measured after set_shoulders() changed the
+    # UpperArm bones: new direction and roll, so new X axes)
+    PB['ForeArm_L'].constraints['IK'].pole_angle = math.radians(-101)
+    PB['ForeArm_R'].constraints['IK'].pole_angle = math.radians(133)
     for name, fn in CLIPS:
         if only and name not in only:
             continue
@@ -774,6 +786,7 @@ def build(only=None):
         bake_forearm_roll(only)
         clamp_wrists(only)
     bake_forearm_roll(only)
+    bake_forearm_twist(only)
     return [t.name for t in ad.nla_tracks]
 
 
@@ -1016,6 +1029,59 @@ def bake_forearm_roll(only=None, sign=1.0):
             for f, a in enumerate(rolls[s]):
                 fc.keyframe_points.insert(f, math.radians(a) * sign, options={'FAST'})
             fc.update()
+
+# --- forearm twist helpers ----------------------------------------------------------------------------
+# The forearm skin is spread over ForeArmBase (the forearm's direction with the upper arm's twist),
+# ForeArmTwist1/2 and ForeArm (apprenti_fp_hands.add_elbows / weight_elbows). bake_forearm_twist() measures
+# on every frame the forearm's twist against ForeArmBase and keys 1/3 and 2/3 of it on the two twist
+# bones. The twist runs past 180 degrees in some clips (it is 120 at rest and up to 224 holding the
+# vial), so it is read on a fixed branch per side, [0, 360) on the right and (-360, 0] on the left, the
+# same in every clip: a constraint reading it in (-180, 180] flipped the twist bones by 120 degrees.
+TWIST_SHARES = ((1, 1 / 3), (2, 2 / 3))
+
+
+def _forearm_twist(side):
+    a = PB[f'ForeArmBase_{side}'].matrix.to_quaternion()
+    b = PB[f'ForeArm_{side}'].matrix.to_quaternion()
+    _, tw = (a.inverted() @ b).to_swing_twist('Y')
+    t = math.degrees(tw)
+    if side == 'R':
+        return t % 360
+    return -((-t) % 360)
+
+
+def bake_forearm_twist(only=None):
+    sc = bpy.context.scene
+    ad = fp.animation_data
+    for name, _ in CLIPS:
+        if only and name not in only:
+            continue
+        act = bpy.data.actions[name]
+        st = ad.nla_tracks[name].strips[0]
+        n = int(st.frame_end)
+        _solo_only(name)
+        tw = {'L': [], 'R': []}
+        for f in range(0, n + 1):
+            sc.frame_set(f)
+            for s in 'LR':
+                tw[s].append(_forearm_twist(s))
+        bag = anim_utils.action_ensure_channelbag_for_slot(act, st.action_slot)
+        for s in 'LR':
+            for i, share in TWIST_SHARES:
+                bone = f'ForeArmTwist{i}_{s}'
+                PB[bone].rotation_mode = 'QUATERNION'
+                path = f'pose.bones["{bone}"].rotation_quaternion'
+                curves = []
+                for k in range(4):
+                    fc = bag.fcurves.find(path, index=k) or bag.fcurves.new(path, index=k, group_name=bone)
+                    fc.keyframe_points.clear()
+                    curves.append(fc)
+                for f, a in enumerate(tw[s]):
+                    q = Quaternion((0, 1, 0), math.radians(a * share))
+                    for k in range(4):
+                        curves[k].keyframe_points.insert(f, q[k], options={'FAST'})
+                for fc in curves:
+                    fc.update()
 
 # --- wrist bend limit --------------------------------------------------------
 # With the forearm stopping at a bare skin tube, a wrist bent past ~40 degrees opens a visible ring

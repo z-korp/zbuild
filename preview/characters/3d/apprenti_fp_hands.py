@@ -323,68 +323,280 @@ def build(sides='LR', name='Apprenti_FP_Mains_v3'):
     return objs[0]
 
 
-# --- upper arms ----------------------------------------------------------------------------------
-# The bare forearm tube stops 5-6 cm past the elbow, and UpperArm_L/R had no vertex, so on long
-# reaches (stir, punch, throw, drink) the open end of the forearm showed as a cut stump. add_upper_arms()
-# adds a skin tube per side along UpperArm, from the shoulder joint to 3 cm inside the forearm's elbow
-# end (the overlap hides the joint when the elbow bends), weighted to UpperArm with a soft 2-ring blend
-# into ForeArm at the elbow, capped at the shoulder end (out of frame).
-UPPER_SEG = 12
+# --- shoulders and upper arms -----------------------------------------------------------------------
+# First version: the shoulder joints sat 29 cm in front of the eye and the arm had no upper-arm skin, then
+# a separate upper-arm tube overlapped the closed elbow end of the forearm, which showed as two nested
+# pipes at 90 degrees (fp_stir) and a sharp kink (fp_drink).
+#
+# Now the upper arm is longer (UPPER_LEN) and, in the rest pose, continues the forearm almost in a straight
+# line (set_shoulders()), so the arm is one straight tube at rest and the elbow helpers below have a clean
+# hinge. In the animation the shoulder joint is moved back beside and under the eye, out of the picture
+# (SHOULDER_POSE_R in apprenti_fp_anim.py, applied through the Shoulder bones' location): the upper
+# arm comes forward from under the side of the camera to the elbow, the way a first-person arm reads,
+# and the elbow stays open (about 100-150 degrees) instead of folded.
+# weld_upper_arms() removes the forearm's closed elbow end and grows the upper arm out of the forearm's
+# own edge ring: one continuous skin from the wrist to the shoulder, four edge loops round the elbow.
+UPPER_LEN = 0.385
+# (the posed shoulder joint, SHOULDER_POSE_R, lives in apprenti_fp_anim.py)
+ARM_SEG = 16
 
 
-def add_upper_arms(name='Apprenti_FP_Mains', r_elbow=0.046, r_shoulder=0.054):
+def set_shoulders(length=UPPER_LEN, bend=8.0):
+    fp = bpy.data.objects['Apprenti_FP']
+    vl = bpy.context.view_layer
+    hidden = fp.hide_get()
+    fp.hide_set(False)
+    for o in bpy.context.selected_objects:
+        o.select_set(False)
+    vl.objects.active = fp
+    fp.select_set(True)
+    bpy.ops.object.mode_set(mode='EDIT')
+    eb = fp.data.edit_bones
+    for side in 'RL':
+        ua, sh, fa = eb[f'UpperArm_{side}'], eb[f'Shoulder_{side}'], eb[f'ForeArm_{side}']
+        fax = (fa.tail - fa.head).normalized()
+        # a perfectly straight chain gives the IK no bend to start from (the arm stayed locked straight):
+        # tilt the upper arm `bend` degrees so the elbow already bends a little towards the poles (down, back)
+        k = Vector((0, 0.3, 1.0))
+        k = (k - fax * k.dot(fax)).normalized()
+        d = (fax * math.cos(math.radians(bend)) - k * math.sin(math.radians(bend))).normalized()
+        j = fa.head - d * length
+        roll_ref = fa.matrix.to_3x3().col[2].copy()       # same roll as the forearm: a straight, untwisted chain
+        ua.head = j
+        ua.tail = fa.head
+        ua.align_roll(roll_ref)
+        sh.tail = j
+    bpy.ops.object.mode_set(mode='OBJECT')
+    fp.select_set(False)
+    fp.hide_set(hidden)
+
+
+def _smooth(t):
+    t = min(max(t, 0.0), 1.0)
+    return t * t * (3 - 2 * t)
+
+
+def ramp_w(t, half=0.06):
+    """ForeArm weight at t metres along the arm from the elbow (forearm side positive): 0.5 on the joint."""
+    return _smooth((t + half) / (2 * half))
+
+
+def weld_upper_arms(name='Apprenti_FP_Mains', cut=-0.012, r_elbow=0.044, r_shoulder=0.056):
     import bmesh
     ob = bpy.data.objects[name]
     fp = bpy.data.objects['Apprenti_FP']
-    to_local = ob.matrix_world.inverted() @ fp.matrix_world      # armature space -> mesh space
+    to_arm = fp.matrix_world.inverted() @ ob.matrix_world
+    to_mesh = to_arm.inverted()
     B = fp.data.bones
     me = ob.data
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    dl = bm.verts.layers.deform.verify()
     for side in 'LR':
-        gname = f'UpperArm_{side}'
-        g_up = ob.vertex_groups.get(gname) or ob.vertex_groups.new(name=gname)
-        g_fa = ob.vertex_groups[f'ForeArm_{side}']
-        old = [v.index for v in me.vertices if any(x.group == g_up.index and x.weight > 0.5 for x in v.groups)]
-        if old:                                   # rebuild: drop the previous tube
-            bm = bmesh.new()
-            bm.from_mesh(me)
-            bm.verts.ensure_lookup_table()
-            bmesh.ops.delete(bm, geom=[bm.verts[i] for i in old], context='VERTS')
-            bm.to_mesh(me)
-            bm.free()
-        h, t = B[gname].head_local, B[gname].tail_local
-        ax = (t - h).normalized()
-        side_v = ax.cross(Vector((0, 0, 1))).normalized()
-        up_v = side_v.cross(ax).normalized()
-        L = (t - h).length
-        # ring positions along the bone, 0 = shoulder; the last two sit inside the forearm tube
-        rings = [(-0.01, 0.0), (0.2, 0.0), (0.45, 0.0), (0.7, 0.0), (0.88, 0.25), (1.0 + 0.03 / L, 0.6)]
-        bm = bmesh.new()
-        bm.from_mesh(me)
-        dl = bm.verts.layers.deform.verify()
-        loops = []
-        for u, fa_w in rings:
-            r = r_shoulder + (r_elbow - r_shoulder) * min(max(u, 0.0), 1.0)
-            c = h + ax * (u * L)
+        g_up = (ob.vertex_groups.get(f'UpperArm_{side}') or ob.vertex_groups.new(name=f'UpperArm_{side}')).index
+        g_fa = ob.vertex_groups[f'ForeArm_{side}'].index
+        g_hand = ob.vertex_groups[f'Hand_{side}'].index
+        elbow = B[f'ForeArm_{side}'].head_local
+        fax = (B[f'ForeArm_{side}'].tail_local - elbow).normalized()
+        shoulder = B[f'UpperArm_{side}'].head_local
+        uax = (elbow - shoulder).normalized()               # shoulder -> elbow
+        L = (elbow - shoulder).length
+
+        def along(v):
+            return (to_arm @ v.co - elbow).dot(fax)
+
+        def radial(v):
+            p = to_arm @ v.co - elbow
+            return (p - fax * p.dot(fax)).length
+        # 1. drop the previous upper-arm tube and the forearm's closed elbow end
+        old = [v for v in bm.verts if v[dl].get(g_up, 0) > 0.3 and v[dl].get(g_hand, 0) == 0]
+        end = [v for v in bm.verts if v[dl].get(g_fa, 0) > 0.5 and v[dl].get(g_hand, 0) == 0
+               and along(v) < cut and radial(v) < 0.08]
+        bmesh.ops.delete(bm, geom=old + end, context='VERTS')
+        # 2. the open edge ring left on the forearm
+        edges = [e for e in bm.edges if e.is_boundary and all(abs(along(v)) < 0.05 and radial(v) < 0.08 for v in e.verts)]
+        # 3. new rings: four round the elbow, then along the upper arm to the shoulder (capped there)
+        side_v = uax.cross(Vector((0, 0, 1))).normalized()
+        up_v = side_v.cross(uax).normalized()
+        # (distance back from the elbow: metres for the four elbow loops, fraction of the bone after)
+        stations = [0.03, 0.055, 0.085, 0.13, 0.30, 0.55, 0.8, 1.02]
+        rings = []
+        for i, s in enumerate(stations):
+            dist = s if i < 4 else L * s
+            w_up = 1 - ramp_w(-dist)
+            c = elbow - uax * dist
+            k = min(dist / L, 1.0)
+            r = r_elbow + (r_shoulder - r_elbow) * k
             ring = []
-            for j in range(UPPER_SEG):
-                a = 2 * math.pi * j / UPPER_SEG
-                p = c + (side_v * math.cos(a) + up_v * math.sin(a) * 0.9) * r
-                v = bm.verts.new(to_local @ p)
-                v[dl][g_up.index] = 1.0 - fa_w
-                if fa_w:
-                    v[dl][g_fa.index] = fa_w
+            for j in range(ARM_SEG):
+                a = 2 * math.pi * j / ARM_SEG
+                v = bm.verts.new(to_mesh @ (c + (side_v * math.cos(a) + up_v * math.sin(a) * 0.92) * r))
+                v[dl][g_up] = w_up
+                if w_up < 1:
+                    v[dl][g_fa] = 1 - w_up
                 ring.append(v)
-            loops.append(ring)
-        for r0, r1 in zip(loops, loops[1:]):
-            for j in range(UPPER_SEG):
-                bm.faces.new((r0[j], r0[(j + 1) % UPPER_SEG], r1[(j + 1) % UPPER_SEG], r1[j]))
-        cap = bm.faces.new(list(reversed(loops[0])))
-        new_faces = [f for f in bm.faces if any(v in loops[0] or v in loops[-1] or any(v in r for r in loops) for v in f.verts)]
-        bmesh.ops.recalc_face_normals(bm, faces=new_faces)
-        for f in new_faces:
+            rings.append(ring)
+        made = []
+        for r0, r1 in zip(rings, rings[1:]):
+            for j in range(ARM_SEG):
+                made.append(bm.faces.new((r0[j], r0[(j + 1) % ARM_SEG], r1[(j + 1) % ARM_SEG], r1[j])))
+        made.append(bm.faces.new(list(reversed(rings[-1]))))
+        # 4. bridge the forearm ring to the first elbow loop
+        first = [e for e in bm.edges if all(v in rings[0] for v in e.verts)]
+        br = bmesh.ops.bridge_loops(bm, edges=edges + first, use_pairs=False, use_cyclic=False)
+        made += br['faces']
+        # the forearm's inner end cap leaves a ring of bare edges once its faces are gone
+        bmesh.ops.delete(bm, geom=[e for e in bm.edges if not e.link_faces], context='EDGES')
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_edges], context='VERTS')
+        # 4b. the forearm tube is a flat oval (3.0 x 4.7 cm radii) while the upper arm is round: inflate the
+        # forearm's last 9 cm towards a round section so the joint has no waist when seen edge-on
+        new_rings = {v for r in rings for v in r}
+        for v in bm.verts:
+            if v in new_rings or v[dl].get(g_hand, 0) > 0 or v[dl].get(g_fa, 0) <= 0:
+                continue
+            t = along(v)
+            p = to_arm @ v.co - elbow
+            rv = p - fax * p.dot(fax)
+            if not (-0.02 < t < 0.09) or rv.length > 0.08 or rv.length < 1e-4:
+                continue
+            k = 1 - _smooth(max(t, 0.0) / 0.09)
+            target = max(rv.length, r_elbow)
+            rv2 = rv.normalized() * (rv.length + (target - rv.length) * k)
+            v.co = to_mesh @ (elbow + fax * p.dot(fax) + rv2)
+        # 5. the same weight ramp on the forearm side of the joint
+        new = {v for r in rings for v in r}
+        for v in bm.verts:
+            if (v not in new and v[dl].get(g_fa, 0) > 0 and v[dl].get(g_hand, 0) == 0 and radial(v) < 0.08
+                    and along(v) < 0.06):
+                w_fa = ramp_w(along(v))
+                v[dl][g_fa] = w_fa
+                v[dl][g_up] = 1 - w_fa
+        bmesh.ops.recalc_face_normals(bm, faces=made)
+        for f in made:
             f.smooth = True
-        bm.to_mesh(me)
-        bm.free()
+    bm.to_mesh(me)
+    bm.free()
     me.update()
     return {s: sum(1 for v in me.vertices for x in v.groups
-                   if ob.vertex_groups[x.group].name == f'UpperArm_{s}' and x.weight > 0) for s in 'LR'}
+                   if ob.vertex_groups[x.group].name == f'UpperArm_{s}' and x.weight > 0.5) for s in 'LR'}
+
+# --- elbow and forearm-twist helpers -------------------------------------------------------------
+# With plain two-bone skinning a bent elbow loses thickness on the joint, and the forearm carries the
+# whole twist of the hand against the upper arm (IK roll plus the "Forearm roll" helper: 120 degrees at
+# rest, up to 180 in fp_drink), so blending it with the upper arm wrung the joint shut like a sweet
+# wrapper. add_elbows() adds deforming helpers, all on the joint with the forearm's rest frame:
+#   Elbow_L/R          child of UpperArm, swings half-way towards the forearm (Damped Track, no twist):
+#                      the joint ring turns half-way, the bend stays round;
+#   ForeArmBase_L/R    child of UpperArm, swings fully onto the forearm (no twist): the forearm's direction
+#                      with the upper arm's twist;
+#   ForeArmTwist1/2    children of ForeArmBase, take 1/3 and 2/3 of the forearm's twist (keyed on every
+#                      frame by apprenti_fp_anim.bake_forearm_twist, which reads the twist on a fixed branch).
+# weight_elbows() weights the skin UpperArm -> Elbow -> ForeArmBase round the joint, then ForeArmBase ->
+# Twist1 -> Twist2 -> ForeArm along the forearm: the twist is spread in thirds from the elbow to the wrist
+# like a real forearm, at most 60 degrees between two neighbouring bones.
+# The glTF export samples the evaluated pose, so the helpers' rotations are baked into every clip like the
+# IK result (three.js only sees the extra joints, no constraint).
+ELBOW_HALF = 0.09      # metres on each side of the joint covered by the Elbow weight
+TWISTS = ((1, 1 / 3), (2, 2 / 3))
+
+
+def add_elbows():
+    fp = bpy.data.objects['Apprenti_FP']
+    vl = bpy.context.view_layer
+    hidden = fp.hide_get()
+    fp.hide_set(False)
+    for o in bpy.context.selected_objects:
+        o.select_set(False)
+    vl.objects.active = fp
+    fp.select_set(True)
+    bpy.ops.object.mode_set(mode='EDIT')
+    eb = fp.data.edit_bones
+    for side in 'LR':
+        fa = eb[f'ForeArm_{side}']
+        d = (fa.tail - fa.head).normalized()
+        specs = [(f'Elbow_{side}', 0.0, 0.05, f'UpperArm_{side}'), (f'ForeArmBase_{side}', 0.0, fa.length, f'UpperArm_{side}')]
+        specs += [(f'ForeArmTwist{i}_{side}', fa.length * f, 0.04, f'ForeArmBase_{side}') for i, f in TWISTS]
+        for name, start, length, parent in specs:
+            b = eb.get(name) or eb.new(name)
+            b.head = fa.head + d * start
+            b.tail = b.head + d * length
+            b.roll = fa.roll
+            b.parent = eb[parent]
+            b.use_connect = False
+            b.use_deform = True
+    bpy.ops.object.mode_set(mode='OBJECT')
+    for side in 'LR':
+        for name, infl in ((f'Elbow_{side}', 0.5), (f'ForeArmBase_{side}', 1.0)):
+            pb = fp.pose.bones[name]
+            for old in list(pb.constraints):
+                pb.constraints.remove(old)
+            # swing only (a Copy Rotation of the forearm's local rotation flipped by 180 degrees whenever
+            # that rotation, bend plus roll, passed 180)
+            c = pb.constraints.new('DAMPED_TRACK')
+            c.name = 'Track forearm'
+            c.target = fp
+            c.subtarget = f'ForeArm_{side}'
+            c.head_tail = 1.0
+            c.track_axis = 'TRACK_Y'
+            c.influence = infl
+        for i, f in TWISTS:
+            pb = fp.pose.bones[f'ForeArmTwist{i}_{side}']
+            for old in list(pb.constraints):      # keyed by apprenti_fp_anim.bake_forearm_twist() instead
+                pb.constraints.remove(old)
+    fp.select_set(False)
+    fp.hide_set(hidden)
+
+
+def _twist_weights(t, fa_len):
+    """ForeArmBase / Twist1 / Twist2 / ForeArm weights at t metres from the elbow (piecewise linear)."""
+    u = min(max(t / fa_len, 0.0), 1.0) * 3
+    keys = ('ForeArmBase', 'ForeArmTwist1', 'ForeArmTwist2', 'ForeArm')
+    i = min(int(u), 2)
+    f = u - i
+    return {keys[i]: 1 - f, keys[i + 1]: f}
+
+
+def weight_elbows(name='Apprenti_FP_Mains', half=ELBOW_HALF, reach=0.15):
+    """UpperArm -> Elbow -> ForeArmBase round each elbow, then the twist chain towards the wrist."""
+    ob = bpy.data.objects[name]
+    fp = bpy.data.objects['Apprenti_FP']
+    to_arm = fp.matrix_world.inverted() @ ob.matrix_world
+    B = fp.data.bones
+    me = ob.data
+    out = {}
+    for side in 'LR':
+        names = ('UpperArm', 'Elbow', 'ForeArmBase', 'ForeArmTwist1', 'ForeArmTwist2', 'ForeArm', 'Hand')
+        g = {k: (ob.vertex_groups.get(f'{k}_{side}') or ob.vertex_groups.new(name=f'{k}_{side}')) for k in names}
+        elbow = B[f'ForeArm_{side}'].head_local
+        fa_len = B[f'ForeArm_{side}'].length
+        fax = (B[f'ForeArm_{side}'].tail_local - elbow).normalized()
+        uax = (elbow - B[f'UpperArm_{side}'].head_local).normalized()
+        arm = {g[k].index for k in names[:6]}
+        n = 0
+        for v in me.vertices:
+            gs = {x.group: x.weight for x in v.groups if x.weight > 1e-4}
+            if g['Hand'].index in gs or not (arm & set(gs)):
+                continue
+            p = to_arm @ v.co - elbow
+            if p.dot(fax) >= 0:
+                t, ax = p.dot(fax), fax
+            else:
+                t, ax = p.dot(uax), uax
+            if t < -reach or (p - ax * p.dot(ax)).length > 0.09:
+                continue
+            w_el = 1 - _smooth(abs(t) / half)
+            rest = 1 - w_el
+            if t < 0:
+                w = {'Elbow': w_el, 'UpperArm': rest}
+            else:
+                w = {'Elbow': w_el}
+                for k, x in _twist_weights(t, fa_len).items():
+                    w[k] = w.get(k, 0) + rest * x
+            for k in names[:6]:
+                g[k].remove([v.index])
+            for k, x in w.items():
+                if x > 1e-4:
+                    g[k].add([v.index], x, 'REPLACE')
+            n += 1
+        out[side] = n
+    return out
