@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { color, float, fract, sin, cos, time, vec2, vec3, PI, texture, modelPosition } from 'three/tsl';
+import { float, fract, sin, cos, time, vec2, vec3, PI, texture, modelPosition } from 'three/tsl';
 import {
   CAULDRON,
   CLEARING_RADIUS,
@@ -17,18 +17,28 @@ import {
   distToTrails,
 } from '../shared/level.js';
 import {
+  MOON_DIR,
   createForestGroundMaterial,
   createNightPondWaterMaterial,
   createFireflyMaterial,
+  createQuaterniusFoliageMaterial,
+  createQuaterniusBarkMaterial,
+  createQuaterniusRockMaterial,
+  createNightMistMaterial,
+  createVolumetricMoonbeamMaterial,
   toPeakToon,
   TOON_GRADIENT,
   rimLightNode,
 } from './materials.js';
 
-// CC0 Night Forest environment builder: mounts 26 verified CC0 1.0 Kenney Nature Kit GLBs
-// (/models/forest/) via GPU InstancedMesh (~45 draw calls for 1,100+ sculpted models) over a
-// smooth anti-aliased dirt-trail forest floor, moonlit TSL pond water, rising campfire
-// embers/smoke beacon, and sparse ambient woodland fireflies.
+// CC0 Night Forest environment builder:
+// - 17 Quaternius Ultimate Stylized Nature / Stylized Nature MegaKit CC0 GLBs (painted bark,
+//   anti-halo alpha-cutout foliage cards with GPU wind sway, mossy boulders, ferns, bushes,
+//   wildflowers, and a monumental twisted Elder Oak in the SE Grove)
+// - 9 retained Kenney Nature Kit CC0 accent models (flat foraging stumps/stones, logs, menhirs,
+//   pond lily pads, marsh reeds, woodland mushrooms), harmonized via unified TSL shaders
+// - Baked 1024x1024 contact AO + biome ground detail, moonlit TSL pond water, low drifting
+//   woodland mist, subtle diagonal volumetric moonbeams, campfire embers, and sparse fireflies.
 
 const WORLD_SPAN = 136;
 const loader = new GLTFLoader();
@@ -60,7 +70,7 @@ export function groundElevation(x, z) {
   return t * t * 4.0 * ridge;
 }
 
-/** Smooth 1024x1024 anti-aliased trail & biotope mask (zero jagged edges). */
+/** Smooth 1024x1024 anti-aliased trail & biotope mask (R = dirt trails, G = lush glades, B = pond shore). */
 function createTrailTexture() {
   const size = 1024;
   const canvas = document.createElement('canvas');
@@ -86,14 +96,13 @@ function createTrailTexture() {
     ctx.fill();
   };
 
-  // Green channel: lush clearing grass + mossy undergrowth & oak grove floor
-  drawRadial(0, 0, 3.0, CLEARING_RADIUS + 2.6, 'rgba(0, 235, 0, 0.92)');
-  drawRadial(FORAGE_ZONES[0].center[0], FORAGE_ZONES[0].center[2], 2.0, 7.8, 'rgba(0, 225, 0, 0.85)');
-  drawRadial(FORAGE_ZONES[3].center[0], FORAGE_ZONES[3].center[2], 2.0, 7.2, 'rgba(0, 185, 0, 0.72)');
+  // Green channel: lush clearing grass + mossy NW undergrowth & SE oak grove floor
+  drawRadial(0, 0, 3.0, CLEARING_RADIUS + 2.8, 'rgba(0, 235, 0, 0.92)');
+  drawRadial(FORAGE_ZONES[0].center[0], FORAGE_ZONES[0].center[2], 2.0, 8.2, 'rgba(0, 230, 0, 0.88)');
+  drawRadial(FORAGE_ZONES[3].center[0], FORAGE_ZONES[3].center[2], 2.0, 7.6, 'rgba(0, 190, 0, 0.72)');
 
-  // Red channel: smooth packed-earth clearing heart, soft winding trails, subtle stony crag patch
-  drawRadial(0, 0, 1.8, 5.8, 'rgba(245, 0, 0, 0.95)');
-  drawRadial(FORAGE_ZONES[2].center[0], FORAGE_ZONES[2].center[2], 1.5, 6.4, 'rgba(130, 0, 0, 0.52)');
+  // Red channel: smooth packed-earth clearing heart & winding trails
+  drawRadial(0, 0, 1.8, 5.9, 'rgba(245, 0, 0, 0.95)');
 
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -128,7 +137,7 @@ function createTrailTexture() {
   const [px, py] = toPx(POND.x, POND.z);
   ctx.save();
   ctx.translate(px, py);
-  ctx.scale(mToPx(POND.rx + 1.8), mToPx(POND.rz + 1.8));
+  ctx.scale(mToPx(POND.rx + 2.0), mToPx(POND.rz + 2.0));
   const pg = ctx.createRadialGradient(0, 0, 0.42, 0, 0, 1.0);
   pg.addColorStop(0, 'rgba(0, 0, 255, 0.95)');
   pg.addColorStop(1, 'rgba(0, 0, 0, 0)');
@@ -149,9 +158,133 @@ function createTrailTexture() {
   return tex;
 }
 
+/**
+ * Precomputed 1024x1024 ground detail texture (zero premultiplied-alpha bugs):
+ * - R: Baked contact AO shadows underneath every tree (261), boulder (84), stump (15),
+ *      outcrop, fallen log, and central cauldron ring (1.0 = sunlit open floor, 0.0 = deepest contact)
+ * - G: Warm fallen-leaf carpet beneath the SE Ancient Elder Oak & maple/birch groves
+ * - B: Cool moonlit granite gravel around the NE Rocky Crag
+ */
+function createGroundDetailTexture() {
+  const size = 1024;
+  const toPx = (wx, wz) => [(wx / WORLD_SPAN + 0.5) * size, (wz / WORLD_SPAN + 0.5) * size];
+  const mToPx = (m) => (m / WORLD_SPAN) * size;
+
+  // Separate offscreen grayscale channels composited cleanly into RGB
+  const makeChannel = (fill) => {
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const x = c.getContext('2d');
+    x.fillStyle = fill;
+    x.fillRect(0, 0, size, size);
+    return { c, x };
+  };
+
+  // Channel R: Contact AO (starts bright white = 1.0, draws soft dark blobs underneath every prop)
+  const ao = makeChannel('#ffffff');
+  const stampAo = (wx, wz, rInner, rOuter, alpha) => {
+    const [cx, cy] = toPx(wx, wz);
+    const g = ao.x.createRadialGradient(cx, cy, mToPx(rInner), cx, cy, mToPx(rOuter));
+    g.addColorStop(0, `rgba(0, 0, 0, ${alpha})`);
+    g.addColorStop(0.55, `rgba(0, 0, 0, ${alpha * 0.45})`);
+    g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ao.x.fillStyle = g;
+    ao.x.beginPath();
+    ao.x.arc(cx, cy, mToPx(rOuter), 0, Math.PI * 2);
+    ao.x.fill();
+  };
+
+  // Every tree casts both a tight root contact shadow and a wide soft canopy dapple
+  for (const t of TREES) {
+    const isOak = Math.hypot(t.x - ZONE_PROPS.ancientOak.x, t.z - ZONE_PROPS.ancientOak.z) < 0.1;
+    const rootR = isOak ? 1.5 : 0.42 * t.scale;
+    const crownR = isOak ? 5.6 : (t.kind === 'pine' ? 2.6 : 3.0) * t.scale;
+    stampAo(t.x, t.z, rootR * 0.4, rootR * 2.2, isOak ? 0.85 : 0.68);
+    stampAo(t.x, t.z, rootR, crownR, isOak ? 0.5 : 0.34);
+  }
+  // Every boulder, crag outcrop, grove stone, flat stone & stump gets grounded contact AO
+  for (const rk of ROCKS) {
+    stampAo(rk.x, rk.z, rk.radius * 0.45, rk.radius * 1.65, 0.72);
+  }
+  for (const out of ZONE_PROPS.cragOutcrops) {
+    stampAo(out.x, out.z, out.radius * 0.45, out.radius * 1.9, 0.76);
+  }
+  for (const st of [...ZONE_PROPS.groveStones, ...ZONE_PROPS.flatStones]) {
+    stampAo(st.x, st.z, st.radius * 0.45, st.radius * 1.55, 0.56);
+  }
+  for (const st of STUMPS) {
+    stampAo(st.x, st.z, st.radius * 0.4, st.radius * 1.65, 0.68);
+  }
+  for (const log of [...CAMP_LOGS, ...ZONE_PROPS.fallenLogs]) {
+    const dx = Math.cos(log.rotY) * (log.length * 0.32);
+    const dz = Math.sin(log.rotY) * (log.length * 0.32);
+    stampAo(log.x, log.z, 0.2, 0.95, 0.55);
+    stampAo(log.x + dx, log.z + dz, 0.15, 0.85, 0.48);
+    stampAo(log.x - dx, log.z - dz, 0.15, 0.85, 0.48);
+  }
+  // Cauldron iron hearth contact ring
+  stampAo(CAULDRON[0], CAULDRON[2], 0.35, 1.55, 0.58);
+
+  // Channel G: Fallen golden-russet leaves under SE Ancient Oak & broadleaf grove trees
+  const leaf = makeChannel('#000000');
+  leaf.x.globalCompositeOperation = 'lighter';
+  const stampAdd = (ctx, wx, wz, rInner, rOuter, alpha) => {
+    const [cx, cy] = toPx(wx, wz);
+    const g = ctx.createRadialGradient(cx, cy, mToPx(rInner), cx, cy, mToPx(rOuter));
+    g.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
+    g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx, cy, mToPx(rOuter), 0, Math.PI * 2);
+    ctx.fill();
+  };
+  stampAdd(leaf.x, ZONE_PROPS.ancientOak.x, ZONE_PROPS.ancientOak.z, 1.8, 8.8, 0.92);
+  TREES.forEach((t, i) => {
+    if (!t.perimeter && t.kind !== 'pine' && i % 2 === 0) {
+      stampAdd(leaf.x, t.x, t.z, 0.5, 2.8 * t.scale, 0.42);
+    }
+  });
+
+  // Channel B: Cool stony granite gravel around the NE Moonlit Crag
+  const crag = makeChannel('#000000');
+  crag.x.globalCompositeOperation = 'lighter';
+  stampAdd(crag.x, FORAGE_ZONES[2].center[0], FORAGE_ZONES[2].center[2], 1.6, 7.6, 0.92);
+  for (const out of ZONE_PROPS.cragOutcrops) {
+    stampAdd(crag.x, out.x, out.z, 0.6, out.radius * 3.0, 0.55);
+  }
+
+  // Merge R (AO), G (fallen leaves), B (crag gravel) into one clean opaque CanvasTexture
+  const merged = document.createElement('canvas');
+  merged.width = merged.height = size;
+  const mctx = merged.getContext('2d');
+  const aoData = ao.x.getImageData(0, 0, size, size).data;
+  const leafData = leaf.x.getImageData(0, 0, size, size).data;
+  const cragData = crag.x.getImageData(0, 0, size, size).data;
+  const outImg = mctx.createImageData(size, size);
+  const dst = outImg.data;
+  for (let i = 0; i < dst.length; i += 4) {
+    dst[i] = aoData[i];
+    dst[i + 1] = leafData[i];
+    dst[i + 2] = cragData[i];
+    dst[i + 3] = 255;
+  }
+  mctx.putImageData(outImg, 0, 0);
+
+  const tex = new THREE.CanvasTexture(merged);
+  tex.flipY = false;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 /** Build the smooth organic forest floor mesh + shimmering moonlit pond water. */
 function buildGroundAndPond(scene) {
   const trailTex = createTrailTexture();
+  const detailTex = createGroundDetailTexture();
   const geo = new THREE.PlaneGeometry(WORLD_SPAN, WORLD_SPAN, 96, 96);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
@@ -159,7 +292,7 @@ function buildGroundAndPond(scene) {
     pos.setY(i, groundElevation(pos.getX(i), pos.getZ(i)));
   }
   geo.computeVertexNormals();
-  const floor = new THREE.Mesh(geo, createForestGroundMaterial(trailTex, WORLD_SPAN));
+  const floor = new THREE.Mesh(geo, createForestGroundMaterial(trailTex, detailTex, WORLD_SPAN));
   floor.name = 'forest_ground';
   floor.receiveShadow = true;
   floor.castShadow = false;
@@ -175,57 +308,78 @@ function buildGroundAndPond(scene) {
   scene.add(pondWater);
 }
 
-// --- Cohesive Peak Night Toon Material Harmonizer for Kenney CC0 GLBs ---------
+// --- Unified Quaternius + Kenney Night TSL Material Harmonizer ---------------
 
-const NIGHT_PALETTE = {
+const QUATERNIUS_FOLIAGE_SPECS = {
+  Leaves_Pine: { tintable: true, swayAmp: 0.02, swayMinY: 1.2, aoMinY: 0.8, aoMaxY: 6.4, aoFloor: 0.54, rimStrength: 0.1, moonSheen: 0.045 },
+  Leaves_NormalTree: { tintable: true, swayAmp: 0.022, swayMinY: 1.2, aoMinY: 1.0, aoMaxY: 5.8, aoFloor: 0.56, rimStrength: 0.11, moonSheen: 0.05 },
+  MapleTree_Leaves: { tintable: true, swayAmp: 0.024, swayMinY: 1.2, aoMinY: 1.0, aoMaxY: 5.8, aoFloor: 0.56, rimStrength: 0.11, moonSheen: 0.05 },
+  BirchTree_Leaves: { tintable: true, swayAmp: 0.026, swayMinY: 1.1, aoMinY: 1.0, aoMaxY: 5.4, aoFloor: 0.6, rimStrength: 0.12, moonSheen: 0.06 },
+  Leaves_TwistedTree: { tintable: true, swayAmp: 0.018, swayMinY: 2.0, aoMinY: 2.0, aoMaxY: 9.5, aoFloor: 0.56, rimStrength: 0.13, moonSheen: 0.055 },
+  Bush_Leaves: { tintable: true, swayAmp: 0.032, swayMinY: 0.12, aoMinY: 0.0, aoMaxY: 1.15, aoFloor: 0.6, rimStrength: 0.09, moonSheen: 0.04 },
+  Fern_Leaves: { tintable: false, colorHex: 0x9ec6b4, swayAmp: 0.048, swayMinY: 0.04, aoMinY: 0.0, aoMaxY: 0.45, aoFloor: 0.68, rimStrength: 0.1, moonSheen: 0.04 },
+  Flowers: { tintable: false, colorHex: 0xdce6f2, swayAmp: 0.04, swayMinY: 0.08, aoMinY: 0.0, aoMaxY: 0.8, aoFloor: 0.72, rimStrength: 0.14, moonSheen: 0.06 },
+  Grass: { tintable: false, colorHex: 0x68a88c, swayAmp: 0.068, swayMinY: 0.04, aoMinY: 0.0, aoMaxY: 0.55, aoFloor: 0.66, rimStrength: 0.09, moonSheen: 0.04, alphaTest: 0 },
+};
+
+const QUATERNIUS_BARK_SPECS = {
+  Bark_NormalTree: { colorHex: 0xd6c4b4, liftHex: 0x2d221b, liftStrength: 0.24, rimStrength: 0.16 },
+  NormalTree_Bark: { colorHex: 0xc8b8aa, liftHex: 0x2a211c, liftStrength: 0.24, rimStrength: 0.17 },
+  MapleTree_Bark: { colorHex: 0xd2c0b0, liftHex: 0x2c211a, liftStrength: 0.24, rimStrength: 0.16 },
+  Bark_TwistedTree: { colorHex: 0xd4c2b2, liftHex: 0x33251d, liftStrength: 0.26, rimStrength: 0.18 },
+  BirchTree_Bark: { colorHex: 0xdbe6f0, liftHex: 0x3a485a, liftStrength: 0.22, rimStrength: 0.21 },
+};
+
+const KENNEY_ACCENT_PALETTE = {
   leafsDark: { color: 0xffffff, rim: 0.16, rimWarm: 0xaad4ff, rimCool: 0x264e56, tintable: true },
-  leafsGreen: { color: 0x3b8058, rim: 0.14, rimWarm: 0xaad8ff, rimCool: 0x274f44, tintable: true },
+  leafsGreen: { color: 0x3c825a, rim: 0.14, rimWarm: 0xaad8ff, rimCool: 0x274f44, tintable: true },
   grass: { color: 0xffffff, rim: 0.13, rimWarm: 0xa6d2ff, rimCool: 0x285244, tintable: true },
-  woodBarkDark: { color: 0x7c5943, rim: 0.15, rimWarm: 0xb6d6ff, rimCool: 0x4b382d, lift: 0x281e18 },
-  woodBark: { color: 0x876249, rim: 0.15, rimWarm: 0xb6d6ff, rimCool: 0x4b382d, lift: 0x281e18 },
-  woodInner: { color: 0xaf8864, rim: 0.12, rimWarm: 0xc2d8ff, rimCool: 0x5c4738 },
-  stone: { color: 0xffffff, rim: 0.17, rimWarm: 0xbadbff, rimCool: 0x344a62, tintable: true },
-  stoneDark: { color: 0x485876, rim: 0.2, rimWarm: 0xbedeff, rimCool: 0x2b3a54 },
-  dirt: { color: 0x566068, rim: 0.12, rimWarm: 0xa0c4e8, rimCool: 0x2d3840 },
+  woodBarkDark: { color: 0x7e5b45, bark: true },
+  woodBark: { color: 0x89644b, bark: true },
+  woodInner: { color: 0xb28b67, bark: true },
+  stone: { color: 0xffffff, rock: true, tintable: true },
+  stoneDark: { color: 0x4c5e7c, rock: true },
   colorTan: { color: 0xbba484, rim: 0.12, rimWarm: 0xc8dcf8, rimCool: 0x4e463a },
-  _defaultMat: { color: 0x82909c, rim: 0.14, rimWarm: 0xb0d2f5, rimCool: 0x364454 },
   colorRed: { color: 0xeed8e8, rim: 0.2, rimWarm: 0xffffff, rimCool: 0x98b4d8, emissive: 0xd0c0e8, emissiveIntensity: 0.22 },
+  _defaultMat: { color: 0x82909c, rim: 0.14, rimWarm: 0xb0d2f5, rimCool: 0x364454 },
 };
 
 const sharedMatCache = new Map();
 
-function harmonizeNightMaterial(source, overrideColor = null) {
+function harmonizeNightMaterial(source, fileHint = '') {
   const rawName = source?.name ?? '';
   const norm = rawName.replace(/\.\d+$/, '');
-  const key = `${norm}:${overrideColor ?? ''}:${source?.map?.uuid ?? ''}`;
-  if (sharedMatCache.has(key)) return sharedMatCache.get(key);
+  const isQuaternius = fileHint.startsWith('q_');
+  const cacheKey = isQuaternius ? `q:${norm}` : `k:${norm}:${source?.map?.uuid ?? ''}`;
+  if (sharedMatCache.has(cacheKey)) return sharedMatCache.get(cacheKey);
 
   let mat;
-  if (source?.map) {
-    // Textured Kenney asset (e.g. pine-crooked.glb colormap): harmonize into moonlit Peak palette
-    mat = toPeakToon(source, {
-      rim: 0.16,
-      rimWarm: 0xb2d8ff,
-      rimCool: 0x2e4a58,
-      warmStone: false,
-      tint: overrideColor ?? 0x96b2c6,
-    });
+  if (isQuaternius && QUATERNIUS_FOLIAGE_SPECS[norm]) {
+    const spec = QUATERNIUS_FOLIAGE_SPECS[norm];
+    if (source?.map) source.map.colorSpace = THREE.SRGBColorSpace;
+    mat = createQuaterniusFoliageMaterial(source?.map ?? null, spec);
+    mat.userData.tintable = !!spec.tintable;
+    mat.userData.isFoliage = true;
+  } else if (isQuaternius && QUATERNIUS_BARK_SPECS[norm]) {
+    const spec = QUATERNIUS_BARK_SPECS[norm];
+    if (source?.map) source.map.colorSpace = THREE.SRGBColorSpace;
+    mat = createQuaterniusBarkMaterial(source?.map ?? null, spec);
+  } else if (isQuaternius && norm === 'Rocks') {
+    if (source?.map) source.map.colorSpace = THREE.SRGBColorSpace;
+    mat = createQuaterniusRockMaterial(source?.map ?? null, { colorHex: 0xffffff, rimStrength: 0.2 });
+    mat.userData.tintable = true;
+    mat.userData.isStone = true;
   } else {
-    const spec = NIGHT_PALETTE[norm] ?? NIGHT_PALETTE._defaultMat;
-    const baseHex = overrideColor ?? (spec.tintable ? 0xffffff : spec.color);
-    mat = new THREE.MeshToonNodeMaterial({
-      color: baseHex,
-      gradientMap: TOON_GRADIENT,
-      side: source?.side ?? THREE.FrontSide,
-    });
-    let em = rimLightNode(spec.rim, 2.8, spec.rimWarm, spec.rimCool);
-    if (spec.lift) {
-      // Gentle shadow floor lift so dark bark stays crisp and legible in moonlit woods
-      em = em.add(color(spec.lift).mul(0.24));
-    }
-    if (spec.emissive && spec.emissiveIntensity) {
+    const spec = KENNEY_ACCENT_PALETTE[norm] ?? KENNEY_ACCENT_PALETTE._defaultMat;
+    if (spec.bark) {
+      mat = createQuaterniusBarkMaterial(null, { colorHex: spec.color, liftHex: 0x2b2019, liftStrength: 0.22, rimStrength: 0.16, aoMaxY: 0.9 });
+    } else if (spec.rock) {
+      mat = createQuaterniusRockMaterial(null, { colorHex: spec.tintable ? 0xffffff : spec.color, rimStrength: 0.19 });
+      mat.userData.tintable = !!spec.tintable;
+      mat.userData.isStone = true;
+    } else if (spec.emissive && spec.emissiveIntensity) {
       mat = toPeakToon(
-        { color: new THREE.Color(baseHex), name: norm, side: source?.side },
+        { color: new THREE.Color(spec.color), name: norm, side: source?.side },
         {
           rim: spec.rim,
           rimWarm: spec.rimWarm,
@@ -236,10 +390,18 @@ function harmonizeNightMaterial(source, overrideColor = null) {
         }
       );
     } else {
-      mat.emissiveNode = em;
+      const baseHex = spec.tintable ? 0xffffff : spec.color;
+      mat = new THREE.MeshToonNodeMaterial({
+        color: baseHex,
+        gradientMap: TOON_GRADIENT,
+        side: source?.side ?? THREE.FrontSide,
+      });
+      mat.emissiveNode = rimLightNode(spec.rim ?? 0.14, 2.8, spec.rimWarm ?? 0xb0d4ff, spec.rimCool ?? 0x284c52);
+      mat.userData.tintable = !!spec.tintable;
+      mat.userData.isFoliage = norm === 'leafsDark' || norm === 'leafsGreen' || norm === 'grass';
     }
   }
-  sharedMatCache.set(key, mat);
+  sharedMatCache.set(cacheKey, mat);
   return mat;
 }
 
@@ -253,7 +415,7 @@ function loadForestGlb(file) {
 
 /**
  * Mount an array of transforms for a normalized CC0 GLB as GPU InstancedMesh(es) — one per
- * material sub-mesh — with per-instance color tinting on tintable materials (foliage, grass, stone).
+ * material sub-mesh — with per-instance color tinting on tintable materials (foliage & rocks).
  */
 async function mountInstancedAsset(parent, file, items, opts = {}) {
   if (!items.length) return;
@@ -261,9 +423,8 @@ async function mountInstancedAsset(parent, file, items, opts = {}) {
     castShadow = true,
     receiveShadow = true,
     foliageReceiveShadow = false,
-    defaultTint = 0x2b6a56,
-    stoneTint = 0x6f84a0,
-    overrideMaterials = null,
+    defaultTint = 0x2f755d,
+    stoneTint = 0xcad8e8,
   } = opts;
 
   const { scene: root } = await loadForestGlb(file);
@@ -281,11 +442,10 @@ async function mountInstancedAsset(parent, file, items, opts = {}) {
 
   for (const part of parts) {
     const normName = (part.mat?.name ?? '').replace(/\.\d+$/, '');
-    const spec = NIGHT_PALETTE[normName];
-    const isFoliage = normName === 'leafsDark' || normName === 'leafsGreen' || normName === 'grass';
-    const isStone = normName === 'stone';
-    const override = overrideMaterials?.[normName] ?? null;
-    const mat = override ?? harmonizeNightMaterial(part.mat);
+    const mat = harmonizeNightMaterial(part.mat, file);
+    const isFoliage = !!mat.userData.isFoliage;
+    const isStone = !!mat.userData.isStone;
+    const useInstanceColor = !!mat.userData.tintable;
 
     const inst = new THREE.InstancedMesh(part.geo, mat, items.length);
     inst.name = `cc0:${file}:${normName}`;
@@ -293,7 +453,6 @@ async function mountInstancedAsset(parent, file, items, opts = {}) {
     inst.receiveShadow = isFoliage ? foliageReceiveShadow : receiveShadow;
     inst.raycast = () => {};
 
-    const useInstanceColor = !override && !!spec?.tintable;
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
       dummy.position.set(it.x, it.y ?? 0, it.z);
@@ -315,122 +474,149 @@ async function mountInstancedAsset(parent, file, items, opts = {}) {
   }
 }
 
-/** Populate all 750+ CC0 forest assets via GPU InstancedMesh into `group`. */
+/** Populate all Quaternius + Kenney CC0 forest assets via GPU InstancedMesh into `group`. */
 async function populateCc0Forest(group) {
   const rand = mulberry32(0x9a4b7e21);
+  // Keyed by `${shadowFlag}|${file}` so perimeter trees skip shadow casting for locked 60 FPS!
   const buckets = new Map();
-  const push = (file, item) => {
-    let arr = buckets.get(file);
-    if (!arr) {
-      arr = [];
-      buckets.set(file, arr);
+  const push = (file, item, castShadow = true) => {
+    const key = `${castShadow ? '1' : '0'}|${file}`;
+    let entry = buckets.get(key);
+    if (!entry) {
+      entry = { file, castShadow, items: [] };
+      buckets.set(key, entry);
     }
-    arr.push(item);
+    entry.items.push(item);
   };
 
-  // --- 1. Trees (all 261 trees from shared/level.js across 8 cohesive Kenney CC0 models) ---
-  const pineFiles = [
-    'tree_pineTallA_detailed.glb',
-    'tree_pineTallB_detailed.glb',
-    'tree_pineDefaultA.glb',
-    'tree_pineRoundA.glb',
-  ];
-  const oakFiles = ['tree_oak_dark.glb', 'tree_detailed_dark.glb', 'tree_plateau_dark.glb', 'tree_thin_dark.glb'];
-  const pineColors = [0x215b50, 0x276853, 0x1e5058, 0x2c6e56, 0x235948];
-  const oakColors = [0x2b6a4f, 0x357858, 0x275f54, 0x3c7d5a];
+  // --- 1. Trees (all 261 trees from shared/level.js using Quaternius Stylized Nature CC0) ---
+  const interiorPines = ['q_pine_1.glb', 'q_pine_3.glb', 'q_pine_4.glb', 'q_pine_5.glb'];
+  const perimeterPines = ['q_pine_4.glb', 'q_pine_4.glb', 'q_pine_3.glb', 'q_pine_1.glb'];
+  const broadleafFiles = ['q_common_tree.glb', 'q_maple_1.glb', 'q_birch_1.glb'];
+
+  const pineColors = [0x1c5c4e, 0x226853, 0x18515c, 0x266f57, 0x1d5b4b];
+  const mapleColors = [0x266a4e, 0x307857, 0x205f54, 0x387d5a];
+  const groveWarmColors = [0x92643e, 0x805739, 0x3b7250];
+  const birchColors = [0x4c8568, 0x589070, 0x69885d];
 
   const oak = ZONE_PROPS.ancientOak;
   TREES.forEach((t, i) => {
     const elev = groundElevation(t.x, t.z);
-    // Ancient Elder Oak in SE Grove
+    const cast = !t.perimeter;
+
+    // Monumental Ancient Elder Oak in SE Grove (single hero Twisted Tree instance!)
     if (Math.hypot(t.x - oak.x, t.z - oak.z) < 0.1) {
-      push('tree_fat_darkh.glb', {
-        x: t.x,
-        y: elev - 0.08,
-        z: t.z,
-        rx: t.tiltX,
-        ry: t.rotY,
-        rz: t.tiltZ,
-        sx: 1.55,
-        sy: 1.65,
-        sz: 1.55,
-        color: 0x2d6d52,
-      });
+      push(
+        'q_twisted_oak.glb',
+        {
+          x: t.x,
+          y: elev - 0.1,
+          z: t.z,
+          rx: t.tiltX * 0.5,
+          ry: t.rotY,
+          rz: t.tiltZ * 0.5,
+          sx: 1.02,
+          sy: 1.04,
+          sz: 1.02,
+          color: 0xa46c44,
+        },
+        true
+      );
       return;
     }
 
+    // Gnarled dead trees framing the eerie SW Pond & NE Crag
     const nearPondOrCrag =
       Math.hypot(t.x - POND.x, t.z - POND.z) < 9.5 || Math.hypot(t.x - 15.8, t.z + 12.6) < 9.5;
-    if (!t.perimeter && nearPondOrCrag && i % 5 === 0) {
-      push('tree_thin_dark.glb', {
-        x: t.x,
-        y: elev - 0.06,
-        z: t.z,
-        rx: t.tiltX * 0.8,
-        ry: t.rotY,
-        rz: t.tiltZ * 0.8,
-        s: t.scale * 1.02,
-        color: 0x265d54,
-      });
+    if (!t.perimeter && nearPondOrCrag && i % 4 === 0) {
+      push(
+        'q_dead_tree.glb',
+        {
+          x: t.x,
+          y: elev - 0.06,
+          z: t.z,
+          rx: t.tiltX * 0.85,
+          ry: t.rotY,
+          rz: t.tiltZ * 0.85,
+          s: t.scale * 1.08,
+        },
+        true
+      );
       return;
     }
 
     if (t.kind === 'pine') {
-      const file = pineFiles[i % pineFiles.length];
+      const pool = t.perimeter ? perimeterPines : interiorPines;
+      const file = pool[i % pool.length];
       const baseC = new THREE.Color(pineColors[i % pineColors.length]).offsetHSL(
-        t.hueShift * 0.22,
+        t.hueShift * 0.2,
         0,
-        t.perimeter ? -0.025 : 0.015
+        t.perimeter ? -0.02 : 0.02
       );
-      push(file, {
-        x: t.x,
-        y: elev - 0.08,
-        z: t.z,
-        rx: t.tiltX,
-        ry: t.rotY,
-        rz: t.tiltZ,
-        sx: t.scale * 1.08,
-        sy: t.scale * (0.94 + (i % 5) * 0.045),
-        sz: t.scale * 1.08,
-        color: baseC.getHex(),
-      });
+      push(
+        file,
+        {
+          x: t.x,
+          y: elev - 0.1,
+          z: t.z,
+          rx: t.tiltX,
+          ry: t.rotY,
+          rz: t.tiltZ,
+          sx: t.scale * 0.94,
+          sy: t.scale * (0.9 + (i % 5) * 0.04),
+          sz: t.scale * 0.94,
+          color: baseC.getHex(),
+        },
+        cast
+      );
     } else {
-      const file = oakFiles[i % oakFiles.length];
-      const baseC = new THREE.Color(oakColors[i % oakColors.length]).offsetHSL(t.hueShift * 0.2, 0, 0.015);
-      push(file, {
-        x: t.x,
-        y: elev - 0.08,
-        z: t.z,
-        rx: t.tiltX,
-        ry: t.rotY,
-        rz: t.tiltZ,
-        sx: t.scale * 1.02,
-        sy: t.scale * (0.95 + (i % 4) * 0.045),
-        sz: t.scale * 1.02,
-        color: baseC.getHex(),
-      });
+      const file = t.perimeter ? 'q_common_tree.glb' : broadleafFiles[i % broadleafFiles.length];
+      const inGrove = Math.hypot(t.x - oak.x, t.z - oak.z) < 11.5;
+      let palette = mapleColors;
+      if (file === 'q_birch_1.glb') palette = birchColors;
+      else if (inGrove && file === 'q_maple_1.glb') palette = groveWarmColors;
+      const baseC = new THREE.Color(palette[i % palette.length]).offsetHSL(t.hueShift * 0.18, 0, 0.02);
+      push(
+        file,
+        {
+          x: t.x,
+          y: elev - 0.08,
+          z: t.z,
+          rx: t.tiltX,
+          ry: t.rotY,
+          rz: t.tiltZ,
+          sx: t.scale * 0.96,
+          sy: t.scale * (0.94 + (i % 4) * 0.045),
+          sz: t.scale * 0.96,
+          color: baseC.getHex(),
+        },
+        cast
+      );
     }
   });
 
-  // --- 2. Forest Boulders & Perimeter Crags (shared/level.js ROCKS) ---
-  const rockFiles = ['rock_largeA.glb', 'rock_largeB.glb', 'stone_largeA.glb'];
+  // --- 2. Forest Boulders & Perimeter Crags (Quaternius painted mossy Rocks!) ---
+  const rockFiles = ['q_rock_1.glb', 'q_rock_2.glb', 'q_rock_3.glb'];
   ROCKS.forEach((rk, i) => {
     const elev = groundElevation(rk.x, rk.z);
     const perimeter = Math.hypot(rk.x, rk.z) > FOREST_RADIUS;
-    const file = perimeter && i % 2 === 0 ? 'rock_tallA.glb' : rockFiles[rk.variant % rockFiles.length];
-    const scaleXZ = rk.radius * 0.95;
-    const scaleY = file === 'rock_tallA.glb' ? rk.height * 0.65 : rk.height * 1.15;
-    push(file, {
-      x: rk.x,
-      y: elev - 0.04,
-      z: rk.z,
-      ry: rk.rotY,
-      sx: scaleXZ,
-      sy: scaleY,
-      sz: scaleXZ * (0.9 + (rk.variant % 3) * 0.08),
-      color: 0x3b7654,
-      stoneColor: i % 2 === 0 ? 0x677c98 : 0x586b86,
-    });
+    const file = rockFiles[rk.variant % rockFiles.length];
+    const scaleXZ = rk.radius * 0.96;
+    const scaleY = perimeter ? rk.height * 1.15 : rk.height * 0.85;
+    push(
+      file,
+      {
+        x: rk.x,
+        y: elev - 0.06,
+        z: rk.z,
+        ry: rk.rotY,
+        sx: scaleXZ,
+        sy: scaleY,
+        sz: scaleXZ * (0.9 + (rk.variant % 3) * 0.08),
+        stoneColor: i % 2 === 0 ? 0xd2e0ee : 0xb8cae0,
+      },
+      !perimeter
+    );
   });
 
   // --- 3. Central Clearing Stone Ring & Camp Logs ---
@@ -440,29 +626,37 @@ async function populateCc0Forest(group) {
     const z = Math.sin(ang) * 4.05;
     if (distToTrails(x, z) < 1.35) continue;
     if (z > 2.2 && Math.abs(x) < 2.9) continue;
-    push(i % 2 === 0 ? 'rock_largeA.glb' : 'stone_smallFlatA.glb', {
-      x,
-      y: -0.02,
-      z,
-      ry: ang + 0.4,
-      sx: 0.56 + (i % 3) * 0.09,
-      sy: i % 2 === 0 ? 0.52 : 0.95,
-      sz: 0.52 + ((i + 1) % 3) * 0.08,
-      color: 0x3d7d57,
-      stoneColor: 0x768ba6,
-    });
+    const useFlat = i % 3 === 1;
+    push(
+      useFlat ? 'stone_smallFlatA.glb' : rockFiles[i % rockFiles.length],
+      {
+        x,
+        y: -0.04,
+        z,
+        ry: ang + 0.4,
+        sx: useFlat ? 0.56 : 0.44 + (i % 3) * 0.06,
+        sy: useFlat ? 0.95 : 0.34 + (i % 2) * 0.08,
+        sz: useFlat ? 0.52 : 0.42 + ((i + 1) % 3) * 0.05,
+        stoneColor: useFlat ? 0x7c92ae : 0xd2deea,
+      },
+      true
+    );
   }
 
   for (const log of [...CAMP_LOGS, ...ZONE_PROPS.fallenLogs]) {
-    push('log_large.glb', {
-      x: log.x,
-      y: -0.03,
-      z: log.z,
-      ry: log.rotY,
-      sx: log.length / 2.6,
-      sy: 0.52,
-      sz: 0.52,
-    });
+    push(
+      'log_large.glb',
+      {
+        x: log.x,
+        y: -0.03,
+        z: log.z,
+        ry: log.rotY,
+        sx: log.length / 2.6,
+        sy: 0.52,
+        sz: 0.52,
+      },
+      true
+    );
   }
 
   // --- 4. Tree Stumps (NW Undergrowth & scattered forest stumps — exact top height for Bluecaps!) ---
@@ -471,92 +665,113 @@ async function populateCc0Forest(group) {
     const file = isZoneStump || i % 3 !== 0 ? 'stump_roundDetailed.glb' : 'stump_oldTall.glb';
     const nativeH = file === 'stump_roundDetailed.glb' ? 0.65 : 0.95;
     const nativeR = file === 'stump_roundDetailed.glb' ? 0.57 : 0.26;
-    push(file, {
-      x: st.x,
-      y: 0,
-      z: st.z,
-      ry: st.rotY,
-      sx: st.radius / nativeR,
-      sy: st.height / nativeH,
-      sz: st.radius / nativeR,
-    });
+    push(
+      file,
+      {
+        x: st.x,
+        y: 0,
+        z: st.z,
+        ry: st.rotY,
+        sx: st.radius / nativeR,
+        sy: st.height / nativeH,
+        sz: st.radius / nativeR,
+      },
+      true
+    );
   });
 
   // --- 5. Ecological Zone Landmarks (NE Menhirs/Crag, SW Pond Stones & Lilies, SE Grove Rocks) ---
   for (const st of ZONE_PROPS.flatStones) {
     // stone_smallFlatA.glb native dims: [1.4, 0.18, 1.21] -> scale Y exactly to st.height so items rest flush!
-    const stoneColor = st.kind === 'granite' ? 0x869db8 : st.kind === 'warm' ? 0x7b6058 : 0x567378;
-    push('stone_smallFlatA.glb', {
-      x: st.x,
-      y: 0,
-      z: st.z,
-      ry: st.rotY,
-      sx: (st.radius * 2.0) / 1.35,
-      sy: st.height / 0.18,
-      sz: (st.radius * 1.9) / 1.21,
-      stoneColor,
-    });
+    const stoneColor = st.kind === 'granite' ? 0x8ca4c0 : st.kind === 'warm' ? 0x886b60 : 0x5d7a7f;
+    push(
+      'stone_smallFlatA.glb',
+      {
+        x: st.x,
+        y: 0,
+        z: st.z,
+        ry: st.rotY,
+        sx: (st.radius * 2.0) / 1.35,
+        sy: st.height / 0.18,
+        sz: (st.radius * 1.9) / 1.21,
+        stoneColor,
+      },
+      true
+    );
   }
 
-  // NE Moonlit Rocky Crag: Moonstone Menhirs (statue_obelisk) + dark basalt/granite spires
+  // NE Moonlit Rocky Crag: Moonstone Menhirs (statue_obelisk) + tall painted mossy crag rocks
   ZONE_PROPS.cragOutcrops.forEach((out, idx) => {
-    if (out.kind === 'basalt') {
-      const file = idx < 2 ? 'statue_obelisk.glb' : 'stone_tallA.glb';
-      const nativeH = file === 'statue_obelisk.glb' ? 3.2 : 2.4;
-      push(file, {
-        x: out.x,
-        y: -0.04,
-        z: out.z,
-        rx: idx === 0 ? 0.06 : -0.05,
-        ry: out.rotY,
-        rz: idx === 1 ? 0.05 : -0.04,
-        sx: file === 'statue_obelisk.glb' ? 1.15 : out.radius * 0.9,
-        sy: (out.height * (file === 'statue_obelisk.glb' ? 1.45 : 1.05)) / nativeH,
-        sz: file === 'statue_obelisk.glb' ? 1.15 : out.radius * 0.9,
-        stoneColor: file === 'statue_obelisk.glb' ? 0x8aaad0 : 0x4f617e,
-      });
+    if (out.kind === 'basalt' && idx < 2) {
+      push(
+        'statue_obelisk.glb',
+        {
+          x: out.x,
+          y: -0.04,
+          z: out.z,
+          rx: idx === 0 ? 0.06 : -0.05,
+          ry: out.rotY,
+          rz: idx === 1 ? 0.05 : -0.04,
+          sx: 1.15,
+          sy: (out.height * 1.45) / 3.2,
+          sz: 1.15,
+          stoneColor: 0x90b2da,
+        },
+        true
+      );
     } else {
-      push('rock_tallA.glb', {
-        x: out.x,
-        y: -0.04,
-        z: out.z,
-        ry: out.rotY,
-        sx: out.radius * 0.9,
-        sy: (out.height * 1.15) / 2.2,
-        sz: out.radius * 0.9,
-        color: 0x3b7256,
-        stoneColor: 0x7c92ae,
-      });
+      push(
+        rockFiles[idx % rockFiles.length],
+        {
+          x: out.x,
+          y: -0.06,
+          z: out.z,
+          ry: out.rotY,
+          sx: out.radius * 0.92,
+          sy: out.height * 0.92,
+          sz: out.radius * 0.88,
+          stoneColor: out.kind === 'basalt' ? 0x9ab2d4 : 0xc6d8ec,
+        },
+        true
+      );
     }
   });
 
   // Extra moonstone menhir framing the northern side of the NE crag
-  push('statue_obelisk.glb', {
-    x: 13.6,
-    y: -0.04,
-    z: -15.3,
-    rx: 0.04,
-    ry: 0.7,
-    rz: -0.05,
-    sx: 1.05,
-    sy: 0.95,
-    sz: 1.05,
-    stoneColor: 0x88aad0,
-  });
+  push(
+    'statue_obelisk.glb',
+    {
+      x: 13.6,
+      y: -0.04,
+      z: -15.3,
+      rx: 0.04,
+      ry: 0.7,
+      rz: -0.05,
+      sx: 1.05,
+      sy: 0.95,
+      sz: 1.05,
+      stoneColor: 0x8eb0d8,
+    },
+    true
+  );
 
-  // SE Ancient Oak Grove weathered warm boulders
-  for (const st of ZONE_PROPS.groveStones) {
-    push('rock_largeB.glb', {
-      x: st.x,
-      y: -0.03,
-      z: st.z,
-      ry: st.rotY,
-      sx: st.radius * 1.15,
-      sy: st.height * 1.15,
-      sz: st.radius * 1.05,
-      color: 0x467650,
-    });
-  }
+  // SE Ancient Oak Grove weathered warm mossy boulders
+  ZONE_PROPS.groveStones.forEach((st, idx) => {
+    push(
+      rockFiles[idx % rockFiles.length],
+      {
+        x: st.x,
+        y: -0.05,
+        z: st.z,
+        ry: st.rotY,
+        sx: st.radius * 1.05,
+        sy: st.height * 0.85,
+        sz: st.radius * 0.98,
+        stoneColor: 0xd6cfc2,
+      },
+      true
+    );
+  });
 
   // SW Forest Pond: Kenney CC0 lily pads floating cleanly on the moonlit water surface
   const pondLilies = [
@@ -571,16 +786,20 @@ async function populateCc0Forest(group) {
     { dx: -1.8, dz: -1.3, rot: 4.9, s: 0.82, big: false },
   ];
   for (const l of pondLilies) {
-    push(l.big ? 'lily_large.glb' : 'lily_small.glb', {
-      x: POND.x + l.dx,
-      y: 0.03,
-      z: POND.z + l.dz,
-      ry: l.rot,
-      s: l.s,
-    });
+    push(
+      l.big ? 'lily_large.glb' : 'lily_small.glb',
+      {
+        x: POND.x + l.dx,
+        y: 0.03,
+        z: POND.z + l.dz,
+        ry: l.rot,
+        s: l.s,
+      },
+      false
+    );
   }
 
-  // --- 6. Undergrowth: Bushes, Ferns, Grass Tufts, Marsh Reeds, Subtle Woodland Mushrooms ---
+  // --- 6. Quaternius Undergrowth: Bushes, Painted Ferns, Grass Tufts, Wildflowers, Reeds ---
   const nearForage = (x, z, d) => FORAGE_SPOTS.some((s) => Math.hypot(x - s.pos[0], z - s.pos[2]) < d);
   const inPond = (x, z, pad = 0) => {
     const nx = (x - POND.x) / (POND.rx + pad);
@@ -588,87 +807,125 @@ async function populateCc0Forest(group) {
     return nx * nx + nz * nz < 1;
   };
 
-  // Stylized CC0 bushes along clearing border, trail edges & tree bases
-  const bushColors = [0x2a694c, 0x337555, 0x265f50, 0x387c58];
+  // Stylized Quaternius bushes (with occasional flowering bushes) along clearing edge & trails
+  const bushColors = [0x226348, 0x2b7052, 0x1e594d, 0x327856];
   let bushCount = 0;
-  for (let attempt = 0; attempt < 420 && bushCount < 48; attempt++) {
+  for (let attempt = 0; attempt < 460 && bushCount < 54; attempt++) {
     const a = rand() * Math.PI * 2;
     const r = 7.4 + Math.sqrt(rand()) * (FOREST_RADIUS - 8.2);
     const x = Math.cos(a) * r;
     const z = Math.sin(a) * r;
-    if (distToTrails(x, z) < 2.1) continue;
+    if (distToTrails(x, z) < 2.15) continue;
     if (nearForage(x, z, 1.55)) continue;
-    if (inPond(x, z, 0.9)) continue;
-    const sc = 0.72 + rand() * 0.65;
-    push('plant_bushDetailed.glb', {
-      x,
-      y: groundElevation(x, z) - 0.03,
-      z,
-      ry: rand() * Math.PI * 2,
-      s: sc,
-      color: bushColors[bushCount % bushColors.length],
-    });
+    if (inPond(x, z, 0.95)) continue;
+    const sc = 0.72 + rand() * 0.56;
+    const file = bushCount % 4 === 0 ? 'q_bush_flowers.glb' : 'q_bush.glb';
+    push(
+      file,
+      {
+        x,
+        y: groundElevation(x, z) - 0.04,
+        z,
+        ry: rand() * Math.PI * 2,
+        s: sc,
+        color: bushColors[bushCount % bushColors.length],
+      },
+      false
+    );
     bushCount++;
   }
 
-  // Lush woodland ferns (grass_leafsLarge) & forest grass (grass_large)
-  const fernColors = [0x31704f, 0x3c7e58, 0x2a624a, 0x43875e];
+  // Painted Quaternius woodland ferns & stylized grass tufts
   let fernCount = 0;
-  for (let attempt = 0; attempt < 750 && fernCount < 165; attempt++) {
+  for (let attempt = 0; attempt < 820 && fernCount < 170; attempt++) {
     const a = rand() * Math.PI * 2;
-    const r = 4.8 + Math.sqrt(rand()) * (FOREST_RADIUS - 5.4);
+    const r = 4.6 + Math.sqrt(rand()) * (FOREST_RADIUS - 5.2);
     const x = Math.cos(a) * r;
     const z = Math.sin(a) * r;
-    if (distToTrails(x, z) < 1.55) continue;
+    if (distToTrails(x, z) < 1.5) continue;
     if (nearForage(x, z, 0.85)) continue;
     if (inPond(x, z, 0.45)) continue;
-    const file = fernCount % 3 === 0 ? 'grass_large.glb' : 'grass_leafsLarge.glb';
-    push(file, {
-      x,
-      y: groundElevation(x, z) - 0.01,
-      z,
-      ry: rand() * Math.PI * 2,
-      s: 0.65 + rand() * 0.65,
-      color: fernColors[fernCount % fernColors.length],
-    });
+    const isFern = fernCount % 3 !== 0;
+    push(
+      isFern ? 'q_fern.glb' : 'q_grass.glb',
+      {
+        x,
+        y: groundElevation(x, z) - 0.02,
+        z,
+        ry: rand() * Math.PI * 2,
+        s: isFern ? 0.52 + rand() * 0.42 : 0.65 + rand() * 0.55,
+      },
+      false
+    );
     fernCount++;
   }
 
-  // Extra lush ferns in the NW Mossy Undergrowth zone
+  // Extra lush Quaternius ferns in the NW Mossy Undergrowth zone
   for (let i = 0; i < 24; i++) {
     const a = rand() * Math.PI * 2;
     const d = 1.4 + rand() * 5.0;
     const x = FORAGE_ZONES[0].center[0] + Math.cos(a) * d;
     const z = FORAGE_ZONES[0].center[2] + Math.sin(a) * d;
-    if (nearForage(x, z, 0.7)) continue;
-    push('grass_leafsLarge.glb', {
-      x,
-      y: -0.01,
-      z,
-      ry: rand() * Math.PI * 2,
-      s: 0.75 + rand() * 0.55,
-      color: fernColors[i % fernColors.length],
-    });
+    if (nearForage(x, z, 0.75)) continue;
+    push(
+      'q_fern.glb',
+      {
+        x,
+        y: -0.02,
+        z,
+        ry: rand() * Math.PI * 2,
+        s: 0.6 + rand() * 0.42,
+      },
+      false
+    );
   }
 
-  // Tall marsh reeds (plant_flatTall) ringing the SW Forest Pond banks
-  for (let i = 0; i < 28; i++) {
-    const a = (i / 28) * Math.PI * 2 + (rand() - 0.5) * 0.16;
-    const rx = POND.rx + 0.18 + rand() * 0.9;
-    const rz = POND.rz + 0.18 + rand() * 0.9;
+  // Subtle Quaternius woodland wildflower clumps along clearing rim & SE grove
+  let flowerCount = 0;
+  for (let attempt = 0; attempt < 260 && flowerCount < 28; attempt++) {
+    const a = rand() * Math.PI * 2;
+    const r = 5.4 + rand() * 14.0;
+    const x = Math.cos(a) * r;
+    const z = Math.sin(a) * r;
+    if (distToTrails(x, z) < 1.45) continue;
+    if (nearForage(x, z, 1.1)) continue;
+    if (inPond(x, z, 0.8)) continue;
+    push(
+      'q_flower.glb',
+      {
+        x,
+        y: groundElevation(x, z) - 0.01,
+        z,
+        ry: rand() * Math.PI * 2,
+        s: 0.72 + rand() * 0.48,
+      },
+      false
+    );
+    flowerCount++;
+  }
+
+  // Lush Quaternius pond reeds (tall grass tufts + ferns + wildflowers) ringing the SW Pond banks
+  for (let i = 0; i < 34; i++) {
+    const a = (i / 34) * Math.PI * 2 + (rand() - 0.5) * 0.16;
+    const rx = POND.rx + 0.16 + rand() * 0.95;
+    const rz = POND.rz + 0.16 + rand() * 0.95;
     const x = POND.x + Math.cos(a) * rx;
     const z = POND.z + Math.sin(a) * rz;
     if (nearForage(x, z, 0.65)) continue;
-    push(i % 3 === 0 ? 'grass_large.glb' : 'plant_flatTall.glb', {
-      x,
-      y: -0.02,
-      z,
-      ry: rand() * Math.PI * 2,
-      sx: 0.75 + rand() * 0.45,
-      sy: 0.85 + rand() * 0.6,
-      sz: 0.75 + rand() * 0.45,
-      color: i % 2 === 0 ? 0x397a54 : 0x2f6c4e,
-    });
+    const isFern = i % 4 === 1;
+    push(
+      isFern ? 'q_fern.glb' : 'q_grass.glb',
+      {
+        x,
+        y: -0.02,
+        z,
+        ry: rand() * Math.PI * 2,
+        sx: isFern ? 0.68 + rand() * 0.35 : 0.9 + rand() * 0.55,
+        sy: isFern ? 0.72 + rand() * 0.35 : 1.35 + rand() * 0.85,
+        sz: isFern ? 0.68 + rand() * 0.35 : 0.9 + rand() * 0.55,
+      },
+      false
+    );
   }
 
   // Subtle earthy woodland mushroom clusters tucked near stumps & tree roots (zero neon)
@@ -678,31 +935,131 @@ async function populateCc0Forest(group) {
     const x = st.x + Math.cos(a) * d;
     const z = st.z + Math.sin(a) * d;
     if (!nearForage(x, z, 0.6)) {
-      push('mushroom_tanGroup.glb', { x, y: 0, z, ry: i * 1.4, s: 0.75 + (i % 3) * 0.18 });
+      push('mushroom_tanGroup.glb', { x, y: 0, z, ry: i * 1.4, s: 0.75 + (i % 3) * 0.18 }, false);
     }
   });
 
   // Mount every bucket in parallel as GPU InstancedMeshes!
   const tasks = [];
-  for (const [file, items] of buckets.entries()) {
-    const isTree = file.startsWith('tree_');
-    const isRockOrStump =
-      file.startsWith('rock_') ||
+  for (const { file, castShadow, items } of buckets.values()) {
+    const isSolid =
+      file.startsWith('q_rock') ||
       file.startsWith('stone_') ||
       file.startsWith('statue_') ||
       file.startsWith('stump_') ||
-      file.startsWith('log_');
-    const isBush = file.startsWith('plant_bush');
+      file.startsWith('log_') ||
+      file.startsWith('q_pine') ||
+      file.startsWith('q_common') ||
+      file.startsWith('q_maple') ||
+      file.startsWith('q_birch') ||
+      file.startsWith('q_dead') ||
+      file.startsWith('q_twisted');
     tasks.push(
       mountInstancedAsset(group, file, items, {
-        castShadow: isTree || isRockOrStump || isBush,
-        receiveShadow: isRockOrStump || isTree,
+        castShadow,
+        receiveShadow: isSolid,
         foliageReceiveShadow: false,
       })
     );
   }
   await Promise.all(tasks);
   group.userData.ready = true;
+}
+
+/**
+ * Low drifting nocturnal mist layers floating softly between distant trunks and over the
+ * SW marsh banks (1 single InstancedMesh draw call, kept cleanly away from the central clearing).
+ */
+function addWoodlandMist(scene) {
+  const rand = mulberry32(0x4a82f109);
+  const specs = [];
+
+  // Ring of dreamy woodland mist ribbons between mid & outer trees (r = 15..35 m)
+  for (let i = 0; i < 34; i++) {
+    const a = (i / 34) * Math.PI * 2 + (rand() - 0.5) * 0.2;
+    const r = 16.0 + rand() * 18.5;
+    const x = Math.cos(a) * r;
+    const z = Math.sin(a) * r;
+    specs.push({
+      x,
+      y: groundElevation(x, z) + 1.15 + rand() * 0.75,
+      z,
+      ry: a + Math.PI * 0.5 + (rand() - 0.5) * 0.45,
+      sx: 9.5 + rand() * 6.5,
+      sy: 2.3 + rand() * 1.1,
+    });
+  }
+  // Low misty veil hugging the tranquil SW Forest Pond banks
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + 0.3;
+    const x = POND.x + Math.cos(a) * (POND.rx + 1.2);
+    const z = POND.z + Math.sin(a) * (POND.rz + 1.2);
+    specs.push({
+      x,
+      y: 0.85 + (i % 2) * 0.35,
+      z,
+      ry: a + Math.PI * 0.5,
+      sx: 6.2 + rand() * 2.5,
+      sy: 1.7 + rand() * 0.5,
+    });
+  }
+
+  const geo = new THREE.PlaneGeometry(1.0, 1.0);
+  const mat = createNightMistMaterial();
+  const inst = new THREE.InstancedMesh(geo, mat, specs.length);
+  inst.name = 'woodland_mist';
+  inst.castShadow = false;
+  inst.receiveShadow = false;
+  inst.renderOrder = 2;
+  inst.raycast = () => {};
+
+  const dummy = new THREE.Object3D();
+  specs.forEach((s, i) => {
+    dummy.position.set(s.x, s.y, s.z);
+    dummy.rotation.set(0, s.ry, 0);
+    dummy.scale.set(s.sx, s.sy, 1);
+    dummy.updateMatrix();
+    inst.setMatrixAt(i, dummy.matrix);
+  });
+  inst.instanceMatrix.needsUpdate = true;
+  scene.add(inst);
+}
+
+/**
+ * Subtle diagonal additive volumetric moonbeams aligned with MOON_DIR, slanting softly
+ * into the clearing canopy opening, over the SW Forest Pond, and past the NE Menhirs.
+ */
+function addVolumetricMoonbeams(scene) {
+  const up = new THREE.Vector3(0, 1, 0);
+  const quat = new THREE.Quaternion().setFromUnitVectors(up, MOON_DIR);
+
+  const shafts = [
+    // Soft moonlight filtering into the northern edge of the central clearing
+    { x: -1.8, z: -4.2, rTop: 1.15, rBot: 2.4, h: 16.0, opacity: 0.09 },
+    // Dreamy moonlight shaft pouring diagonally onto the SW Forest Pond center
+    { x: POND.x - 0.8, z: POND.z + 0.2, rTop: 1.35, rBot: 2.6, h: 17.5, opacity: 0.13 },
+    // Faint silver moonbeam grazing the NE Moonstone Menhirs
+    { x: 16.0, z: -13.2, rTop: 1.15, rBot: 2.3, h: 16.5, opacity: 0.1 },
+  ];
+
+  for (let i = 0; i < shafts.length; i++) {
+    const s = shafts[i];
+    const geo = new THREE.CylinderGeometry(s.rTop, s.rBot, s.h, 20, 1, true);
+    const mesh = new THREE.Mesh(geo, createVolumetricMoonbeamMaterial(s.opacity));
+    mesh.name = `moonbeam_${i}`;
+    mesh.quaternion.copy(quat);
+    // Anchor bottom cleanly at ground level (s.x, 0, s.z) while slanting upward toward MOON_DIR
+    mesh.position.set(
+      s.x + MOON_DIR.x * (s.h * 0.5),
+      MOON_DIR.y * (s.h * 0.5) - 0.6,
+      s.z + MOON_DIR.z * (s.h * 0.5)
+    );
+    mesh.renderOrder = 3;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    mesh.raycast = () => {};
+    scene.add(mesh);
+  }
 }
 
 /** Soft rising embers + subtle hearth smoke above the cauldron to help orient from afar. */
@@ -823,6 +1180,8 @@ export function buildNightForest(scene) {
   cc0Group.userData.ready = false;
   scene.add(cc0Group);
   populateCc0Forest(cc0Group).catch((err) => console.error('cc0 forest:', err));
+  addWoodlandMist(scene);
+  addVolumetricMoonbeams(scene);
   addCampfireBeacon(scene, CAULDRON);
   buildAmbientFireflies(scene);
 }

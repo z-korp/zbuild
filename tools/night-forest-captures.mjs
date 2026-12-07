@@ -1,9 +1,10 @@
-// 8 CC0 Artist Ingredients live WebGPU Retina benchmark + 4 beauty captures + gameplay check.
-//   npm run dev & (cd server && npm start) &
-//   node tools/night-forest-captures.mjs [out dir] [game url] [--headed]
+// Quaternius Ultimate Stylized Nature + Shaders/Atmosphere Overhaul
+// Live WebGPU Retina benchmark + 4 beauty captures + E2E gameplay verification.
+//   PORT=8798 node server/index.js & VITE_ROOM_URL=ws://127.0.0.1:8798 npx vite --port 5178 &
+//   node tools/night-forest-captures.mjs docs/captures-night-forest http://localhost:5178 --headed
 import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
-import { FORAGE_SPOTS, CAULDRON, POND } from '../shared/level.js';
+import { FORAGE_SPOTS, CAULDRON, POND, ZONE_PROPS } from '../shared/level.js';
 
 const OUT = process.argv[2] ?? 'docs/captures-night-forest';
 const GAME_URL = process.argv[3] ?? 'http://localhost:5173';
@@ -62,8 +63,8 @@ await sleep(3200);
 // --- 1. Live WebGPU Retina FPS & per-frame draw-call benchmark (?bots=1) ------
 const bench = await page.evaluate(async () => {
   const z = window.__zf;
-  z.teleport(0, 0, 5.4);
-  z.look(0, -0.05);
+  z.teleport(0, 0, 6.2);
+  z.look(0.06, 0.08);
   await new Promise((r) => setTimeout(r, 900));
 
   const samples = [];
@@ -116,79 +117,86 @@ const bench = await page.evaluate(async () => {
 });
 console.log('BENCHMARK:', JSON.stringify(bench));
 
-const fishSpot = FORAGE_SPOTS[3]; // Moonfin Fish on flat wet shore stone @ [-13.2, 0.24, 14.2]
-const amethystSpot = FORAGE_SPOTS[4]; // Amethyst Shard on granite slab @ [14.6, 0.36, -11.4]
-const pumpkinSpot = FORAGE_SPOTS[7]; // Forest Pumpkin in SE Oak Grove @ [12.6, 0.0, 13.4]
-
-// --- 2. Shot 13: Broadside close-up of repainted Moonfin Fish + Marsh Frog by the pond ---
-await page.evaluate(([fx, fy, fz]) => {
+// --- 2. Shot 17: Central Campfire Clearing + Quaternius Pines/Birch + Cratered Moon + POV ---
+await page.evaluate(() => {
   const z = window.__zf;
-  z.timeScale = 1;
-  // Stand on the NE side perpendicular to rotY=2.05 so the fish's painted broadside, scales,
-  // turquoise fins & expressive eye face the camera cleanly, with Marsh Frog + pond right beside
-  const cx = fx + 0.78;
-  const cz = fz - 0.56;
-  z.teleport(cx, 0, cz);
-  const dx = fx - cx;
-  const dy = fy + 0.14 - 1.45;
-  const dz = fz - cz;
-  z.look(Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz)));
-  const vm = z.viewmodel();
-  if (vm?.scene) vm.scene.visible = false;
-}, fishSpot.pos);
-await sleep(900);
-const shot13Hint = await page.evaluate(() => document.getElementById('hud-hint')?.textContent ?? '');
-console.log('SHOT13 HINT:', JSON.stringify(shot13Hint));
-await page.screenshot({ path: `${OUT}/13-moonfin-closeup.png` });
-console.log('shot 13-moonfin-closeup');
-
-// --- 3. Shot 14: Pick up Moonfin Fish and inspect it held in the POV right hand ---
-await page.evaluate(async ([fx, fy, fz, px, pz]) => {
-  const z = window.__zf;
-  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const vm = z.viewmodel();
   if (vm?.scene) vm.scene.visible = true;
-  const cx = fx + 0.72;
-  const cz = fz - 0.88;
-  z.teleport(cx, 0, cz);
-  const dx = fx - cx;
-  const dy = fy + 0.14 - 1.45;
-  const dz = fz - cz;
-  z.look(Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz)));
-  await wait(300);
-  z.verbs.use();
-  await wait(1100); // let grab finish and settle into fp_hold resting pose
-  // Look across the moonlit pond while holding Moonfin Fish in the right hand
-  const yaw = Math.atan2(-(px - cx), -(pz - cz));
-  z.look(yaw, -0.1);
-}, [...fishSpot.pos, POND.x, POND.z]);
-await sleep(800);
-const hand14 = await page.evaluate(() => window.__zf.lab.hand);
-console.log('SHOT14 HAND:', JSON.stringify(hand14));
-await page.screenshot({ path: `${OUT}/14-moonfin-pov-hand.png` });
-console.log('shot 14-moonfin-pov-hand');
+  // South clearing vantage framing the flickering cauldron fire, stone ring, dirt paths,
+  // moonlit Quaternius pines/birches, soft volumetric moonbeam, and cratered full moon above
+  z.teleport(0.5, 0, 6.4);
+  z.look(0.14, 0.08);
+});
+await sleep(1400);
+await page.screenshot({ path: `${OUT}/17-quaternius-clearing.png` });
+console.log('shot 17-quaternius-clearing');
 
-// --- 4. Pour Moonfin Fish into cauldron, then shoot Shot 15: NE Crag (Amethyst + Skull Candle) ---
-await page.evaluate(async ([cPos]) => {
+// --- 3. Shot 18: Winding Woodland Trail, Quaternius Maples/Birches, Baked Ground AO & Low Mist ---
+const trailBench = await page.evaluate(async () => {
   const z = window.__zf;
-  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  z.teleport(cPos[0], 0, cPos[2] + 1.5);
-  z.look(0, -0.2);
-  await wait(300);
-  z.verbs.use(); // pour moonfin into cauldron
-  await wait(600);
-  // Teleport to NE Moonlit Crag framing Amethyst Shards + Skull Candles + Menhirs
-  const cx = 12.2;
-  const cz = -9.9;
-  z.teleport(cx, 0, cz);
-  z.look(Math.atan2(-(16.2 - cx), -(-13.2 - cz)), -0.16);
-}, [CAULDRON]);
-await sleep(900);
-await page.screenshot({ path: `${OUT}/15-all-cc0-crag-grove.png` });
-console.log('shot 15-all-cc0-crag-grove');
+  const vm = z.viewmodel();
+  if (vm?.scene) vm.scene.visible = true;
+  // Walk down the NW dirt trail looking toward the Mossy Undergrowth & drifting woodland mist
+  z.teleport(-5.8, 0, -4.6);
+  z.look(0.74, -0.04);
+  await new Promise((r) => setTimeout(r, 1200));
+  const samples = [];
+  let prev = performance.now();
+  await new Promise((resolve) => {
+    let n = 0;
+    const step = (now) => {
+      samples.push(now - prev);
+      prev = now;
+      if (++n >= 70) resolve();
+      else requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
+  const trimmed = samples.slice(5);
+  const meanMs = trimmed.reduce((a, b) => a + b, 0) / trimmed.length;
+  return { trailMeanFps: +(1000 / meanMs).toFixed(1), trailMeanMs: +meanMs.toFixed(2) };
+});
+console.log('TRAIL_BENCHMARK:', JSON.stringify(trailBench));
+await page.screenshot({ path: `${OUT}/18-quaternius-trail-mist.png` });
+console.log('shot 18-quaternius-trail-mist');
 
-// --- 5. Gather Forest Pumpkin in SE Grove, carry to cauldron & shoot Shot 16 (pour/brew view) ---
-const gameplay = await page.evaluate(async ([aPos, pPos, cPos]) => {
+// --- 4. Shot 19: SW Forest Pond, Volumetric Moonbeams, Lilies, Marsh Frog & Moonfin Fish ---
+await page.evaluate(([px, pz]) => {
+  const z = window.__zf;
+  const vm = z.viewmodel();
+  if (vm?.scene) vm.scene.visible = false;
+  // Stand on the NE bank looking across the shimmering pond, lilies, Moonfin Fish & moonbeam
+  const cx = px + 5.6;
+  const cz = pz - 4.4;
+  z.teleport(cx, 0, cz);
+  z.look(Math.atan2(-(px - cx), -(pz - cz)), -0.05);
+}, [POND.x, POND.z]);
+await sleep(1400);
+await page.screenshot({ path: `${OUT}/19-quaternius-pond-moonbeams.png` });
+console.log('shot 19-quaternius-pond-moonbeams');
+
+// --- 5. Shot 20: SE Ancient Twisted Elder Oak Grove & Fallen Leaves (Grove Honey + Pumpkins) ---
+await page.evaluate(([ox, oz]) => {
+  const z = window.__zf;
+  const vm = z.viewmodel();
+  if (vm?.scene) vm.scene.visible = true;
+  // Frame the monumental Quaternius Twisted Elder Oak, warm autumn canopy, fallen-leaf carpet,
+  // painted mossy rocks, Grove Honey and Forest Pumpkins!
+  const cx = 9.0;
+  const cz = 10.6;
+  z.teleport(cx, 0, cz);
+  z.look(Math.atan2(-(ox - cx), -(oz - cz)), 0.05);
+}, [ZONE_PROPS.ancientOak.x, ZONE_PROPS.ancientOak.z]);
+await sleep(1400);
+await page.screenshot({ path: `${OUT}/20-quaternius-crag-grove.png` });
+console.log('shot 20-quaternius-crag-grove');
+
+// --- 6. Full E2E Gameplay Verification (aim-forage + pour + brew) -------------
+const fishSpot = FORAGE_SPOTS[3];
+const amethystSpot = FORAGE_SPOTS[4];
+const pumpkinSpot = FORAGE_SPOTS[7];
+
+const gameplay = await page.evaluate(async ([fPos, aPos, pPos, cPos]) => {
   const z = window.__zf;
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const aimAt = (cx, cz, tx, ty, tz) => {
@@ -199,74 +207,71 @@ const gameplay = await page.evaluate(async ([aPos, pPos, cPos]) => {
     z.look(Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz)));
   };
 
-  // Verify looking away from Amethyst shows NO hint
+  // Verify looking away shows NO hint
   z.teleport(aPos[0] - 1.3, 0, aPos[2] + 1.0);
   z.look(Math.PI, 0.1);
   await wait(250);
   const hintLookingAway = document.getElementById('hud-hint')?.textContent ?? '';
 
-  // Aim at Amethyst Shard and gather + pour into cauldron
-  aimAt(aPos[0] - 1.3, aPos[2] + 1.0, aPos[0], aPos[1], aPos[2]);
-  await wait(300);
-  const hintAmethyst = document.getElementById('hud-hint')?.textContent ?? '';
+  // Aim at Moonfin Fish -> take -> pour
+  aimAt(fPos[0] + 0.72, fPos[2] - 0.88, fPos[0], fPos[1], fPos[2]);
+  await wait(280);
   z.verbs.use();
-  await wait(600);
-  const pickedAmethyst = z.lab.hand;
-
+  await wait(650);
+  const pickedFish = z.lab.hand;
   z.teleport(cPos[0], 0, cPos[2] + 1.5);
   z.look(0, -0.2);
-  await wait(300);
-  z.verbs.use(); // pour amethyst into cauldron (now holds moonfin + amethyst!)
-  await wait(600);
-
-  // Now gather Forest Pumpkin from SE Ancient Oak Grove and bring it right to the cauldron!
-  aimAt(pPos[0] - 1.1, pPos[2] - 0.9, pPos[0], pPos[1], pPos[2]);
-  await wait(300);
+  await wait(250);
   z.verbs.use();
-  await wait(1100);
-  const pickedPumpkin = z.lab.hand;
+  await wait(450);
 
-  // Stand right in front of the simmering cauldron holding Forest Pumpkin ready to pour
-  z.teleport(cPos[0], 0, cPos[2] + 1.85);
-  z.look(0, -0.24);
-  await wait(500);
+  // Aim at Amethyst Shard -> verify hint -> take -> pour
+  aimAt(aPos[0] - 1.3, aPos[2] + 1.0, aPos[0], aPos[1], aPos[2]);
+  await wait(280);
+  const hintAmethyst = document.getElementById('hud-hint')?.textContent ?? '';
+  z.verbs.use();
+  await wait(650);
+  const pickedAmethyst = z.lab.hand;
+  z.teleport(cPos[0], 0, cPos[2] + 1.5);
+  z.look(0, -0.2);
+  await wait(250);
+  z.verbs.use();
+  await wait(450);
+
+  // Aim at Forest Pumpkin -> take -> pour -> brew
+  aimAt(pPos[0] - 1.1, pPos[2] - 0.9, pPos[0], pPos[1], pPos[2]);
+  await wait(280);
+  z.verbs.use();
+  await wait(650);
+  const pickedPumpkin = z.lab.hand;
+  z.teleport(cPos[0], 0, cPos[2] + 1.5);
+  z.look(0, -0.2);
+  await wait(250);
+  z.verbs.use();
+  await wait(450);
+  z.verbs.brew();
+  await wait(900);
+
   return {
     hintLookingAway,
     hintAmethyst,
+    pickedFish,
     pickedAmethyst,
     pickedPumpkin,
-    cauldronBeforeBrew: [...(z.lab.cauldron ?? [])],
-  };
-}, [amethystSpot.pos, pumpkinSpot.pos, CAULDRON]);
-
-await sleep(700);
-await page.screenshot({ path: `${OUT}/16-cc0-forage-brew.png` });
-console.log('shot 16-cc0-forage-brew');
-
-// Complete the pour & brew to confirm 100% E2E alchemy with the new ingredients!
-const brewResult = await page.evaluate(async () => {
-  const z = window.__zf;
-  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  z.verbs.use(); // pour pumpkin
-  await wait(500);
-  z.verbs.brew(); // brew potion!
-  await wait(900);
-  return {
     potionsCount: z.lab.potions.size,
-    spot3Hidden: z.lab.picked.has(3),
   };
-});
+}, [fishSpot.pos, amethystSpot.pos, pumpkinSpot.pos, CAULDRON]);
 
-console.log('GAMEPLAY:', JSON.stringify({ ...gameplay, ...brewResult }));
+console.log('GAMEPLAY:', JSON.stringify(gameplay));
 if (
-  hand14 !== 'moonfin' ||
   gameplay.hintLookingAway !== '' ||
   !gameplay.hintAmethyst.includes('Amethyst') ||
+  gameplay.pickedFish !== 'moonfin' ||
   gameplay.pickedAmethyst !== 'amethyst' ||
   gameplay.pickedPumpkin !== 'pumpkin' ||
-  brewResult.potionsCount < 1
+  gameplay.potionsCount < 1
 ) {
-  errors.push(`Gameplay verification failed: ${JSON.stringify({ hand14, gameplay, brewResult })}`);
+  errors.push(`Gameplay verification failed: ${JSON.stringify(gameplay)}`);
 }
 
 await browser.close();

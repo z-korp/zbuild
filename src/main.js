@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import Stats from 'three/addons/libs/stats.module.js';
-import { pass, mix } from 'three/tsl';
+import { pass, mix, screenUV, vec2, vec3, vec4, float, length, smoothstep, dot } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { Viewmodel } from './viewmodel.js';
 import { buildWorld, collide } from './world.js';
@@ -42,18 +42,25 @@ camera.rotation.order = 'YXZ';
 const PLAYER_BODY_LAYER = 1;
 const atmosphere = setupAtmosphere(renderer, scene, PLAYER_BODY_LAYER);
 
-// World pass + quarter-res soft bloom on what glows (portal, acid, flames); the first-person arms
-// are a second pass composited on top (transparent clear), so they never catch the bloom
+// World pass + quarter-res soft bloom on what glows (moon, campfire, embers, brew) + subtle
+// cinematic color grading & light edge vignette; the first-person arms are composited cleanly
+// on top (transparent clear) so hands & grimoire stay crisp and unaffected by bloom/vignette.
 renderer.setClearColor(0x000000, 0);
 const pipeline = new THREE.RenderPipeline(renderer);
 const worldColour = pass(scene, camera).getTextureNode('output');
-const bloomPass = bloom(worldColour, 0.30, 0.3, 1.08).setResolutionScale(0.25);
-const worldGraded = worldColour.add(bloomPass);
+const bloomPass = bloom(worldColour, 0.28, 0.34, 1.04).setResolutionScale(0.25);
+const worldLit = worldColour.add(bloomPass);
+// Subtle filmic night balance: gentle vibrancy boost + soft edge vignette (center untouched)
+const luma = dot(worldLit.rgb, vec3(0.299, 0.587, 0.114));
+const gradedRgb = mix(vec3(luma, luma, luma), worldLit.rgb, float(1.07));
+const vigDist = length(screenUV.sub(0.5).mul(vec2(1.12, 0.96)));
+const vignette = mix(float(0.84), float(1.0), smoothstep(0.76, 0.28, vigDist));
+const worldGraded = vec4(gradedRgb.mul(vignette), float(1.0));
 pipeline.outputNode = worldGraded;
 /** Composite the arms over the world once the viewmodel exists. */
 function addViewmodelPass(vm) {
   const arms = pass(vm.scene, vm.camera).getTextureNode('output');
-  pipeline.outputNode = mix(worldGraded, arms, arms.a);
+  pipeline.outputNode = vec4(mix(worldGraded.rgb, arms.rgb, arms.a), float(1.0));
   pipeline.needsUpdate = true;
 }
 

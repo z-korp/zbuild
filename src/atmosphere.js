@@ -22,21 +22,21 @@ const SHADOW_MAP_SIZE = 2048;
 export function setupAtmosphere(renderer, scene, playerBodyLayer = 1) {
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NeutralToneMapping;
-  renderer.toneMappingExposure = 1.08;
+  renderer.toneMappingExposure = 1.12;
 
-  // Deep moonlit night indigo background + atmospheric mist that separates pine layers
-  scene.background = new THREE.Color(0x142646);
-  scene.fog = new THREE.Fog(0x1a2f52, 16, 66);
+  // Deep moonlit night indigo background + layered atmospheric mist separating pine depths
+  scene.background = new THREE.Color(0x132546);
+  scene.fog = new THREE.Fog(0x1a3158, 15, 62);
   const sky = createNightSkyDome(MOON_DIR);
   scene.add(sky);
 
   // 1. Hemisphere ambient: luminous moonlit sky-blue above, rich mossy forest floor below.
-  //    Keeps shadowed tree trunks, dirt paths and rocks cleanly readable everywhere at night.
-  const hemi = new THREE.HemisphereLight(0x88b4f0, 0x305044, 1.15);
+  //    Keeps Quaternius painted bark, trails & foliage cleanly readable everywhere at night.
+  const hemi = new THREE.HemisphereLight(0x8ebaff, 0x335548, 1.22);
   scene.add(hemi);
 
   // 2. Key: crisp silver-blue full moonlight
-  const moon = new THREE.DirectionalLight(0xcce2ff, 1.75);
+  const moon = new THREE.DirectionalLight(0xd2e6ff, 1.85);
   moon.castShadow = true;
   moon.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
   moon.shadow.bias = -0.0005;
@@ -60,9 +60,11 @@ export function setupAtmosphere(renderer, scene, playerBodyLayer = 1) {
   scene.add(rim, rim.target);
 
   // 4. Warm amber campfire / cauldron hearth light (central sanctuary + long-range orientation glow)
-  const hearth = new THREE.PointLight(0xff8a2b, 6.2, 24, 1.35);
-  hearth.position.set(CAULDRON[0], 1.15, CAULDRON[2]);
+  const hearth = new THREE.PointLight(0xff8a2b, 6.8, 25, 1.32);
+  hearth.position.set(CAULDRON[0], 1.18, CAULDRON[2]);
   scene.add(hearth);
+  const hearthAmber = new THREE.Color(0xff7820);
+  const hearthGold = new THREE.Color(0xffa042);
 
   // 5. Reactive brew glow over the cauldron mouth (tints to the current brew colour)
   const brewGlow = new THREE.PointLight(0x9b72ff, 1.7, 7.5, 1.5);
@@ -83,8 +85,14 @@ export function setupAtmosphere(renderer, scene, playerBodyLayer = 1) {
 
     sky.position.set(playerPos.x, 0, playerPos.z);
 
-    const fireWave = Math.sin(elapsedSec * 6.8) * 0.35 + Math.sin(elapsedSec * 12.3) * 0.2;
-    hearth.intensity = 6.2 + fireWave;
+    const fireWave = Math.sin(elapsedSec * 6.8) * 0.42 + Math.sin(elapsedSec * 12.7) * 0.24 + Math.sin(elapsedSec * 19.3) * 0.12;
+    hearth.intensity = 6.8 + fireWave;
+    hearth.color.copy(hearthAmber).lerp(hearthGold, THREE.MathUtils.clamp(0.5 + fireWave * 0.55, 0, 1));
+    hearth.position.set(
+      CAULDRON[0] + Math.sin(elapsedSec * 9.1) * 0.045,
+      1.18 + Math.sin(elapsedSec * 13.4) * 0.035,
+      CAULDRON[2] + Math.cos(elapsedSec * 8.3) * 0.045
+    );
 
     if (lab?.brew?.colour) {
       brewGlow.color.copy(lab.brew.colour.value).lerp(brewWarmWhite, 0.2);
