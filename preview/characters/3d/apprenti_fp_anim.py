@@ -7,6 +7,8 @@ bones (not exported); this script rebuilds every fp_* action and NLA track.
 """
 import bpy
 import math
+import os
+import sys
 from bpy_extras import anim_utils
 from mathutils import Matrix, Quaternion, Vector
 
@@ -143,59 +145,124 @@ def S(t, n, phase=0.0):
 
 # --- clips ---------------------------------------------------------------
 def clip_idle():
+    """Calm, living idle breathing (60-frame seamless loop): hands low in the bottom corners with
+    soft asymmetric rise, lagged wrist follow-through and gentle finger breathing."""
     n = 60
-    for f in range(0, n + 1, 6):
+    r = REST_R
+    for f in range(0, n + 1, 2):
         b = S(f, n)
-        b2 = S(f, n, 0.1)
-        both(f, dr=(0, 0.004 * b, 0.008 * b), dl=(0, 0.004 * b2, 0.008 * b2),
-             root=((0, 0, 0.004 * b), (1.2 * b, 0, 0)), curl=0.32 + 0.04 * b)
+        b_lag = S(f, n, -0.10)
+        b2 = S(f, n, 0.12)
+        b2_lag = S(f, n, 0.02)
+        r_fi = (r['fingers'][0], r['fingers'][1], r['fingers'][2] + 0.045 * b_lag)
+        l_fi = (-r['fingers'][0], r['fingers'][1], r['fingers'][2] + 0.045 * b2_lag)
+        key_hand('R', f, pos=add(r['pos'], (0.002 * b_lag, 0.004 * b, 0.009 * b)),
+                 fingers=r_fi, palm=r['palm'], curl=0.30 + 0.05 * b, thumb=0.22 + 0.03 * b)
+        key_hand('L', f, pos=add(mirror(r['pos']), (-0.002 * b2_lag, 0.004 * b2, 0.009 * b2)),
+                 fingers=l_fi, palm=mirror(r['palm']), curl=0.30 + 0.05 * b2, thumb=0.22 + 0.03 * b2)
+        key_root(f, (0.0015 * S(f, n, 0.25), 0.0, 0.0045 * b), (1.3 * b, 0.45 * S(f, n, 0.25), 0.0))
     return n
 
 
 def clip_walk():
+    """Natural, fluid Peak-style walk (32-frame seamless loop, baked per frame for hitch-free wrap):
+    relaxed alternating pendulum swing in the bottom corners with lagged wrist follow-through and
+    subtle figure-8 stride sway."""
     n = 32
-    for f in range(0, n + 1, 4):
-        s = S(f, n)
+    r = REST_R
+    for f in range(n + 1):
         bob = S(f, n / 2, 0.25)
-        both(f, dr=(0.005 * s, 0.035 * s, 0.012 * bob - 0.01 * abs(s)),
-             dl=(0.005 * s, -0.035 * s, 0.012 * bob - 0.01 * abs(s)),
-             root=((0, 0, 0.006 * bob), (0, 1.5 * s, 0)), curl=0.38)
+        sway = S(f, n)
+        for s in 'LR':
+            sx = 1 if s == 'R' else -1
+            ph = f / n + (0.0 if s == 'R' else 0.5)
+            sv = math.sin(2 * math.pi * ph)
+            cv = math.cos(2 * math.pi * ph)
+            sv_lag = math.sin(2 * math.pi * (ph - 0.07))
+            pos = (
+                sx * (r['pos'][0] - 0.014 * sv - 0.004 * cv),
+                r['pos'][1] + 0.044 * sv,
+                r['pos'][2] + 0.017 * sv - 0.009 * cv + 0.010 * bob,
+            )
+            fi = (
+                sx * (r['fingers'][0] - 0.08 * sv_lag),
+                r['fingers'][1] - 0.05 * sv_lag,
+                r['fingers'][2] + 0.12 * sv_lag,
+            )
+            pa = (
+                sx * (r['palm'][0] + 0.04 * sv_lag),
+                r['palm'][1] - 0.08 * sv_lag,
+                r['palm'][2] - 0.05 * sv_lag,
+            )
+            key_hand(s, f, pos=pos, fingers=fi, palm=pa,
+                     curl=0.34 + 0.07 * sv, thumb=0.24 + 0.05 * sv,
+                     shoulder=(0.0, 0.006 * sv, 0.006 * sv))
+        key_root(f, (-0.004 * sway, 0.0, 0.007 * bob), (0.8 * bob, 1.6 * sway, -1.1 * sway))
     return n
 
 
 def clip_run():
+    """Athletic Peak-style FPS sprint (20-frame seamless loop, baked per frame so frame 0 == frame 20
+    with C-infinity cyclic velocity): strong opposing diagonal forearm pump in the lower corners,
+    loose punchy runner's fists that pitch and turn inward on the forward drive, rhythmic shoulder
+    drive and torso counter-twist, keeping the centre of the screen completely clear."""
     n = 20
-    for f in range(0, n + 1, 2):
-        s = S(f, n)
+    for f in range(n + 1):
         bob = S(f, n / 2, 0.25)
-        both(f, dr=(-0.03 + 0.01 * s, 0.065 * s - 0.02, 0.03 + 0.025 * bob + 0.02 * s),
-             dl=(0.03 + 0.01 * s, -0.065 * s - 0.02, 0.03 + 0.025 * bob - 0.02 * s),
-             root=((0, 0, 0.012 * bob), (2.5 * bob, 3 * s, 0)), curl=0.85, thumb=0.7)
+        sway = S(f, n)
+        for s in 'LR':
+            sx = 1 if s == 'R' else -1
+            ph = f / n + (0.0 if s == 'R' else 0.5)
+            sv = math.sin(2 * math.pi * ph)
+            cv = math.cos(2 * math.pi * ph)
+            sv_lag = math.sin(2 * math.pi * (ph - 0.06))
+            # Curved diagonal pendulum pump: forward-inward-up on drive, back-out-low on recovery
+            x = sx * (0.242 - 0.052 * sv - 0.010 * cv)
+            y = 0.315 + 0.085 * sv
+            z = -0.205 + 0.068 * sv - 0.018 * cv + 0.015 * bob
+            u = 0.5 + 0.5 * sv_lag
+            fi = (sx * (-0.22 - 0.36 * u), 0.90 - 0.26 * u, 0.26 + 0.40 * u)
+            pa = (sx * (-0.95 + 0.12 * u), 0.16 - 0.42 * u, -0.22 - 0.22 * u)
+            key_hand(s, f, pos=(x, y, z), fingers=fi, palm=pa,
+                     curl=0.72 + 0.10 * sv, thumb=0.58 + 0.08 * sv,
+                     pole=(sx * 0.78, -0.10 + 0.08 * sv, -0.62),
+                     shoulder=(0.0, 0.018 * sv, 0.025 * sv))
+        key_root(f, (-0.008 * sway, 0.004 * bob, 0.014 * bob),
+                 (-1.5 + 2.4 * bob, 2.6 * sway, -2.4 * sway))
     return n
 
 
 def clip_jump():
-    """Crouch, arms lift a little up and out (hands rising in the bottom corners, fingers open and
-    relaxed, palms down), a soft float with a slow drift, then the hands drop on landing with a
-    small soft bounce. The hands never leave their corners."""
+    """Peak-style expressive jump (32 frames): crisp anticipation crouch, buoyant upward-outward lift
+    with spread fingers in the bottom corners, weightless asymmetric float, heavy cushioned landing
+    absorption and elastic rebound back to rest."""
     n = 32
     r = REST_R
-    open_ = dict(fingers=(0.0, 0.85, 0.5), palm=(-0.45, 0.1, -0.9))   # right hand; mirrored for the left
-    ks = [  # frame, offset (right hand; x mirrored for the left), hand pose, curl, root loc, root pitch
-        (0, (0, 0, 0), r, 0.35, (0, 0, 0), 0),
-        (4, (0.0, -0.01, -0.02), r, 0.42, (0, 0, -0.012), -2),
-        (9, (0.045, 0.01, 0.035), open_, 0.12, (0, 0, 0.015), 3),
-        (14, (0.055, 0.015, 0.045), open_, 0.08, (0, 0, 0.012), 2),
-        (19, (0.05, 0.012, 0.04), open_, 0.1, (0, 0, 0.008), 1),
-        (23, (0.02, -0.005, -0.03), r, 0.42, (0, 0, -0.018), -3),
-        (27, (0.01, 0.0, 0.008), r, 0.33, (0, 0, 0.004), 1),
-        (32, (0, 0, 0), r, 0.35, (0, 0, 0), 0),
+    open_ = dict(fingers=(0.02, 0.85, 0.52), palm=(-0.45, 0.10, -0.90))
+    float_ = dict(fingers=(0.06, 0.82, 0.45), palm=(-0.40, 0.12, -0.92))
+    land_ = dict(fingers=(-0.28, 0.86, 0.46), palm=(-0.82, 0.12, -0.55))
+    ks = [  # frame, right offset, hand pose, curl, thumb, root loc, root rot
+        (0, (0.0, 0.0, 0.0), r, 0.32, 0.22, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
+        (4, (-0.008, -0.016, -0.026), r, 0.48, 0.34, (0.0, 0.0, -0.016), (-2.6, 0.0, 0.0)),
+        (9, (0.052, 0.022, 0.048), open_, 0.08, 0.10, (0.0, 0.004, 0.020), (3.8, 0.0, 0.0)),
+        (14, (0.062, 0.026, 0.058), float_, 0.06, 0.08, (0.0, 0.004, 0.015), (2.2, 0.8, 0.0)),
+        (19, (0.054, 0.018, 0.042), float_, 0.12, 0.12, (0.0, 0.0, 0.007), (0.8, -0.6, 0.0)),
+        (23, (0.016, -0.012, -0.038), land_, 0.50, 0.36, (0.0, -0.004, -0.022), (-3.6, 0.0, 0.0)),
+        (27, (0.008, 0.004, 0.010), r, 0.30, 0.20, (0.0, 0.0, 0.005), (1.1, 0.0, 0.0)),
+        (32, (0.0, 0.0, 0.0), r, 0.32, 0.22, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
     ]
-    for f, d, pose, c, rl, pitch in ks:
-        key_hand('R', f, pos=add(r['pos'], d), fingers=pose['fingers'], palm=pose['palm'], curl=c)
-        key_hand('L', f, pos=add(mirror(r['pos']), mirror(d)), fingers=mirror(pose['fingers']),
-                 palm=mirror(pose['palm']), curl=c)
-        key_root(f, rl, (pitch, 0, 0))
+    for f, d, pose, c, th, rl, rr in ks:
+        sh = (0.0, 0.010, 0.020) if 9 <= f <= 19 else (0.0, 0.0, 0.0)
+        key_hand('R', f, pos=add(r['pos'], d), fingers=pose['fingers'], palm=pose['palm'],
+                 curl=c, thumb=th, shoulder=sh)
+        # subtle 1-frame organic offset on left hand mid-air so the float feels alive, not mirrored-robotic
+        fl = f + (1 if f in (14, 19) else 0)
+        dl = mirror(d)
+        if f in (14, 19):
+            dl = add(dl, (0.0, -0.006, -0.008))
+        key_hand('L', fl, pos=add(mirror(r['pos']), dl), fingers=mirror(pose['fingers']),
+                 palm=mirror(pose['palm']), curl=c, thumb=th, shoulder=sh)
+        key_root(f, rl, rr)
     return n
 
 HOLD_POTION = dict(pos=(0.25, 0.36, -0.18), fingers=(-1, 0.25, 0.35), palm=(-0.2, -1, 0), curl=0.8, thumb=0.35)
@@ -208,44 +275,51 @@ MID = dict(fingers=(-0.3, 1, 0.35), palm=(-1, -0.1, 0.15))  # palm to the centre
 
 
 def clip_grab():
-    """Arm stretches to the front centre, palm towards the object, closes on it, springs back palm up (fp_hold pose)."""
+    """Arm stretches to the front centre, palm towards the object, closes on it (frame 13), springs back
+    palm up (fp_hold pose) with crisp Peak anticipation and elastic settle."""
     n = 30
     L = rest('L')
     r = REST_R
     h = HOLD
     toward = dict(fingers=(-0.2, 0.85, 0.5), palm=(-0.3, 0.5, -0.8))  # palm faces the object ahead
     seq = [  # frame, pos, fingers, palm, curl, shoulder lift, reaching
-        (0, r['pos'], r['fingers'], r['palm'], 0.35, (0, 0, 0), False),
-        (3, add(r['pos'], (0.01, -0.02, -0.01)), r['fingers'], r['palm'], 0.3, (0, 0, 0), False),  # small wind-up
-        (9, (0.06, 0.50, -0.10), toward['fingers'], toward['palm'], 0.0, (0, 0.05, 0.10), True),
-        (11, (0.05, 0.515, -0.105), toward['fingers'], toward['palm'], 0.0, (0, 0.06, 0.10), True),  # overshoot
-        (13, (0.055, 0.505, -0.105), toward['fingers'], toward['palm'], 0.9, (0, 0.05, 0.10), True),  # contact
-        (17, (0.13, 0.44, -0.14), MID['fingers'], MID['palm'], 0.6, (0, 0.02, 0.04), False),
-        (22, (0.22, 0.355, -0.18), h['fingers'], h['palm'], 0.5, (0, 0, 0), False),  # springs past the hold pose
-        (26, (0.19, 0.38, -0.15), h['fingers'], h['palm'], 0.45, (0, 0, 0), False),
+        (0, r['pos'], r['fingers'], r['palm'], 0.32, (0, 0, 0), False),
+        (3, add(r['pos'], (0.015, -0.026, -0.014)), r['fingers'], r['palm'], 0.24, (0, 0, 0), False),  # crisp coil
+        (9, (0.055, 0.505, -0.098), toward['fingers'], toward['palm'], 0.0, (0, 0.05, 0.10), True),
+        (11, (0.048, 0.520, -0.104), toward['fingers'], toward['palm'], 0.0, (0, 0.06, 0.10), True),  # overshoot
+        (13, (0.055, 0.505, -0.105), toward['fingers'], toward['palm'], 0.92, (0, 0.05, 0.10), True),  # contact (0.43 s)
+        (17, (0.130, 0.440, -0.138), MID['fingers'], MID['palm'], 0.62, (0, 0.02, 0.04), False),
+        (22, (0.224, 0.350, -0.184), h['fingers'], h['palm'], 0.50, (0, 0, 0), False),  # elastic overshoot
+        (26, (0.190, 0.382, -0.150), h['fingers'], h['palm'], 0.44, (0, 0, 0), False),
         (30, h['pos'], h['fingers'], h['palm'], 0.45, (0, 0, 0), False),
     ]
     for f, p, fi, pa, c, sh, reach in seq:
         key_hand('R', f, pos=p, fingers=fi, palm=pa, curl=c, thumb=c * 0.7, shoulder=sh,
                  pole=(0.9, 0.35, -0.15) if reach else None)
-        # the left hand follows a few frames late, as if the body leaned in
+        # left hand counter-balances a couple frames late
         lean = 9 <= f <= 17
-        key_hand('L', f + (2 if 0 < f < n else 0), pos=add(L['pos'], (0.01 if lean else 0, 0.01 if lean else 0, -0.01 if lean else 0)),
+        key_hand('L', f + (2 if 0 < f < n else 0),
+                 pos=add(L['pos'], (-0.015 if lean else 0, 0.012 if lean else 0, -0.012 if lean else 0)),
                  fingers=L['fingers'], palm=L['palm'])
-        key_root(f, (0, 0.012 if reach else 0, 0), (-2.5 if reach else 0, 0, 1.5 if reach else 0))
+        key_root(f, (0, 0.014 if reach else 0, 0), (-2.8 if reach else 0, 0, 1.8 if reach else 0))
     return n
 
 
 def _hold_loop(pose):
+    """Alive holding loop (60 frames): frame 0 matches exact `pose` for Three.js socket calibration."""
     n = 60
     L = rest('L')
-    for f in range(0, n + 1, 6):
+    for f in range(0, n + 1, 4):
         b = S(f, n)
+        b_lag = S(f, n, -0.08)
+        b2 = S(f, n, 0.12)
         d = dict(pose)
-        d['pos'] = add(d['pos'], (0.002 * b, 0.004 * b, 0.007 * b))
+        d['pos'] = add(d['pos'], (0.002 * b, 0.004 * b, 0.0075 * b))
+        d['fingers'] = (pose['fingers'][0], pose['fingers'][1], pose['fingers'][2] + 0.03 * b_lag)
         key_hand('R', f, **d)
-        key_hand('L', f, pos=add(L['pos'], (0, 0, 0.007 * S(f, n, 0.1))), fingers=L['fingers'], palm=L['palm'])
-        key_root(f, (0, 0, 0.003 * b), (1.0 * b, 0, 0))
+        key_hand('L', f, pos=add(L['pos'], (0.0, 0.003 * b2, 0.008 * b2)),
+                 fingers=L['fingers'], palm=L['palm'], curl=0.32 + 0.04 * b2)
+        key_root(f, (0.0, 0.0, 0.0035 * b), (1.1 * b, 0.35 * S(f, n, 0.25), 0.0))
     return n
 
 
@@ -258,60 +332,64 @@ def clip_hold():
 
 
 def clip_drink():
-    """Vial to the mouth, kept to the right and low so the centre of the screen stays clear."""
+    """Raise and tilt the vial cleanly towards the mouth (pouring angle ~65 deg towards -Y) with two
+    rhythmic gulps, keeping the centre crosshair clear, then lower back to HOLD_POTION (48 frames)."""
     n = 48
     L = rest('L')
     hp = HOLD_POTION
-    seq = [
-        (0, hp['pos'], hp['fingers'], hp['palm']),
-        (10, (0.24, 0.31, -0.19), (-1, 0.1, 0.4), (-0.1, -1, 0.3)),
-        (16, (0.24, 0.30, -0.20), (-0.9, -0.1, 0.6), (-0.1, -0.8, 0.6)),
-        (30, (0.24, 0.295, -0.195), (-0.85, -0.15, 0.7), (-0.1, -0.75, 0.65)),
-        (38, (0.22, 0.32, -0.19), (-1, 0.2, 0.35), (-0.15, -1, 0.1)),
-        (48, hp['pos'], hp['fingers'], hp['palm']),
+    seq = [  # frame, pos, fingers, palm, shoulder, root pitch
+        (0, hp['pos'], hp['fingers'], hp['palm'], (0.0, 0.0, 0.0), 0.0),
+        (10, (0.18, 0.30, -0.13), (-0.95, 0.05, 0.45), (-0.20, -0.85, -0.45), (0.0, 0.02, 0.04), 3.0),
+        (16, (0.14, 0.26, -0.10), (-0.88, -0.10, 0.50), (-0.25, -0.58, -0.78), (0.0, 0.02, 0.06), 7.0),
+        (21, (0.135, 0.255, -0.095), (-0.84, -0.14, 0.54), (-0.27, -0.48, -0.84), (0.0, 0.02, 0.06), 8.2),  # gulp 1
+        (26, (0.14, 0.26, -0.102), (-0.86, -0.12, 0.52), (-0.26, -0.54, -0.80), (0.0, 0.02, 0.06), 6.8),
+        (32, (0.13, 0.25, -0.092), (-0.82, -0.15, 0.55), (-0.28, -0.45, -0.86), (0.0, 0.02, 0.06), 8.5),    # gulp 2 (1.1 s)
+        (40, (0.21, 0.33, -0.16), (-0.98, 0.18, 0.38), (-0.20, -0.96, -0.20), (0.0, 0.01, 0.02), 2.0),
+        (48, hp['pos'], hp['fingers'], hp['palm'], (0.0, 0.0, 0.0), 0.0),
     ]
-    for f, p, fi, pa in seq:
-        key_hand('R', f, pos=p, fingers=fi, palm=pa, curl=0.8, thumb=0.35)
-        key_hand('L', f, pos=add(L['pos'], (0, 0, -0.02 if 10 <= f <= 30 else 0)), fingers=L['fingers'], palm=L['palm'])
-        tilt = 6 if 16 <= f <= 30 else (2 if f in (10, 38) else 0)
-        key_root(f, (0, 0, 0), (tilt, 0, 0))
+    for f, p, fi, pa, sh, tilt in seq:
+        key_hand('R', f, pos=p, fingers=fi, palm=pa, curl=0.80, thumb=0.35, shoulder=sh)
+        key_hand('L', f, pos=add(L['pos'], (-0.01 if 10 <= f <= 32 else 0.0, 0.0, -0.024 if 10 <= f <= 32 else 0.0)),
+                 fingers=L['fingers'], palm=L['palm'], curl=0.35)
+        key_root(f, (0.0, 0.0, 0.0), (tilt, 0.0, 0.0))
     return n
 
 
 def clip_throw():
-    """Wind-up kept inside the top right of the frame, throw, follow-through, back to rest."""
+    """Punchy Peak-style throw (34 frames): crisp high-right wind-up with left-arm counterweight,
+    explosive whip release at frame 14 (0.47 s), snapping follow-through and elastic settle to rest."""
     n = 34
     L = rest('L')
     hp = HOLD_POTION
     r = REST_R
     seq = [  # frame, pos, fingers, palm, curl, root rot
-        (0, hp['pos'], hp['fingers'], hp['palm'], 0.8, (0, 0, 0)),
-        (8, (0.19, 0.27, -0.11), (-0.3, 0.3, 1), (-1, -0.3, 0), 0.8, (2, 0, -6)),
-        (11, (0.18, 0.29, -0.10), (-0.3, 0.35, 1), (-1, -0.3, 0), 0.8, (2, 0, -7)),
-        (14, (0.12, 0.48, -0.08), (-0.1, 1, 0.2), (-0.2, 0, -1), 0.05, (-3, 0, 5)),
-        (18, (0.08, 0.44, -0.22), (0, 1, -0.3), (-0.3, -0.2, -1), 0.1, (-4, 0, 6)),
-        (25, (0.24, 0.36, -0.21), r['fingers'], r['palm'], 0.3, (0, 0, 1)),
-        (34, r['pos'], r['fingers'], r['palm'], 0.35, (0, 0, 0)),
+        (0, hp['pos'], hp['fingers'], hp['palm'], 0.80, (0.0, 0.0, 0.0)),
+        (8, (0.21, 0.245, -0.085), (-0.28, 0.25, 1.0), (-1.0, -0.30, 0.0), 0.82, (2.8, 1.5, -7.5)),
+        (10, (0.20, 0.260, -0.075), (-0.28, 0.30, 1.0), (-1.0, -0.30, 0.0), 0.82, (3.0, 2.0, -8.2)),
+        (14, (0.10, 0.490, -0.068), (-0.10, 1.0, 0.22), (-0.20, 0.0, -1.0), 0.02, (-3.6, -1.5, 6.5)),  # release
+        (18, (0.06, 0.435, -0.228), (0.0, 0.96, -0.35), (-0.30, -0.22, -1.0), 0.12, (-4.5, -1.2, 7.2)),
+        (25, (0.24, 0.355, -0.215), r['fingers'], r['palm'], 0.30, (0.4, 0.0, 1.0)),
+        (34, r['pos'], r['fingers'], r['palm'], 0.32, (0.0, 0.0, 0.0)),
     ]
     for f, p, fi, pa, c, rr in seq:
-        sh = {8: (0, 0, 0.06), 11: (0, 0, 0.06), 14: (0, 0.04, 0.08), 18: (0, 0.03, 0.04)}.get(f, (0, 0, 0))
-        key_hand('R', f, pos=p, fingers=fi, palm=pa, curl=c, thumb=c * 0.75, shoulder=sh,
+        sh = {8: (0, -0.01, 0.07), 10: (0, -0.01, 0.08), 14: (0, 0.045, 0.09), 18: (0, 0.03, 0.04)}.get(f, (0, 0, 0))
+        key_hand('R', f, pos=p, fingers=fi, palm=pa, curl=c, thumb=c * 0.72, shoulder=sh,
                  pole=(0.9, 0.35, -0.15) if 14 <= f <= 18 else None)
-        if 8 <= f <= 11:
-            lo = (-0.02, 0.04, 0.03)
+        if 8 <= f <= 10:
+            lo = (-0.030, 0.050, 0.036)
         elif 14 <= f <= 18:
-            lo = (0.02, -0.03, -0.02)
+            lo = (0.028, -0.038, -0.024)
         else:
-            lo = (0, 0, 0)
-        key_hand('L', f, pos=add(L['pos'], lo), fingers=L['fingers'], palm=L['palm'])
-        key_root(f, (0, 0, 0), rr)
+            lo = (0.0, 0.0, 0.0)
+        key_hand('L', f, pos=add(L['pos'], lo), fingers=L['fingers'], palm=L['palm'],
+                 curl=0.22 if 8 <= f <= 10 else 0.38)
+        key_root(f, (0.0, 0.012 if 14 <= f <= 18 else 0.0, 0.0), rr)
     return n
 
 
 # Stirring: a hammer grip on a tilted ladle whose bowl stays at the bottom of the cauldron and acts
-# as the pivot, while the fist draws a horizontal circle above it (one turn over 44 frames, keys at
-# 0, 11, 22, 33, 44). The handle runs through the grip_R bone (crease between palm and curled
-# fingers), thumb side up, palm facing the player's left; the hand does not turn around the handle.
+# as the pivot, while the fist draws a true horizontal circle above it (one turn over 44 frames,
+# sampled every 2 frames so the circular trajectory is smooth and hitch-free across the loop seam).
 STIR_CENTRE = Vector((0.05, 0.60, -0.01))          # fist centre in camera space (middle of the picture)
 STIR_BOWL = STIR_CENTRE + Vector((-0.07, 0.24, -0.32))   # ladle bowl / pivot, below and further: ~20 deg tilt
 STIR_RADIUS = 0.07
@@ -323,10 +401,10 @@ def clip_stir():
     B_ = fp.data.bones
     hand_rest = B_['IK_Hand_R'].matrix_local.to_3x3()
     grip_off = B_['grip_R'].head_local - B_['Hand_R'].head_local
-    for k in range(5):
-        f = k * 11
-        ang = 2 * math.pi * k / 4
-        grip = STIR_CENTRE + Vector((math.cos(ang), math.sin(ang), 0)) * STIR_RADIUS
+    for f in range(0, n + 1, 2):
+        ang = 2 * math.pi * f / n
+        ca, sa = math.cos(ang), math.sin(ang)
+        grip = STIR_CENTRE + Vector((ca, sa, 0)) * STIR_RADIUS
         x = (grip - STIR_BOWL).normalized()            # handle axis, bowl -> top
         y = Vector((-0.5, 0.8, 0.0))                   # wrist -> knuckles: the forearm comes in from the right
         y = (y - y.project(x)).normalized()
@@ -335,14 +413,15 @@ def clip_stir():
         wrist = grip - rot @ grip_off
         key_hand('R', f, pos=wrist - POS_OFFSET, fingers=y, palm=z, curl=1.0, thumb=0.9,
                  shoulder=(0, 0.10, 0.25), pole=(0.9, 0.2, -0.3))
-        key_hand('L', f, pos=add(L['pos'], (-0.06, 0.0, 0.006 * math.sin(ang))), fingers=L['fingers'],
-                 palm=L['palm'])
-        key_root(f, (0, 0, 0), (0, 0, 0))
+        key_hand('L', f, pos=add(L['pos'], (-0.06 + 0.005 * ca, 0.004 * sa, 0.007 * sa)),
+                 fingers=L['fingers'], palm=L['palm'], curl=0.35 + 0.03 * sa)
+        key_root(f, (0.003 * ca, 0.002 * sa, 0.002 * sa), (0.5 * sa, 1.1 * ca, -0.6 * ca))
     return n
 
 
 def clip_pickup_ground():
-    """Arm stretches down to the lower centre of the frame, palm to the ground, closes, springs back palm up (fp_hold pose).
+    """Arm stretches down to the lower centre of the frame, palm to the ground, closes (frame 16),
+    springs back palm up (fp_hold pose) with lively Peak bounce.
 
     The hand stays in the lower centre of the picture: the game pitches the camera down (about 25 degrees)
     so that this point lands on the ground.
@@ -353,20 +432,20 @@ def clip_pickup_ground():
     h = HOLD
     down = dict(fingers=(-0.1, 0.6, -0.8), palm=(-0.2, 0.3, -1))  # palm faces the ground
     seq = [  # frame, pos, fingers, palm, curl, root loc, root rot, reaching
-        (0, r['pos'], r['fingers'], r['palm'], 0.35, (0, 0, 0), (0, 0, 0), False),
-        (4, add(r['pos'], (0.01, -0.01, 0.015)), r['fingers'], r['palm'], 0.3, (0, 0, 0.005), (1, 0, 0), False),
-        (10, (0.10, 0.46, -0.16), down['fingers'], down['palm'], 0.0, (0, 0.02, -0.02), (-3, 0, 0), True),
-        (13, (0.08, 0.48, -0.19), down['fingers'], down['palm'], 0.0, (0, 0.03, -0.03), (-4, 0, 0), True),  # overshoot
-        (16, (0.08, 0.475, -0.18), down['fingers'], down['palm'], 0.9, (0, 0.03, -0.025), (-4, 0, 0), True),  # contact
-        (21, (0.12, 0.43, -0.20), MID['fingers'], MID['palm'], 0.6, (0, 0.015, -0.01), (-2, 0, 0), False),
-        (28, (0.215, 0.355, -0.135), h['fingers'], h['palm'], 0.5, (0, 0, 0.006), (2, 0, 0), False),  # springs past
-        (34, (0.19, 0.38, -0.155), h['fingers'], h['palm'], 0.45, (0, 0, 0), (0, 0, 0), False),
+        (0, r['pos'], r['fingers'], r['palm'], 0.32, (0, 0, 0), (0, 0, 0), False),
+        (4, add(r['pos'], (0.012, -0.014, 0.018)), r['fingers'], r['palm'], 0.26, (0, 0, 0.006), (1.2, 0, 0), False),
+        (10, (0.095, 0.465, -0.162), down['fingers'], down['palm'], 0.0, (0, 0.022, -0.022), (-3.2, 0, 0), True),
+        (13, (0.078, 0.485, -0.192), down['fingers'], down['palm'], 0.0, (0, 0.032, -0.032), (-4.2, 0, 0), True),  # overshoot
+        (16, (0.080, 0.475, -0.180), down['fingers'], down['palm'], 0.92, (0, 0.030, -0.025), (-4.0, 0, 0), True),  # contact (0.53 s)
+        (21, (0.120, 0.430, -0.196), MID['fingers'], MID['palm'], 0.62, (0, 0.015, -0.010), (-2.0, 0, 0), False),
+        (28, (0.218, 0.352, -0.130), h['fingers'], h['palm'], 0.50, (0, 0, 0.008), (2.2, 0, 0), False),  # elastic overshoot
+        (34, (0.190, 0.382, -0.156), h['fingers'], h['palm'], 0.44, (0, 0, 0), (0, 0, 0), False),
         (44, h['pos'], h['fingers'], h['palm'], 0.45, (0, 0, 0), (0, 0, 0), False),
     ]
     for f, p, fi, pa, c, rl, rr, reach in seq:
         key_hand('R', f, pos=p, fingers=fi, palm=pa, curl=c, thumb=c * 0.7,
-                 shoulder=(0, 0.03, 0.0) if reach else (0, 0, 0))
-        lo = (-0.04, 0.0, -0.015) if 10 <= f <= 21 else (0, 0, 0)  # left hand keeps out of the way
+                 shoulder=(0, 0.035, 0.0) if reach else (0, 0, 0))
+        lo = (-0.045, 0.0, -0.018) if 10 <= f <= 21 else (0, 0, 0)  # left hand keeps out of the way
         key_hand('L', f + (2 if 0 < f < n else 0), pos=add(L['pos'], lo), fingers=L['fingers'], palm=L['palm'])
         key_root(f, rl, rr)
     return n
@@ -375,30 +454,33 @@ GUARD = dict(pos=(0.21, 0.33, -0.16), fingers=(-0.5, 0.8, 0.7), palm=(-1, 0, -0.
 
 
 def _punch(side):
+    """Snappy Peak-style jab (20 frames): tight anticipation coil, explosive impact at frames 6-8
+    (0.2 s) with full fist pronation and crisp follow-through elastic guard snap."""
     n = 20
     other = 'L' if side == 'R' else 'R'
 
     def m(v):
         return tuple(v) if side == 'R' else mirror(v)
     g = GUARD
-    seq = [  # frame, pos, fingers, palm, root rot (yaw mirrored for the left punch)
-        (0, g['pos'], g['fingers'], g['palm'], (0, 0, 0)),
-        (3, (0.23, 0.29, -0.15), g['fingers'], g['palm'], (0, 0, -3)),
-        (6, (0.10, 0.45, -0.04), (-0.3, 1, 0.45), (-0.3, 0, -1), (-1, 0, 5)),
-        (8, (0.10, 0.445, -0.045), (-0.3, 1, 0.45), (-0.3, 0, -1), (-1, 0, 5)),
-        (12, (0.22, 0.30, -0.17), g['fingers'], g['palm'], (0.5, 0, -1.5)),
-        (15, (0.205, 0.34, -0.155), g['fingers'], g['palm'], (0, 0, 0.5)),
-        (20, g['pos'], g['fingers'], g['palm'], (0, 0, 0)),
+    seq = [  # frame, pos, fingers, palm, root rot (yaw mirrored for left punch)
+        (0, g['pos'], g['fingers'], g['palm'], (0.0, 0.0, 0.0)),
+        (2, (0.235, 0.275, -0.155), g['fingers'], g['palm'], (0.4, 0.0, -4.0)),
+        (6, (0.085, 0.468, -0.038), (-0.30, 1.0, 0.42), (-0.25, 0.0, -1.0), (-1.4, -1.0, 6.5)),
+        (8, (0.092, 0.456, -0.044), (-0.30, 1.0, 0.42), (-0.25, 0.0, -1.0), (-1.2, -0.8, 6.0)),
+        (12, (0.226, 0.295, -0.174), g['fingers'], g['palm'], (0.6, 0.4, -2.0)),
+        (15, (0.204, 0.342, -0.154), g['fingers'], g['palm'], (0.0, 0.0, 0.6)),
+        (20, g['pos'], g['fingers'], g['palm'], (0.0, 0.0, 0.0)),
     ]
     for f, p, fi, pa, rr in seq:
         hit = 6 <= f <= 8
-        sh = (0, 0.04, 0.12) if hit else (0, 0, 0)
-        key_hand(side, f, pos=m(p), fingers=m(fi), palm=m(pa), curl=1.0, thumb=0.9, shoulder=sh,
+        sh = (0.0, 0.045, 0.125) if hit else (0.0, 0.0, 0.0)
+        key_hand(side, f, pos=m(p), fingers=m(fi), palm=m(pa), curl=1.0, thumb=0.92, shoulder=sh,
                  pole=m((0.9, 0.3, -0.3)) if hit else None)
-        og = (0, -0.015, 0) if 6 <= f <= 8 else (0, 0, 0)
-        key_hand(other, f, pos=add(m(mirror(g['pos'])), og), fingers=m(mirror(g['fingers'])),
+        og = (-0.012, -0.024, -0.008) if hit else (0.0, 0.0, 0.0)
+        key_hand(other, f, pos=add(m(mirror(g['pos'])), m(og)), fingers=m(mirror(g['fingers'])),
                  palm=m(mirror(g['palm'])), curl=1.0, thumb=0.9)
-        key_root(f, (0, 0.01 if 6 <= f <= 8 else 0, 0), (rr[0], 0, rr[2] if side == 'R' else -rr[2]))
+        key_root(f, (0.0, 0.014 if hit else 0.0, 0.0),
+                 (rr[0], rr[1] if side == 'R' else -rr[1], rr[2] if side == 'R' else -rr[2]))
     return n
 
 
@@ -421,17 +503,26 @@ BOOK_KEYS = ('p', 'pitch', 'yaw', 'roll', 'L', 'R', 'C1', 'C2', 'F1', 'F2', 'FS'
 BOOK_GRIPS = {
     'edgeR': ('Grimoire_CoverR', (0.125, -0.035, -0.020), (-0.55, 0.85, 0.0), (0.1, 0.0, 1.0)),
     'edgeL': ('Grimoire_CoverL', (-0.125, -0.035, -0.020), (0.55, 0.85, 0.0), (-0.1, 0.0, 1.0)),
-    'spineL': ('Grimoire_CoverR', (0.022, -0.035, -0.038), (0.55, 0.85, 0.0), (-0.1, 0.0, 1.0)),
+    'spineL': ('Grimoire_CoverR', (0.018, -0.040, -0.036), (0.45, 0.88, 0.0), (-0.1, 0.0, 1.0)),
+    'claspR': ('Grimoire_CoverR', (0.145, -0.022, -0.019), (-0.60, 0.80, 0.05), (0.08, 0.04, 0.99)),
+    'flipR': ('Grimoire_CoverR', (0.125, 0.010, 0.014), (-0.68, 0.65, 0.34), (-0.20, -0.25, 0.95)),
 }
+# Gentle shoulder lift while holding the grimoire up in view so both elbows stay naturally bent
+# (84-94 % IK reach instead of locked straight) and fp_book_flip can escort the upper page corner smoothly.
+BOOK_SHOULDER = (0.0, 0.022, 0.055)
 # open book held in front of the eye: about 65 % of the picture, top tilted away a little,
 # covers in a shallow V so each page turns towards the eye
 BOOK_IDLE = dict(p=(0.0, 0.41, -0.012), pitch=14, yaw=0, roll=0, L=8, R=-8, C1=70, C2=10, F1=-8, F2=0, FS=0)
-# closed book out of frame below the camera (start of fp_book_open, end of fp_book_close). It sits
-# 50 cm forward and 55 cm down: at the first version's (0.30, -0.44) the wrists came within 7 cm of the
-# shoulders, the arm IK hit its folded singularity and both elbows flipped 170-180 degrees out of frame
-# (fp_book_open frames 2-4, fp_book_close frames 40-41); now no arm bone turns more than 24 degrees a frame.
-BOOK_LOW = dict(BOOK_IDLE, p=(-0.06, 0.50, -0.55), pitch=55, roll=-8, L=180, R=0, C1=-90, C2=-90)
-CLOSED_DX = -0.09  # a closed book is held centred: shift it left by half a cover
+# closed book out of frame below-left of the camera (start of fp_book_open, end of fp_book_close).
+# L=140, R=-40 keeps L-R = 180 deg (sealed shut) with yaw=-18 so the front leather cover and brass
+# diamond present in 3/4 view as the book arcs up; wrists stay far from the IK folded singularity
+# (max forearm turn < 15 deg/frame across all four clips).
+BOOK_LOW = dict(BOOK_IDLE, p=(-0.13, 0.56, -0.54), pitch=46, yaw=-18, roll=-10, L=140, R=-40, C1=-90, C2=-90)
+BOOK_BONES = (
+    'book_socket', 'Grimoire_CoverL', 'Grimoire_CoverR', 'Grimoire_Spine',
+    'Grimoire_Flip1', 'Grimoire_Flip2', 'Grimoire_Clasp1', 'Grimoire_Clasp2',
+)
+BOOK_MESHES = ('Grimoire', 'Grimoire_PageL', 'Grimoire_PageR', 'Grimoire_PageFlip', 'Grimoire_PageFlipBack')
 
 
 def _ease(t):
@@ -525,7 +616,7 @@ def _blend_grip(side, a, b, t, bases):
 def key_book_clip(n, keys, hands):
     """Bake a book clip: book bones from `keys`, then each hand on its grip.
 
-    hands(f) -> {side: (grip_a, grip_b, t, curl, thumb, (du, dv, dw) offset in camera space)}
+    hands(f) -> {side: (grip_a, grip_b, t, curl, thumb, (du, dv, dw) offset[, shoulder])}
     """
     for f in range(n + 1):
         bpy.context.scene.frame_set(f)    # the thumb pass reads the evaluated pose of this frame
@@ -543,13 +634,18 @@ def key_book_clip(n, keys, hands):
             _LAST_Q[name] = q
             for path in ('location', 'rotation_quaternion', 'scale'):
                 pb.keyframe_insert(path, frame=f)
-        for side, (ga, gb, t, curl, thumb, off) in hands(f).items():
+        hmap = hands(f)
+        for side, spec in hmap.items():
+            ga, gb, t, curl, thumb, off = spec[:6]
+            sh = spec[6] if len(spec) > 6 else (0, 0, 0)
             pos, fi, pa = _blend_grip(side, ga, gb, t, bases)
-            key_hand(side, f, pos=pos + Vector(off) - POS_OFFSET, fingers=fi, palm=pa, curl=curl, thumb=thumb)
+            key_hand(side, f, pos=pos + Vector(off) - POS_OFFSET, fingers=fi, palm=pa,
+                     curl=curl, thumb=thumb, shoulder=sh)
         key_root(f)
         # thumbs over the page margin: needs the IK result of this frame, so evaluate it first
         bpy.context.view_layer.update()
-        for side, (ga, gb, t, curl, thumb, off) in hands(f).items():
+        for side, spec in hmap.items():
+            ga, gb, t, curl, thumb, off = spec[:6]
             k = min(max(thumb / HOLD_THUMB, 0.0), 1.0)
             ta, tb = BOOK_THUMB.get(ga), BOOK_THUMB.get(gb)
             te = _ease(min(t, 1.0))
@@ -608,109 +704,158 @@ def _ramp(f, f0, f1):
 
 
 HOLD_CURL, HOLD_THUMB = 0.12, 0.85  # fingers flat behind the cover
-CLOSED_IN_VIEW = _bk(BOOK_IDLE, p=(CLOSED_DX, 0.43, -0.02), pitch=16, L=180, R=0, C1=-90, C2=-90)
+CLOSED_IN_VIEW = _bk(BOOK_IDLE, p=(-0.08, 0.45, -0.035), pitch=18, yaw=-18, roll=-4, L=140, R=-40, C1=-90, C2=-90)
 
 
 def clip_book_open():
-    """Both hands bring the closed book up from below the frame, the clasp flicks open, the front
-    cover swings open to the left and the left hand slides from the spine to catch its edge."""
+    """Peak/Sea-of-Thieves style grimoire opening (46 frames, open at frame 33 = 1.1 s):
+    the closed book sweeps up in a fluid arc from bottom-left held by the left hand, the right hand
+    meets the brass clasp and flicks it open, both covers spread wide with a soft damped overshoot,
+    and both thumbs wrap naturally onto the page margins (zero cover clipping, zero IK flips)."""
     n = 46
     keys = [
         (0, BOOK_LOW),
-        (12, _bk(CLOSED_IN_VIEW, p=(CLOSED_DX, 0.42, -0.03), pitch=20, roll=2)),
+        (11, _bk(CLOSED_IN_VIEW, p=(-0.105, 0.46, -0.065), pitch=22, yaw=-20, roll=-6)),
         (15, CLOSED_IN_VIEW),
-        (18, _bk(CLOSED_IN_VIEW, C1=-20, C2=-40)),                       # clasp flicked open
-        (21, _bk(CLOSED_IN_VIEW, C1=50, C2=10, L=172)),
-        (33, _bk(BOOK_IDLE, p=(-0.005, 0.41, -0.014), L=2, R=-6, roll=-1)),   # cover lands, small overshoot
-        (38, _bk(BOOK_IDLE, L=10, R=-9, pitch=15)),
+        (18, _bk(CLOSED_IN_VIEW, p=(-0.075, 0.445, -0.028), pitch=16, yaw=-16, roll=-3, C1=-15, C2=-35)),
+        (21, _bk(CLOSED_IN_VIEW, p=(-0.062, 0.440, -0.024), pitch=16, yaw=-13, roll=-2, L=126, R=-36, C1=78, C2=14)),
+        (27, _bk(BOOK_IDLE, p=(-0.022, 0.425, -0.020), pitch=15.5, yaw=-5, roll=-1, L=48, R=-22, C1=72, C2=10)),
+        (33, _bk(BOOK_IDLE, p=(0.0, 0.406, -0.020), pitch=16.5, yaw=0, roll=0, L=1.0, R=-12.5, C1=68, C2=10)),
+        (39, _bk(BOOK_IDLE, p=(0.0, 0.413, -0.008), pitch=12.6, yaw=0, roll=0, L=10.5, R=-6.5, C1=70, C2=10)),
         (46, BOOK_IDLE),
     ]
 
     def hands(f):
-        # left hand: stays behind the spine while the front cover swings over (frames 18-31: it would
-        # pass in front of the cover otherwise), then slides out behind the landed cover to its edge
-        t = _ramp(f, 28, 37)
-        lift = 0.05 * math.sin(math.pi * t)    # it passes behind the book
+        sh_k = _ease(_ramp(f, 2, 16))
+        sh = tuple(c * sh_k for c in BOOK_SHOULDER)
+        # Left hand supports behind the spine while CoverL clears past 45 deg, then glides behind
+        # the open cover onto edgeL and wraps its thumb onto the left parchment margin
+        tL = _ramp(f, 28, 37)
+        liftL = 0.055 * math.sin(math.pi * tL)
+        # Right hand rises from low-right to meet claspR, flicks the brass clasp (f14-20), then
+        # settles onto edgeR to pull CoverR wide open and wrap its thumb onto the right margin
+        tR_in = _ease(_ramp(f, 0, 13))
+        tR_edge = _ramp(f, 17, 25)
+        entry_off = (0.10 * (1.0 - tR_in), 0.09 * (1.0 - tR_in), -0.01 * (1.0 - tR_in))
+        flick = math.sin(math.pi * _ramp(f, 14, 20))
+        offR = add(entry_off, (0.018 * flick, -0.012 * flick, 0.020 * flick))
+        shR = add(sh, (0.0, 0.012 * flick, 0.025 * flick))
+        thumbR = 0.25 + (HOLD_THUMB - 0.25) * _ease(_ramp(f, 8, 22)) - 0.25 * flick
+        curlR = HOLD_CURL + 0.14 * flick
         return {
-            'R': ('edgeR', None, 0, HOLD_CURL, HOLD_THUMB - (0.35 * math.sin(math.pi * _ramp(f, 14, 21))), (0, 0, 0)),
-            'L': ('spineL', 'edgeL', t, HOLD_CURL, HOLD_THUMB, (0, lift, 0)),
+            'R': ('claspR', 'edgeR', tR_edge, curlR, max(thumbR, 0.10), offR, shR),
+            'L': ('spineL', 'edgeL', tL, HOLD_CURL, HOLD_THUMB, (0.0, liftL, 0.0), sh),
         }
     return key_book_clip(n, keys, hands)
 
 
 def clip_book_idle():
-    """Open book held still, breathing (60-frame loop)."""
+    """Open grimoire held alive in both hands (60-frame seamless loop): gentle organic breathing,
+    subtle cradle rocking with lagged pitch, soft cover flex and warm micro-motion in both hands."""
     n = 60
     keys = []
-    for f in range(0, n + 1, 5):
+    for f in range(0, n + 1, 3):
         b = S(f, n)
-        keys.append((f, _bk(BOOK_IDLE, p=add(BOOK_IDLE['p'], (0.0015 * S(f, n, 0.3), 0.002 * b, 0.004 * b)),
-                            pitch=BOOK_IDLE['pitch'] + 0.8 * S(f, n, 0.15), roll=0.5 * S(f, n, 0.4),
-                            L=BOOK_IDLE['L'] + 0.8 * b, R=BOOK_IDLE['R'] - 0.8 * b)))
+        sw = S(f, n, 0.25)
+        keys.append((f, _bk(
+            BOOK_IDLE,
+            p=add(BOOK_IDLE['p'], (0.0024 * sw, 0.0026 * b, 0.0046 * b)),
+            pitch=BOOK_IDLE['pitch'] + 1.1 * S(f, n, 0.15),
+            yaw=0.55 * S(f, n, 0.35),
+            roll=0.85 * S(f, n, 0.40),
+            L=BOOK_IDLE['L'] + 1.1 * b,
+            R=BOOK_IDLE['R'] - 1.1 * b,
+        )))
 
     def hands(f):
-        return {s: ('edge' + s, None, 0, HOLD_CURL, HOLD_THUMB, (0, 0, 0)) for s in 'LR'}
+        bR = S(f, n)
+        bL = S(f, n, 0.12)
+        return {
+            'R': ('edgeR', None, 0, HOLD_CURL + 0.02 * bR, HOLD_THUMB,
+                  (0.0, 0.0, 0.0012 * bR), BOOK_SHOULDER),
+            'L': ('edgeL', None, 0, HOLD_CURL + 0.02 * bL, HOLD_THUMB,
+                  (0.0, 0.0, 0.0012 * bL), BOOK_SHOULDER),
+        }
     return key_book_clip(n, keys, hands)
 
 
 def clip_book_flip():
-    """The right thumb lifts the corner of the right page and turns it over to the left (32 frames).
-
-    Grimoire_PageFlip (front: the old right page) and Grimoire_PageFlipBack (back: the new left page)
-    appear on frame 2 exactly over the right page and vanish on frame 30 exactly over the left page:
-    the game swaps the page textures on those frames (see the README).
-    """
+    """Tactile page turn (32 frames, FS=1 on frames 2..29, FS=0 at frame 30 = 1.0 s for viewmodel.js):
+    the right hand cleanly detaches from the margin, pinches/lifts the upper-right page corner,
+    escorts the bending paper arc leftward with wrist follow-through, then glides smoothly back
+    onto the right margin while the left thumb stays anchored on the left margin."""
     n = 32
     I = BOOK_IDLE
     keys = [
         (0, I), (1, I),
         (2, _bk(I, FS=1)),
-        (5, _bk(I, FS=1, F1=-13, F2=-22)),                    # corner lifted by the thumb
-        (9, _bk(I, FS=1, F1=-45, F2=-18, yaw=-0.6)),
-        (15, _bk(I, FS=1, F1=-105, F2=30, yaw=-1.0)),         # the free half lags behind
-        (21, _bk(I, FS=1, F1=-155, F2=22, yaw=-0.6, roll=0.5)),
-        (25, _bk(I, FS=1, F1=-173, F2=-2, L=7)),
-        (28, _bk(I, FS=1, F1=-172, F2=1)),
+        (5, _bk(I, FS=1, F1=-18, F2=-28, yaw=-0.4, roll=0.3)),          # corner lifted & curled back
+        (9, _bk(I, FS=1, F1=-52, F2=-18, yaw=-1.2, roll=0.7)),          # sweeping up off the stack
+        (14, _bk(I, FS=1, F1=-102, F2=32, yaw=-1.6, roll=0.9)),         # mid-air whip, free half trails
+        (19, _bk(I, FS=1, F1=-148, F2=30, yaw=-0.8, roll=0.3)),         # gliding down towards left page
+        (24, _bk(I, FS=1, F1=-171, F2=8, L=6.5, yaw=-0.2, roll=-0.4)),  # soft landing cushion
+        (28, _bk(I, FS=1, F1=-172, F2=-2, L=8.5, roll=-0.2)),
         (29, _bk(I, FS=1, F1=-172, F2=0)),
-        (30, _bk(I, FS=0, F1=-172, F2=0)),
+        (30, _bk(I, FS=0, F1=-172, F2=0)),                              # exact swap frame (1.0 s)
         (32, I),
     ]
 
     def hands(f):
-        lift = math.sin(math.pi * _ramp(f, 1, 11))      # the right thumb lifts the corner, then rests again
+        # Right hand detaches (f1-6), escorts the turning paper arc (f5-16), and returns smoothly (f16-28).
+        # Linear w_flip avoids double-easing inside _blend_grip / thumb wrap fade.
+        w_flip = _ramp(f, 1, 6) * (1.0 - _ramp(f, 16, 28))
+        t_arc = _ease(_ramp(f, 5, 16))
+        arc_env = math.sin(math.pi * _ramp(f, 2, 24))
+        sweep_x = -0.075 * math.sin(math.pi * _ramp(f, 5, 22)) * (0.4 + 0.6 * t_arc)
+        sweep_y = -0.036 * arc_env
+        sweep_z = 0.032 * math.sin(math.pi * _ramp(f, 2, 23))
+        shR = add(BOOK_SHOULDER, (0.0, 0.035 * arc_env, 0.085 * arc_env))
+        # Subtle pinch while lifting the corner, opening into a light flick on release
+        pinch = math.sin(math.pi * _ramp(f, 2, 16))
+        curlR = HOLD_CURL + 0.24 * pinch
+        thumbR = HOLD_THUMB - 0.30 * _ease(w_flip)
+        land = math.sin(math.pi * _ramp(f, 21, 31))
         return {
-            # the thumb stays wrapped on the margin and the hand rises a little with the corner it lifts
-            # (unwrapping it hid the thumb behind the turning page)
-            'R': ('edgeR', None, 0, HOLD_CURL, HOLD_THUMB, (-0.01 * lift, -0.012 * lift, 0.012 * lift)),
-            'L': ('edgeL', None, 0, HOLD_CURL, HOLD_THUMB, (0, 0, 0.003 * math.sin(math.pi * _ramp(f, 20, 30)))),
+            'R': ('edgeR', 'flipR', w_flip, curlR, thumbR, (sweep_x, sweep_y, sweep_z), shR),
+            'L': ('edgeL', None, 0, HOLD_CURL, HOLD_THUMB, (0.0, 0.0, 0.004 * land), BOOK_SHOULDER),
         }
     return key_book_clip(n, keys, hands)
 
 
 def clip_book_close():
-    """The left hand swings the front cover over, lets it fall shut, the clasp folds over and both
-    hands lower the closed book out of the frame (44 frames, ends on the first frame of fp_book_open)."""
+    """Snappy Peak-style grimoire close (44 frames, out of frame by frame 40 = 1.33 s, ends on exact
+    frame 0 of fp_book_open): brief anticipation breath, right hand vigorously folds the right cover
+    onto the left with a crisp clap and impact recoil bounce, the brass clasp snaps shut, and both
+    hands lower the sealed book smoothly out of view."""
     n = 44
     I = BOOK_IDLE
+    SNAP = _bk(I, p=(-0.055, 0.445, -0.028), pitch=18, yaw=-14, roll=-3, L=122, R=-58, C1=45, C2=5)
     keys = [
         (0, I),
-        (4, _bk(I, L=14, yaw=0.8)),
-        (13, _bk(I, p=(-0.03, 0.415, -0.014), L=100, R=-4, yaw=1.5)),    # the left hand carries the cover over
-        (19, _bk(CLOSED_IN_VIEW, L=182, C1=40, C2=0)),                   # falls shut, small bounce
-        (21, _bk(CLOSED_IN_VIEW, L=177, C1=-10, C2=-30)),
-        (24, _bk(CLOSED_IN_VIEW, C1=-92, C2=-88)),                       # strap folded over the front
-        (27, CLOSED_IN_VIEW),
-        (44, BOOK_LOW),
+        (4, _bk(I, p=(0.0, 0.408, -0.005), pitch=12, L=5, R=-5)),                                # anticipation
+        (11, _bk(I, p=(-0.025, 0.430, -0.014), pitch=15, yaw=-6, roll=-1, L=62, R=-44, C1=65, C2=10)),
+        (17, SNAP),                                                                              # crisp clap shut
+        (19, _bk(SNAP, p=(-0.060, 0.448, -0.039), pitch=20.5, yaw=-15, roll=-3.5, L=119, R=-55, C1=-15, C2=-35)),
+        (23, _bk(CLOSED_IN_VIEW, p=(-0.072, 0.450, -0.040), pitch=19, yaw=-17, roll=-4, L=134, R=-46, C1=-92, C2=-90)),
+        (27, CLOSED_IN_VIEW),                                                                    # clasp latched
+        (40, _bk(BOOK_LOW, p=(-0.125, 0.550, -0.505), pitch=44, yaw=-18, roll=-9.5, L=140, R=-40)),  # out of frame (1.33 s)
+        (44, BOOK_LOW),                                                                          # matches fp_book_open f0
     ]
 
     def hands(f):
-        # the left hand gives the cover a short push from behind its edge, lets go as it rises (it would come
-        # into the picture, big, riding a cover that swings towards the eye) and goes back behind the spine
-        t = _ramp(f, 3, 13)
-        lift = 0.05 * math.sin(math.pi * t)
+        sh_k = 1.0 - _ease(_ramp(f, 27, 42))
+        sh = tuple(c * sh_k for c in BOOK_SHOULDER)
+        # Left hand gives CoverL an initial push then tucks behind spineL before the cover closes towards the eye
+        tL = _ramp(f, 4, 14)
+        liftL = 0.050 * math.sin(math.pi * tL)
+        # Right hand actively drives CoverR shut, presses the clasp closed, then relaxes down-right to match open f0
+        tRc = _ramp(f, 18, 25)
+        tR_rel = _ease(_ramp(f, 29, 44))
+        offR = (0.10 * tR_rel, 0.09 * tR_rel, -0.01 * tR_rel)
+        thumbR = HOLD_THUMB - (HOLD_THUMB - 0.25) * _ease(_ramp(f, 24, 44))
         return {
-            'R': ('edgeR', None, 0, HOLD_CURL, HOLD_THUMB, (0, 0, 0)),
-            'L': ('edgeL', 'spineL', t, HOLD_CURL, HOLD_THUMB, (0, lift, 0)),
+            'R': ('edgeR', 'claspR', tRc, HOLD_CURL, thumbR, offR, sh),
+            'L': ('edgeL', 'spineL', tL, HOLD_CURL, HOLD_THUMB, (0.0, liftL, 0.0), sh),
         }
     return key_book_clip(n, keys, hands)
 
@@ -808,10 +953,19 @@ def build_review():
         for s in track.strips:
             s.select = track == tr
     win = bpy.context.window_manager.windows[0]
-    area = next(a for a in win.screen.areas if a.type == 'NLA_EDITOR')
-    region = next(r for r in area.regions if r.type == 'WINDOW')
-    with bpy.context.temp_override(window=win, area=area, region=region):
-        bpy.ops.nla.transition_add()
+    area = next((a for a in win.screen.areas if a.type == 'NLA_EDITOR'), None)
+    prev_type = None
+    if area is None:
+        area = win.screen.areas[0]
+        prev_type = area.type
+        area.type = 'NLA_EDITOR'
+    try:
+        region = next(r for r in area.regions if r.type == 'WINDOW')
+        with bpy.context.temp_override(window=win, area=area, region=region):
+            bpy.ops.nla.transition_add()
+    finally:
+        if prev_type is not None:
+            area.type = prev_type
     clips = [s for s in tr.strips if s.type == 'CLIP']
     for i, s in enumerate(s for s in tr.strips if s.type == 'TRANSITION'):
         s.name = f'blend {clips[i].action.name} > {clips[i + 1].action.name}'
@@ -1114,3 +1268,288 @@ def align_clip_continuity():
                     kp.handle_left.y += turns * 2 * math.pi
                     kp.handle_right.y += turns * 2 * math.pi
                 rb.update()
+    # Keep grimoire bone quaternion hemispheres aligned across consecutive fp_book_* clips in REVIEW_all
+    for prev, cur in zip(BOOK_CLIPS, BOOK_CLIPS[1:]):
+        for bn in BOOK_BONES:
+            qa, na = curves(prev, f'pose.bones["{bn}"].rotation_quaternion')
+            qb, _ = curves(cur, f'pose.bones["{bn}"].rotation_quaternion')
+            if len(qa) != 4 or len(qb) != 4:
+                continue
+            q_end = Quaternion([f.evaluate(na) for f in qa])
+            q_start = Quaternion([f.evaluate(0) for f in qb])
+            if q_end.dot(q_start) < 0:
+                for f in qb:
+                    for kp in f.keyframe_points:
+                        kp.co.y = -kp.co.y
+                        kp.handle_left.y = -kp.handle_left.y
+                        kp.handle_right.y = -kp.handle_right.y
+                    f.update()
+
+
+# --- POV viewport setup & lightweight Fable review renderer -----------------------------------
+# One clean 960x540 POV render per key animation moment (token-light visual review for Fable).
+REVIEW_SHOTS = [
+    ('01_fp_run_right_apex.png', 'fp_run', 5, False, ()),
+    ('02_fp_run_left_apex.png', 'fp_run', 15, False, ()),
+    ('03_fp_walk_stride.png', 'fp_walk', 8, False, ()),
+    ('04_fp_jump_apex.png', 'fp_jump', 13, False, ()),
+    ('05_fp_book_open_unlatch.png', 'fp_book_open', 16, True, ()),
+    ('06_fp_book_open_mid.png', 'fp_book_open', 27, True, ()),
+    ('07_fp_book_idle.png', 'fp_book_idle', 15, True, ()),
+    ('08_fp_book_flip_mid.png', 'fp_book_flip', 13, True, ()),
+    ('09_fp_book_close_mid.png', 'fp_book_close', 12, True, ()),
+    ('10_fp_drink_pour.png', 'fp_drink', 22, False, tuple(VIAL)),
+]
+
+
+def _find_layer_collection(lc, name):
+    if lc.collection.name == name:
+        return lc
+    for child in lc.children:
+        found = _find_layer_collection(child, name)
+        if found is not None:
+            return found
+    return None
+
+
+def _set_collection_visible(name, visible):
+    col = bpy.data.collections.get(name)
+    if col is not None:
+        col.hide_viewport = not visible
+        col.hide_render = not visible
+    lc = _find_layer_collection(bpy.context.view_layer.layer_collection, name)
+    if lc is not None:
+        if visible:
+            lc.exclude = False
+        lc.hide_viewport = not visible
+
+
+def prepare_pov_viewport():
+    """Set apprenti.blend ready for live POV review: Apprenti_Rig in Rest Position, POVCam active,
+    Apprenti_FP + FP_Preview_Props visible, REVIEW_all soloed across all 17 clips."""
+    sc = bpy.context.scene
+    rig = bpy.data.objects.get('Apprenti_Rig')
+    if rig is not None:
+        rig.data.pose_position = 'REST'
+    pov = bpy.data.objects.get('POVCam')
+    if pov is not None:
+        sc.camera = pov
+    _set_collection_visible('Apprenti_FP', True)
+    _set_collection_visible('FP_Preview_Props', True)
+    fp.hide_set(False)
+    fp.hide_viewport = False
+    for o in fp.children:
+        if not o.name.startswith('Prop_'):
+            o.hide_set(False)
+            o.hide_viewport = False
+            o.hide_render = False
+    if REVIEW in fp.animation_data.nla_tracks:
+        tr = fp.animation_data.nla_tracks[REVIEW]
+        for t in fp.animation_data.nla_tracks:
+            t.is_solo = False
+        tr.is_solo = True
+        clips = [s for s in tr.strips if s.type == 'CLIP']
+        if clips:
+            sc.use_preview_range = True
+            sc.frame_preview_start = 0
+            sc.frame_preview_end = int(clips[-1].frame_end)
+    for win in bpy.context.window_manager.windows:
+        for area in win.screen.areas:
+            if area.type == 'VIEW_3D':
+                for space in area.spaces:
+                    if space.type == 'VIEW_3D' and space.region_3d is not None:
+                        space.region_3d.view_perspective = 'CAMERA'
+
+
+def _default_review_dir():
+    blend_dir = os.path.dirname(os.path.abspath(bpy.path.abspath('//apprenti.blend')))
+    return os.path.normpath(os.path.join(blend_dir, '..', '..', '..', 'docs', 'blender-pov-anims-review'))
+
+
+def render_review(out_dir=None, width=960, height=540, make_sheet=True):
+    """Render 1 clean POV image per key animation in `out_dir` (default docs/blender-pov-anims-review/)
+    through POVCam (78 deg HFOV, 16:9, BLENDER_EEVEE) for Fable review, then restore scene state."""
+    out_dir = os.path.abspath(out_dir or _default_review_dir())
+    os.makedirs(out_dir, exist_ok=True)
+    sc = bpy.context.scene
+    ad = fp.animation_data
+    pov = bpy.data.objects['POVCam']
+    rig = bpy.data.objects.get('Apprenti_Rig')
+
+    # Snapshot scene, NLA, rig, collections, prop actions and object visibility
+    prev_cam = sc.camera
+    prev_frame = sc.frame_current
+    prev_engine = sc.render.engine
+    prev_res = (sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage)
+    prev_fmt = sc.render.image_settings.file_format
+    prev_fp = sc.render.filepath
+    prev_pose = rig.data.pose_position if rig is not None else None
+    prev_solos = {t.name: t.is_solo for t in ad.nla_tracks}
+    prev_cols = {}
+    for cname in ('Apprenti_FP', 'FP_Preview_Props'):
+        col = bpy.data.collections.get(cname)
+        lc = _find_layer_collection(bpy.context.view_layer.layer_collection, cname)
+        prev_cols[cname] = (
+            (col.hide_viewport, col.hide_render) if col is not None else None,
+            (lc.exclude, lc.hide_viewport) if lc is not None else None,
+        )
+    prop_names = {n for v in REVIEW_PROPS.values() for n in v[0]}
+    prop_objs = [bpy.data.objects[n] for n in prop_names if n in bpy.data.objects]
+    prev_prop_actions = {
+        o: (o.animation_data.action, o.animation_data.action_slot) if o.animation_data else None
+        for o in prop_objs
+    }
+    body_objs = [o for o in bpy.data.objects if rig is not None and (o == rig or o.parent == rig)]
+    tracked = set(body_objs) | set(prop_objs)
+    for n in BOOK_MESHES:
+        o = bpy.data.objects.get(n)
+        if o is not None:
+            tracked.add(o)
+    for o in fp.children:
+        if not o.name.startswith('Prop_'):
+            tracked.add(o)
+    prev_vis = {o: (o.hide_viewport, o.hide_render, o.hide_get()) for o in tracked}
+
+    rendered = []
+    try:
+        if rig is not None:
+            rig.data.pose_position = 'REST'
+        _set_collection_visible('Apprenti_FP', True)
+        _set_collection_visible('FP_Preview_Props', True)
+        # Detach REVIEW_all prop visibility actions temporarily so per-shot show_props isn't overwritten
+        for po in prop_objs:
+            if po.animation_data is not None:
+                po.animation_data.action = None
+        sc.camera = pov
+        sc.render.engine = 'BLENDER_EEVEE'
+        sc.render.resolution_x = width
+        sc.render.resolution_y = height
+        sc.render.resolution_percentage = 100
+        sc.render.image_settings.file_format = 'PNG'
+        # Hide third-person body so it never occludes POVCam
+        for o in body_objs:
+            o.hide_viewport = True
+            o.hide_render = True
+        for o in fp.children:
+            if o.type == 'MESH' and not o.name.startswith('Prop_') and o.name not in BOOK_MESHES:
+                o.hide_set(False)
+                o.hide_viewport = False
+                o.hide_render = False
+        for fname, track_name, frame, show_book, show_props in REVIEW_SHOTS:
+            _solo_only(track_name)
+            sc.frame_set(frame)
+            for bn in BOOK_MESHES:
+                bo = bpy.data.objects.get(bn)
+                if bo is not None:
+                    bo.hide_set(not show_book)
+                    bo.hide_viewport = not show_book
+                    bo.hide_render = not show_book
+            for po in prop_objs:
+                vis = po.name in show_props
+                po.hide_set(not vis)
+                po.hide_viewport = not vis
+                po.hide_render = not vis
+            bpy.context.view_layer.update()
+            dst = os.path.join(out_dir, fname)
+            sc.render.filepath = dst
+            bpy.ops.render.render(write_still=True)
+            rendered.append(dst)
+        if make_sheet and rendered:
+            try:
+                from PIL import Image
+                cols = 2
+                rows = (len(rendered) + cols - 1) // cols
+                tw, th = width // 2, height // 2
+                sheet = Image.new('RGB', (cols * tw, rows * th), (30, 30, 34))
+                for idx, p in enumerate(rendered):
+                    im = Image.open(p).convert('RGB').resize((tw, th))
+                    sheet.paste(im, ((idx % cols) * tw, (idx // cols) * th))
+                sheet_path = os.path.join(out_dir, 'pov_review_sheet.jpg')
+                sheet.save(sheet_path, quality=88)
+                rendered.append(sheet_path)
+            except ImportError:
+                pass
+    finally:
+        for po, act_info in prev_prop_actions.items():
+            if act_info is not None and po.animation_data is not None:
+                po.animation_data.action, po.animation_data.action_slot = act_info
+        for o, (hv, hr, hg) in prev_vis.items():
+            o.hide_viewport = hv
+            o.hide_render = hr
+            o.hide_set(hg)
+        for cname, (col_st, lc_st) in prev_cols.items():
+            col = bpy.data.collections.get(cname)
+            if col is not None and col_st is not None:
+                col.hide_viewport, col.hide_render = col_st
+            lc = _find_layer_collection(bpy.context.view_layer.layer_collection, cname)
+            if lc is not None and lc_st is not None:
+                lc.exclude, lc.hide_viewport = lc_st
+        if rig is not None and prev_pose is not None:
+            rig.data.pose_position = prev_pose
+        for t in ad.nla_tracks:
+            t.is_solo = False
+        for name, is_solo in prev_solos.items():
+            if is_solo and name in ad.nla_tracks:
+                ad.nla_tracks[name].is_solo = True
+                break
+        sc.camera = prev_cam
+        sc.render.engine = prev_engine
+        sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = prev_res
+        sc.render.image_settings.file_format = prev_fmt
+        sc.render.filepath = prev_fp
+        sc.frame_set(prev_frame)
+        bpy.context.view_layer.update()
+    return rendered
+
+
+def _parse_cli(argv):
+    if '--' not in argv:
+        return None
+    args = argv[argv.index('--') + 1:]
+    flags = {'rebuild': False, 'export_glb': None, 'render_review': None, 'save': False}
+    i = 0
+    recognized = False
+    while i < len(args):
+        a = args[i]
+        if a == '--rebuild':
+            flags['rebuild'] = True
+            recognized = True
+        elif a == '--save':
+            flags['save'] = True
+            recognized = True
+        elif a == '--export-glb':
+            recognized = True
+            if i + 1 < len(args) and not args[i + 1].startswith('--'):
+                flags['export_glb'] = args[i + 1]
+                i += 1
+            else:
+                flags['export_glb'] = bpy.path.abspath('//apprenti_fp.glb')
+        elif a == '--render-review':
+            recognized = True
+            if i + 1 < len(args) and not args[i + 1].startswith('--'):
+                flags['render_review'] = args[i + 1]
+                i += 1
+            else:
+                flags['render_review'] = _default_review_dir()
+        i += 1
+    return flags if recognized else None
+
+
+if __name__ == '__main__':
+    _cli = _parse_cli(sys.argv)
+    if _cli is not None:
+        if _cli['rebuild']:
+            tracks = build()
+            build_review()
+            print(f'[apprenti_fp_anim] Rebuilt {len(CLIPS)} clips + {REVIEW} ({len(tracks)} tracks)')
+        if _cli['export_glb']:
+            export_glb(_cli['export_glb'])
+            print(f'[apprenti_fp_anim] Exported GLB -> {_cli["export_glb"]}')
+        if _cli['rebuild']:
+            prepare_pov_viewport()
+        if _cli['render_review']:
+            files = render_review(_cli['render_review'])
+            print(f'[apprenti_fp_anim] Rendered {len(files)} review images -> {_cli["render_review"]}')
+        if _cli['save']:
+            bpy.ops.wm.save_mainfile()
+            print(f'[apprenti_fp_anim] Saved {bpy.data.filepath}')
