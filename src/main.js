@@ -83,15 +83,29 @@ scene.add(player);
 
 const fps = new PointerLockControls(camera, renderer.domElement);
 const overlay = document.getElementById('overlay');
-overlay.addEventListener('click', () => {
+const overlayPrompt = document.getElementById('overlay-prompt');
+/** Lock the pointer and play (a click or a key press: browsers want a user gesture). */
+function resume() {
   fps.lock();
   audio.unlock(); // browsers start audio only after a gesture
   if (net) {
     net.name = playerName();
     net.send({ t: 'hello', hue: net.hue, name: net.name });
   }
+}
+overlay.addEventListener('click', resume);
+// Keys that resume from the pause screen. Escape cannot: Chrome takes it to leave pointer lock
+// and does not count it as a gesture that may lock again, so it only ever pauses.
+const RESUME_KEYS = /^(Enter|Space|Key[WASDENRXGQK]|Arrow\w+|Digit[1-3])$/;
+window.addEventListener('keydown', (e) => {
+  if (fps.isLocked || chatting || e.repeat || !RESUME_KEYS.test(e.code)) return;
+  e.preventDefault();
+  resume();
 });
-fps.addEventListener('lock', () => overlay.classList.add('hidden'));
+fps.addEventListener('lock', () => {
+  overlay.classList.add('hidden');
+  overlayPrompt.textContent = 'Click or press Enter to resume';
+});
 let chatting = false;
 fps.addEventListener('unlock', () => {
   if (!chatting) overlay.classList.remove('hidden');
@@ -455,9 +469,21 @@ window.addEventListener('keyup', (e) => keys.delete(e.code));
 renderer.domElement.addEventListener('mousedown', (e) => {
   if (!fps.isLocked || e.button !== 0) return;
   if (viewmodel?.bookOpen) return verbs.flip();
-  if (lab.belt.length && !lab.hand) verbs.drink();
+  if (clickTakes()) verbs.use();
+  else if (lab.belt.length && !lab.hand) verbs.drink();
   else if (!lab.hand) verbs.punch();
 });
+
+/**
+ * A click takes what E would take, with empty hands: the potion under the crosshair (room
+ * left in the satchel), else the nearest ingredient when no potion is carried (a carried one
+ * is drunk on click).
+ */
+function clickTakes() {
+  if (lab.hand) return false;
+  if (lab.aimedPotion(camera, player.position) !== null) return lab.belt.length < 3;
+  return !lab.belt.length && lab.nearestShelf(player.position) >= 0;
+}
 window.addEventListener('blur', () => keys.clear());
 
 const velocity = new THREE.Vector3();
@@ -614,12 +640,14 @@ function updateHud() {
     if (hand) {
       parts.push(lab.nearCauldron(player.position) ? `[E] pour ${ingredientNames.get(hand)} into the cauldron` : `[E] drop ${ingredientNames.get(hand)}`);
     } else {
-      if (lab.aimedPotion(camera, player.position) !== null) parts.push(lab.belt.length < 3 ? '[E] pick up the potion' : 'satchel full');
+      const take = clickTakes() ? '[E / click]' : '[E]';
+      if (lab.aimedPotion(camera, player.position) !== null) parts.push(lab.belt.length < 3 ? `${take} pick up the potion` : 'satchel full');
       else {
         const shelf = lab.nearestShelf(player.position);
-        if (shelf >= 0) parts.push(`[E] take ${lab.ingredients[shelf].name}`);
+        if (shelf >= 0) parts.push(`${take} take ${lab.ingredients[shelf].name}`);
       }
-      if (lab.belt.length) parts.push(aimedTeammate() !== null ? '[click] drink · [G] throw at this teammate' : '[click] drink · [G] throw · [Q] put down');
+      const drink = clickTakes() ? '' : '[click] drink · ';
+      if (lab.belt.length) parts.push(aimedTeammate() !== null ? `${drink}[G] throw at this teammate` : `${drink}[G] throw · [Q] put down`);
     }
     if (lab.nearCauldron(player.position) && lab.cauldron?.length) {
       const inside = lab.cauldron.map((id) => ingredientNames.get(id) ?? id).join(' + ');
