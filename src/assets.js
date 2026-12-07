@@ -7,9 +7,6 @@ import {
   createCauldronIronMaterial,
   createFlameMaterial,
   createEmberMaterial,
-  createWarmGlowMaterial,
-  createSlimeJellyMaterial,
-  createJarGlassMaterial,
 } from './materials.js';
 
 // Standalone CC0 sanctuary models (cauldron.glb in dark forged iron, fire_pit.glb) + interactive
@@ -29,83 +26,88 @@ export const BREW_RADIUS = 0.48 * CAULDRON_SCALE;
 // Harmonized stylized material overrides bridging CC0 & Blender assets seamlessly
 const cauldronBody = createCauldronIronMaterial(0x1b1d28);
 const cauldronRim = createCauldronIronMaterial(0x262a38);
-const jelly = createSlimeJellyMaterial();
-const jarGlass = createJarGlassMaterial();
-const phoenixTip = toPeakToon(
-  { color: new THREE.Color(0xffc038), name: 'M_yellow' },
-  { rim: 0.22, warmStone: false, emissive: 0xff8c1a, emissiveIntensity: 0.14 }
-);
-const phoenixMid = toPeakToon(
-  { color: new THREE.Color(0xeb5e20), name: 'M_orange' },
-  { rim: 0.2, warmStone: false, emissive: 0xd94814, emissiveIntensity: 0.08 }
-);
-const blackSaltCrystal = toPeakToon(
-  { color: new THREE.Color(0x4b436e), name: 'Atlas' },
-  { rim: 0.3, warmStone: false, emissive: 0x453a72, emissiveIntensity: 0.08 }
-);
-const moondustGlow = createWarmGlowMaterial(0xd2e4ff, 0.98, 2.2);
 const hearthEmbers = createEmberMaterial();
-const moondustStyle = {
-  rim: 0.28,
-  warmStone: false,
-  liftDark: 0.24,
-  tint: 0xf0f6ff,
-  emissive: 0xb8d4ff,
-  emissiveIntensity: 0.08,
-};
 
 const ITEM_STYLE = { rim: 0.24, warmStone: false };
 
-/** Interactive item models (potions, ladle, books, 8 ingredients). */
+/** Interactive item models (potions, ladle, books, and 8 verified CC0 1.0 ingredients). */
 const MODELS = {
   potion: { file: 'potion_flask.glb', style: ITEM_STYLE, receiveShadow: false },
   ladle: { file: 'ladle.glb', at: [0, 0.13, 0], rot: [Math.PI, 0, 0], style: ITEM_STYLE, receiveShadow: false },
   book: { file: 'decor_book.glb', style: ITEM_STYLE, receiveShadow: false },
   grimoire: { file: 'decor_grimoire_open.glb', style: ITEM_STYLE, receiveShadow: false },
-  'ingredient:moondust': {
-    file: 'ing_moondust.glb',
-    style: moondustStyle,
-    receiveShadow: false,
-    materials: { M_moondust: moondustGlow, M_glass: jarGlass },
-  },
   'ingredient:bluecap': {
     file: 'ing_bluecap.glb',
     style: { ...ITEM_STYLE, emissive: 0x1e66b8, emissiveIntensity: 0.06 },
     receiveShadow: false,
   },
-  'ingredient:blacksalt': {
-    file: 'ing_blacksalt.glb',
-    style: ITEM_STYLE,
-    receiveShadow: false,
-    materials: { Atlas: blackSaltCrystal },
-  },
-  'ingredient:emberroot': {
+  'ingredient:crimsonroot': {
     file: 'ing_emberroot.glb',
     style: { ...ITEM_STYLE, emissive: 0xa82a45, emissiveIntensity: 0.08 },
     receiveShadow: false,
   },
-  'ingredient:mandrake': {
-    file: 'ing_mandrake.glb',
-    style: ITEM_STYLE,
+  'ingredient:marshfrog': {
+    file: 'ing_marsh_frog.glb',
+    style: { ...ITEM_STYLE, rimWarm: 0xc2ffcf, rimCool: 0x3b7a5a },
     receiveShadow: false,
   },
-  'ingredient:newt': {
-    file: 'ing_newt_eye.glb',
-    style: ITEM_STYLE,
+  'ingredient:moonfin': {
+    file: 'ing_moonfin_fish.glb',
+    style: {
+      rim: 0.3,
+      rimWarm: 0xc4faff,
+      rimCool: 0x2c6e8e,
+      warmStone: false,
+      emissive: 0x246b82,
+      emissiveIntensity: 0.08,
+    },
     receiveShadow: false,
-    materials: { M_glass: jarGlass },
   },
-  'ingredient:phoenix': {
-    file: 'ing_phoenix_feather.glb',
-    style: ITEM_STYLE,
+  'ingredient:amethyst': {
+    file: 'ing_amethyst_shard.glb',
+    style: {
+      rim: 0.34,
+      rimWarm: 0xe6c8ff,
+      rimCool: 0x6236a8,
+      warmStone: false,
+      emissive: 0x6630b8,
+      emissiveIntensity: 0.14,
+    },
     receiveShadow: false,
-    materials: { M_yellow: phoenixTip, M_orange: phoenixMid },
   },
-  'ingredient:toadslime': {
-    file: 'ing_toad_slime.glb',
-    style: ITEM_STYLE,
+  'ingredient:skullcandle': {
+    file: 'ing_skull_candle.glb',
+    style: {
+      rim: 0.26,
+      rimWarm: 0xffe4a8,
+      rimCool: 0x6c7288,
+      warmStone: false,
+      emissive: 0xd99c38,
+      emissiveIntensity: 0.1,
+    },
     receiveShadow: false,
-    materials: { M_green: jelly },
+  },
+  'ingredient:grovehoney': {
+    file: 'ing_grove_honey.glb',
+    style: {
+      rim: 0.26,
+      rimWarm: 0xffe6a6,
+      rimCool: 0x7a5c32,
+      warmStone: false,
+      emissive: 0xb87614,
+      emissiveIntensity: 0.08,
+    },
+    receiveShadow: false,
+  },
+  'ingredient:pumpkin': {
+    file: 'ing_forest_pumpkin.glb',
+    style: {
+      rim: 0.25,
+      rimWarm: 0xffd29e,
+      rimCool: 0x6e4426,
+      warmStone: false,
+    },
+    receiveShadow: false,
   },
 };
 

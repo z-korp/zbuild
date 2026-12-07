@@ -47,6 +47,9 @@ export function ingredientMesh(ing) {
     case 'blob':
       add(new THREE.SphereGeometry(0.13, 16, 10), 0.07).scale.set(1.2, 0.55, 1);
       break;
+    case 'fish':
+      add(new THREE.SphereGeometry(0.12, 14, 10), 0.08).scale.set(1.5, 0.75, 0.4);
+      break;
     default:
       add(new THREE.BoxGeometry(0.2, 0.2, 0.2), 0.1);
   }
@@ -117,7 +120,7 @@ export class LabView {
       const item = ingredientMesh(ing);
       item.position.set(x, y, z);
       item.rotation.y = spot.rotY;
-      const baseScale = 1.28;
+      const baseScale = 1.08;
       item.scale.setScalar(this.picked.has(spot.index) ? 0.001 : baseScale);
       item.visible = !this.picked.has(spot.index);
       this.shelves.add(item);
@@ -228,14 +231,29 @@ export class LabView {
     const kind = this.heldKind();
     if (!kind || !this.carrySocket) return kind;
     this.held = kind === 'ingredient' ? ingredientMesh(this.byId.get(this.hand)) : potionMesh();
-    // Upright on screen in the resting pose, with per-item palm alignment from Viewmodel
+    // Upright on screen in the resting pose, with per-item palm alignment so every ingredient reads cleanly
     if (this.carrySocket.userData.fitHeld) {
       this.carrySocket.userData.fitHeld(this.held, kind, this.hand);
     } else {
+      const HELD_POSE = {
+        moonfin: { scale: 0.62, rotY: -0.35, rotZ: 0.08, y: -0.012 },
+        marshfrog: { scale: 0.46, rotY: Math.PI * 0.82, y: -0.01 },
+        skullcandle: { scale: 0.46, rotY: Math.PI * 0.85, y: -0.015 },
+        amethyst: { scale: 0.46, rotY: 0.3, y: -0.015 },
+        bluecap: { scale: 0.48, rotY: 0, y: -0.015 },
+        crimsonroot: { scale: 0.5, rotY: 0.2, y: -0.02 },
+        grovehoney: { scale: 0.46, rotY: 0.2, y: -0.015 },
+        pumpkin: { scale: 0.48, rotY: 0.2, y: -0.01 },
+      };
+      const pose = kind === 'ingredient' ? HELD_POSE[this.hand] : null;
       const upright = this.carrySocket.userData.upright?.[kind];
       if (upright) this.held.quaternion.copy(upright);
-      this.held.scale.setScalar(kind === 'ingredient' ? 0.45 : 0.38);
-      this.held.position.set(0, kind === 'ingredient' ? -0.02 : -0.035, 0).applyQuaternion(this.held.quaternion);
+      if (pose?.rotY || pose?.rotZ) {
+        const extra = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, pose.rotY ?? 0, pose.rotZ ?? 0));
+        this.held.quaternion.multiply(extra);
+      }
+      this.held.scale.setScalar(pose?.scale ?? (kind === 'ingredient' ? 0.45 : 0.38));
+      this.held.position.set(0, pose?.y ?? (kind === 'ingredient' ? -0.02 : -0.035), 0).applyQuaternion(this.held.quaternion);
     }
     this.carrySocket.add(this.held);
     return kind;

@@ -80,32 +80,32 @@ test('effectOf: sums map to bounded factors, instability backfires', () => {
 });
 
 test('isRecipe: 2-3 known ingredients, repeats allowed', () => {
-  assert.ok(isRecipe(['mandrake', 'newt']));
-  assert.ok(isRecipe(['mandrake', 'mandrake', 'newt']));
-  assert.ok(!isRecipe(['mandrake']));
-  assert.ok(!isRecipe(['mandrake', 'newt', 'bluecap', 'phoenix']));
-  assert.ok(!isRecipe(['mandrake', 'unicorn']));
-  assert.ok(!isRecipe('mandrake,newt'));
+  assert.ok(isRecipe(['bluecap', 'crimsonroot']));
+  assert.ok(isRecipe(['bluecap', 'bluecap', 'crimsonroot']));
+  assert.ok(!isRecipe(['bluecap']));
+  assert.ok(!isRecipe(['bluecap', 'crimsonroot', 'marshfrog', 'moonfin']));
+  assert.ok(!isRecipe(['bluecap', 'unicorn']));
+  assert.ok(!isRecipe('bluecap,crimsonroot'));
 });
 
 test('mix returns an opaque handle; drink reveals the effect once', () => {
   let n = 0;
   const g = createGrimoire({ rng: seeded(7), salt: 'salt', newHandle: () => `h${++n}` });
-  const handle = g.mix(['mandrake', 'newt']);
+  const handle = g.mix(['bluecap', 'crimsonroot']);
   assert.equal(handle, 'h1');
   assert.equal(typeof handle, 'string');
   const effect = g.drink(handle);
   assert.deepEqual(Object.keys(effect).sort(), ['backfire', 'gravity', 'scale', 'speed']);
   assert.equal(g.drink(handle), null, 'a potion is drunk only once');
   assert.equal(g.drink('nope'), null);
-  assert.throws(() => g.mix(['mandrake']));
+  assert.throws(() => g.mix(['bluecap']));
 });
 
 test('the effect equals effectOf of the revealed sums (verifiable after the game)', () => {
   const g = createGrimoire({ rng: seeded(11) });
   const { table } = g.reveal();
   const byId = Object.fromEntries(table.map((row) => [row.id, row]));
-  for (const recipe of [['mandrake', 'newt'], ['bluecap', 'bluecap', 'phoenix'], ['blacksalt', 'toadslime', 'emberroot']]) {
+  for (const recipe of [['bluecap', 'crimsonroot'], ['marshfrog', 'marshfrog', 'moonfin'], ['amethyst', 'skullcandle', 'pumpkin']]) {
     const sums = { size: 0, gravity: 0, speed: 0, instability: 0 };
     for (const id of recipe) for (const p of PROPERTIES) sums[p] += byId[id][p];
     assert.deepEqual(g.drink(g.mix(recipe)), effectOf(sums));

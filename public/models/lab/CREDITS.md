@@ -8,10 +8,14 @@ All CC0 1.0. Normalised copies of assets-incoming/ (branch carldouch/alchimie-as
 | ladle.glb | https://poly.pizza/m/M4oByFc7tv | MilkAndBanana | CC0-1.0 |
 | potion_flask.glb | https://poly.pizza/m/WJxYta4Z96 | Quaternius | CC0-1.0 |
 | potion_flask_alt.glb | https://kenney.nl/assets/mini-dungeon | Kenney (www.kenney.nl) | CC0-1.0 |
-| ing_moondust.glb | https://poly.pizza/m/XGe3q5zQ5s | CreativeTrio | CC0-1.0 |
 | ing_bluecap.glb | https://poly.pizza/m/db1tjMhmiA | Quaternius | CC0-1.0 |
-| ing_blacksalt.glb | https://poly.pizza/m/pf5lzmgr2J | Quaternius | CC0-1.0 |
-| ing_emberroot.glb | https://kenney.nl/assets/food-kit | Kenney (www.kenney.nl) | CC0-1.0 |
+| ing_emberroot.glb | https://kenney.nl/assets/food-kit (beet.glb — Crimson Root) | Kenney (www.kenney.nl) | CC0-1.0 |
+| ing_marsh_frog.glb | https://poly.pizza/m/yK6MyLkuob (Green Frog) | AssetQuest | CC0-1.0 |
+| ing_moonfin_fish.glb | https://kenney.nl/assets/survival-kit (fish.glb — Moonfin Fish, repainted side-projection albedo embedded via tools/paint-moonfin-fish.mjs) | Kenney (www.kenney.nl) | CC0-1.0 |
+| ing_amethyst_shard.glb | https://poly.pizza/m/nBlnK8G6xw | Quaternius | CC0-1.0 |
+| ing_skull_candle.glb | https://poly.pizza/m/94tuTO5eJv | Kay Lousberg | CC0-1.0 |
+| ing_grove_honey.glb | https://poly.pizza/m/p92t5dG8Zd (Kenney Food Kit) | Kenney (www.kenney.nl) | CC0-1.0 |
+| ing_forest_pumpkin.glb | https://poly.pizza/m/LkZRzB1CXf | Kay Lousberg | CC0-1.0 |
 | pedestal.glb | https://poly.pizza/m/wUeoDKnFBF | Quaternius | CC0-1.0 |
 | wall_stone.glb | https://kenney.nl/assets/modular-dungeon-kit | Kenney (www.kenney.nl) | CC0-1.0 |
 | floor_stone.glb | https://kenney.nl/assets/modular-dungeon-kit | Kenney (www.kenney.nl) | CC0-1.0 |
@@ -32,10 +36,6 @@ All CC0 1.0. Normalised copies of assets-incoming/ (branch carldouch/alchimie-as
 | decor_skull.glb | https://poly.pizza/m/7clFQGz5jH | Kay Lousberg | CC0-1.0 |
 | decor_scroll.glb | https://poly.pizza/m/MWGB9nxMIc | Quaternius | CC0-1.0 |
 | decor_rug.glb | https://poly.pizza/m/ZYBzMHnSbM | Quaternius | CC0-1.0 |
-| ing_mandrake.glb | original Blender model (assets-incoming/blender/) | modélisé pour le projet (script blender/build_props.py) | CC0-1.0 |
-| ing_newt_eye.glb | original Blender model (assets-incoming/blender/) | modélisé pour le projet (script blender/build_props.py) | CC0-1.0 |
-| ing_phoenix_feather.glb | original Blender model (assets-incoming/blender/) | modélisé pour le projet (script blender/build_props.py) | CC0-1.0 |
-| ing_toad_slime.glb | original Blender model (assets-incoming/blender/) | modélisé pour le projet (script blender/build_props.py) | CC0-1.0 |
 | obstacle_acid_pit.glb | original Blender model (assets-incoming/blender/) | modélisé pour le projet (script blender/build_props.py) | CC0-1.0 |
 | obstacle_ledge.glb | original Blender model (assets-incoming/blender/) | modélisé pour le projet (script blender/build_props.py) | CC0-1.0 |
 | obstacle_tunnel.glb | original Blender model (assets-incoming/blender/) | modélisé pour le projet (script blender/build_props.py) | CC0-1.0 |

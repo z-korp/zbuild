@@ -32,16 +32,16 @@ export const CAMP_LOGS = [
 
 /**
  * The 4 natural ecological foraging zones in the Night Forest (no HUD signs or neon beacons):
- * - undergrowth (NW): mossy stumps, fallen log & lush ferns -> Bluecap + Mandrake
- * - marsh       (SW): tranquil moonlit pond & damp banks     -> Toad Slime + Newt Eye
- * - crag        (NE): moonlit granite & dark basalt outcrops -> Moon Dust + Black Salt
- * - grove       (SE): ancient gnarled oak & warm root stones -> Ember Root + Phoenix Feather
+ * - undergrowth (NW): mossy stumps, fallen log & lush ferns -> Bluecap + Crimson Root
+ * - marsh       (SW): tranquil moonlit pond & damp banks     -> Marsh Frog + Moonfin Fish
+ * - crag        (NE): moonlit granite & basalt menhirs       -> Amethyst Shard + Skull Candle
+ * - grove       (SE): ancient gnarled oak & warm boulders    -> Grove Honey + Forest Pumpkin
  */
 export const FORAGE_ZONES = [
-  { id: 'undergrowth', center: [-14.5, 0, -13.4], radius: 6.6, ingredients: ['bluecap', 'mandrake'] },
-  { id: 'marsh', center: [-15.0, 0, 15.2], radius: 7.0, ingredients: ['toadslime', 'newt'] },
-  { id: 'crag', center: [15.8, 0, -12.6], radius: 6.6, ingredients: ['moondust', 'blacksalt'] },
-  { id: 'grove', center: [14.2, 0, 15.0], radius: 6.6, ingredients: ['emberroot', 'phoenix'] },
+  { id: 'undergrowth', center: [-14.5, 0, -13.4], radius: 6.6, ingredients: ['bluecap', 'crimsonroot'] },
+  { id: 'marsh', center: [-15.0, 0, 15.2], radius: 7.0, ingredients: ['marshfrog', 'moonfin'] },
+  { id: 'crag', center: [15.8, 0, -12.6], radius: 6.6, ingredients: ['amethyst', 'skullcandle'] },
+  { id: 'grove', center: [14.2, 0, 15.0], radius: 6.6, ingredients: ['grovehoney', 'pumpkin'] },
 ];
 
 /** Organic zone landmark props (stumps, fallen logs, flat stones, ancient oak) synced with collisions. */
@@ -84,51 +84,52 @@ export const ZONE_PROPS = {
 
 /**
  * 32 natural forageable ingredient spots grouped into the 4 ecological zones (4 copies of each
- * of the 8 ingredients). Indices 0..7 match INGREDIENTS order (mandrake, newt, moondust, bluecap,
- * phoenix, blacksalt, toadslime, emberroot); indices 8..31 are the remaining natural patch copies.
+ * of the 8 CC0 ingredients). Indices 0..7 match INGREDIENTS order (bluecap, crimsonroot,
+ * marshfrog, moonfin, amethyst, skullcandle, grovehoney, pumpkin); indices 8..31 are the
+ * remaining natural patch copies.
  */
 export const FORAGE_SPOTS = [
   // Primary 0..7 (exact index alignment with INGREDIENTS in server/grimoire.js)
-  { index: 0, id: 'mandrake', ingredientIndex: 0, zone: 'undergrowth', pos: [-13.5, 0.0, -12.2], rotY: 0.4 },
-  { index: 1, id: 'newt', ingredientIndex: 1, zone: 'marsh', pos: [-12.0, 0.0, 13.8], rotY: 1.2 },
-  { index: 2, id: 'moondust', ingredientIndex: 2, zone: 'crag', pos: [14.6, 0.36, -11.4], rotY: 0.8 },
-  { index: 3, id: 'bluecap', ingredientIndex: 3, zone: 'undergrowth', pos: [-15.8, 0.52, -12.4], rotY: 2.1 },
-  { index: 4, id: 'phoenix', ingredientIndex: 4, zone: 'grove', pos: [12.6, 0.0, 13.4], rotY: 0.5 },
-  { index: 5, id: 'blacksalt', ingredientIndex: 5, zone: 'crag', pos: [16.8, 0.0, -13.8], rotY: 1.9 },
-  { index: 6, id: 'toadslime', ingredientIndex: 6, zone: 'marsh', pos: [-13.2, 0.24, 14.2], rotY: 2.7 },
-  { index: 7, id: 'emberroot', ingredientIndex: 7, zone: 'grove', pos: [13.9, 0.0, 15.0], rotY: 0.9 },
+  { index: 0, id: 'bluecap', ingredientIndex: 0, zone: 'undergrowth', pos: [-15.8, 0.52, -12.4], rotY: 2.1 },
+  { index: 1, id: 'crimsonroot', ingredientIndex: 1, zone: 'undergrowth', pos: [-13.5, 0.0, -12.2], rotY: 0.4 },
+  { index: 2, id: 'marshfrog', ingredientIndex: 2, zone: 'marsh', pos: [-12.2, 0.0, 13.8], rotY: 2.2 },
+  { index: 3, id: 'moonfin', ingredientIndex: 3, zone: 'marsh', pos: [-13.2, 0.24, 14.2], rotY: 2.05 },
+  { index: 4, id: 'amethyst', ingredientIndex: 4, zone: 'crag', pos: [14.6, 0.36, -11.4], rotY: 0.8 },
+  { index: 5, id: 'skullcandle', ingredientIndex: 5, zone: 'crag', pos: [17.2, 0.34, -12.8], rotY: 2.5 },
+  { index: 6, id: 'grovehoney', ingredientIndex: 6, zone: 'grove', pos: [14.4, 0.34, 12.6], rotY: 1.0 },
+  { index: 7, id: 'pumpkin', ingredientIndex: 7, zone: 'grove', pos: [12.6, 0.0, 13.4], rotY: 0.5 },
 
-  // Additional natural patch concentration in Zone 1: Mossy Undergrowth (3× mandrake, 3× bluecap)
-  { index: 8, id: 'mandrake', ingredientIndex: 0, zone: 'undergrowth', pos: [-11.9, 0.0, -12.1], rotY: 2.4 },
-  { index: 9, id: 'mandrake', ingredientIndex: 0, zone: 'undergrowth', pos: [-14.6, 0.0, -14.5], rotY: 1.3 },
-  { index: 10, id: 'mandrake', ingredientIndex: 0, zone: 'undergrowth', pos: [-13.7, 0.0, -15.7], rotY: 3.9 },
-  { index: 11, id: 'bluecap', ingredientIndex: 3, zone: 'undergrowth', pos: [-14.9, 0.0, -12.9], rotY: 0.7 },
-  { index: 12, id: 'bluecap', ingredientIndex: 3, zone: 'undergrowth', pos: [-12.6, 0.44, -14.8], rotY: 4.1 },
-  { index: 13, id: 'bluecap', ingredientIndex: 3, zone: 'undergrowth', pos: [-15.8, 0.0, -14.6], rotY: 5.2 },
+  // Additional natural patch concentration in Zone 1: Mossy Undergrowth (3× bluecap, 3× crimsonroot)
+  { index: 8, id: 'bluecap', ingredientIndex: 0, zone: 'undergrowth', pos: [-14.9, 0.0, -12.9], rotY: 0.7 },
+  { index: 9, id: 'bluecap', ingredientIndex: 0, zone: 'undergrowth', pos: [-12.6, 0.44, -14.8], rotY: 4.1 },
+  { index: 10, id: 'bluecap', ingredientIndex: 0, zone: 'undergrowth', pos: [-15.8, 0.0, -14.6], rotY: 5.2 },
+  { index: 11, id: 'crimsonroot', ingredientIndex: 1, zone: 'undergrowth', pos: [-11.9, 0.0, -12.1], rotY: 2.4 },
+  { index: 12, id: 'crimsonroot', ingredientIndex: 1, zone: 'undergrowth', pos: [-14.6, 0.0, -14.5], rotY: 1.3 },
+  { index: 13, id: 'crimsonroot', ingredientIndex: 1, zone: 'undergrowth', pos: [-13.7, 0.0, -15.7], rotY: 3.9 },
 
-  // Additional natural patch concentration in Zone 2: Forest Pond & Marsh (3× toadslime, 3× newt)
-  { index: 14, id: 'toadslime', ingredientIndex: 6, zone: 'marsh', pos: [-14.4, 0.0, 12.9], rotY: 1.5 },
-  { index: 15, id: 'toadslime', ingredientIndex: 6, zone: 'marsh', pos: [-12.2, 0.0, 16.0], rotY: 3.3 },
-  { index: 16, id: 'toadslime', ingredientIndex: 6, zone: 'marsh', pos: [-15.3, 0.26, 18.8], rotY: 0.6 },
-  { index: 17, id: 'newt', ingredientIndex: 1, zone: 'marsh', pos: [-13.6, 0.28, 12.1], rotY: 2.8 },
-  { index: 18, id: 'newt', ingredientIndex: 1, zone: 'marsh', pos: [-11.8, 0.0, 15.0], rotY: 4.5 },
-  { index: 19, id: 'newt', ingredientIndex: 1, zone: 'marsh', pos: [-18.9, 0.0, 13.3], rotY: 0.2 },
+  // Additional natural patch concentration in Zone 2: Forest Pond & Marsh (3× marshfrog, 3× moonfin)
+  { index: 14, id: 'marshfrog', ingredientIndex: 2, zone: 'marsh', pos: [-14.4, 0.0, 12.9], rotY: 1.1 },
+  { index: 15, id: 'marshfrog', ingredientIndex: 2, zone: 'marsh', pos: [-15.3, 0.26, 18.8], rotY: 0.3 },
+  { index: 16, id: 'marshfrog', ingredientIndex: 2, zone: 'marsh', pos: [-11.9, 0.0, 15.2], rotY: 3.7 },
+  { index: 17, id: 'moonfin', ingredientIndex: 3, zone: 'marsh', pos: [-13.6, 0.28, 12.1], rotY: 2.8 },
+  { index: 18, id: 'moonfin', ingredientIndex: 3, zone: 'marsh', pos: [-12.3, 0.0, 16.0], rotY: 1.9 },
+  { index: 19, id: 'moonfin', ingredientIndex: 3, zone: 'marsh', pos: [-18.9, 0.0, 13.3], rotY: 0.4 },
 
-  // Additional natural patch concentration in Zone 3: Moonlit Crag (3× moondust, 3× blacksalt)
-  { index: 20, id: 'moondust', ingredientIndex: 2, zone: 'crag', pos: [16.3, 0.0, -11.0], rotY: 2.2 },
-  { index: 21, id: 'moondust', ingredientIndex: 2, zone: 'crag', pos: [15.1, 0.0, -13.4], rotY: 3.7 },
-  { index: 22, id: 'moondust', ingredientIndex: 2, zone: 'crag', pos: [17.2, 0.34, -12.8], rotY: 5.1 },
-  { index: 23, id: 'blacksalt', ingredientIndex: 5, zone: 'crag', pos: [17.9, 0.0, -11.6], rotY: 0.6 },
-  { index: 24, id: 'blacksalt', ingredientIndex: 5, zone: 'crag', pos: [15.7, 0.0, -14.6], rotY: 2.9 },
-  { index: 25, id: 'blacksalt', ingredientIndex: 5, zone: 'crag', pos: [13.9, 0.0, -13.0], rotY: 4.4 },
+  // Additional natural patch concentration in Zone 3: Moonlit Crag (3× amethyst, 3× skullcandle)
+  { index: 20, id: 'amethyst', ingredientIndex: 4, zone: 'crag', pos: [16.8, 0.0, -13.8], rotY: 1.9 },
+  { index: 21, id: 'amethyst', ingredientIndex: 4, zone: 'crag', pos: [17.9, 0.0, -11.6], rotY: 0.6 },
+  { index: 22, id: 'amethyst', ingredientIndex: 4, zone: 'crag', pos: [13.9, 0.0, -13.0], rotY: 4.4 },
+  { index: 23, id: 'skullcandle', ingredientIndex: 5, zone: 'crag', pos: [16.3, 0.0, -11.0], rotY: 2.9 },
+  { index: 24, id: 'skullcandle', ingredientIndex: 5, zone: 'crag', pos: [15.1, 0.0, -13.4], rotY: 3.4 },
+  { index: 25, id: 'skullcandle', ingredientIndex: 5, zone: 'crag', pos: [15.7, 0.0, -14.6], rotY: 2.1 },
 
-  // Additional natural patch concentration in Zone 4: Ancient Oak Grove (3× emberroot, 3× phoenix)
-  { index: 26, id: 'emberroot', ingredientIndex: 7, zone: 'grove', pos: [14.7, 0.0, 14.0], rotY: 1.7 },
-  { index: 27, id: 'emberroot', ingredientIndex: 7, zone: 'grove', pos: [16.3, 0.0, 14.8], rotY: 3.2 },
-  { index: 28, id: 'emberroot', ingredientIndex: 7, zone: 'grove', pos: [13.1, 0.0, 16.5], rotY: 4.9 },
-  { index: 29, id: 'phoenix', ingredientIndex: 4, zone: 'grove', pos: [14.4, 0.34, 12.6], rotY: 2.5 },
-  { index: 30, id: 'phoenix', ingredientIndex: 4, zone: 'grove', pos: [11.9, 0.0, 15.6], rotY: 3.8 },
-  { index: 31, id: 'phoenix', ingredientIndex: 4, zone: 'grove', pos: [15.9, 0.0, 17.4], rotY: 5.4 },
+  // Additional natural patch concentration in Zone 4: Ancient Oak Grove (3× grovehoney, 3× pumpkin)
+  { index: 26, id: 'grovehoney', ingredientIndex: 6, zone: 'grove', pos: [13.9, 0.0, 15.0], rotY: 0.9 },
+  { index: 27, id: 'grovehoney', ingredientIndex: 6, zone: 'grove', pos: [16.3, 0.0, 14.8], rotY: 3.2 },
+  { index: 28, id: 'grovehoney', ingredientIndex: 6, zone: 'grove', pos: [11.9, 0.0, 15.6], rotY: 3.8 },
+  { index: 29, id: 'pumpkin', ingredientIndex: 7, zone: 'grove', pos: [14.7, 0.0, 14.0], rotY: 1.7 },
+  { index: 30, id: 'pumpkin', ingredientIndex: 7, zone: 'grove', pos: [13.1, 0.0, 16.5], rotY: 4.9 },
+  { index: 31, id: 'pumpkin', ingredientIndex: 7, zone: 'grove', pos: [15.9, 0.0, 17.4], rotY: 5.4 },
 ];
 
 /** Positions of all forageable spots (indices 0..7 align with INGREDIENTS; 8..31 are extra patch copies). */

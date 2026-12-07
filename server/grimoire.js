@@ -18,16 +18,16 @@ import { OBSTACLES } from '../shared/level.js';
 export const PROPERTIES = ['size', 'gravity', 'speed', 'instability'];
 export const RANGE = 3;
 
-/** Public catalogue: names and looks only. */
+/** Public catalogue: names and looks only (8 verified CC0 1.0 artist models). */
 export const INGREDIENTS = [
-  { id: 'mandrake', name: 'Mandrake', color: '#8bc34a', shape: 'root' },
-  { id: 'newt', name: 'Newt Eye', color: '#ffeb3b', shape: 'orb' },
-  { id: 'moondust', name: 'Moon Dust', color: '#cfd8dc', shape: 'dust' },
-  { id: 'bluecap', name: 'Bluecap', color: '#2196f3', shape: 'cap' },
-  { id: 'phoenix', name: 'Phoenix Feather', color: '#ff5722', shape: 'feather' },
-  { id: 'blacksalt', name: 'Black Salt', color: '#37474f', shape: 'crystal' },
-  { id: 'toadslime', name: 'Toad Slime', color: '#4caf50', shape: 'blob' },
-  { id: 'emberroot', name: 'Ember Root', color: '#e91e63', shape: 'root' },
+  { id: 'bluecap', name: 'Bluecap', color: '#2d9cff', shape: 'cap' },
+  { id: 'crimsonroot', name: 'Crimson Root', color: '#e63962', shape: 'root' },
+  { id: 'marshfrog', name: 'Marsh Frog', color: '#52d65c', shape: 'blob' },
+  { id: 'moonfin', name: 'Moonfin Fish', color: '#4ce4eb', shape: 'fish' },
+  { id: 'amethyst', name: 'Amethyst Shard', color: '#a45eff', shape: 'crystal' },
+  { id: 'skullcandle', name: 'Skull Candle', color: '#f5d878', shape: 'orb' },
+  { id: 'grovehoney', name: 'Grove Honey', color: '#ffb428', shape: 'dust' },
+  { id: 'pumpkin', name: 'Forest Pumpkin', color: '#ff7024', shape: 'orb' },
 ];
 const INGREDIENT_IDS = new Set(INGREDIENTS.map((i) => i.id));
 

@@ -26,22 +26,22 @@ test('ingredients come from nearby forest spots, vanish briefly, and softly regr
   const l = lab();
   const pl = player(1, [...PEDESTALS[3]]);
   assert.ok(l.take(pl, 3, 1000));
-  assert.equal(pl.hand, 'bluecap');
+  assert.equal(pl.hand, 'moonfin');
   assert.ok(!l.take(pl, 3, 1000), 'hands full');
   assert.deepEqual(l.public(1000).picked, [3]);
 
   // Another player cannot re-pick the exact same spot until it regrows, but can pick a neighboring copy in the same patch
   const mate = player(2, [...PEDESTALS[3]]);
   assert.ok(!l.take(mate, 3, 2000), 'spot still regrowing');
-  const neighborBluecap = FORAGE_SPOTS.find((s) => s.id === 'bluecap' && s.index !== 3);
-  mate.p = [...neighborBluecap.pos];
-  assert.ok(l.take(mate, neighborBluecap.index, 2000), 'neighboring copy in the same zone is available');
-  assert.equal(mate.hand, 'bluecap');
+  const neighborFish = FORAGE_SPOTS.find((s) => s.id === 'moonfin' && s.index !== 3);
+  mate.p = [...neighborFish.pos];
+  assert.ok(l.take(mate, neighborFish.index, 2000), 'neighboring copy in the same zone is available');
+  assert.equal(mate.hand, 'moonfin');
 
   // After FORAGE_RESPAWN_MS, spot 3 has regrown
   const third = player(3, [...PEDESTALS[3]]);
   assert.ok(l.take(third, 3, 1000 + FORAGE_RESPAWN_MS));
-  assert.equal(third.hand, 'bluecap');
+  assert.equal(third.hand, 'moonfin');
 
   const far = player(4, [0, 0, -20]);
   assert.ok(!l.take(far, 3, 50_000), 'too far from the spot');
@@ -51,7 +51,7 @@ test('brewing needs 2-3 ingredients and gives the brewer the recipe, not the val
   const l = lab();
   const pl = player(1);
   const brewed = brewOne(l, pl);
-  assert.deepEqual(brewed.recipe, ['mandrake', 'newt']);
+  assert.deepEqual(brewed.recipe, ['bluecap', 'crimsonroot']);
   assert.deepEqual(l.cauldron, []);
   const pub = JSON.stringify(l.public());
   assert.ok(!pub.includes('h1'), 'potion handle stays server-side');
@@ -62,11 +62,11 @@ test('brewing needs 2-3 ingredients and gives the brewer the recipe, not the val
 test('the cauldron holds at most 3 ingredients', () => {
   const l = lab();
   const pl = player(1);
-  const mandrakes = FORAGE_SPOTS.filter((s) => s.id === 'mandrake');
-  assert.ok(mandrakes.length >= 4);
+  const bluecaps = FORAGE_SPOTS.filter((s) => s.id === 'bluecap');
+  assert.ok(bluecaps.length >= 4);
   for (let k = 0; k < 4; k++) {
-    pl.p = [...mandrakes[k].pos];
-    assert.ok(l.take(pl, mandrakes[k].index, 1000));
+    pl.p = [...bluecaps[k].pos];
+    assert.ok(l.take(pl, bluecaps[k].index, 1000));
     pl.p = [...CAULDRON];
     assert.equal(l.pour(pl), k < 3);
   }
