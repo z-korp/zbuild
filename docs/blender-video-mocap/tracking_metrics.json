@@ -1,0 +1,155 @@
+{
+ "video": "C:\\Users\\picho\\Downloads\\hf_20261207_152108_19b36837-6586-4698-83b6-b2b78e2b6515.mp4",
+ "frames": 193,
+ "fps": 24.0,
+ "resolution": [
+  864,
+  496
+ ],
+ "duration_s": 8.042,
+ "action": "fp_seedance_test",
+ "scene_frames": 240,
+ "scene_fps": 30,
+ "board_video_frames": [
+  0,
+  36,
+  72,
+  104,
+  140,
+  176
+ ],
+ "board_scene_frames": [
+  0,
+  45,
+  90,
+  130,
+  175,
+  220
+ ],
+ "detection_rate": {
+  "forearm_L": 1.0,
+  "palm_L": 1.0,
+  "thumb_L": 1.0,
+  "index_L": 1.0,
+  "middle_L": 0.917,
+  "pinky_L": 0.482,
+  "forearm_R": 1.0,
+  "palm_R": 1.0,
+  "thumb_R": 1.0,
+  "index_R": 1.0,
+  "middle_R": 0.684,
+  "pinky_R": 1.0
+ },
+ "tracking": {
+  "L": {
+   "thumb_hidden_frames": 0,
+   "index_hidden_frames": 0,
+   "middle_hidden_frames": 1,
+   "pinky_hidden_frames": 100,
+   "palm_long_gaps": 0,
+   "thumb_long_gaps": 0,
+   "amplitude_px": [
+    66.92767578544189,
+    153.71193984231047
+   ],
+   "depth_ratio_range": [
+    0.996019753485799,
+    1.009714906405399
+   ],
+   "theta_range_deg": 29.349222019677878,
+   "pitch_range_deg": [
+    -0.46920582192409166,
+    1.6344328369933796
+   ],
+   "yaw_range_deg": [
+    -8.376620460816348,
+    -1.3319456174488502
+   ],
+   "noise_removed_px": 8.440413174351741
+  },
+  "R": {
+   "thumb_hidden_frames": 0,
+   "index_hidden_frames": 0,
+   "middle_hidden_frames": 52,
+   "pinky_hidden_frames": 0,
+   "palm_long_gaps": 0,
+   "thumb_long_gaps": 0,
+   "amplitude_px": [
+    103.68719686840507,
+    161.94072675453276
+   ],
+   "depth_ratio_range": [
+    0.9820708531307641,
+    1.0094298303120115
+   ],
+   "theta_range_deg": 22.2698244255055,
+   "pitch_range_deg": [
+    -0.03123659466004229,
+    4.312077123153278
+   ],
+   "yaw_range_deg": [
+    -3.4532672682341743,
+    -0.140979781374226
+   ],
+   "noise_removed_px": 9.696400938753913
+  }
+ },
+ "blender": {
+  "palm_width_m": {
+   "L": 0.1142,
+   "R": 0.114
+  },
+  "depth_ref_m": {
+   "L": 0.905,
+   "R": 0.9
+  },
+  "rest_pose_depth_from_ref_cam_m": {
+   "L": 0.87,
+   "R": 0.87
+  },
+  "max_wrist_bend_deg": 11.4,
+  "max_hand_rotation_per_frame_deg": 7.9,
+  "max_ik_miss_m": 0.0,
+  "game_fit": {
+   "L": {
+    "x_center": [
+     -0.889,
+     -0.714
+    ],
+    "x_scale": 1.0,
+    "y_center": [
+     -0.497,
+     -0.311
+    ],
+    "y_scale": 1.0
+   },
+   "R": {
+    "x_center": [
+     0.997,
+     0.612
+    ],
+    "x_scale": 1.0,
+    "y_center": [
+     -0.886,
+     -0.198
+    ],
+    "y_scale": 1.0
+   }
+  },
+  "palm_out_of_game_frame": 0,
+  "palm_ndc_range_game_view": {
+   "L": [
+    -0.88,
+    -0.55,
+    -0.92,
+    0.3
+   ],
+   "R": [
+    0.34,
+    0.88,
+    -0.92,
+    0.52
+   ]
+  }
+ }
+}
