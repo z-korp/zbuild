@@ -100,8 +100,35 @@ export class LabView {
     this.shelves = new THREE.Group();
     this.forageItems = [];
     this.picked = new Set();
+    this.deferHideForage = null; // forage spot index kept visible until reach contact `at`
+    this.deferHidePotion = null; // potion id kept on floor until reach contact `at`
     scene.add(this.shelves);
     this.buildCauldron();
+  }
+
+  /** Keep a locally picked ground item visible until the POV reach hits its contact frame `at`. */
+  deferPickup({ forage = null, potion = null } = {}) {
+    this.deferHideForage = forage;
+    this.deferHidePotion = potion;
+  }
+
+  /** Hide the deferred ground item on the exact contact frame `at` when it enters Mushy's hand. */
+  commitPickup() {
+    const fi = this.deferHideForage;
+    const pi = this.deferHidePotion;
+    this.deferHideForage = null;
+    this.deferHidePotion = null;
+    if (fi !== null && this.picked.has(fi)) {
+      const entry = this.forageItems[fi];
+      if (entry) {
+        entry.curScale = 0;
+        entry.mesh.visible = false;
+      }
+    }
+    if (pi !== null) {
+      const entry = this.potions.get(pi);
+      if (entry && entry.state.holder !== null) entry.root.removeFromParent();
+    }
   }
 
   /**
@@ -184,6 +211,7 @@ export class LabView {
     for (const entry of this.forageItems) {
       if (!entry) continue;
       if (this.picked.has(entry.index)) {
+        if (entry.index === this.deferHideForage) continue;
         entry.curScale = 0;
         entry.mesh.visible = false;
       }
@@ -198,10 +226,11 @@ export class LabView {
         this.potions.set(state.id, entry);
       }
       entry.state = state;
-      entry.root.removeFromParent();
       if (state.holder === null) {
         entry.root.position.fromArray(state.p);
-        this.scene.add(entry.root);
+        if (entry.root.parent !== this.scene) this.scene.add(entry.root);
+      } else if (state.id !== this.deferHidePotion || state.holder !== this.myId) {
+        entry.root.removeFromParent();
       }
     }
     for (const [id, entry] of this.potions) {

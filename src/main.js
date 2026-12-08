@@ -340,14 +340,30 @@ const verbs = {
     }
     const potion = lab.aimedPotion(camera, player.position);
     if (potion !== null) {
-      if (lab.belt.length < 3) viewmodel?.act('pickup', { target: lab.potions.get(potion)?.root.position, at: refreshHeld });
+      if (lab.belt.length < 3) {
+        lab.deferPickup({ potion });
+        viewmodel?.act('pickup', {
+          target: lab.potions.get(potion)?.root.position,
+          at: () => {
+            lab.commitPickup();
+            refreshHeld();
+          },
+        });
+      }
       return net?.send({ t: 'pick', id: potion });
     }
     const aimed = lab.aimedForage(camera, player.position);
     if (aimed) {
       const [x, y, z] = aimed.spot.pos;
       const action = y < 0.32 ? 'pickup' : 'grab';
-      viewmodel?.act(action, { target: new THREE.Vector3(x, y + 0.16, z), at: refreshHeld });
+      lab.deferPickup({ forage: aimed.index });
+      viewmodel?.act(action, {
+        target: new THREE.Vector3(x, y + 0.16, z),
+        at: () => {
+          lab.commitPickup();
+          refreshHeld();
+        },
+      });
       net?.send({ t: 'take', i: aimed.index });
     }
   },

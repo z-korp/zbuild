@@ -30,8 +30,8 @@ export const REST_CLIPS = {
 
 /** One-shot actions: internal clip key, Mixamo source clip (or fp_book_* on grimoire), trim & key moment. */
 export const ACTIONS = {
-  grab: { clip: 'mushy_grab', src: 'Pick Fruit', startFrame: 0, endFrame: 66, timeScale: 1.6, at: 1.05 },
-  pickup: { clip: 'mushy_pickup', src: 'pull plant', startFrame: 12, endFrame: 105, timeScale: 2.2, at: 1.45 },
+  grab: { clip: 'mushy_grab', src: 'Pick Fruit', startFrame: 66, endFrame: 96, timeScale: 1.35, at: 0.56 },
+  pickup: { clip: 'mushy_pickup', src: 'pick fruit (2)', startFrame: 66, endFrame: 96, timeScale: 1.25, at: 0.56 },
   throw: { clip: 'mushy_throw', src: 'wheelbarrow dump', startFrame: 63, endFrame: 156, timeScale: 2.3, at: 1.5 },
   drink: { clip: 'mushy_drink', src: 'Drinking', startFrame: 54, endFrame: 150, timeScale: 1.8, at: 1.85 },
   stir: { clip: 'mushy_stir', src: 'watering', startFrame: 15, endFrame: 141, timeScale: 1.8, at: 1.5 },
@@ -54,18 +54,31 @@ const POV_FRAME = {
   mushy_hold: { pos: [-0.01, -0.05, 0.07], rotX: 1.24 },
   mushy_hold_potion: { pos: [-0.01, -0.05, 0.07], rotX: 1.24 },
   mushy_hold_walk: { pos: [-0.01, -0.08, 0.07], rotX: 1.08 },
-  mushy_grab: { pos: [0.04, -0.18, 0.18], rotX: 0.28 },
-  mushy_pickup: { pos: [0.0, 0.18, 0.36], rotX: 0.25 },
+  mushy_grab: { pos: [0.0, -0.1, 0.08], rotX: 0.42 },
+  mushy_pickup: { pos: [0.0, -0.12, 0.11], rotX: 0.28 },
   mushy_drink: { pos: [0.06, -0.32, -0.2], rotX: 0.0 },
   mushy_punch: { pos: [-0.04, -0.18, 0.18], rotX: 0.28 },
   mushy_stir: { pos: [0.02, -0.14, 0.22], rotX: 0.46 },
   mushy_throw: { pos: [0.0, -0.18, 0.28], rotX: 0.22 },
 };
 
+/** Per-item POV palm fit so bulky ingredients & flasks sit cleanly in the curled right hand without clipping. */
+const POV_HELD_FIT = {
+  potion: { scale: 0.29, x: -0.008, y: -0.024, z: -0.006 },
+  moonfin: { scale: 0.38, rotY: -0.35, rotZ: 0.08, x: -0.01, y: -0.004, z: -0.006 },
+  marshfrog: { scale: 0.3, rotY: Math.PI * 0.82, x: -0.01, y: -0.002, z: -0.008 },
+  skullcandle: { scale: 0.3, rotY: Math.PI * 0.85, x: -0.008, y: -0.012, z: -0.006 },
+  amethyst: { scale: 0.27, rotY: 0.35, x: -0.012, y: -0.008, z: -0.008 },
+  bluecap: { scale: 0.3, rotY: 0.1, x: -0.008, y: -0.01, z: -0.006 },
+  crimsonroot: { scale: 0.36, rotY: 0.2, x: -0.006, y: -0.02, z: -0.004 },
+  grovehoney: { scale: 0.29, rotY: 0.2, x: -0.01, y: -0.01, z: -0.008 },
+  pumpkin: { scale: 0.29, rotY: 0.2, x: -0.01, y: -0.004, z: -0.008 },
+};
+
 const PAGES = ['Grimoire_PageL', 'Grimoire_PageR', 'Grimoire_PageFlip', 'Grimoire_PageFlipBack'];
-const FADE = 0.18;
-const PICKUP_PITCH = THREE.MathUtils.degToRad(25);
-const MAX_AIM = THREE.MathUtils.degToRad(30);
+const FADE = 0.2;
+const PICKUP_PITCH = THREE.MathUtils.degToRad(8);
+const MAX_AIM = THREE.MathUtils.degToRad(18);
 const BASE_TAN_HALF_V = Math.tan(THREE.MathUtils.degToRad(75) / 2);
 const AUTHORED_TAN_HALF_H = Math.tan(THREE.MathUtils.degToRad(78) / 2);
 const SHOULDER_Y = 0.94;
@@ -258,6 +271,22 @@ export class Viewmodel {
       action.stop();
     }
 
+    // Fit held ingredients and potions cleanly inside Mushy's curled palm (called by lab.js showHeld)
+    this.socket.userData.fitHeld = (mesh, kind, id) => {
+      const fit =
+        kind === 'potion'
+          ? POV_HELD_FIT.potion
+          : (POV_HELD_FIT[id] ?? { scale: 0.3, x: -0.01, y: -0.01, z: -0.006 });
+      const upright = this.socket.userData.upright?.[kind];
+      if (upright) mesh.quaternion.copy(upright);
+      mesh.position.set(fit.x ?? 0, fit.y ?? -0.01, fit.z ?? 0);
+      if (upright) mesh.position.applyQuaternion(upright);
+      if (fit.rotY || fit.rotZ) {
+        mesh.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, fit.rotY ?? 0, fit.rotZ ?? 0)));
+      }
+      mesh.scale.setScalar(fit.scale);
+    };
+
     // Left-hand upright offset for Drinking so the flask stays upright while lifted to the mouth
     this.drinkSocketRot = new THREE.Quaternion();
     if (this.actions.mushy_drink) {
@@ -323,8 +352,11 @@ export class Viewmodel {
       return next;
     }
     if (next === this.current) return next;
+    const prev = this.current;
+    // Preserve exact timeScale when blending out of one-shots into long resting loops (no time warp)
+    const warp = prev?.loop === THREE.LoopRepeat && next.loop === THREE.LoopRepeat;
     next.reset().play();
-    if (this.current) next.crossFadeFrom(this.current, fade, true);
+    if (prev) next.crossFadeFrom(prev, fade, warp);
     this.current = next;
     return next;
   }
@@ -361,12 +393,12 @@ export class Viewmodel {
     if (isBook) {
       const prev = this.currentBook;
       action.reset().play();
-      if (prev && prev !== action) action.crossFadeFrom(prev, FADE * 0.6, true);
+      if (prev && prev !== action) action.crossFadeFrom(prev, FADE * 0.6, false);
       this.currentBook = action;
     } else {
       const prev = this.current;
       action.reset().play();
-      if (prev && prev !== action) action.crossFadeFrom(prev, FADE * 0.6, true);
+      if (prev && prev !== action) action.crossFadeFrom(prev, FADE * 0.6, false);
       this.current = action;
     }
     this.oneShot = { name, def, action, aim: target ? this.aimAt(name, target) : null, at };
@@ -475,12 +507,16 @@ export class Viewmodel {
     const s = this.oneShot;
     if (s) {
       const t = s.action.time;
-      if (s.at && t >= s.def.at) this.flush();
-      if (s.aim) aimWeight = envelope(t, 0, s.def.at * 0.7, s.def.at, s.def.at + 0.45);
-      if (s.name === 'pickup') this.cameraPitch = PICKUP_PITCH * envelope(t, 0.25, 1.1, 2.0, 3.1);
       const dur = s.action.getClip().duration;
       const ts = Math.max(s.action.timeScale, 0.1);
-      if (t >= dur - Math.min(FADE * ts, dur * 0.2)) {
+      if (s.at && t >= s.def.at) this.flush();
+      if (s.aim) {
+        aimWeight = envelope(t, 0, s.def.at * 0.65, s.def.at, Math.min(dur * 0.92, s.def.at + 0.42));
+      }
+      if (s.name === 'pickup') {
+        this.cameraPitch = PICKUP_PITCH * envelope(t, 0, s.def.at * 0.7, s.def.at * 1.1, dur * 0.92);
+      }
+      if (t >= dur - Math.min(FADE * ts, dur * 0.22)) {
         this.flush();
         this.oneShot = null;
       }
@@ -495,9 +531,9 @@ export class Viewmodel {
     }
     this.wasGrounded = grounded;
 
-    // Smoothly interpolate camera-space POV framing for the active Mixamo state
+    // Smoothly interpolate camera-space POV framing for the active Mixamo state (never snap)
     const frame = POV_FRAME[activeClip] ?? POV_FRAME.mushy_idle;
-    const fk = dt > 0 ? 1 - Math.exp(-10 * dt) : 1;
+    const fk = 1 - Math.exp(-7.5 * Math.max(dt, 0));
     _targetPos.fromArray(frame.pos);
     this.armsPivot.position.lerp(_targetPos, fk);
     this.armsPivot.rotation.x += (frame.rotX - this.armsPivot.rotation.x) * fk;

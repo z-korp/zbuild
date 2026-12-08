@@ -202,3 +202,60 @@ test('non-book actions cleanly close an open grimoire while bookFlip keeps it op
   assert.equal(vmBook.zoom, 0.62);
   assert.equal(MUSHY_FPS, 30);
 });
+
+test('pickup and grab timings are snappy (0.6-0.95s effective) and armsPivot interpolates smoothly', async () => {
+  const [mushy, book] = await Promise.all([
+    loadGlb('public/models/mushy_33anims.glb'),
+    loadGlb('public/models/apprenti_fp.glb'),
+  ]);
+  const vm = new Viewmodel(mushy, book);
+  for (const name of ['grab', 'pickup']) {
+    const def = ACTIONS[name];
+    const act = vm.actions[def.clip];
+    const effDur = act.getClip().duration / def.timeScale;
+    const effAt = def.at / def.timeScale;
+    assert.ok(effDur >= 0.6 && effDur <= 0.95, `${name} effective duration ${effDur.toFixed(2)}s outside 0.60-0.95s`);
+    assert.ok(effAt >= 0.25 && effAt <= effDur * 0.72, `${name} contact at ${effAt.toFixed(2)}s outside sweet spot`);
+  }
+
+  // fitHeld scales bulky ingredients & potions cleanly without hand clipping
+  assert.equal(typeof vm.socket.userData.fitHeld, 'function', 'fitHeld hook must be registered on socket');
+  const probeIng = new THREE.Group();
+  vm.socket.userData.fitHeld(probeIng, 'ingredient', 'amethyst');
+  assert.ok(probeIng.scale.x > 0.2 && probeIng.scale.x <= 0.34, `amethyst scale ${probeIng.scale.x} should avoid hand clip`);
+  const probePot = new THREE.Group();
+  vm.socket.userData.fitHeld(probePot, 'potion', null);
+  assert.ok(probePot.scale.x > 0.22 && probePot.scale.x <= 0.34, `potion scale ${probePot.scale.x} should fit palm`);
+
+  // POV_FRAME transition is damped smoothly (no instant snap at dt=0 or single 16ms frame)
+  const cam = new THREE.PerspectiveCamera(75, 16 / 9, 0.01, 10);
+  const startY = vm.armsPivot.position.y;
+  const startRotX = vm.armsPivot.rotation.x;
+  vm.act('pickup');
+  vm.update(cam, 0, 0, true, false);
+  assert.equal(vm.armsPivot.position.y, startY, 'dt=0 must not snap armsPivot.position');
+  assert.equal(vm.armsPivot.rotation.x, startRotX, 'dt=0 must not snap armsPivot.rotation.x');
+  vm.update(cam, 1 / 60, 0, true, false);
+  const dPos = Math.abs(vm.armsPivot.position.y - startY);
+  const dRot = Math.abs(vm.armsPivot.rotation.x - startRotX);
+  assert.ok(dPos < 0.02, `single-frame armsPivot pos step too large: ${dPos}`);
+  assert.ok(dRot < 0.12, `single-frame armsPivot rotX step too large: ${dRot}`);
+
+  // Step through full pickup -> hold and ensure cameraPitch settles cleanly back to 0
+  // and neither severed shoulder stump ever enters the POV frustum
+  const shR = vm.model.getObjectByName('mixamorigRightArm');
+  const shL = vm.model.getObjectByName('mixamorigLeftArm');
+  let maxPitch = 0;
+  for (let i = 0; i < 65; i++) {
+    vm.update(cam, 1 / 60, 0, true, false);
+    if (vm.cameraPitch > maxPitch) maxPitch = vm.cameraPitch;
+    for (const sh of [shR, shL]) {
+      const sp = sh.getWorldPosition(new THREE.Vector3());
+      const ndc = sp.clone().project(vm.camera);
+      const visible = sp.z < -0.02 && Math.abs(ndc.x) < 1.0 && Math.abs(ndc.y) < 1.0;
+      assert.equal(visible, false, `shoulder ${sh.name} entered POV frustum at frame ${i}: ndc=${ndc.toArray()}`);
+    }
+  }
+  assert.ok(maxPitch > 0.04 && maxPitch <= 0.2, `pickup cameraPitch peak (${maxPitch.toFixed(3)}) should be subtle`);
+  assert.equal(vm.cameraPitch, 0, 'cameraPitch must return cleanly to 0 after pickup finishes');
+});

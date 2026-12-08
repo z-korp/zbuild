@@ -51,8 +51,8 @@ const LOCO_SOURCES = {
  * real Mixamo clips of mushy_33anims.glb with snappy frame trims and timeScale.
  */
 const TP_ACTION_DEFS = {
-  grab: { src: 'Pick Fruit', startFrame: 0, endFrame: 66, timeScale: 1.6, full: false },
-  pickup: { src: 'pull plant', startFrame: 6, endFrame: 111, timeScale: 2.0, full: true },
+  grab: { src: 'Pick Fruit', startFrame: 66, endFrame: 96, timeScale: 1.35, full: false },
+  pickup: { src: 'Lifting', startFrame: 22, endFrame: 78, timeScale: 1.55, full: true },
   throw: { src: 'wheelbarrow dump', startFrame: 63, endFrame: 156, timeScale: 2.4, full: false },
   drink: { src: 'Drinking', startFrame: 54, endFrame: 150, timeScale: 1.8, full: false },
   stir: { src: 'watering', startFrame: 15, endFrame: 141, timeScale: 1.8, full: false },
@@ -280,8 +280,9 @@ export class Apprentice {
     const next = clip ? this.upperActions[clip] : null;
     if (next === this.upper && !restart) return;
     if (next) {
+      const warp = this.upper?.loop === THREE.LoopRepeat && next.loop === THREE.LoopRepeat;
       next.reset().play();
-      if (this.upper && this.upper !== next) next.crossFadeFrom(this.upper, fade, true);
+      if (this.upper && this.upper !== next) next.crossFadeFrom(this.upper, fade, warp);
     }
     this.upper = next;
   }
