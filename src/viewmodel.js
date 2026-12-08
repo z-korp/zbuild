@@ -1670,16 +1670,16 @@ export class Viewmodel {
     );
     this.swayPos.step(targetSwayPos, safeDt);
 
-    // Locomotion weights & figure-8 bob phase
+    // Locomotion weights & figure-8 bob phase (synced to brisk 2.4 m/s walk & 4.6 m/s sprint)
     const moving = grounded && speed > 0.22;
     const isSprinting = moving && running && !bookActive;
-    const moveW = this.moveWeight.step(moving && !bookActive ? Math.min(speed / 3.0, 1) : 0, safeDt);
+    const moveW = this.moveWeight.step(moving && !bookActive ? Math.min(speed / 2.4, 1) : 0, safeDt);
     const sprintW = this.sprintWeight.step(isSprinting ? 1 : 0, safeDt);
     const airW = this.airWeight.step(!grounded && !bookActive ? 1 : 0, safeDt);
 
     if (moving && !bookActive) {
-      const freq = THREE.MathUtils.lerp(5.8, 10.2, sprintW);
-      this.bobPhase += safeDt * (freq + Math.min(speed, 7) * 0.38);
+      const freq = THREE.MathUtils.lerp(6.4, 10.6, sprintW);
+      this.bobPhase += safeDt * (freq + Math.min(speed, 10) * 0.32);
     }
 
     // Dynamic roll tilt from mouse turn + sprint rhythm

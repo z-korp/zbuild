@@ -17,7 +17,7 @@ import { Notebook, describeEffect, showReveal } from './notebook.js';
 import { GrimoirePages } from './grimoirePages.js';
 import { GameAudio } from './audio.js';
 import { GAME_NAME } from '../shared/game.js';
-import { body, NEUTRAL } from '../shared/physics.js';
+import { BASE, body, NEUTRAL } from '../shared/physics.js';
 import { SPAWN, CAULDRON } from '../shared/level.js';
 
 // The game: a co-op alchemy party game in a moonlit Night Forest. A secret grimoire, drawn by
@@ -90,14 +90,14 @@ let spread = 0; // open pages: (2 * spread, 2 * spread + 1)
 const audio = new GameAudio(camera);
 
 // --- Movement -----------------------------------------------------------------
-/** Ground speed of each move (m/s); the level and the grimoire's solvability check rely on them. */
+/** Ground speed of each move (m/s), derived directly from shared/physics.js BASE speeds. */
 const MOVE_SPEED = {
-  walk: 1.207,
-  run: 3.165,
-  strafeLeftWalk: 1.252,
-  strafeRightWalk: 1.252,
-  strafeLeft: 3.268,
-  strafeRight: 3.113,
+  walk: BASE.walkSpeed,
+  run: BASE.runSpeed,
+  strafeLeftWalk: BASE.walkSpeed * 0.96,
+  strafeRightWalk: BASE.walkSpeed * 0.96,
+  strafeLeft: BASE.runSpeed * 0.95,
+  strafeRight: BASE.runSpeed * 0.95,
 };
 const BODY_OFFSET = 0.18; // shadow body sits behind the eye
 
@@ -580,10 +580,10 @@ function updatePlayer(dt) {
   else if (r < 0) clipName = running ? 'strafeLeft' : 'strafeLeftWalk';
   const clipSpeed = MOVE_SPEED[clipName] ?? 0;
 
-  // Steer on the ground, keep momentum in the air (so a running jump carries)
+  // Steer crisply on the ground, keep momentum in the air (so a running jump carries)
   wish.set(0, 0, 0).addScaledVector(forward, f).addScaledVector(right, r);
   if (wish.lengthSq() > 0) wish.normalize().multiplyScalar(clipSpeed * b.moveFactor);
-  if (grounded) velocity.lerp(wish, 1 - Math.exp(-10 * dt));
+  if (grounded) velocity.lerp(wish, 1 - Math.exp(-14 * dt));
   player.position.addScaledVector(velocity, dt);
 
   if (grounded && active() && keys.has('Space')) {
@@ -624,9 +624,9 @@ function updatePlayer(dt) {
   if (effect.fx.scale > 1.05) targetFov += Math.min(6, (effect.fx.scale - 1) * 5);
   else if (effect.fx.scale < 0.95) targetFov -= Math.min(4, (1 - effect.fx.scale) * 7);
   if (effect.fx.gravity < 0.95 && !grounded) targetFov += 4.5;
+  if (running && speed > 2.6) targetFov += 4.5;
   if (effect.fx.speed > 1.05 && speed > 0.6) targetFov += Math.min(8, (effect.fx.speed - 1) * 7);
-  else if (running && speed > 1.8) targetFov += 2.8;
-  camFov = THREE.MathUtils.lerp(camFov, targetFov, 1 - Math.exp(-6 * dt));
+  camFov = THREE.MathUtils.lerp(camFov, targetFov, 1 - Math.exp(-7.5 * dt));
   if (Math.abs(camera.fov - camFov) > 0.02) {
     camera.fov = camFov;
     camera.updateProjectionMatrix();

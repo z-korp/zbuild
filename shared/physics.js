@@ -10,7 +10,8 @@ export const BASE = {
   step: 0.35,
   jumpSpeed: 4.5,
   gravity: 14,
-  runSpeed: 3.16, // root-motion speed of the run clip
+  walkSpeed: 2.4, // brisk Night Forest clearing & foraging walk speed (m/s)
+  runSpeed: 4.6, // brisk Night Forest sprint speed (m/s)
 };
 
 /** No potion: every factor at 1. */

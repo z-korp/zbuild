@@ -150,8 +150,12 @@ test('Viewmodel initializes sockets, grimoire pages, and pure spring IK (no Mixa
   assert.equal(oldHands?.visible, false, 'legacy Apprenti_FP_Mains must be hidden');
   assert.ok(vm.stirBowl.z < -0.25 && vm.stirBowl.y < -0.15, `stirBowl should sit ahead & below camera, got ${vm.stirBowl.toArray()}`);
   assert.equal(BASE.eye, 1.26, 'BASE.eye must match Mushy true eye height under cap');
+  assert.equal(BASE.walkSpeed, 2.4, 'BASE.walkSpeed must reflect brisk Night Forest clearing speed');
+  assert.equal(BASE.runSpeed, 4.6, 'BASE.runSpeed must reflect brisk Night Forest sprint speed');
   assert.ok(Math.abs(body({ scale: 2, gravity: 1, speed: 1 }).eye - 2.52) < 1e-6);
   assert.ok(Math.abs(body({ scale: 0.5, gravity: 1, speed: 1 }).eye - 0.63) < 1e-6);
+  assert.ok(Math.abs(body({ scale: 2, gravity: 1, speed: 1 }).moveFactor - Math.SQRT2) < 1e-6);
+  assert.ok(Math.abs(body({ scale: 1, gravity: 1, speed: 2 }).moveFactor - 2) < 1e-6);
 
   for (const clipName of ['fp_book_open', 'fp_book_idle', 'fp_book_flip', 'fp_book_close']) {
     assert.ok(vm.actions[clipName], `missing grimoire clip ${clipName}`);

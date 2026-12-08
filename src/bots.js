@@ -7,8 +7,8 @@ import { collide } from './world.js';
 // Night Forest, carry them back to the central cauldron, brew potions, and drink them.
 
 const NAMES = ['Lila', 'Basil', 'Ondine', 'Pippin', 'Mira', 'Gaspard', 'Iris'];
-const FORAGE_SPEED = 2.6; // m/s while foraging through the woods
-const STROLL_SPEED = 1.3; // m/s while strolling in the clearing
+const FORAGE_SPEED = 3.8; // m/s while foraging briskly through the woods
+const STROLL_SPEED = 2.0; // m/s while strolling in the clearing
 const SEND_HZ = 10;
 const RADIUS = 0.3;
 
@@ -231,7 +231,7 @@ class Bot {
         this.wait = this.actionWait(doneStep?.do);
       }
     }
-    this.anim = moving ? (speed > 2.0 ? 'run' : 'walk') : 'idle';
+    this.anim = moving ? (speed > 2.4 ? 'run' : 'walk') : 'idle';
 
     this.sendTimer -= dt;
     if (this.sendTimer > 0) return;

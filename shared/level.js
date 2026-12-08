@@ -436,7 +436,7 @@ export const CYLINDERS = [
  * Giant Reach, and Tiny Form without any single recipe doing everything.
  */
 export const OBSTACLES = [
-  { id: 'leap', label: 'Long leap', passes: (r) => r.leap >= 4.3 },
+  { id: 'leap', label: 'Long leap', passes: (r) => r.leap >= 6.25 },
   { id: 'giant', label: 'High reach', passes: (r) => r.climb >= 1.7 },
   { id: 'tiny', label: 'Tiny form', passes: (r) => r.height <= 0.95 },
 ];

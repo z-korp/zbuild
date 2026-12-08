@@ -500,7 +500,7 @@ export class Apprentice {
     this.play(clip);
     const base = CLIP_SPEED[clip];
     const scale = base
-      ? THREE.MathUtils.clamp(speed / (base * bodyScale), 0.45, 2.4) * (back ? -1 : 1)
+      ? THREE.MathUtils.clamp(speed / (base * bodyScale), 0.45, 2.8) * (back ? -1 : 1)
       : clip === 'jump'
         ? 0.55
         : 1;
