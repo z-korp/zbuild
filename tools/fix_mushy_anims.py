@@ -538,23 +538,32 @@ def add_spine_euler(arm, bone_name, rx_deg, ry_deg, rz_deg):
 # POVCam sits at (0.0, -0.011, 0.080) pitched -10 deg, 75 deg VFOV.
 # ---------------------------------------------------------------------------
 def get_hold_R_pose(breath=0.0):
-    """Clean right-hand carry pose in lower-right POV quarter, palm up-inward cradling socket."""
+    """Clean, natural right-hand carry pose (comfortable lower-chest height in 3P, lower-right quarter in POV)."""
     return {
-        "target": Vector((-0.0155, -0.0320, 0.0680 + breath)),
-        "pole":   Vector((-0.028, -0.010, 0.053)),
-        "fdir":   Vector((-0.18, -0.95, 0.25)),   # fingers pointing mostly forward-slightly-up
-        "pdir":   Vector((0.26, 0.12, 0.96)),     # palm facing UP & slightly inward so object stands straight!
-        "sh":     (6.0, 0.0, 4.0),
+        "target": Vector((-0.0140, -0.0315, 0.0648 + breath)),
+        "pole":   Vector((-0.0250,  0.0005, 0.0495)),
+        "fdir":   Vector((-0.18, -0.95, 0.24)),   # fingers pointing mostly forward-slightly-up
+        "pdir":   Vector(( 0.24,  0.12, 0.96)),   # palm facing UP & slightly inward so object stands straight!
+        "sh":     (6.0, 0.0, 3.0),
         "fingers": "cradle",
     }
 
 
 def get_idle_L_pose(breath=0.0, low=False):
-    """Relaxed left hand pose — open softly curved fingers, clearly visible in POV, NEVER a clenched fist!"""
-    z = 0.0665 if low else 0.0685
-    y = -0.0295 if low else -0.0310
+    """Relaxed left hand pose — open softly curved fingers, NEVER a clenched fist!
+    When low=True (used in game_hold & right-hand actions), arm hangs truly relaxed & low at the side
+    so it looks completely natural in 3P and never floats awkwardly in POV."""
+    if low:
+        return {
+            "target": Vector((0.0165, -0.0130, 0.0475 + breath)),
+            "pole":   Vector((0.0240,  0.0040, 0.0560)),
+            "fdir":   Vector((-0.15, -0.58, -0.80)),
+            "pdir":   Vector((-0.92,  0.18,  0.34)),
+            "sh":     (8.0, 0.0, -2.0),
+            "fingers": "relaxed",
+        }
     return {
-        "target": Vector((0.0165, y, z + breath)),
+        "target": Vector((0.0165, -0.0310, 0.0685 + breath)),
         "pole":   Vector((0.029, -0.008, 0.053)),
         "fdir":   Vector((-0.20, -0.95, 0.22)),
         "pdir":   Vector((-0.68, 0.14, 0.72)),    # relaxed natural inward-upward open palm
@@ -627,33 +636,20 @@ def build_all_game_actions(arm):
     built_actions["game_idle"] = act
 
     # ------------------------------------------------------------------
-    # 2. game_walk (loop 1.033s, f1..f32 — real Mixamo Walking!)
+    # 2. game_walk (loop 1.033s, f1..f32 — 100% authentic Mixamo Walking with relaxed open fingers!)
     # ------------------------------------------------------------------
     act = create_clean_action(arm, "game_walk")
     prev = {}
     N = len(snap_walk)
     for idx in range(N):
         f = idx + 1
-        u = idx / (N - 1)
-        # Ensure exact loop closure on last frame
         snap = snap_walk[0] if idx == N - 1 else snap_walk[idx]
         apply_snapshot(arm, snap)
+        # Preserve authentic Mixamo Walking arm swing (natural counter-phase to legs, clear of center)
+        # and only relax both hands' fingers into a soft natural curve!
+        apply_fingers(arm, "Left",  "relaxed")
+        apply_fingers(arm, "Right", "relaxed")
         bpy.context.view_layer.update()
-
-        # Keep real Mixamo Walking legs/spine/hips, gently keep arms on L/R sides
-        # and visible in POV with relaxed open fingers (no center crossing!)
-        phase = 2.0 * math.pi * u
-        swing = math.sin(phase)
-        bob = abs(math.cos(phase)) * 0.0015
-
-        # Subtle natural walk pump visible at bottom L/R of POV AND natural in 3P
-        tL = Vector((0.0180, -0.0300 - swing * 0.0060, 0.0665 + bob - swing * 0.0028))
-        tR = Vector((-0.0180, -0.0300 + swing * 0.0060, 0.0665 + bob + swing * 0.0028))
-        pL = Vector((0.030, -0.002 - swing * 0.005, 0.052))
-        pR = Vector((-0.030, -0.002 + swing * 0.005, 0.052))
-
-        pose_arm_ik(arm, "Left",  tL, pL, Vector((-0.16, -0.96, 0.20 - swing * 0.10)), Vector((-0.72, 0.14, 0.68)), (6.0, 0.0, -3.0), "relaxed")
-        pose_arm_ik(arm, "Right", tR, pR, Vector((0.16, -0.96, 0.20 + swing * 0.10)),  Vector((0.72, 0.14, 0.68)),  (6.0, 0.0, 3.0),  "relaxed")
         record_keyframe_all(arm, f, prev)
     set_linear_fcurves(act)
     built_actions["game_walk"] = act
@@ -775,32 +771,51 @@ def build_all_game_actions(arm):
     built_actions["game_hold"] = act
 
     # ------------------------------------------------------------------
-    # 6. game_hold_walk (loop 1.033s, f1..f32 — Mixamo Walking + steady R hold + relaxed L swing)
+    # 6. game_hold_walk (loop 1.033s, f1..f32 — real Mixamo Walking body & L arm + weighted figure-8 R carry!)
     # ------------------------------------------------------------------
     act = create_clean_action(arm, "game_hold_walk")
     prev = {}
     N = len(snap_walk)
+    M = N - 1  # periodic stride length (31)
+    hips_y_avg = sum(s["hips_loc"].y for s in snap_walk[:M]) / float(M)
     for idx in range(N):
         f = idx + 1
-        u = idx / (N - 1)
-        snap = snap_walk[0] if idx == N - 1 else snap_walk[idx]
+        k = 0 if idx == M else idx
+        u = k / float(M)
+        snap = snap_walk[k]
         apply_snapshot(arm, snap)
         bpy.context.view_layer.update()
 
+        # 1) LEFT ARM: keep 100% authentic Mixamo Walking arm swing (natural low swing at side,
+        #    perfectly counter-phased to feet, ZERO T-Rex chest float!), just relax open fingers!
+        apply_fingers(arm, "Left", "relaxed")
+
+        # 2) RIGHT ARM: natural, weighted carry motion synced to actual footsteps:
+        #    - Phase-locked to Walking: f=9 (u=0.25) Left foot forward -> R arm glides gently forward;
+        #      f=25 (u=0.75) Right foot forward -> R arm glides gently back.
+        #    - 2-frame lagged vertical hip bounce for realistic carry weight & cushion!
+        #    - Figure-8 lateral sway + gentle wrist stabilization tilt!
         phase = 2.0 * math.pi * u
-        swing = math.sin(phase)
-        bob = abs(math.cos(phase)) * 0.0016
+        stride = math.sin(phase)                # +1 @ f=9 (L foot fwd), -1 @ f=25 (R foot fwd)
+        lat_sway = math.cos(phase)              # gentle weight shift across steps
+        lag_idx = (k - 2) % M
+        hips_bob_lag = (snap_walk[lag_idx]["hips_loc"].y - hips_y_avg) * 0.01  # ~±0.0024m world Z
+        hips_bob_now = (snap["hips_loc"].y - hips_y_avg) * 0.01
 
-        # Right hand keeps steady upright hold with subtle walking bob
-        rp = get_hold_R_pose(bob - 0.0006)
-        rp["target"].x += math.sin(phase) * 0.0010
-        rp["target"].y += math.cos(phase) * 0.0012
+        rp = get_hold_R_pose(0.0)
+        # Anchor carry target smoothly relative to Mushy's moving body with juicy figure-8 carry motion
+        # kept cleanly inside the right POV quadrant across all 32 frames (never clipping right edge!)
+        rp["target"].x += stride * 0.0013 + lat_sway * 0.0010
+        rp["target"].y += -stride * 0.0026  # glides forward on L-foot plant, back on R-foot plant!
+        rp["target"].z += hips_bob_lag * 1.05 + stride * 0.0006
+        rp["pole"].y   += -stride * 0.0024
+        rp["pole"].z   += hips_bob_now * 0.85
+
+        # Subtle inertial wrist cushioning so held object stays balanced and alive (never frozen!)
+        rp["pdir"] = (rp["pdir"] + Vector((-lat_sway * 0.06, -stride * 0.05, 0.0))).normalized()
+        rp["fdir"] = (rp["fdir"] + Vector((lat_sway * 0.04, 0.0, (hips_bob_now - hips_bob_lag) * 24.0))).normalized()
+
         pose_arm_ik(arm, "Right", rp["target"], rp["pole"], rp["fdir"], rp["pdir"], rp["sh"], rp["fingers"])
-
-        # Left hand swings naturally & RELAXED OPEN (no fist!)
-        tL = Vector((0.0180, -0.0290 - swing * 0.0055, 0.0660 + bob - swing * 0.0025))
-        pL = Vector((0.030, -0.002 - swing * 0.004, 0.052))
-        pose_arm_ik(arm, "Left", tL, pL, Vector((-0.16, -0.96, 0.18 - swing * 0.10)), Vector((-0.72, 0.14, 0.68)), (6.0, 0.0, -3.0), "relaxed")
         record_keyframe_all(arm, f, prev)
     set_linear_fcurves(act)
     built_actions["game_hold_walk"] = act
