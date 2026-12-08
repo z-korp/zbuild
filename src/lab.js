@@ -470,18 +470,8 @@ export class LabView {
    * @param {THREE.Object3D | null} aimedTeammateRoot
    */
   focusedTarget(camera, feet, aimedTeammateRoot = null) {
-    if (this.hand) {
-      if (this.nearCauldron(feet)) {
-        const ing = this.byId.get(this.hand);
-        return {
-          position: new THREE.Vector3(CAULDRON[0], BREW_SURFACE + 0.08, CAULDRON[2]),
-          radius: BREW_RADIUS * 1.18,
-          color: ing?.color ?? 0xd1b3ff,
-          haloOffsetY: 0.28,
-        };
-      }
-      return null;
-    }
+    // Never draw floating highlight rings/circles over the cauldron (only ground potions & teammates)
+    if (this.hand) return null;
     const potionId = this.aimedPotion(camera, feet);
     if (potionId !== null) {
       const entry = this.potions.get(potionId);
@@ -501,14 +491,6 @@ export class LabView {
         radius: 0.62 * s,
         color: 0x64ffda,
         haloOffsetY: 0.95 * s,
-      };
-    }
-    if (this.nearCauldron(feet) && this.cauldron?.length >= 2) {
-      return {
-        position: new THREE.Vector3(CAULDRON[0], BREW_SURFACE + 0.08, CAULDRON[2]),
-        radius: BREW_RADIUS * 1.18,
-        color: 0xffd54f,
-        haloOffsetY: 0.3,
       };
     }
     return null;

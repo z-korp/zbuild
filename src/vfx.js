@@ -223,21 +223,7 @@ export class VfxSystem {
       });
     }
 
-    // Subtle rim halo ring visible while stirring
-    const stirRingMat = new THREE.MeshBasicNodeMaterial({
-      color: 0xe1c6ff,
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    });
-    const stirRing = new THREE.Mesh(GEO.torus, stirRingMat);
-    stirRing.position.y = 0.06;
-    stirRing.scale.setScalar(BREW_RADIUS * 0.92);
-    stirRing.raycast = () => {};
-    group.add(stirRing);
-
-    return { group, steam, bubbles, stirRing, stirRingMat };
+    return { group, steam, bubbles };
   }
 
   /**
@@ -249,7 +235,7 @@ export class VfxSystem {
    * @param {THREE.Vector3 | null} stirPoint world position of ladle bowl while stirring
    */
   updateCauldron(dt, brewColor, murk, swirl, stirPoint) {
-    const { steam, bubbles, stirRing, stirRingMat } = this.cauldron;
+    const { steam, bubbles } = this.cauldron;
     const energy = 1 + murk * 0.55 + swirl * 1.15;
     // Soft bright steam colour mixed from brew + cream so it stays readable
     const steamColor = _c.copy(brewColor).lerp(_cream, 0.58);
@@ -286,18 +272,6 @@ export class VfxSystem {
       b.mesh.scale.setScalar(sc);
       b.mat.color.copy(bubbleColor);
       b.mat.emissive.copy(brewColor).multiplyScalar(0.45);
-    }
-
-    // Glowing vortex halo + swirling sparkles while stirring
-    const targetRingOp = swirl * 0.42;
-    stirRingMat.opacity += (targetRingOp - stirRingMat.opacity) * (1 - Math.exp(-8 * dt));
-    stirRingMat.color.copy(brewColor).lerp(_white, 0.45);
-    stirRing.visible = stirRingMat.opacity > 0.01;
-    if (stirRing.visible) {
-      const pulse = 0.84 + Math.sin(this.clock * 11) * 0.07;
-      stirRing.scale.setScalar(BREW_RADIUS * pulse);
-      stirRing.position.y = 0.04 + Math.sin(this.clock * 7) * 0.025;
-      stirRing.rotation.y += dt * 4.5;
     }
 
     if (swirl > 0.25) {

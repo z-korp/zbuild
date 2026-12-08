@@ -5,7 +5,7 @@
 /** Unaffected player: units are meters, seconds, m/s. */
 export const BASE = {
   height: 1.6,
-  eye: 1.45,
+  eye: 1.26, // true Mushy eye level right under the mushroom cap (matches 3P Mushy eyes)
   radius: 0.3,
   step: 0.35,
   jumpSpeed: 4.5,

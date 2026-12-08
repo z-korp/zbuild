@@ -415,6 +415,9 @@ export class Viewmodel {
     for (const m of this.bookMeshes) m.visible = false;
     this.bookCoverL = this.bookModel.getObjectByName('Grimoire_CoverL');
     this.bookCoverR = this.bookModel.getObjectByName('Grimoire_CoverR');
+    this.bookFlip1 = this.bookModel.getObjectByName('Grimoire_Flip1');
+    this.bookFlip2 = this.bookModel.getObjectByName('Grimoire_Flip2');
+    this.bookPageFlip = this.bookModel.getObjectByName('Grimoire_PageFlip');
     this.offset.add(this.bookModel);
 
     this.bookOpen = false;
@@ -1100,28 +1103,25 @@ export class Viewmodel {
   /** Stir (1.20s, at = 0.60s): hammer grip on grip_R, ladle plunging into cauldron, 2 smooth horizontal circles! */
   _evalStirPose(u, r, l) {
     // u in [0..1]
-    const radius = 0.08 * envelope(u, 0.0, 0.14, 0.86, 1.0);
+    const radius = 0.078 * envelope(u, 0.0, 0.14, 0.86, 1.0);
     const theta = u * Math.PI * 4; // 2 complete smooth horizontal circles!
-    // Compensate ~20° cauldron look pitch so the circle stays level with the brew surface
+    // Calibrated for Mushy's true 1.26 m eye height so startStir looks gently down into the glowing brew
     const cx = 0.1 + Math.cos(theta) * radius;
-    const cz = -0.37 + Math.sin(theta) * radius * 0.94;
-    const cy = -0.09 - Math.sin(theta) * radius * 0.34;
+    const cz = -0.35 + Math.sin(theta) * radius * 0.96;
+    const cy = 0.015 - Math.sin(theta) * radius * 0.22;
 
-    // Hammer grip: +Y forward-up, +Z left-back -> +X (= grip_R +Y) points up-back,
-    // so the ladle handle & bowl (-Y of grip_R) plunge cleanly down into the cauldron brew
-    // and main.js startStir() aligns at a natural ~-20° downward look into the pot!
-    const tiltX = -Math.cos(theta) * 0.08 * (radius / 0.08);
-    const tiltZ = -Math.sin(theta) * 0.08 * (radius / 0.08);
+    const tiltX = -Math.cos(theta) * 0.08 * (radius / 0.078);
+    const tiltZ = -Math.sin(theta) * 0.08 * (radius / 0.078);
 
     const stirR = makeHandPose();
     setPose(
       stirR,
       [cx, cy, cz],
-      [-0.14 + tiltX, 0.68, -0.72 + tiltZ],
+      [-0.14 + tiltX, 0.86, -0.49 + tiltZ],
       [-0.97, 0.05, 0.24],
       [1.04, 1.15, 1.18], // firm hammer grip around ladle handle
-      [0.42, -0.44, -0.14],
-      [0.015, 0.02, 0.055]
+      [0.42, -0.38, -0.14],
+      [0.015, 0.035, 0.06]
     );
 
     const idleR = makeHandPose();
@@ -1134,72 +1134,176 @@ export class Viewmodel {
   }
 
   /**
-   * Grimoire hands: place Mushy's two hands gently on the bottom-left and bottom-right corners
-   * of `Grimoire_CoverL` / `Grimoire_CoverR` so they track open/idle/close without occluding text,
-   * and lift the right hand in a natural page-turning gesture during `bookFlip`.
+   * Grimoire hands: follow the TRUE animated bone transforms of `Grimoire_CoverL`, `Grimoire_CoverR`,
+   * and `Grimoire_PageFlip` so palms/fingers stay strictly behind/outside the leather cover edges on
+   * 100% of frames of open/idle/close, and during `bookFlip` the right hand sweeps strictly on the
+   * camera side (+Z in front of the turning page) around the right cover edge with ZERO clipping.
    */
   _evalBookHands(r, l) {
-    // Convert CoverL / CoverR animated local corners into `this.offset` space
     this.offset.updateMatrixWorld(true);
     this.bookModel.updateMatrixWorld(true);
     _invOff.copy(this.offset.matrixWorld).invert();
+    const invOffQ = this.offset.getWorldQuaternion(new THREE.Quaternion()).invert();
 
-    const cornerPos = (cover, lx, ly, lz, fallback) => {
-      if (!cover) return fallback.clone();
-      const p = new THREE.Vector3(lx, ly, lz);
-      cover.localToWorld(p);
-      p.applyMatrix4(_invOff);
-      return p;
+    // Helper: transform a point & direction vectors from a Grimoire bone's local space into `offset` space
+    const coverPose = (bone, localPos, localFinger, localPalm, curl, pole, protract, out) => {
+      if (!bone) return;
+      const wp = new THREE.Vector3().fromArray(localPos);
+      bone.localToWorld(wp);
+      wp.applyMatrix4(_invOff);
+
+      const bq = bone.getWorldQuaternion(new THREE.Quaternion()).premultiply(invOffQ);
+      const fd = new THREE.Vector3().fromArray(localFinger).applyQuaternion(bq).normalize();
+      const pd = new THREE.Vector3().fromArray(localPalm).applyQuaternion(bq).normalize();
+
+      out.pos.copy(wp);
+      out.finger.copy(fd);
+      out.palm.copy(pd);
+      out.thumbCurl = curl[0];
+      out.indexCurl = curl[1];
+      out.middleCurl = curl[2];
+      out.pole.fromArray(pole);
+      out.protract.fromArray(protract);
     };
 
-    // Outer bottom corners of the open covers (clearly below/outside the page text!)
-    const posL = cornerPos(this.bookCoverL, -0.195, -0.02, -0.018, new THREE.Vector3(-0.195, -0.155, -0.4));
-    const posR = cornerPos(this.bookCoverR, 0.195, -0.02, -0.018, new THREE.Vector3(0.195, -0.155, -0.4));
+    // Measure exact real-time openness of CoverL relative to CoverR (0 = closed, 1 = open flat)
+    let openness = 1;
+    if (this.bookCoverL && this.bookCoverR) {
+      const nL = new THREE.Vector3(0, 0, 1).applyQuaternion(this.bookCoverL.getWorldQuaternion(new THREE.Quaternion()));
+      const nR = new THREE.Vector3(0, 0, 1).applyQuaternion(this.bookCoverR.getWorldQuaternion(new THREE.Quaternion()));
+      openness = THREE.MathUtils.clamp((nL.dot(nR) + 1) * 0.5, 0, 1);
+    }
 
-    // Clamp softly within comfortable anatomical reach so open/close transitions stay natural
-    posL.x = THREE.MathUtils.clamp(posL.x, -0.34, -0.08);
-    posL.y = THREE.MathUtils.clamp(posL.y, -0.36, -0.06);
-    posL.z = THREE.MathUtils.clamp(posL.z, -0.47, -0.24);
+    // 1. RIGHT HAND: cradles outer-bottom-right edge STRICTLY BEHIND CoverR (z <= -0.070 < -0.018 leather back)
+    // Fingers angle up & backward (-Z) behind the cover so ZERO finger vertex ever pierces CoverR/PageR!
+    const rightCradle = makeHandPose();
+    coverPose(
+      this.bookCoverR,
+      [0.228, -0.03, -0.07],
+      [-0.12, 0.93, -0.34],
+      [-0.36, 0.16, 0.92], // palm faces +Z onto back of leather cover
+      [0.22, 0.14, 0.16],
+      [0.44, -0.48, -0.18],
+      [0.015, 0, 0.05],
+      rightCradle
+    );
+    copyPose(r, rightCradle);
 
-    posR.x = THREE.MathUtils.clamp(posR.x, 0.08, 0.34);
-    posR.y = THREE.MathUtils.clamp(posR.y, -0.36, -0.06);
-    posR.z = THREE.MathUtils.clamp(posR.z, -0.47, -0.24);
-
-    setPose(
-      l,
-      [posL.x, posL.y, posL.z],
-      [0.32, 0.48, -0.82],
-      [0.82, 0.25, 0.52], // palm cups outer-left cover edge
-      [0.34, 0.42, 0.46],
-      [-0.4, -0.46, -0.18],
-      [-0.01, 0, 0.045]
+    // 2. LEFT HAND:
+    // - When open (openness -> 1): cradles outer-bottom-left edge STRICTLY BEHIND CoverL.
+    // - When closed/closing/opening (openness -> 0): cradles left-outer side of the spine strictly BEHIND CoverR
+    //   so it NEVER crosses through the swinging front cover (CoverL)!
+    const leftOpen = makeHandPose();
+    coverPose(
+      this.bookCoverL,
+      [-0.228, -0.03, -0.07],
+      [0.12, 0.93, -0.34],
+      [0.36, 0.16, 0.92],
+      [0.22, 0.14, 0.16],
+      [-0.44, -0.48, -0.18],
+      [-0.015, 0, 0.05],
+      leftOpen
+    );
+    const leftClosed = makeHandPose();
+    coverPose(
+      this.bookCoverR,
+      [-0.095, -0.036, -0.082],
+      [0.12, 0.9, -0.42],
+      [0.42, 0.14, 0.9],
+      [0.22, 0.16, 0.18],
+      [-0.44, -0.5, -0.16],
+      [-0.01, 0, 0.04],
+      leftClosed
     );
 
-    setPose(
-      r,
-      [posR.x, posR.y, posR.z],
-      [-0.32, 0.48, -0.82],
-      [-0.82, 0.25, 0.52], // palm cups outer-right cover edge
-      [0.34, 0.42, 0.46],
-      [0.4, -0.46, -0.18],
-      [0.01, 0, 0.045]
-    );
+    const openK = easeInOut(THREE.MathUtils.clamp((openness - 0.52) / 0.38, 0, 1));
+    blendPose(l, leftClosed, leftOpen, openK);
+    // Extra -Z clearance behind the covers during the mid-swing arc so zero collision with swinging CoverL
+    const swingClear = Math.sin(openK * Math.PI);
+    l.pos.z -= swingClear * 0.05;
+    l.pos.y -= swingClear * 0.015;
 
-    // During bookFlip, right hand lifts gently up and sweeps inward over the turning page, then settles back
+    // 3. BOOK FLIP: route right hand OUTWARD around the right cover edge onto the CAMERA SIDE (+Z),
+    // track the real animated bottom-outer corner of Grimoire_PageFlip with strictly positive +Z margin
+    // (never touching PageFlip, PageR, or PageL!), then return outward around the right edge to rightCradle.
     if (this.oneShot?.name === 'bookFlip' && this.oneShot.action) {
       const t = this.oneShot.action.time;
       const dur = Math.max(this.oneShot.action.getClip().duration, 0.1);
       const u = THREE.MathUtils.clamp(t / dur, 0, 1);
-      const lift = Math.sin(u * Math.PI);
-      const sweep = Math.sin(THREE.MathUtils.clamp((u - 0.12) / 0.72, 0, 1) * Math.PI);
-      r.pos.x -= sweep * 0.075;
-      r.pos.y += lift * 0.07;
-      r.pos.z += lift * 0.035;
-      r.finger.set(-0.52 - sweep * 0.25, 0.35, -0.78);
-      r.palm.set(-0.55, -0.65, 0.52);
-      r.thumbCurl = THREE.MathUtils.lerp(0.34, 0.14, lift);
-      r.indexCurl = THREE.MathUtils.lerp(0.42, 0.1, lift);
-      r.middleCurl = THREE.MathUtils.lerp(0.46, 0.22, lift);
+
+      // Measure real animated bottom-outer corner & closest-to-camera Z of Grimoire_PageFlip in offset space
+      const corner = new THREE.Vector3(0.16, -0.11, -0.34);
+      let pageMaxZ = -0.36;
+      if (this.bookPageFlip?.isSkinnedMesh) {
+        this.bookPageFlip.skeleton.update();
+        const posAttr = this.bookPageFlip.geometry.attributes.position;
+        const v = new THREE.Vector3();
+        let bestScore = -Infinity;
+        for (let i = 0; i < posAttr.count; i++) {
+          v.fromBufferAttribute(posAttr, i);
+          this.bookPageFlip.applyBoneTransform(i, v);
+          v.applyMatrix4(this.bookPageFlip.matrixWorld);
+          v.applyMatrix4(_invOff);
+          if (v.z > pageMaxZ) pageMaxZ = v.z;
+          const distFromSpine = Math.hypot(v.x, v.z + 0.38);
+          const score = distFromSpine - v.y * 0.8;
+          if (score > bestScore) {
+            bestScore = score;
+            corner.copy(v);
+          }
+        }
+      }
+
+      // Outer right clearance waypoint (strictly outside CoverR x = +0.20 AND on camera side z = -0.25)
+      const clearEdge = makeHandPose();
+      setPose(
+        clearEdge,
+        [0.29, -0.165, -0.255],
+        [-0.22, 0.93, 0.28], // fingers angle up & toward camera (+Z) so they never dip behind CoverR
+        [-0.78, -0.26, -0.56],
+        [0.14, 0.12, 0.18],
+        [0.48, -0.46, -0.14],
+        [0.02, 0, 0.04]
+      );
+
+      // Camera-side tracking pose following the turning page's bottom-outer corner (+Z strictly > pageMaxZ!)
+      const followPage = makeHandPose();
+      const followX = THREE.MathUtils.clamp(corner.x + 0.115, -0.02, 0.265);
+      const followY = THREE.MathUtils.clamp(corner.y - 0.055, -0.19, -0.07);
+      // Keep wrist strictly +6.8 cm on camera side of turning page, and fingers angled slightly +Z/up-left
+      // so EVERY fingertip stays cleanly in front of PageFlip, PageR, and PageL!
+      const followZ = THREE.MathUtils.clamp(Math.max(corner.z, pageMaxZ) + 0.068, -0.265, -0.145);
+      setPose(
+        followPage,
+        [followX, followY, followZ],
+        [-0.76, 0.62, 0.2], // +0.20 Z guarantees fingertips NEVER reach back into the page plane!
+        [-0.3, -0.22, -0.93], // palm faces gently toward the turning page
+        [0.18, 0.1, 0.2],
+        [0.44, -0.46, -0.12],
+        [0.015, 0.01, 0.05]
+      );
+
+      // Clean 4-phase loop around the outer right cover edge (zero pass-through!)
+      if (u < 0.14) {
+        // Phase 1: sweep wide past outer edge (x > +0.30) while coming forward to camera side
+        const k = easeInOut(u / 0.14);
+        blendPose(r, rightCradle, clearEdge, k);
+        r.pos.x += Math.sin(k * Math.PI) * 0.085;
+      } else if (u < 0.24) {
+        // Phase 2: approach bottom-right corner of lifting page from camera side
+        blendPose(r, clearEdge, followPage, easeInOut((u - 0.14) / 0.1));
+      } else if (u < 0.68) {
+        // Phase 3: glide smoothly with the turning page's bottom-outer corner on the camera side
+        copyPose(r, followPage);
+      } else if (u < 0.84) {
+        // Phase 4a: peel smoothly back out to outer right clearance on camera side
+        blendPose(r, followPage, clearEdge, easeInOut((u - 0.68) / 0.16));
+      } else {
+        // Phase 4b: tuck back wide around outer right edge behind CoverR
+        const k = easeInOut((u - 0.84) / 0.16);
+        blendPose(r, clearEdge, rightCradle, k);
+        r.pos.x += Math.sin(k * Math.PI) * 0.085;
+      }
     }
   }
 
@@ -1521,11 +1625,12 @@ export class Viewmodel {
       }
     } else if (bookActive) {
       this._evalBookHands(this._bookR, this._bookL);
-      const bw = this.bookHandBlend.step(1, safeDt);
+      const bw = this.bookHandBlend.step(1, safeDt, 44, 0.94);
       blendPose(this._targetR, this._restR, this._bookR, bw);
       blendPose(this._targetL, this._restL, this._bookL, bw);
-      stiffness = 26;
-      damping = 0.84;
+      // Responsive tracking keeps hands tightly locked to moving covers & turning page (zero lag clip!)
+      stiffness = isBookOneShot ? 64 : 36;
+      damping = 0.94;
     } else {
       const bw = this.bookHandBlend.step(0, safeDt);
       if (bw > 0.005) {

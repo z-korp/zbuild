@@ -17,6 +17,7 @@ import {
   filterArmsOnlyGeometry,
   stripMushyRootMotion,
 } from '../src/mushy.js';
+import { BASE, body } from '../shared/physics.js';
 
 function loadGlb(path) {
   const buf = fs.readFileSync(path);
@@ -147,7 +148,10 @@ test('Viewmodel initializes sockets, grimoire pages, and pure spring IK (no Mixa
   assert.equal(vm.bookMeshes.length, 5, 'Grimoire + 4 page meshes must exist');
   const oldHands = vm.bookModel.getObjectByName('Apprenti_FP_Mains');
   assert.equal(oldHands?.visible, false, 'legacy Apprenti_FP_Mains must be hidden');
-  assert.ok(vm.stirBowl.z < -0.25 && vm.stirBowl.y < -0.45, `stirBowl should sit ahead & below camera, got ${vm.stirBowl.toArray()}`);
+  assert.ok(vm.stirBowl.z < -0.25 && vm.stirBowl.y < -0.15, `stirBowl should sit ahead & below camera, got ${vm.stirBowl.toArray()}`);
+  assert.equal(BASE.eye, 1.26, 'BASE.eye must match Mushy true eye height under cap');
+  assert.ok(Math.abs(body({ scale: 2, gravity: 1, speed: 1 }).eye - 2.52) < 1e-6);
+  assert.ok(Math.abs(body({ scale: 0.5, gravity: 1, speed: 1 }).eye - 0.63) < 1e-6);
 
   for (const clipName of ['fp_book_open', 'fp_book_idle', 'fp_book_flip', 'fp_book_close']) {
     assert.ok(vm.actions[clipName], `missing grimoire clip ${clipName}`);
@@ -435,4 +439,87 @@ test('left arm stays smoothly stowed below viewport while holding (idle/walk/spr
   for (let i = 0; i < 60; i++) vm.update(cam, 1 / 60, 0, true, false);
   const tipIdle = leftTip.getWorldPosition(new THREE.Vector3()).project(vm.camera);
   assert.ok(tipIdle.y > -1.0 && tipIdle.y < -0.35, `left hand should return to bottom-left on empty idle: ndc.y=${tipIdle.y.toFixed(3)}`);
+});
+
+test('Grimoire hands have ZERO skinned-vertex intersections across 100% of bookOpen, bookIdle, bookFlip, and bookClose frames', async () => {
+  const [mushy, book] = await Promise.all([
+    loadGlb('public/models/mushy_33anims.glb'),
+    loadGlb('public/models/apprenti_fp.glb'),
+  ]);
+  const vm = new Viewmodel(mushy, book);
+  const cam = new THREE.PerspectiveCamera(75, 16 / 9, 0.01, 10);
+  const mesh = vm.model.getObjectByName('mesh_char_27');
+  const used = [...new Set(mesh.geometry.index.array)];
+  const coverL = vm.bookCoverL;
+  const coverR = vm.bookCoverR;
+  const pageFlip = vm.bookPageFlip;
+  const v = new THREE.Vector3();
+  const pL = new THREE.Vector3();
+  const pR = new THREE.Vector3();
+  const invL = new THREE.Matrix4();
+  const invR = new THREE.Matrix4();
+
+  const auditPhase = (label, steps, checkFlip = false) => {
+    for (let s = 0; s < steps; s++) {
+      vm.update(cam, 1 / 60, 0, true, false);
+      if (!vm.bookMeshes[0].visible) continue;
+      mesh.skeleton.update();
+      invL.copy(coverL.matrixWorld).invert();
+      invR.copy(coverR.matrixWorld).invert();
+
+      let fMinX = Infinity, fMaxX = -Infinity, fMinY = Infinity, fMaxY = -Infinity, fMinZ = Infinity, fMaxZ = -Infinity;
+      if (checkFlip) {
+        pageFlip.skeleton.update();
+        const fp = pageFlip.geometry.attributes.position;
+        for (let i = 0; i < fp.count; i++) {
+          v.fromBufferAttribute(fp, i);
+          pageFlip.applyBoneTransform(i, v);
+          v.applyMatrix4(pageFlip.matrixWorld);
+          if (v.x < fMinX) fMinX = v.x;
+          if (v.x > fMaxX) fMaxX = v.x;
+          if (v.y < fMinY) fMinY = v.y;
+          if (v.y > fMaxY) fMaxY = v.y;
+          if (v.z < fMinZ) fMinZ = v.z;
+          if (v.z > fMaxZ) fMaxZ = v.z;
+        }
+      }
+
+      const pos = mesh.geometry.attributes.position;
+      for (const vi of used) {
+        v.fromBufferAttribute(pos, vi);
+        mesh.applyBoneTransform(vi, v);
+        v.applyMatrix4(mesh.matrixWorld);
+
+        pL.copy(v).applyMatrix4(invL);
+        assert.equal(
+          pL.x >= -0.18 && pL.x <= -0.002 && pL.y >= 0 && pL.y <= 0.25 && pL.z >= -0.018 && pL.z <= 0.003,
+          false,
+          `${label} frame ${s}: hand vertex clipped CoverL at ${pL.toArray().map((n) => n.toFixed(3))}`
+        );
+
+        pR.copy(v).applyMatrix4(invR);
+        assert.equal(
+          pR.x >= 0.002 && pR.x <= 0.18 && pR.y >= 0 && pR.y <= 0.25 && pR.z >= -0.018 && pR.z <= 0.003,
+          false,
+          `${label} frame ${s}: hand vertex clipped CoverR at ${pR.toArray().map((n) => n.toFixed(3))}`
+        );
+
+        if (checkFlip && (fMaxX - fMinX > 0.02 || fMaxZ - fMinZ > 0.02)) {
+          assert.equal(
+            v.x >= fMinX && v.x <= fMaxX && v.y >= fMinY && v.y <= fMaxY && v.z >= fMinZ - 0.004 && v.z <= fMaxZ + 0.004,
+            false,
+            `${label} frame ${s}: hand vertex clipped PageFlip at ${v.toArray().map((n) => n.toFixed(3))}`
+          );
+        }
+      }
+    }
+  };
+
+  vm.openBook();
+  auditPhase('bookOpen', 92);
+  auditPhase('bookIdle', 60);
+  vm.flipPage(() => {});
+  auditPhase('bookFlip', 66, true);
+  vm.closeBook();
+  auditPhase('bookClose', 90);
 });
