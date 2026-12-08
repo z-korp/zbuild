@@ -10,6 +10,7 @@ import { BREW_SURFACE, BREW_RADIUS, furnishLevel, setAssetCompileHook } from './
 import { setupAtmosphere } from './atmosphere.js';
 import { Net } from './net.js';
 import { ApprenticeKit } from './apprentice.js';
+import { MUSHY_GLB_URL } from './mushy.js';
 import { DemoBots } from './bots.js';
 import { LabView } from './lab.js';
 import { VfxSystem, effectPalette } from './vfx.js';
@@ -139,7 +140,7 @@ let effectMs = 30_000;
 let commitment = null;
 
 const charLoader = new GLTFLoader();
-const mushyPromise = charLoader.loadAsync('/models/mushy_33anims.glb');
+const mushyPromise = charLoader.loadAsync(MUSHY_GLB_URL);
 const bookPromise = charLoader.loadAsync('/models/apprenti_fp.glb?v=10f2fae');
 
 const localNetState = () => ({

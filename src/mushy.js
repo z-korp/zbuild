@@ -17,9 +17,36 @@ export const MUSHY_TARGET_HEIGHT = 1.72;
 export const MUSHY_SCALE = MUSHY_TARGET_HEIGHT / MUSHY_RAW_HEIGHT;
 export const MUSHY_FPS = 30;
 export const MUSHY_ARMATURE_SCALE = 0.01;
+export const MUSHY_GLB_URL = '/models/mushy_33anims.glb?v=textured-ae72219';
 
 const ARM_BONE_RE = /^mixamorig:?(Left|Right)(Arm|ForeArm|Hand)/;
 const HIPS_POS_RE = /^mixamorig:?Hips\.position$/;
+
+/**
+ * Clamp the 44 middle-fingertip UV vertices that slightly overshoot the right edge of
+ * texture_25.png's bottom-left peach limb island (u = 0.185..0.191 -> black atlas padding)
+ * cleanly back inside the solid peach island (u <= 0.180) so 1P & 3P fingertips have zero
+ * dark mipmap bleed while preserving the official GLB bit-for-bit.
+ */
+export function clampMushyLimbUVs(root) {
+  root.traverse((o) => {
+    if (!o.isMesh || !o.geometry) return;
+    const uv = o.geometry.attributes?.uv;
+    if (!uv || o.geometry.userData._mushyLimbUvClamped) return;
+    let changed = false;
+    for (let i = 0; i < uv.count; i++) {
+      const u = uv.getX(i);
+      const v = uv.getY(i);
+      if (u > 0.18 && u <= 0.195 && v >= 0.91 && v <= 0.96) {
+        uv.setX(i, 0.18);
+        changed = true;
+      }
+    }
+    if (changed) uv.needsUpdate = true;
+    o.geometry.userData._mushyLimbUvClamped = true;
+  });
+  return root;
+}
 
 /** Put Armature into its animated upright scale/rotation even before the first mixer tick. */
 export function normalizeMushyArmature(root) {
@@ -29,6 +56,7 @@ export function normalizeMushyArmature(root) {
     armature.rotation.set(Math.PI / 2, 0, 0);
     armature.scale.setScalar(MUSHY_ARMATURE_SCALE);
   }
+  clampMushyLimbUVs(root);
   return root;
 }
 
@@ -108,31 +136,54 @@ export function filterArmsOnlyGeometry(skinnedMesh, minWeight = 0.85) {
 
 /**
  * Build a WebGPU-compatible stylized material for Mushy's char25 mesh.
- * Preserves any embedded baseColor map if present, avoiding flat unshaded white.
+ * Preserves the embedded 1024x1024 official baseColorTexture (`map`) intact in SRGBColorSpace
+ * with a pure `#ffffff` base color multiplier so Mushy's red/white cap, gills, warm peach hands,
+ * and golden stalk shine vibrantly and unmuddied. Per-player hue differentiation on 3P characters
+ * uses only a subtle Fresnel rim accent (plus colored nameplate in net.js), never tinting the map.
  */
 export function createMushyMaterial(source, { hue = null, pov = false } = {}) {
-  const hasMap = !!source?.map;
+  const map = source?.map ?? null;
+  if (map) {
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.needsUpdate = true;
+  }
+
   let tint = null;
-  if (!hasMap) {
+  let rimCool = pov ? 0xc8d8ff : 0x8eb8ff;
+  if (!map) {
     if (pov) {
-      // Warm luminous mushroom-ivory skin for crisp 3-band shading on POV hands
+      // Warm luminous mushroom-ivory skin fallback when untextured
       tint = new THREE.Color(0xf6ede2);
     } else if (hue !== null && hue !== undefined) {
-      // Bright mushroom ivory subtly tinted by the player's hue so teammates read at a glance
       const h = (((hue / (Math.PI * 2)) % 1) + 1) % 1;
       const accent = new THREE.Color().setHSL(h, 0.52, 0.78);
       tint = new THREE.Color(0xf7f0e6).lerp(accent, 0.28);
     } else {
       tint = new THREE.Color(0xf7f0e6);
     }
+  } else if (!pov && hue !== null && hue !== undefined) {
+    // Keep baseColor pure #ffffff so official texture colors stay vibrant;
+    // apply only a subtle grazing rim accent from the player's hue.
+    const h = (((hue / (Math.PI * 2)) % 1) + 1) % 1;
+    const accent = new THREE.Color().setHSL(h, 0.55, 0.72);
+    rimCool = new THREE.Color(0x8eb8ff).lerp(accent, 0.42).getHex();
   }
-  return toPeakToon(source, {
-    rim: pov ? 0.16 : 0.24,
+
+  const mat = toPeakToon(source, {
+    rim: pov ? 0.14 : 0.22,
     rimWarm: 0xffe8cc,
-    rimCool: pov ? 0xc8d8ff : 0x8eb8ff,
+    rimCool,
     warmStone: false,
     tint,
   });
+
+  if (map) {
+    // Guarantee pure white base multiplier & intact SRGB texture on textured Mushy
+    mat.color.setHex(0xffffff);
+    mat.map = map;
+  }
+
+  return mat;
 }
 
 /**

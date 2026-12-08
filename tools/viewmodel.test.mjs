@@ -22,7 +22,19 @@ import { BASE, body } from '../shared/physics.js';
 function loadGlb(path) {
   const buf = fs.readFileSync(path);
   const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
-  return new Promise((res, rej) => new GLTFLoader().parse(ab, '', res, rej));
+  const loader = new GLTFLoader();
+  loader.register((parser) => ({
+    name: 'NODE_TEXTURE_STUB',
+    loadTexture(textureIndex) {
+      const def = parser.json.textures?.[textureIndex];
+      const img = def ? parser.json.images?.[def.source] : null;
+      const tex = new THREE.Texture();
+      tex.flipY = false;
+      tex.name = def?.name || img?.name || '';
+      return Promise.resolve(tex);
+    },
+  }));
+  return new Promise((res, rej) => loader.parse(ab, '', res, rej));
 }
 
 function assertFiniteVec(v, label) {
@@ -596,4 +608,21 @@ test('1P held ingredients & potions levitate above Mushy open palm with bob/spin
   assert.equal(vm.ladle.visible, true);
   assert.equal(vm.socket.visible, false);
   assert.equal(vm.levFx.visible, false);
+
+  // 4. POV Mushy arms preserve embedded texture_25 map in SRGBColorSpace with pure #ffffff base color
+  //    and clamp fingertip UVs cleanly inside the peach limb island (zero black atlas bleed!)
+  const povMesh = vm.model.getObjectByName('mesh_char_27');
+  assert.ok(povMesh?.isSkinnedMesh, 'missing POV SkinnedMesh mesh_char_27');
+  assert.ok(povMesh.material.map, '1P POV Mushy arms must preserve embedded baseColorTexture map');
+  assert.equal(povMesh.material.map.name, 'texture_25');
+  assert.equal(povMesh.material.map.colorSpace, THREE.SRGBColorSpace, '1P POV texture must use SRGBColorSpace');
+  assert.equal(povMesh.material.color.getHex(), 0xffffff, '1P POV base color multiplier must stay pure #ffffff');
+  const uv = povMesh.geometry.attributes.uv;
+  for (let i = 0; i < uv.count; i++) {
+    const u = uv.getX(i);
+    const v = uv.getY(i);
+    if (u >= 0.15 && u <= 0.195 && v >= 0.91 && v <= 0.96) {
+      assert.ok(u <= 0.1801, `limb UV overshoot into black atlas padding: u=${u}, v=${v}`);
+    }
+  }
 });
