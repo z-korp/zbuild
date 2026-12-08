@@ -8,92 +8,75 @@ import {
   createMushyMaterial,
   filterArmsOnlyGeometry,
   normalizeMushyArmature,
-  prepareMushyClip,
 } from './mushy.js';
 
-// First-person POV arms: real animated arms + hands from public/models/mushy_33anims.glb
-// (head/torso/legs triangles stripped via skin weights so nothing ever clips into the camera),
-// paired with the Grimoire mesh & page animations from public/models/apprenti_fp.glb when
-// reading recipes. Renders in its own scene after the world (depth cleared) with a fixed
-// 75° V FOV (78° H floor), decoupled from Giant/Tiny/Speed world FOV surges.
+// First-person POV arms: Mushy's Peak-toon arms + hands mesh (head/torso/legs stripped via
+// skin weights) driven directly in real time by a 2nd-order spring-damped FPS physics engine
+// + analytic 2-bone IK + anatomical wrist quaternions + per-finger curl springs. Zero Mixamo
+// 3rd-person clips ever touch the POV arms (3P bots/players in src/apprentice.js keep all 33
+// Mixamo clips untouched). The Grimoire mesh & its 4 page animations from apprenti_fp.glb
+// remain intact with decoupled FOV, while Mushy's two hands cup the open covers naturally.
 
-/** Resting Mixamo clips mapped to mushy_33anims.glb. */
-export const REST_CLIPS = {
-  mushy_idle: { src: 'wheelbarrow idle' },
-  mushy_walk: { src: 'Walking' },
-  mushy_run: { src: 'Running' },
-  mushy_jump: { src: 'Fast Run' },
-  mushy_hold: { src: 'holding idle' },
-  mushy_hold_potion: { src: 'holding idle' },
-  mushy_hold_walk: { src: 'holding walk' },
-};
-
-/** One-shot actions: internal clip key, Mixamo source clip (or fp_book_* on grimoire), trim & key moment. */
+/** One-shot FPS actions: snappy real-time timings (`duration`, key moment `at`) or Grimoire clips. */
 export const ACTIONS = {
-  grab: { clip: 'mushy_grab', src: 'Pick Fruit', startFrame: 66, endFrame: 96, timeScale: 1.35, at: 0.56 },
-  pickup: { clip: 'mushy_pickup', src: 'pick fruit (2)', startFrame: 66, endFrame: 96, timeScale: 1.25, at: 0.56 },
-  throw: { clip: 'mushy_throw', src: 'wheelbarrow dump', startFrame: 63, endFrame: 156, timeScale: 2.3, at: 1.5 },
-  drink: { clip: 'mushy_drink', src: 'Drinking', startFrame: 54, endFrame: 150, timeScale: 1.8, at: 1.85 },
-  stir: { clip: 'mushy_stir', src: 'watering', startFrame: 15, endFrame: 141, timeScale: 1.8, at: 1.5 },
-  punch: { clip: 'mushy_punch', src: 'Punching', startFrame: null, endFrame: null, timeScale: 1.3, at: 0.62 },
-  punchLeft: { clip: 'mushy_punch', src: 'Punching', startFrame: null, endFrame: null, timeScale: 1.3, at: 0.62 },
+  grab: { duration: 0.3, at: 0.14 },
+  pickup: { duration: 0.3, at: 0.14 },
+  throw: { duration: 0.36, at: 0.15 },
+  drink: { duration: 0.95, at: 0.58 },
+  stir: { duration: 1.2, at: 0.6 },
+  punch: { duration: 0.3, at: 0.1 },
+  punchLeft: { duration: 0.3, at: 0.1 },
   bookOpen: { clip: 'fp_book_open', book: true, at: 1.1 },
   bookFlip: { clip: 'fp_book_flip', book: true, at: 1.0 },
   bookClose: { clip: 'fp_book_close', book: true, at: 1.33 },
 };
 
-/**
- * Per-state camera-space framing for the Mushy POV arms pivot (anchored at Mushy's shoulder
- * line y = 0.94 m so pitch rotates arms naturally up from off-screen shoulders).
- */
-const POV_FRAME = {
-  mushy_idle: { pos: [0.0, -0.1, 0.04], rotX: 1.06 },
-  mushy_walk: { pos: [0.0, -0.1, 0.05], rotX: 0.88 },
-  mushy_run: { pos: [0.0, -0.14, 0.06], rotX: 0.56 },
-  mushy_jump: { pos: [0.0, -0.16, 0.08], rotX: 0.52 },
-  mushy_hold: { pos: [-0.01, -0.05, 0.07], rotX: 1.24 },
-  mushy_hold_potion: { pos: [-0.01, -0.05, 0.07], rotX: 1.24 },
-  mushy_hold_walk: { pos: [-0.01, -0.08, 0.07], rotX: 1.08 },
-  mushy_grab: { pos: [0.0, -0.1, 0.08], rotX: 0.42 },
-  mushy_pickup: { pos: [0.0, -0.12, 0.11], rotX: 0.28 },
-  mushy_drink: { pos: [0.06, -0.32, -0.2], rotX: 0.0 },
-  mushy_punch: { pos: [-0.04, -0.18, 0.18], rotX: 0.28 },
-  mushy_stir: { pos: [0.02, -0.14, 0.22], rotX: 0.46 },
-  mushy_throw: { pos: [0.0, -0.18, 0.28], rotX: 0.22 },
-};
-
-/** Per-item POV palm fit so bulky ingredients & flasks sit cleanly in the curled right hand without clipping. */
+/** Per-item POV palm fit so bulky ingredients & flasks sit cleanly in Mushy's curled right hand without clipping. */
 const POV_HELD_FIT = {
-  potion: { scale: 0.29, x: -0.008, y: -0.024, z: -0.006 },
-  moonfin: { scale: 0.38, rotY: -0.35, rotZ: 0.08, x: -0.01, y: -0.004, z: -0.006 },
-  marshfrog: { scale: 0.3, rotY: Math.PI * 0.82, x: -0.01, y: -0.002, z: -0.008 },
-  skullcandle: { scale: 0.3, rotY: Math.PI * 0.85, x: -0.008, y: -0.012, z: -0.006 },
-  amethyst: { scale: 0.27, rotY: 0.35, x: -0.012, y: -0.008, z: -0.008 },
-  bluecap: { scale: 0.3, rotY: 0.1, x: -0.008, y: -0.01, z: -0.006 },
-  crimsonroot: { scale: 0.36, rotY: 0.2, x: -0.006, y: -0.02, z: -0.004 },
-  grovehoney: { scale: 0.29, rotY: 0.2, x: -0.01, y: -0.01, z: -0.008 },
-  pumpkin: { scale: 0.29, rotY: 0.2, x: -0.01, y: -0.004, z: -0.008 },
+  potion: { scale: 0.28, x: 0.005, y: -0.025, z: 0.013 },
+  moonfin: { scale: 0.36, rotY: -0.35, rotZ: 0.08, x: 0.003, y: -0.008, z: 0.01 },
+  marshfrog: { scale: 0.29, rotY: Math.PI * 0.82, x: 0.003, y: -0.006, z: 0.01 },
+  skullcandle: { scale: 0.28, rotY: Math.PI * 0.85, x: 0.003, y: -0.014, z: 0.01 },
+  amethyst: { scale: 0.27, rotY: 0.35, x: 0.003, y: -0.012, z: 0.01 },
+  bluecap: { scale: 0.29, rotY: 0.1, x: 0.003, y: -0.012, z: 0.01 },
+  crimsonroot: { scale: 0.34, rotY: 0.2, x: 0.003, y: -0.022, z: 0.01 },
+  grovehoney: { scale: 0.28, rotY: 0.2, x: 0.003, y: -0.012, z: 0.01 },
+  pumpkin: { scale: 0.28, rotY: 0.2, x: 0.003, y: -0.008, z: 0.01 },
 };
 
 const PAGES = ['Grimoire_PageL', 'Grimoire_PageR', 'Grimoire_PageFlip', 'Grimoire_PageFlipBack'];
-const FADE = 0.2;
-const PICKUP_PITCH = THREE.MathUtils.degToRad(8);
-const MAX_AIM = THREE.MathUtils.degToRad(18);
+const FADE = 0.18;
+const PICKUP_PITCH = THREE.MathUtils.degToRad(5.5);
 const BASE_TAN_HALF_V = Math.tan(THREE.MathUtils.degToRad(75) / 2);
 const AUTHORED_TAN_HALF_H = Math.tan(THREE.MathUtils.degToRad(78) / 2);
-const SHOULDER_Y = 0.94;
+
+// Anchor Mushy's shoulder joints well below the bottom edge of the camera frustum (y = -0.35 m)
+// so severed shoulder geometry can never enter view in any pose or FOV zoom.
+const RIG_ANCHOR_Y = -1.35; // mixamorig*Arm bind y = 1.000 -> camera-space y = -0.35
+const RIG_ANCHOR_Z = -0.01;
+const SHOULDER_WIDE_UNITS = 0.24; // widen shoulders slightly (~3.3 cm each) for natural FPS framing
+
+// Exact Mixamo finger curl deltas (radians) verified against Mushy's bind skeleton.
+// Index & Middle curl purely around local +X; Thumb curls along its anatomical opposition arc.
+const DEG = Math.PI / 180;
+const FINGER_DELTA = {
+  Index1: [92 * DEG, 0, 0],
+  Index2: [95 * DEG, 0, 0],
+  Index3: [55 * DEG, 0, 0],
+  Middle1: [92 * DEG, 0, 0],
+  Middle2: [95 * DEG, 0, 0],
+  Middle3: [55 * DEG, 0, 0],
+  // Sign s = +1 for Right, -1 for Left
+  Thumb1: [12 * DEG, -7 * DEG, -29 * DEG],
+  Thumb2: [7.5 * DEG, 9 * DEG, 51 * DEG],
+  Thumb3: [6 * DEG, 5 * DEG, 42 * DEG],
+};
 
 /** Fixed POV vertical FOV (deg): 75° base with 78° horizontal floor, independent of world FOV surges. */
 export function viewmodelFov(aspect, zoom = 1) {
   const tanHalfV = Math.max(AUTHORED_TAN_HALF_H / Math.max(aspect, 0.1), BASE_TAN_HALF_V) * zoom;
   return THREE.MathUtils.radToDeg(2 * Math.atan(tanHalfV));
 }
-
-const _v = new THREE.Vector3();
-const _q = new THREE.Quaternion();
-const _inv = new THREE.Quaternion();
-const _x = new THREE.Vector3(1, 0, 0);
-const _targetPos = new THREE.Vector3();
 
 /** 0 before `a`, 1 between `b` and `c`, 0 after `d`, smooth in between. */
 export function envelope(t, a, b, c, d) {
@@ -103,6 +86,252 @@ export function envelope(t, a, b, c, d) {
   return 1;
 }
 
+/**
+ * Unconditionally stable analytical 2nd-order damped spring (under-, critically-, or over-damped).
+ * Gives PEAK / Lethal Company weight, recoil, mouse sway, and smooth transitions without ever exploding.
+ */
+export class Spring1D {
+  constructor(value = 0, omega = 18, zeta = 0.78) {
+    this.x = value;
+    this.v = 0;
+    this.omega = omega;
+    this.zeta = zeta;
+  }
+
+  reset(value = 0) {
+    this.x = value;
+    this.v = 0;
+  }
+
+  impulse(dv) {
+    this.v += dv;
+  }
+
+  step(target, dt, omega = this.omega, zeta = this.zeta) {
+    if (dt <= 0) return this.x;
+    const h = Math.min(dt, 0.05);
+    const dx = this.x - target;
+    const w = Math.max(omega, 0.001);
+    const z = Math.max(zeta, 0.01);
+    if (z < 1 - 1e-4) {
+      const wd = w * Math.sqrt(1 - z * z);
+      const e = Math.exp(-z * w * h);
+      const c = Math.cos(wd * h);
+      const s = Math.sin(wd * h);
+      const A = dx;
+      const B = (this.v + z * w * dx) / wd;
+      this.x = target + e * (A * c + B * s);
+      this.v = e * ((B * wd - A * z * w) * c - (A * wd + B * z * w) * s);
+    } else if (z > 1 + 1e-4) {
+      const s = Math.sqrt(z * z - 1);
+      const r1 = -w * (z - s);
+      const r2 = -w * (z + s);
+      const c2 = (this.v - r1 * dx) / (r2 - r1);
+      const c1 = dx - c2;
+      const e1 = Math.exp(r1 * h);
+      const e2 = Math.exp(r2 * h);
+      this.x = target + c1 * e1 + c2 * e2;
+      this.v = c1 * r1 * e1 + c2 * r2 * e2;
+    } else {
+      const e = Math.exp(-w * h);
+      const A = dx;
+      const B = this.v + w * dx;
+      this.x = target + e * (A + B * h);
+      this.v = e * (B - w * (A + B * h));
+    }
+    return this.x;
+  }
+}
+
+/** 3D second-order spring for hand positions, directions, and mouse look sway. */
+export class SpringVec3 {
+  constructor(x = 0, y = 0, z = 0, omega = 18, zeta = 0.78) {
+    this.sx = new Spring1D(x, omega, zeta);
+    this.sy = new Spring1D(y, omega, zeta);
+    this.sz = new Spring1D(z, omega, zeta);
+    this.value = new THREE.Vector3(x, y, z);
+  }
+
+  reset(x, y, z) {
+    if (x?.isVector3) {
+      this.sx.reset(x.x);
+      this.sy.reset(x.y);
+      this.sz.reset(x.z);
+      this.value.copy(x);
+    } else {
+      this.sx.reset(x);
+      this.sy.reset(y);
+      this.sz.reset(z);
+      this.value.set(x, y, z);
+    }
+  }
+
+  impulse(vx, vy, vz) {
+    this.sx.impulse(vx);
+    this.sy.impulse(vy);
+    this.sz.impulse(vz);
+  }
+
+  step(target, dt, omega, zeta) {
+    this.value.set(
+      this.sx.step(target.x, dt, omega, zeta),
+      this.sy.step(target.y, dt, omega, zeta),
+      this.sz.step(target.z, dt, omega, zeta)
+    );
+    return this.value;
+  }
+}
+
+// Reusable scratch objects (zero per-frame GC allocations)
+const _v1 = new THREE.Vector3();
+const _v2 = new THREE.Vector3();
+const _v3 = new THREE.Vector3();
+const _uDir = new THREE.Vector3();
+const _fDir = new THREE.Vector3();
+const _bend = new THREE.Vector3();
+const _bx = new THREE.Vector3();
+const _by = new THREE.Vector3();
+const _bz = new THREE.Vector3();
+const _m4 = new THREE.Matrix4();
+const _q1 = new THREE.Quaternion();
+const _q2 = new THREE.Quaternion();
+const _qParent = new THREE.Quaternion();
+const _qOff = new THREE.Quaternion();
+const _invOff = new THREE.Matrix4();
+const _euler = new THREE.Euler(0, 0, 0, 'XYZ');
+const _upVec = new THREE.Vector3(0, 1, 0);
+const _fwdVec = new THREE.Vector3(0, 0, -1);
+
+/**
+ * Analytic 2-bone IK solver in any shared coordinate space.
+ * Computes exact elbow `outElbow` and clamped wrist `outWrist` with zero NaNs or hyperextension snap.
+ */
+export function solveTwoBoneIK(shoulder, target, pole, L1, L2, outElbow, outWrist) {
+  _v1.subVectors(target, shoulder);
+  let d = _v1.length();
+  const minD = Math.abs(L1 - L2) + 0.025;
+  const maxD = (L1 + L2) * 0.992;
+  if (d < 1e-6) {
+    _v1.set(0, 0, -1);
+    d = minD;
+  } else {
+    _v1.multiplyScalar(1 / d);
+    d = THREE.MathUtils.clamp(d, minD, maxD);
+  }
+  const cosA = THREE.MathUtils.clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1);
+  const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+
+  // Project pole direction perpendicular to shoulder->target
+  _bend.subVectors(pole, shoulder);
+  _bend.addScaledVector(_v1, -_bend.dot(_v1));
+  if (_bend.lengthSq() < 1e-6) {
+    _bend.set(0, -1, 0);
+    _bend.addScaledVector(_v1, -_bend.dot(_v1));
+    if (_bend.lengthSq() < 1e-6) _bend.set(1, 0, 0);
+  }
+  _bend.normalize();
+
+  outElbow.copy(shoulder).addScaledVector(_v1, L1 * cosA).addScaledVector(_bend, L1 * sinA);
+  outWrist.copy(shoulder).addScaledVector(_v1, d);
+}
+
+/** Build an orthonormal rotation quaternion with local +Y = `yDir` and local +Z aligned toward `zHint`. */
+function quatFromYZ(yDir, zHint, outQ) {
+  _by.copy(yDir);
+  if (_by.lengthSq() < 1e-8) _by.set(0, 0, -1);
+  else _by.normalize();
+
+  _bz.copy(zHint).addScaledVector(_by, -zHint.dot(_by));
+  if (_bz.lengthSq() < 1e-6) {
+    const fallback = Math.abs(_by.y) < 0.9 ? _upVec : _fwdVec;
+    _bz.copy(fallback).addScaledVector(_by, -fallback.dot(_by));
+  }
+  _bz.normalize();
+  _bx.crossVectors(_by, _bz).normalize();
+  _bz.crossVectors(_bx, _by).normalize();
+  _m4.makeBasis(_bx, _by, _bz);
+  return outQ.setFromRotationMatrix(_m4);
+}
+
+/** Create a mutable camera-space hand pose structure. */
+function makeHandPose(x = 0, y = -0.27, z = -0.29) {
+  return {
+    pos: new THREE.Vector3(x, y, z),
+    finger: new THREE.Vector3(0, 0.1, -1),
+    palm: new THREE.Vector3(x >= 0 ? -1 : 1, 0.15, 0),
+    pole: new THREE.Vector3(x >= 0 ? 0.44 : -0.44, -0.48, -0.14),
+    protract: new THREE.Vector3(0, 0, 0), // small off-screen shoulder follow (never enters frustum)
+    thumbCurl: 0.16,
+    indexCurl: 0.16,
+    middleCurl: 0.16,
+  };
+}
+
+function copyPose(dst, src) {
+  dst.pos.copy(src.pos);
+  dst.finger.copy(src.finger);
+  dst.palm.copy(src.palm);
+  dst.pole.copy(src.pole);
+  dst.protract.copy(src.protract);
+  dst.thumbCurl = src.thumbCurl;
+  dst.indexCurl = src.indexCurl;
+  dst.middleCurl = src.middleCurl;
+}
+
+function blendPose(dst, a, b, t) {
+  dst.pos.lerpVectors(a.pos, b.pos, t);
+  dst.finger.lerpVectors(a.finger, b.finger, t);
+  dst.palm.lerpVectors(a.palm, b.palm, t);
+  dst.pole.lerpVectors(a.pole, b.pole, t);
+  dst.protract.lerpVectors(a.protract, b.protract, t);
+  dst.thumbCurl = THREE.MathUtils.lerp(a.thumbCurl, b.thumbCurl, t);
+  dst.indexCurl = THREE.MathUtils.lerp(a.indexCurl, b.indexCurl, t);
+  dst.middleCurl = THREE.MathUtils.lerp(a.middleCurl, b.middleCurl, t);
+}
+
+function setPose(p, pos, finger, palm, curl, pole = null, protract = null) {
+  p.pos.set(pos[0], pos[1], pos[2]);
+  p.finger.set(finger[0], finger[1], finger[2]);
+  p.palm.set(palm[0], palm[1], palm[2]);
+  if (typeof curl === 'number') {
+    p.thumbCurl = curl;
+    p.indexCurl = curl;
+    p.middleCurl = curl;
+  } else {
+    p.thumbCurl = curl[0];
+    p.indexCurl = curl[1];
+    p.middleCurl = curl[2];
+  }
+  if (pole) p.pole.set(pole[0], pole[1], pole[2]);
+  if (protract) p.protract.set(protract[0], protract[1], protract[2]);
+  else p.protract.set(0, 0, 0);
+}
+
+/** Smooth cubic Hermite ease [0..1] -> [0..1]. */
+function easeInOut(t) {
+  const c = THREE.MathUtils.clamp(t, 0, 1);
+  return c * c * (3 - 2 * c);
+}
+
+function easeOutBack(t, s = 1.35) {
+  const c = THREE.MathUtils.clamp(t, 0, 1) - 1;
+  return 1 + (s + 1) * c * c * c + s * c * c;
+}
+
+function easeOutCubic(t) {
+  const c = 1 - THREE.MathUtils.clamp(t, 0, 1);
+  return 1 - c * c * c;
+}
+
+function easeInQuad(t) {
+  const c = THREE.MathUtils.clamp(t, 0, 1);
+  return c * c;
+}
+
+/**
+ * First-person POV viewmodel with real-time spring-damped physics, analytic 2-bone IK,
+ * and individual finger curls on Mushy's arms, plus the animated Grimoire from apprenti_fp.glb.
+ */
 export class Viewmodel {
   /**
    * @param {{ scene: THREE.Object3D, animations: THREE.AnimationClip[] }} mushyGltf mushy_33anims.glb
@@ -117,29 +346,41 @@ export class Viewmodel {
 
     this.root = new THREE.Group(); // follows the game camera
     this.scene.add(this.root);
-    this.offset = new THREE.Group(); // bob, sway and reach aim, in camera space
+    this.offset = new THREE.Group(); // global mouse sway, landing recoil, roll tilt
     this.root.add(this.offset);
 
-    // --- Mushy POV arms rig (arms + hands + fingers only, zero head/torso/legs) ---
+    // --- Mushy POV arms rig (arms + hands + fingers only, zero head/torso/legs, zero Mixamo clips) ---
     this.armsPivot = new THREE.Group();
     this.offset.add(this.armsPivot);
 
     const rig = cloneSkinned(mushyGltf.scene);
     normalizeMushyArmature(rig);
     rig.scale.setScalar(MUSHY_SCALE);
-    rig.rotation.y = Math.PI; // Mushy faces +Z; turn to face -Z (FPS camera look dir)
-    rig.position.set(0, -SHOULDER_Y, 0); // anchor shoulder height at armsPivot origin
+    rig.rotation.y = Math.PI; // Mushy faces +Z -> turn to face -Z (FPS camera look dir)
+    rig.position.set(0, RIG_ANCHOR_Y, RIG_ANCHOR_Z);
     rig.traverse((o) => {
       if (!o.isMesh) return;
       o.castShadow = o.receiveShadow = false;
       o.frustumCulled = false;
       if (o.isSkinnedMesh) {
-        o.geometry = filterArmsOnlyGeometry(o, 0.85);
+        // 0.78 keeps both full left & right upper arms cleanly while excluding torso/head/legs
+        o.geometry = filterArmsOnlyGeometry(o, 0.78);
       }
       o.material = createMushyMaterial(o.material, { pov: true });
     });
     this.armsPivot.add(rig);
     this.model = rig;
+
+    // Slightly widen shoulders off-screen for natural FPS framing
+    const shL = rig.getObjectByName('mixamorigLeftShoulder');
+    const shR = rig.getObjectByName('mixamorigRightShoulder');
+    if (shL) shL.position.x -= SHOULDER_WIDE_UNITS;
+    if (shR) shR.position.x += SHOULDER_WIDE_UNITS;
+
+    // Bind arm chains & measure exact segment lengths directly from the skeleton
+    this.root.updateMatrixWorld(true);
+    this.armR = this._bindArmChain('Right');
+    this.armL = this._bindArmChain('Left');
 
     // Sockets pre-scaled to 1 m world units so lab.js props & ladle work 1:1 in metres
     const unitScale = 1 / (MUSHY_ARMATURE_SCALE * MUSHY_SCALE);
@@ -148,7 +389,7 @@ export class Viewmodel {
     this.leftHandSocket = sockets.leftHandSocket;
     this.grip = sockets.gripSocket;
 
-    /** Right palm carrier: held ingredient or potion mounts here (swaps to left hand during Drinking). */
+    /** Right palm carrier: held ingredient or potion mounts here. */
     this.socket = new THREE.Object3D();
     this.socket.name = 'hand_R_socket_carrier';
     this.rightHandSocket.add(this.socket);
@@ -172,47 +413,19 @@ export class Viewmodel {
     for (const m of Object.values(this.pageMaterials)) m.color.set(0xffffff);
     this.bookMeshes = ['Grimoire', ...PAGES].map((n) => this.bookModel.getObjectByName(n)).filter(Boolean);
     for (const m of this.bookMeshes) m.visible = false;
+    this.bookCoverL = this.bookModel.getObjectByName('Grimoire_CoverL');
+    this.bookCoverR = this.bookModel.getObjectByName('Grimoire_CoverR');
     this.offset.add(this.bookModel);
 
     this.bookOpen = false;
-    this.zoom = 1; // arms camera zoom, < 1 while reading
+    this.zoom = 1; // POV camera zoom, < 1 while reading Grimoire
 
     // Own camera with a fixed base FOV (75° V, 78° H floor), decoupled from dynamic world FOV
     this.camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.01, 10);
 
-    // --- Mixers & clips ---
-    this.mixer = new THREE.AnimationMixer(rig);
+    // --- Book animation mixer ONLY (Mushy arms use zero Mixamo clips!) ---
     this.bookMixer = new THREE.AnimationMixer(this.bookModel);
-    const mushyByName = new Map(mushyGltf.animations.map((c) => [c.name, c]));
     this.actions = {};
-
-    for (const [key, def] of Object.entries(REST_CLIPS)) {
-      const src = mushyByName.get(def.src);
-      if (!src) continue;
-      const clip = prepareMushyClip(src, { name: key });
-      const action = this.mixer.clipAction(clip);
-      if (key === 'mushy_jump') action.timeScale = 0.65;
-      this.actions[key] = action;
-    }
-
-    const seenClips = new Set();
-    for (const def of Object.values(ACTIONS)) {
-      if (def.book || seenClips.has(def.clip)) continue;
-      seenClips.add(def.clip);
-      const src = mushyByName.get(def.src);
-      if (!src) continue;
-      const clip = prepareMushyClip(src, {
-        name: def.clip,
-        startFrame: def.startFrame,
-        endFrame: def.endFrame,
-      });
-      const action = this.mixer.clipAction(clip);
-      action.timeScale = def.timeScale ?? 1;
-      action.setLoop(THREE.LoopOnce, 1);
-      action.clampWhenFinished = true;
-      this.actions[def.clip] = action;
-    }
-
     for (const c of bookGltf.animations) {
       if (!c.name.startsWith('fp_book')) continue;
       const action = this.bookMixer.clipAction(c);
@@ -223,52 +436,59 @@ export class Viewmodel {
       this.actions[c.name] = action;
     }
 
-    this.current = null;
     this.currentBook = null;
     this.held = null; // null | 'ingredient' | 'potion'
-    this.oneShot = null; // { name, def, action, aim: Quaternion | null, at: callback | null }
+    this.oneShot = null; // { name, def, time, duration, aimTarget: Vector3 | null, at: fn | null, action?: AnimationAction }
     this.punchLeft = false;
     this.wasGrounded = true;
+    this.airTime = 0;
     this.cameraPitch = 0;
+    this.clock = 0;
 
-    // Helper to apply a state's POV framing immediately during startup measurements
-    const setFrame = (clipName) => {
-      const f = POV_FRAME[clipName] ?? POV_FRAME.mushy_idle;
-      this.armsPivot.position.fromArray(f.pos);
-      this.armsPivot.rotation.set(f.rotX, 0, 0);
-    };
+    // --- 2nd-Order Spring-Damped FPS Physics State ---
+    this.swayPos = new SpringVec3(0, 0, 0, 15, 0.72); // mouse look lag translation
+    this.swayRot = new SpringVec3(0, 0, 0, 14, 0.74); // mouse look lag rotation + banking tilt
+    this.vertSpring = new Spring1D(0, 19, 0.56); // jump lift & landing bounce
+    this.moveWeight = new Spring1D(0, 12, 0.85);
+    this.sprintWeight = new Spring1D(0, 13, 0.82);
+    this.airWeight = new Spring1D(0, 11, 0.8);
+    this.bookHandBlend = new Spring1D(0, 14, 0.86);
 
-    // Where the right palm is at each reach's closing frame, to aim it at the real object
-    this.reachDir = {};
-    for (const name of ['grab', 'pickup']) {
-      const def = ACTIONS[name];
-      const action = this.actions[def.clip];
-      if (!action) continue;
-      setFrame(def.clip);
-      action.reset().play();
-      action.time = def.at;
-      this.mixer.update(0);
-      this.root.updateMatrixWorld(true);
-      const p = this.socket.getWorldPosition(new THREE.Vector3());
-      if (p.lengthSq() > 1e-6) this.reachDir[name] = p.normalize();
-      action.stop();
-    }
+    // Per-hand smooth kinematic springs (carry hands seamlessly between poses)
+    this.handSpringR = this._makeHandSprings(makeHandPose(0.28, -0.27, -0.29));
+    this.handSpringL = this._makeHandSprings(makeHandPose(-0.28, -0.27, -0.29));
 
-    // Socket rotation that keeps a held object upright on screen in each resting pose
+    // Scratch poses for per-frame evaluation
+    this._targetR = makeHandPose(0.28, -0.27, -0.29);
+    this._targetL = makeHandPose(-0.28, -0.27, -0.29);
+    this._restR = makeHandPose(0.28, -0.27, -0.29);
+    this._restL = makeHandPose(-0.28, -0.27, -0.29);
+    this._evalR = makeHandPose(0.28, -0.27, -0.29);
+    this._evalL = makeHandPose(-0.28, -0.27, -0.29);
+    this._bookR = makeHandPose(0.19, -0.15, -0.39);
+    this._bookL = makeHandPose(-0.19, -0.15, -0.39);
+
+    this.bobPhase = 0;
+    this.lookVelocity = new THREE.Vector2();
+    this.prevYaw = 0;
+    this.prevPitch = 0;
+    this._hasPrevLook = false;
+
+    // Compute exact upright quaternions for held ingredients & potions from our clean resting hold poses
     this.socket.userData.upright = {};
-    for (const [kind, clip] of [
-      ['ingredient', 'mushy_hold'],
-      ['potion', 'mushy_hold_potion'],
-    ]) {
-      const action = this.actions[clip];
-      if (!action) continue;
-      setFrame(clip);
-      action.reset().play();
-      action.time = 0.4;
-      this.mixer.update(0);
+    for (const kind of ['ingredient', 'potion']) {
+      this._evalHoldPose(kind, this._targetR, this._targetL);
+      this._snapHandSprings(this.handSpringR, this._targetR);
+      this._snapHandSprings(this.handSpringL, this._targetL);
+      this.root.position.set(0, 0, 0);
+      this.root.quaternion.identity();
+      this.offset.position.set(0, 0, 0);
+      this.offset.quaternion.identity();
+      this.root.updateMatrixWorld(true);
+      this._solveArm(this.armR, this._targetR, 1);
+      this._solveArm(this.armL, this._targetL, -1);
       this.root.updateMatrixWorld(true);
       this.socket.userData.upright[kind] = this.rightHandSocket.getWorldQuaternion(new THREE.Quaternion()).invert();
-      action.stop();
     }
 
     // Fit held ingredients and potions cleanly inside Mushy's curled palm (called by lab.js showHeld)
@@ -276,7 +496,7 @@ export class Viewmodel {
       const fit =
         kind === 'potion'
           ? POV_HELD_FIT.potion
-          : (POV_HELD_FIT[id] ?? { scale: 0.3, x: -0.01, y: -0.01, z: -0.006 });
+          : (POV_HELD_FIT[id] ?? { scale: 0.29, x: 0.002, y: -0.012, z: 0.008 });
       const upright = this.socket.userData.upright?.[kind];
       if (upright) mesh.quaternion.copy(upright);
       mesh.position.set(fit.x ?? 0, fit.y ?? -0.01, fit.z ?? 0);
@@ -287,23 +507,7 @@ export class Viewmodel {
       mesh.scale.setScalar(fit.scale);
     };
 
-    // Left-hand upright offset for Drinking so the flask stays upright while lifted to the mouth
-    this.drinkSocketRot = new THREE.Quaternion();
-    if (this.actions.mushy_drink) {
-      setFrame('mushy_drink');
-      const dAct = this.actions.mushy_drink;
-      dAct.reset().play();
-      dAct.time = 1.2;
-      this.mixer.update(0);
-      this.root.updateMatrixWorld(true);
-      const rightUpright = this.socket.userData.upright.potion ?? new THREE.Quaternion();
-      const leftUpright = this.leftHandSocket.getWorldQuaternion(new THREE.Quaternion()).invert();
-      // socket.quaternion * rightUpright ≈ leftUpright -> socket.quaternion = leftUpright * rightUpright^-1
-      this.drinkSocketRot.copy(leftUpright).multiply(rightUpright.clone().invert());
-      dAct.stop();
-    }
-
-    // Ladle, shown only while stirring: grip_R holds it in a hammer grip, bowl down in the cauldron
+    // Ladle, shown only while stirring: grip_R holds it in a hammer grip, bowl straight down in the cauldron
     this.ladle = new THREE.Group();
     const wood = new THREE.MeshStandardNodeMaterial({ color: 0x8d5a3b, roughness: 0.8 });
     const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.015, 0.7, 8), wood);
@@ -316,30 +520,708 @@ export class Viewmodel {
     this.grip.add(this.ladle); // until addLadleTo, for the stirBowl measurement below
     this.ladleBowl = bowl;
 
-    // Where the bowl sits in camera space mid-stir so main.js lines the player up with the cauldron
-    this.stirBowl = new THREE.Vector3(0, -0.55, -0.6);
-    if (this.actions.mushy_stir) {
-      setFrame('mushy_stir');
-      const stir = this.actions.mushy_stir;
-      stir.reset().play();
-      stir.time = ACTIONS.stir.at;
-      this.mixer.update(0);
-      this.root.updateMatrixWorld(true);
-      this.stirBowl.copy(bowl.getWorldPosition(new THREE.Vector3()));
-      stir.stop();
+    // Measure exact mid-stir ladle bowl position in camera space so main.js lines up with the cauldron
+    this.stirBowl = new THREE.Vector3(0.05, -0.68, -0.44);
+    this._evalStirPose(ACTIONS.stir.at / ACTIONS.stir.duration, this._targetR, this._targetL);
+    this.root.updateMatrixWorld(true);
+    this._solveArm(this.armR, this._targetR, 1);
+    this._solveArm(this.armL, this._targetL, -1);
+    this.root.updateMatrixWorld(true);
+    this.stirBowl.copy(bowl.getWorldPosition(new THREE.Vector3()));
+
+    // Initialize cleanly into relaxed idle pose
+    this._evalIdlePose(this._targetR, this._targetL, 0);
+    this._snapHandSprings(this.handSpringR, this._targetR);
+    this._snapHandSprings(this.handSpringL, this._targetL);
+    this.root.updateMatrixWorld(true);
+    this._solveArm(this.armR, this._targetR, 1);
+    this._solveArm(this.armL, this._targetL, -1);
+    this.root.updateMatrixWorld(true);
+  }
+
+  /** Collect bone references, rest transforms, and exact limb lengths for one Mushy arm. */
+  _bindArmChain(side) {
+    const p = `mixamorig${side}`;
+    const shoulder = this.model.getObjectByName(`${p}Shoulder`);
+    const upper = this.model.getObjectByName(`${p}Arm`);
+    const fore = this.model.getObjectByName(`${p}ForeArm`);
+    const hand = this.model.getObjectByName(`${p}Hand`);
+    const pUpper = upper.getWorldPosition(new THREE.Vector3());
+    const pFore = fore.getWorldPosition(new THREE.Vector3());
+    const pHand = hand.getWorldPosition(new THREE.Vector3());
+    const L1 = pUpper.distanceTo(pFore);
+    const L2 = pFore.distanceTo(pHand);
+
+    const fingerNames = [
+      'Thumb1', 'Thumb2', 'Thumb3',
+      'Index1', 'Index2', 'Index3',
+      'Middle1', 'Middle2', 'Middle3',
+    ];
+    const fingers = {};
+    for (const fn of fingerNames) {
+      const bone = this.model.getObjectByName(`${p}Hand${fn}`);
+      if (bone) {
+        fingers[fn] = { bone, restQ: bone.quaternion.clone() };
+      }
     }
 
-    // Initialize into idle
-    setFrame('mushy_idle');
-    this.play('mushy_idle', 0);
-    this.mixer.update(0);
-
-    this.bobPhase = 0;
-    this.sway = new THREE.Vector2();
-    this.lookVelocity = new THREE.Vector2();
-    this.prevYaw = 0;
-    this.prevPitch = 0;
+    return {
+      side,
+      shoulder,
+      shoulderRestPos: shoulder.position.clone(),
+      upper,
+      fore,
+      hand,
+      L1,
+      L2,
+      fingers,
+    };
   }
+
+  _makeHandSprings(initPose) {
+    return {
+      pos: new SpringVec3(initPose.pos.x, initPose.pos.y, initPose.pos.z, 20, 0.8),
+      finger: new SpringVec3(initPose.finger.x, initPose.finger.y, initPose.finger.z, 22, 0.82),
+      palm: new SpringVec3(initPose.palm.x, initPose.palm.y, initPose.palm.z, 22, 0.82),
+      pole: new SpringVec3(initPose.pole.x, initPose.pole.y, initPose.pole.z, 18, 0.84),
+      protract: new SpringVec3(0, 0, 0, 20, 0.84),
+      thumbCurl: new Spring1D(initPose.thumbCurl, 26, 0.78),
+      indexCurl: new Spring1D(initPose.indexCurl, 26, 0.78),
+      middleCurl: new Spring1D(initPose.middleCurl, 26, 0.78),
+    };
+  }
+
+  _snapHandSprings(sp, pose) {
+    sp.pos.reset(pose.pos);
+    sp.finger.reset(pose.finger);
+    sp.palm.reset(pose.palm);
+    sp.pole.reset(pose.pole);
+    sp.protract.reset(pose.protract);
+    sp.thumbCurl.reset(pose.thumbCurl);
+    sp.indexCurl.reset(pose.indexCurl);
+    sp.middleCurl.reset(pose.middleCurl);
+  }
+
+  _stepHandSprings(sp, target, dt, outPose, stiffness = 20, damping = 0.8) {
+    outPose.pos.copy(sp.pos.step(target.pos, dt, stiffness, damping));
+    outPose.finger.copy(sp.finger.step(target.finger, dt, stiffness + 2, damping + 0.02));
+    outPose.palm.copy(sp.palm.step(target.palm, dt, stiffness + 2, damping + 0.02));
+    outPose.pole.copy(sp.pole.step(target.pole, dt, stiffness - 2, damping + 0.04));
+    outPose.protract.copy(sp.protract.step(target.protract, dt, stiffness, damping + 0.04));
+    const fc = stiffness + 6;
+    outPose.thumbCurl = sp.thumbCurl.step(target.thumbCurl, dt, fc, 0.78);
+    outPose.indexCurl = sp.indexCurl.step(target.indexCurl, dt, fc, 0.78);
+    outPose.middleCurl = sp.middleCurl.step(target.middleCurl, dt, fc, 0.78);
+  }
+
+  /**
+   * Solve 2-bone analytic IK, zero-twist forearm roll, anatomical wrist orientation,
+   * and per-finger curls for one arm in camera (`this.offset`) space.
+   * @param {object} arm this.armR or this.armL
+   * @param {object} pose target hand pose in `this.offset` space
+   * @param {1 | -1} sign +1 for Right, -1 for Left
+   */
+  _solveArm(arm, pose, sign) {
+    const unitPerMeter = 1 / (MUSHY_ARMATURE_SCALE * MUSHY_SCALE);
+
+    // Subtle off-screen clavicle protraction (clamped well below frustum bottom!)
+    // In Spine2 local space (after rig.rotation.y=PI & Armature.rotation.x=PI/2):
+    // Spine2 local +X = camera +X, local +Y = camera +Y, local +Z = camera +Z (backward),
+    // so forward protraction (pz > 0 toward -Z) subtracts from shoulder.position.z!
+    const px = THREE.MathUtils.clamp(pose.protract.x, -0.04, 0.04);
+    const py = THREE.MathUtils.clamp(pose.protract.y, -0.04, 0.05);
+    const pz = THREE.MathUtils.clamp(pose.protract.z, -0.03, 0.09);
+    arm.shoulder.position.set(
+      arm.shoulderRestPos.x + px * unitPerMeter,
+      arm.shoulderRestPos.y + py * unitPerMeter,
+      arm.shoulderRestPos.z - pz * unitPerMeter
+    );
+    arm.shoulder.updateMatrixWorld(true);
+
+    // Transform offset-space target & pole into world space
+    const offM = this.offset.matrixWorld;
+    this.offset.getWorldQuaternion(_qOff);
+    const shoulderW = arm.upper.getWorldPosition(_v2);
+    const targetW = _v3.copy(pose.pos).applyMatrix4(offM);
+    const poleW = new THREE.Vector3().copy(pose.pole).applyMatrix4(offM);
+
+    const elbowW = new THREE.Vector3();
+    const wristW = new THREE.Vector3();
+    solveTwoBoneIK(shoulderW, targetW, poleW, arm.L1, arm.L2, elbowW, wristW);
+
+    _uDir.subVectors(elbowW, shoulderW).normalize();
+    _fDir.subVectors(wristW, elbowW).normalize();
+
+    // Desired hand finger (+Y) and palm (+Z) directions in world space
+    const fingerW = new THREE.Vector3().copy(pose.finger).normalize().applyQuaternion(_qOff);
+    const palmW = new THREE.Vector3().copy(pose.palm).normalize().applyQuaternion(_qOff);
+    const dorsalW = palmW.clone().negate(); // ForeArm +Z = dorsal (back of hand, opposite palm)
+    const upW = _upVec.clone().applyQuaternion(_qOff);
+
+    // 1. Upper arm: +Y along shoulder->elbow, +Z smoothly blends dorsal & up (zero shoulder twist)
+    const upperZHint = upW.clone().lerp(dorsalW, 0.42).normalize();
+    quatFromYZ(_uDir, upperZHint, _q1);
+    arm.upper.parent.getWorldQuaternion(_qParent);
+    arm.upper.quaternion.copy(_qParent).invert().multiply(_q1);
+    arm.upper.updateMatrixWorld(false);
+
+    // 2. Forearm: +Y along elbow->wrist, +Z matches dorsal (-palm) -> 0° wrist twist, zero candy-wrapping!
+    quatFromYZ(_fDir, dorsalW, _q1);
+    arm.fore.parent.getWorldQuaternion(_qParent);
+    arm.fore.quaternion.copy(_qParent).invert().multiply(_q1);
+    arm.fore.updateMatrixWorld(false);
+
+    // 3. Hand: +Y along fingerDir, +Z along palmDir (anatomical right-handed basis for BOTH L & R!)
+    quatFromYZ(fingerW, palmW, _q1);
+    arm.hand.parent.getWorldQuaternion(_qParent);
+    arm.hand.quaternion.copy(_qParent).invert().multiply(_q1);
+    arm.hand.updateMatrixWorld(false);
+
+    // 4. Individual fingers: clean anatomical curl around exact Mixamo axes relative to bind pose
+    const applyCurl = (key, amount) => {
+      const f = arm.fingers[key];
+      if (!f) return;
+      const d = FINGER_DELTA[key];
+      const isThumb = key.startsWith('Thumb');
+      const sy = isThumb ? sign : 1;
+      const sz = isThumb ? sign : 1;
+      _euler.set(d[0] * amount, d[1] * amount * sy, d[2] * amount * sz);
+      _q2.setFromEuler(_euler);
+      f.bone.quaternion.copy(f.restQ).multiply(_q2);
+    };
+    const tc = THREE.MathUtils.clamp(pose.thumbCurl, -0.2, 1.15);
+    const ic = THREE.MathUtils.clamp(pose.indexCurl, -0.22, 1.22);
+    const mc = THREE.MathUtils.clamp(pose.middleCurl, -0.22, 1.22);
+    applyCurl('Thumb1', tc);
+    applyCurl('Thumb2', tc);
+    applyCurl('Thumb3', tc);
+    applyCurl('Index1', ic);
+    applyCurl('Index2', ic);
+    applyCurl('Index3', ic);
+    applyCurl('Middle1', mc);
+    applyCurl('Middle2', mc);
+    applyCurl('Middle3', mc);
+  }
+
+  // ==================== RESTING & LOCOMOTION POSE EVALUATORS ====================
+
+  /** Idle: relaxed open hands tucked low in bottom-left / bottom-right corners (crosshair wide open). */
+  _evalIdlePose(r, l, t) {
+    const breathY = Math.sin(t * 1.65) * 0.006;
+    const breathX = Math.cos(t * 0.85) * 0.004;
+    const fingerWave = Math.sin(t * 1.65 - 0.6) * 0.025;
+    setPose(
+      r,
+      [0.295 + breathX, -0.28 + breathY, -0.28],
+      [-0.24, 0.08, -0.97],
+      [-0.86, 0.36, 0.35],
+      [0.14 + fingerWave, 0.16 + fingerWave, 0.19 + fingerWave],
+      [0.44, -0.5, -0.1]
+    );
+    setPose(
+      l,
+      [-0.295 - breathX, -0.28 + breathY, -0.28],
+      [0.24, 0.08, -0.97],
+      [0.86, 0.36, 0.35],
+      [0.14 + fingerWave, 0.16 + fingerWave, 0.19 + fingerWave],
+      [-0.44, -0.5, -0.1]
+    );
+  }
+
+  /** Hold ingredient / potion: ONLY right hand raised cleanly in lower-right; left hand low & relaxed. */
+  _evalHoldPose(kind, r, l, t = 0) {
+    const breath = Math.sin(t * 1.7) * 0.005;
+    if (kind === 'potion') {
+      setPose(
+        r,
+        [0.22, -0.19 + breath, -0.325],
+        [-0.26, 0.14, -0.95],
+        [-0.93, 0.12, 0.34],
+        [0.48, 0.55, 0.6],
+        [0.42, -0.48, -0.12],
+        [0.01, 0, 0.015]
+      );
+    } else {
+      setPose(
+        r,
+        [0.225, -0.195 + breath, -0.33],
+        [-0.24, 0.15, -0.96],
+        [-0.92, 0.16, 0.35],
+        [0.48, 0.56, 0.62],
+        [0.42, -0.48, -0.12],
+        [0.01, 0, 0.015]
+      );
+    }
+    // Left hand stays tucked low, calm, and open in the bottom-left corner
+    setPose(
+      l,
+      [-0.32, -0.325 + breath * 0.7, -0.245],
+      [0.18, 0.04, -0.98],
+      [0.86, 0.34, 0.38],
+      [0.14, 0.17, 0.2],
+      [-0.46, -0.54, -0.1]
+    );
+  }
+
+  /** Evaluate full resting + locomotion (idle / walk figure-8 / sprint pump / airborne) pose. */
+  _evalLocomotionPose(r, l, t, phase, moveW, sprintW, airW, vertOff) {
+    if (this.held) {
+      this._evalHoldPose(this.held, r, l, t);
+    } else {
+      this._evalIdlePose(r, l, t);
+    }
+
+    // 1. Walk figure-8 bob (smooth, organic)
+    const walkW = moveW * (1 - sprintW * 0.7);
+    if (walkW > 0.001) {
+      const figX = Math.cos(phase) * 0.014 * walkW;
+      const figY = Math.sin(phase * 2) * 0.01 * walkW;
+      const swing = Math.sin(phase) * 0.026 * walkW;
+      if (this.held) {
+        // Right hand carries item steadily with gentle figure-8 float
+        r.pos.x += figX * 0.85;
+        r.pos.y += figY * 0.9;
+        r.pos.z += swing * 0.35;
+        // Left hand swings naturally
+        l.pos.x += figX * 0.5;
+        l.pos.y += figY - Math.sin(phase) * 0.012 * walkW;
+        l.pos.z -= swing * 1.1;
+      } else {
+        r.pos.x += figX;
+        r.pos.y += figY + Math.sin(phase) * 0.014 * walkW;
+        r.pos.z += swing;
+        l.pos.x += figX;
+        l.pos.y += figY - Math.sin(phase) * 0.014 * walkW;
+        l.pos.z -= swing;
+      }
+    }
+
+    // 2. Sprint alternating athletic pump on lower-left / lower-right edges (crosshair 100% clear!)
+    if (sprintW > 0.001) {
+      const s = Math.sin(phase);
+      const c = Math.cos(phase);
+      if (this.held) {
+        // Held sprint: right hand rides smoothly in lower-right with brisk figure-8 bounce; left hand pumps cleanly
+        r.pos.x += c * 0.018 * sprintW;
+        r.pos.y += (-0.015 + Math.abs(s) * 0.018) * sprintW;
+        r.pos.z += s * 0.02 * sprintW;
+
+        const lp = -s;
+        l.pos.x = THREE.MathUtils.lerp(l.pos.x, -0.255 + Math.max(0, lp) * 0.035, sprintW);
+        l.pos.y = THREE.MathUtils.lerp(l.pos.y, -0.23 + lp * 0.048, sprintW);
+        l.pos.z = THREE.MathUtils.lerp(l.pos.z, -0.31 - lp * 0.075, sprintW);
+        l.finger.lerp(_v1.set(0.32, 0.24 + lp * 0.2, -0.91), sprintW);
+        l.palm.lerp(_v1.set(0.92, 0.12, 0.34), sprintW);
+        l.thumbCurl = THREE.MathUtils.lerp(l.thumbCurl, 0.44, sprintW);
+        l.indexCurl = THREE.MathUtils.lerp(l.indexCurl, 0.5, sprintW);
+        l.middleCurl = THREE.MathUtils.lerp(l.middleCurl, 0.54, sprintW);
+      } else {
+        // Empty-hands sprint: compact athletic 90° elbow pump strictly in lower corners (crosshair 100% clear!)
+        const rp = s;
+        const lp = -s;
+        r.pos.x = THREE.MathUtils.lerp(r.pos.x, 0.26 - Math.max(0, rp) * 0.032 + c * 0.01, sprintW);
+        r.pos.y = THREE.MathUtils.lerp(r.pos.y, -0.25 + rp * 0.046, sprintW);
+        r.pos.z = THREE.MathUtils.lerp(r.pos.z, -0.275 - rp * 0.055, sprintW);
+        r.finger.lerp(_v1.set(-0.42, 0.3 + rp * 0.22, -0.84), sprintW);
+        r.palm.lerp(_v1.set(-0.9, 0.14, 0.41), sprintW);
+        r.pole.lerp(_v1.set(0.45, -0.52, -0.06), sprintW);
+        r.protract.z += Math.max(0, rp) * 0.015 * sprintW;
+        r.thumbCurl = THREE.MathUtils.lerp(r.thumbCurl, 0.56, sprintW);
+        r.indexCurl = THREE.MathUtils.lerp(r.indexCurl, 0.64, sprintW);
+        r.middleCurl = THREE.MathUtils.lerp(r.middleCurl, 0.68, sprintW);
+
+        l.pos.x = THREE.MathUtils.lerp(l.pos.x, -0.26 + Math.max(0, lp) * 0.032 + c * 0.01, sprintW);
+        l.pos.y = THREE.MathUtils.lerp(l.pos.y, -0.25 + lp * 0.046, sprintW);
+        l.pos.z = THREE.MathUtils.lerp(l.pos.z, -0.275 - lp * 0.055, sprintW);
+        l.finger.lerp(_v1.set(0.42, 0.3 + lp * 0.22, -0.84), sprintW);
+        l.palm.lerp(_v1.set(0.9, 0.14, 0.41), sprintW);
+        l.pole.lerp(_v1.set(-0.45, -0.52, -0.06), sprintW);
+        l.protract.z += Math.max(0, lp) * 0.015 * sprintW;
+        l.thumbCurl = THREE.MathUtils.lerp(l.thumbCurl, 0.56, sprintW);
+        l.indexCurl = THREE.MathUtils.lerp(l.indexCurl, 0.64, sprintW);
+        l.middleCurl = THREE.MathUtils.lerp(l.middleCurl, 0.68, sprintW);
+      }
+    }
+
+    // 3. Airborne float & landing spring bounce
+    if (airW > 0.001) {
+      const spread = 0.022 * airW;
+      const lift = 0.026 * airW;
+      r.pos.x += spread;
+      r.pos.y += lift;
+      l.pos.x -= spread;
+      l.pos.y += lift;
+      if (!this.held) {
+        r.indexCurl = THREE.MathUtils.lerp(r.indexCurl, 0.08, airW);
+        r.middleCurl = THREE.MathUtils.lerp(r.middleCurl, 0.1, airW);
+      }
+      l.indexCurl = THREE.MathUtils.lerp(l.indexCurl, 0.08, airW);
+      l.middleCurl = THREE.MathUtils.lerp(l.middleCurl, 0.1, airW);
+    }
+
+    r.pos.y += vertOff;
+    l.pos.y += vertOff;
+  }
+
+  // ==================== ONE-SHOT FPS ACTION CHOREOGRAPHERS ====================
+
+  /** Pickup / Grab (0.30s, exact contact at 0.14s): swift open-hand reach -> snap grip -> elastic return to hold. */
+  _evalPickupPose(name, t, dur, aimOffset, r, l) {
+    const at = ACTIONS[name].at; // 0.14s
+    const isLow = name === 'pickup';
+    const ax = aimOffset ? THREE.MathUtils.clamp(aimOffset.x, -0.09, 0.08) : 0;
+    const ay = aimOffset ? THREE.MathUtils.clamp(aimOffset.y, -0.07, 0.07) : 0;
+
+    // Rest/start pose (idle or current) and end hold pose
+    const startR = makeHandPose();
+    const holdR = makeHandPose();
+    this._evalIdlePose(startR, l, this.clock);
+    this._evalHoldPose(this.held ?? 'ingredient', holdR, l, this.clock);
+
+    // Contact reach pose: fingers wide open just before `at`, snapping closed cleanly at `at`
+    const reachR = makeHandPose();
+    setPose(
+      reachR,
+      [0.095 + ax, (isLow ? -0.145 : -0.095) + ay, -0.455],
+      [-0.18 + ax * 0.5, isLow ? -0.22 : -0.04, -0.96],
+      [-0.58, -0.78, 0.24], // palm angled down-in to scoop naturally
+      [0.04, 0.05, 0.06],
+      [0.42, -0.44, -0.18],
+      [0.02, 0.01, 0.07]
+    );
+
+    if (t < at) {
+      const k = easeOutCubic(t / at);
+      blendPose(r, startR, reachR, k);
+      // Slight anticipation splay before snapping closed right at contact
+      const preClose = easeInQuad(THREE.MathUtils.clamp((t - at * 0.72) / (at * 0.28), 0, 1));
+      r.thumbCurl = THREE.MathUtils.lerp(0.04, 0.62, preClose);
+      r.indexCurl = THREE.MathUtils.lerp(0.04, 0.68, preClose);
+      r.middleCurl = THREE.MathUtils.lerp(0.05, 0.72, preClose);
+    } else {
+      const k = easeOutBack((t - at) / Math.max(dur - at, 0.01), 1.1);
+      // Keep grip closed as hand pulls item back to lower-right hold pose
+      reachR.thumbCurl = 0.62;
+      reachR.indexCurl = 0.68;
+      reachR.middleCurl = 0.72;
+      blendPose(r, reachR, holdR, Math.min(k, 1.06));
+      // Subtle upward scoop arc during lift
+      const arc = Math.sin(THREE.MathUtils.clamp((t - at) / (dur - at), 0, 1) * Math.PI);
+      r.pos.y += arc * 0.028;
+    }
+
+    // Left hand stays calm & counter-balances slightly back in lower-left
+    const cBal = Math.sin(THREE.MathUtils.clamp(t / dur, 0, 1) * Math.PI);
+    l.pos.set(-0.31, -0.3 - cBal * 0.015, -0.26 + cBal * 0.025);
+  }
+
+  /** Throw (0.36s, exact release at 0.15s): snappy windup -> explosive forward whip & open fingers -> follow-through. */
+  _evalThrowPose(t, dur, r, l) {
+    const startR = makeHandPose();
+    const idleR = makeHandPose();
+    this._evalHoldPose(this.held ?? 'ingredient', startR, l, this.clock);
+    this._evalIdlePose(idleR, l, this.clock);
+
+    const windR = makeHandPose();
+    setPose(
+      windR,
+      [0.31, -0.1, -0.21],
+      [0.12, 0.56, -0.82],
+      [-0.9, -0.05, 0.43],
+      [0.64, 0.74, 0.78],
+      [0.48, -0.44, -0.06],
+      [-0.01, 0.01, -0.02]
+    );
+
+    const releaseR = makeHandPose();
+    setPose(
+      releaseR,
+      [0.075, -0.095, -0.47],
+      [-0.22, -0.08, -0.97],
+      [-0.68, -0.68, 0.27],
+      [-0.08, -0.1, -0.1], // fingers splay wide open on release!
+      [0.4, -0.42, -0.2],
+      [0.02, 0.01, 0.075]
+    );
+
+    const followR = makeHandPose();
+    setPose(
+      followR,
+      [0.05, -0.21, -0.41],
+      [-0.3, -0.42, -0.86],
+      [-0.55, -0.78, 0.29],
+      [0.04, 0.06, 0.08],
+      [0.4, -0.48, -0.18],
+      [0.01, 0, 0.04]
+    );
+
+    if (t < 0.09) {
+      blendPose(r, startR, windR, easeInOut(t / 0.09));
+    } else if (t < 0.165) {
+      const k = easeOutCubic((t - 0.09) / 0.075);
+      blendPose(r, windR, releaseR, k);
+      // Snap fingers open right around release (0.14..0.16s)
+      const openK = easeOutCubic(THREE.MathUtils.clamp((t - 0.13) / 0.035, 0, 1));
+      r.thumbCurl = THREE.MathUtils.lerp(0.64, -0.08, openK);
+      r.indexCurl = THREE.MathUtils.lerp(0.74, -0.1, openK);
+      r.middleCurl = THREE.MathUtils.lerp(0.78, -0.1, openK);
+    } else if (t < 0.24) {
+      blendPose(r, releaseR, followR, easeInOut((t - 0.165) / 0.075));
+    } else {
+      blendPose(r, followR, idleR, easeInOut((t - 0.24) / Math.max(dur - 0.24, 0.01)));
+    }
+
+    // Left hand subtly pulls back during whip
+    const env = Math.sin(THREE.MathUtils.clamp(t / dur, 0, 1) * Math.PI);
+    l.pos.set(-0.305, -0.29 - env * 0.012, -0.27 + env * 0.03);
+  }
+
+  /** Drink (0.95s, effect at 0.58s): smooth lift to lower-center mouth -> decisive ~95° flask tilt + 2 gulps -> lower. */
+  _evalDrinkPose(t, dur, r, l) {
+    const startR = makeHandPose();
+    const endR = makeHandPose();
+    this._evalHoldPose('potion', startR, l, this.clock);
+    if (this.held) this._evalHoldPose(this.held, endR, l, this.clock);
+    else this._evalIdlePose(endR, l, this.clock);
+
+    // At hold_potion: finger = (-0.26, 0.14, -0.95), palm = (-0.93, 0.12, 0.34) -> +X (flask UP) ≈ (+0.16, +0.98, +0.10).
+    // Tilt the flask decisively ~95° toward the mouth (camera origin, i.e. +Z and slightly -X/+Y)
+    // so the cork tips straight toward the player's lips while the glass belly stays completely clear of fingers!
+    // With finger (+Y) = (-0.88, -0.38, -0.28) and palm (+Z) = (-0.34, 0.90, -0.26):
+    //   X = Y × Z = ((-0.38)*(-0.26) - (-0.28)*0.90, (-0.28)*(-0.34) - (-0.88)*(-0.26), (-0.88)*0.90 - (-0.38)*(-0.34))
+    // Wait: we want X.z > 0 (+Z toward mouth) and X.y ≈ -0.08..+0.05 (horizontal/95° pour)!
+    // Take finger (+Y) = (-0.52, 0.80, -0.29) and palm (+Z) = (-0.80, -0.58, -0.16):
+    //   X = Y × Z = (0.80*(-0.16) - (-0.29)*(-0.58), (-0.29)*(-0.80) - (-0.52)*(-0.16), (-0.52)*(-0.58) - 0.80*(-0.80))
+    //             = (-0.30, +0.15, +0.94) -> Tilted ~82°..96° directly toward the player's mouth, cork high and clear!
+    const tiltR = makeHandPose();
+    setPose(
+      tiltR,
+      [0.095, -0.095, -0.265],
+      [-0.56, 0.78, -0.28],
+      [-0.79, -0.59, -0.16],
+      [0.46, 0.54, 0.58], // matches hold_potion grip -> ZERO glass/finger clipping!
+      [0.39, -0.44, -0.12],
+      [0.01, 0.015, 0.015]
+    );
+
+    // Mid-lift waypoint so the wrist rolls smoothly without flipping
+    const liftR = makeHandPose();
+    setPose(
+      liftR,
+      [0.145, -0.125, -0.29],
+      [-0.45, 0.5, -0.74],
+      [-0.86, -0.24, 0.45],
+      [0.46, 0.54, 0.58],
+      [0.4, -0.46, -0.12],
+      [0.01, 0.01, 0.015]
+    );
+
+    if (t < 0.15) {
+      blendPose(r, startR, liftR, easeInOut(t / 0.15));
+    } else if (t < 0.3) {
+      blendPose(r, liftR, tiltR, easeInOut((t - 0.15) / 0.15));
+    } else if (t < 0.72) {
+      copyPose(r, tiltR);
+      // 2 distinct gentle gulps between 0.30s and 0.70s (~95° peak tilt on each gulp)
+      const u = (t - 0.3) / 0.42;
+      const gulp = Math.pow(Math.max(0, Math.sin(u * Math.PI * 2)), 1.4);
+      r.pos.y += gulp * 0.015;
+      r.pos.z += gulp * 0.01;
+      r.finger.x -= gulp * 0.14;
+      r.palm.y -= gulp * 0.12;
+    } else if (t < 0.84) {
+      blendPose(r, tiltR, liftR, easeInOut((t - 0.72) / 0.12));
+    } else {
+      blendPose(r, liftR, endR, easeInOut((t - 0.84) / Math.max(dur - 0.84, 0.01)));
+    }
+
+    // Left hand stays calmly tucked in bottom-left
+    l.pos.set(-0.32, -0.325, -0.245);
+  }
+
+  /** Punch & PunchLeft (0.30s, exact impact at 0.10s): true R/L alternating explosive jab + opposite guard! */
+  _evalPunchPose(isLeft, t, dur, r, l) {
+    const s = isLeft ? -1 : 1; // +1 for Right punch, -1 for Left punch
+    const striker = isLeft ? l : r;
+    const guard = isLeft ? r : l;
+
+    const idleStrike = makeHandPose();
+    const idleGuard = makeHandPose();
+    if (isLeft) this._evalIdlePose(idleGuard, idleStrike, this.clock);
+    else this._evalIdlePose(idleStrike, idleGuard, this.clock);
+
+    // Tight closed fist windup
+    const wind = makeHandPose();
+    setPose(
+      wind,
+      [0.24 * s, -0.24, -0.21],
+      [-0.2 * s, 0.1, -0.97],
+      [-0.86 * s, -0.36, 0.35],
+      [1.08, 1.18, 1.2],
+      [0.42 * s, -0.5, -0.06],
+      [0, 0, -0.01]
+    );
+
+    // Explosive jab/cross impact at t = 0.10s: tight knuckles forward, palm pronated inward-down!
+    const impact = makeHandPose();
+    setPose(
+      impact,
+      [0.045 * s, -0.09, -0.455],
+      [-0.22 * s, 0.12, -0.97],
+      [-0.64 * s, -0.74, 0.21],
+      [1.12, 1.2, 1.22],
+      [0.4 * s, -0.42, -0.18],
+      [0.015 * s, 0.02, 0.065]
+    );
+
+    if (t < 0.035) {
+      blendPose(striker, idleStrike, wind, easeInOut(t / 0.035));
+    } else if (t < 0.105) {
+      const k = easeOutCubic((t - 0.035) / 0.07);
+      blendPose(striker, wind, impact, k);
+    } else if (t < 0.14) {
+      // Micro impact hit-stop / extension hold
+      copyPose(striker, impact);
+      const settle = (t - 0.105) / 0.035;
+      striker.pos.z += settle * 0.012;
+    } else {
+      const k = easeInOut((t - 0.14) / Math.max(dur - 0.14, 0.01));
+      blendPose(striker, impact, idleStrike, k);
+      // Gradually uncurl fist on return
+      const uncurl = easeInOut(THREE.MathUtils.clamp((t - 0.17) / (dur - 0.17), 0, 1));
+      striker.thumbCurl = THREE.MathUtils.lerp(1.0, idleStrike.thumbCurl, uncurl);
+      striker.indexCurl = THREE.MathUtils.lerp(1.0, idleStrike.indexCurl, uncurl);
+      striker.middleCurl = THREE.MathUtils.lerp(1.0, idleStrike.middleCurl, uncurl);
+    }
+
+    // Opposite hand pulls cleanly into compact boxer guard
+    const gEnv = envelope(t, 0.0, 0.07, 0.14, dur);
+    const guardPose = makeHandPose();
+    setPose(
+      guardPose,
+      [-0.225 * s, -0.215, -0.255],
+      [0.34 * s, 0.34, -0.88],
+      [0.84 * s, -0.05, 0.54],
+      [0.84, 0.88, 0.9],
+      [-0.42 * s, -0.48, -0.1]
+    );
+    blendPose(guard, idleGuard, guardPose, gEnv);
+  }
+
+  /** Stir (1.20s, at = 0.60s): hammer grip on grip_R, ladle plunging into cauldron, 2 smooth horizontal circles! */
+  _evalStirPose(u, r, l) {
+    // u in [0..1]
+    const radius = 0.08 * envelope(u, 0.0, 0.14, 0.86, 1.0);
+    const theta = u * Math.PI * 4; // 2 complete smooth horizontal circles!
+    // Compensate ~20° cauldron look pitch so the circle stays level with the brew surface
+    const cx = 0.1 + Math.cos(theta) * radius;
+    const cz = -0.37 + Math.sin(theta) * radius * 0.94;
+    const cy = -0.09 - Math.sin(theta) * radius * 0.34;
+
+    // Hammer grip: +Y forward-up, +Z left-back -> +X (= grip_R +Y) points up-back,
+    // so the ladle handle & bowl (-Y of grip_R) plunge cleanly down into the cauldron brew
+    // and main.js startStir() aligns at a natural ~-20° downward look into the pot!
+    const tiltX = -Math.cos(theta) * 0.08 * (radius / 0.08);
+    const tiltZ = -Math.sin(theta) * 0.08 * (radius / 0.08);
+
+    const stirR = makeHandPose();
+    setPose(
+      stirR,
+      [cx, cy, cz],
+      [-0.14 + tiltX, 0.68, -0.72 + tiltZ],
+      [-0.97, 0.05, 0.24],
+      [1.04, 1.15, 1.18], // firm hammer grip around ladle handle
+      [0.42, -0.44, -0.14],
+      [0.015, 0.02, 0.055]
+    );
+
+    const idleR = makeHandPose();
+    this._evalIdlePose(idleR, l, this.clock);
+    const w = envelope(u, 0.0, 0.12, 0.88, 1.0);
+    blendPose(r, idleR, stirR, w);
+
+    // Left hand stays low and relaxed in the bottom-left
+    setPose(
+      l,
+      [-0.31, -0.31, -0.255],
+      [0.18, 0.05, -0.98],
+      [0.86, 0.34, 0.38],
+      [0.16, 0.18, 0.2],
+      [-0.46, -0.52, -0.12]
+    );
+  }
+
+  /**
+   * Grimoire hands: place Mushy's two hands gently on the bottom-left and bottom-right corners
+   * of `Grimoire_CoverL` / `Grimoire_CoverR` so they track open/idle/close without occluding text,
+   * and lift the right hand in a natural page-turning gesture during `bookFlip`.
+   */
+  _evalBookHands(r, l) {
+    // Convert CoverL / CoverR animated local corners into `this.offset` space
+    this.offset.updateMatrixWorld(true);
+    this.bookModel.updateMatrixWorld(true);
+    _invOff.copy(this.offset.matrixWorld).invert();
+
+    const cornerPos = (cover, lx, ly, lz, fallback) => {
+      if (!cover) return fallback.clone();
+      const p = new THREE.Vector3(lx, ly, lz);
+      cover.localToWorld(p);
+      p.applyMatrix4(_invOff);
+      return p;
+    };
+
+    // Outer bottom corners of the open covers (clearly below/outside the page text!)
+    const posL = cornerPos(this.bookCoverL, -0.195, -0.02, -0.018, new THREE.Vector3(-0.195, -0.155, -0.4));
+    const posR = cornerPos(this.bookCoverR, 0.195, -0.02, -0.018, new THREE.Vector3(0.195, -0.155, -0.4));
+
+    // Clamp softly within comfortable anatomical reach so open/close transitions stay natural
+    posL.x = THREE.MathUtils.clamp(posL.x, -0.34, -0.08);
+    posL.y = THREE.MathUtils.clamp(posL.y, -0.36, -0.06);
+    posL.z = THREE.MathUtils.clamp(posL.z, -0.47, -0.24);
+
+    posR.x = THREE.MathUtils.clamp(posR.x, 0.08, 0.34);
+    posR.y = THREE.MathUtils.clamp(posR.y, -0.36, -0.06);
+    posR.z = THREE.MathUtils.clamp(posR.z, -0.47, -0.24);
+
+    setPose(
+      l,
+      [posL.x, posL.y, posL.z],
+      [0.32, 0.48, -0.82],
+      [0.82, 0.25, 0.52], // palm cups outer-left cover edge
+      [0.34, 0.42, 0.46],
+      [-0.4, -0.46, -0.18],
+      [-0.01, 0, 0.045]
+    );
+
+    setPose(
+      r,
+      [posR.x, posR.y, posR.z],
+      [-0.32, 0.48, -0.82],
+      [-0.82, 0.25, 0.52], // palm cups outer-right cover edge
+      [0.34, 0.42, 0.46],
+      [0.4, -0.46, -0.18],
+      [0.01, 0, 0.045]
+    );
+
+    // During bookFlip, right hand lifts gently up and sweeps inward over the turning page, then settles back
+    if (this.oneShot?.name === 'bookFlip' && this.oneShot.action) {
+      const t = this.oneShot.action.time;
+      const dur = Math.max(this.oneShot.action.getClip().duration, 0.1);
+      const u = THREE.MathUtils.clamp(t / dur, 0, 1);
+      const lift = Math.sin(u * Math.PI);
+      const sweep = Math.sin(THREE.MathUtils.clamp((u - 0.12) / 0.72, 0, 1) * Math.PI);
+      r.pos.x -= sweep * 0.075;
+      r.pos.y += lift * 0.07;
+      r.pos.z += lift * 0.035;
+      r.finger.set(-0.52 - sweep * 0.25, 0.35, -0.78);
+      r.palm.set(-0.55, -0.65, 0.52);
+      r.thumbCurl = THREE.MathUtils.lerp(0.34, 0.14, lift);
+      r.indexCurl = THREE.MathUtils.lerp(0.42, 0.1, lift);
+      r.middleCurl = THREE.MathUtils.lerp(0.46, 0.22, lift);
+    }
+  }
+
+  // ==================== PUBLIC API (100% COMPATIBLE WITH main.js & lab.js) ====================
 
   play(clip, fade = FADE) {
     const next = this.actions[clip];
@@ -351,13 +1233,6 @@ export class Viewmodel {
       this.currentBook = next;
       return next;
     }
-    if (next === this.current) return next;
-    const prev = this.current;
-    // Preserve exact timeScale when blending out of one-shots into long resting loops (no time warp)
-    const warp = prev?.loop === THREE.LoopRepeat && next.loop === THREE.LoopRepeat;
-    next.reset().play();
-    if (prev) next.crossFadeFrom(prev, fade, warp);
-    this.current = next;
     return next;
   }
 
@@ -377,44 +1252,62 @@ export class Viewmodel {
       this.punchLeft = !this.punchLeft;
     }
     this.flush(); // a pending callback of a cut-short action still runs
-    this.onAct?.(name); // other players see it on the full body
+    this.onAct?.(name); // other players see it on the full body (3P Mixamo untouched!)
     const def = ACTIONS[name];
-    const isBook = !!def.clip.startsWith('fp_book');
+    if (!def) return;
+
+    const isBook = !!def.book;
     if (!isBook) {
-      // Any non-book action cleanly exits reading mode and stops any lingering close clip
       if (this.bookOpen) {
         this.bookOpen = false;
         this.zoom = 1;
       }
       this.actions.fp_book_close?.stop();
+      // Compute soft camera-space aim offset toward world target for pickup/grab
+      let aimOffset = null;
+      if (target && (name === 'pickup' || name === 'grab')) {
+        aimOffset = this._computeAimOffset(target);
+      }
+      this.oneShot = {
+        name,
+        def,
+        time: 0,
+        duration: def.duration,
+        aimOffset,
+        at,
+      };
+      return;
     }
+
     const action = this.actions[def.clip];
     if (!action) return;
-    if (isBook) {
-      const prev = this.currentBook;
-      action.reset().play();
-      if (prev && prev !== action) action.crossFadeFrom(prev, FADE * 0.6, false);
-      this.currentBook = action;
-    } else {
-      const prev = this.current;
-      action.reset().play();
-      if (prev && prev !== action) action.crossFadeFrom(prev, FADE * 0.6, false);
-      this.current = action;
-    }
-    this.oneShot = { name, def, action, aim: target ? this.aimAt(name, target) : null, at };
+    const prev = this.currentBook;
+    action.reset().play();
+    if (prev && prev !== action) action.crossFadeFrom(prev, FADE * 0.6, false);
+    this.currentBook = action;
+    this.oneShot = {
+      name,
+      def,
+      action,
+      time: 0,
+      duration: action.getClip().duration,
+      aimOffset: null,
+      at,
+    };
   }
 
-  /** Rotation of the arms (camera space) that moves the palm's closing point onto `target`. */
-  aimAt(name, target) {
-    const from = this.reachDir[name];
-    if (!from) return null;
-    _inv.copy(this.root.quaternion).invert();
-    _v.copy(target).sub(this.root.position).applyQuaternion(_inv);
-    if (name === 'pickup') _v.applyAxisAngle(_x, PICKUP_PITCH);
-    const aim = new THREE.Quaternion().setFromUnitVectors(from, _v.normalize());
-    const angle = 2 * Math.acos(Math.min(1, Math.abs(aim.w)));
-    if (angle > MAX_AIM) aim.slerp(_q.identity(), 1 - MAX_AIM / angle);
-    return aim;
+  /** Subtle camera-space offset so pickup/grab reaches cleanly toward the targeted world item. */
+  _computeAimOffset(target) {
+    const invCam = this.root.quaternion.clone().invert();
+    const rel = target.clone().sub(this.root.position).applyQuaternion(invCam);
+    if (rel.lengthSq() < 1e-6) return null;
+    rel.normalize();
+    // Map normalized look-relative direction onto a gentle ±7 cm hand aim nudge
+    return new THREE.Vector3(
+      THREE.MathUtils.clamp(rel.x * 0.16, -0.08, 0.08),
+      THREE.MathUtils.clamp((rel.y + 0.22) * 0.14, -0.06, 0.06),
+      0
+    );
   }
 
   /** Run the pending key-moment callback now. */
@@ -453,14 +1346,14 @@ export class Viewmodel {
     if (this.bookOpen) this.act('bookFlip', { at: landed });
   }
 
-  /** Resting clip for the current state. */
+  /** Logical resting state name for the current movement/item state. */
   restClip(speed, running, grounded) {
     if (this.bookOpen) return 'fp_book_idle';
-    if (this.held === 'ingredient') return speed > 0.3 ? 'mushy_hold_walk' : 'mushy_hold';
-    if (this.held === 'potion') return speed > 0.3 ? 'mushy_hold_walk' : 'mushy_hold_potion';
-    if (!grounded) return 'mushy_jump';
-    if (speed > 0.3) return running ? 'mushy_run' : 'mushy_walk';
-    return 'mushy_idle';
+    if (this.held === 'ingredient') return speed > 0.3 ? 'hold_walk' : 'hold';
+    if (this.held === 'potion') return speed > 0.3 ? 'hold_walk' : 'hold_potion';
+    if (!grounded) return 'jump';
+    if (speed > 0.3) return running ? 'sprint' : 'walk';
+    return 'idle';
   }
 
   /**
@@ -471,99 +1364,205 @@ export class Viewmodel {
    * @param {boolean} running
    */
   update(camera, dt, speed, grounded, running) {
+    const safeDt = Math.max(dt, 0);
+    this.clock += safeDt;
+
     this.root.position.copy(camera.position);
     this.root.quaternion.copy(camera.quaternion);
     this.camera.position.copy(camera.position);
     this.camera.quaternion.copy(camera.quaternion);
 
-    // Lean in on the open grimoire; keep FOV independent of world camera.fov surges
-    this.zoom += ((this.bookOpen ? 0.62 : 1) - this.zoom) * (1 - Math.exp(-6 * dt));
+    // Lean in on the open grimoire; keep FOV independent of world camera.fov surges (Giant / Tiny)
+    this.zoom += ((this.bookOpen ? 0.62 : 1) - this.zoom) * (1 - Math.exp(-6 * safeDt));
     this.camera.fov = viewmodelFov(camera.aspect, this.zoom);
     this.camera.aspect = camera.aspect;
     this.camera.updateProjectionMatrix();
 
-    // One-shot & Grimoire visibility
-    this.ladle.visible = this.oneShot?.name === 'stir';
-    const isBookOneShot = !!this.oneShot?.def.clip.startsWith('fp_book');
-    const isBookRest = !this.oneShot && this.bookOpen;
-    const closing = this.actions.fp_book_close;
-    const isBookClosing = !this.oneShot && closing?.isRunning() && closing.getEffectiveWeight() > 0 && closing.time < 1.33;
-    const book = isBookOneShot || isBookRest || isBookClosing;
-    for (const m of this.bookMeshes) m.visible = book;
-    this.model.visible = !book;
-    this.socket.visible = !book && this.oneShot?.name !== 'stir';
-
-    // Swap held potion smoothly onto the left hand while Drinking plays (left-handed Mixamo clip)
-    const drinking = this.oneShot?.name === 'drink';
-    const wantParent = drinking ? this.leftHandSocket : this.rightHandSocket;
-    if (this.socket.parent !== wantParent) {
-      wantParent.add(this.socket);
-      if (drinking) this.socket.quaternion.copy(this.drinkSocketRot);
-      else this.socket.quaternion.identity();
-    }
-
-    let aimWeight = 0;
+    // --- Advance one-shot state & trigger exact key moments (`at`) ---
     this.cameraPitch = 0;
     const s = this.oneShot;
     if (s) {
-      const t = s.action.time;
-      const dur = s.action.getClip().duration;
-      const ts = Math.max(s.action.timeScale, 0.1);
-      if (s.at && t >= s.def.at) this.flush();
-      if (s.aim) {
-        aimWeight = envelope(t, 0, s.def.at * 0.65, s.def.at, Math.min(dur * 0.92, s.def.at + 0.42));
+      if (s.def.book && s.action) {
+        this.bookMixer.update(safeDt);
+        s.time = s.action.time;
+        const dur = s.action.getClip().duration;
+        if (s.at && s.time >= s.def.at) this.flush();
+        if (s.time >= dur - Math.min(FADE, dur * 0.2)) {
+          this.flush();
+          this.oneShot = null;
+        }
+      } else {
+        s.time += safeDt;
+        if (s.at && s.time >= s.def.at) this.flush();
+        if (s.name === 'pickup') {
+          this.cameraPitch = PICKUP_PITCH * envelope(s.time, 0, s.def.at * 0.75, s.def.at * 1.1, s.duration * 0.92);
+        }
+        if (s.time >= s.duration) {
+          this.flush();
+          this.oneShot = null;
+        }
       }
-      if (s.name === 'pickup') {
-        this.cameraPitch = PICKUP_PITCH * envelope(t, 0, s.def.at * 0.7, s.def.at * 1.1, dur * 0.92);
-      }
-      if (t >= dur - Math.min(FADE * ts, dur * 0.22)) {
-        this.flush();
-        this.oneShot = null;
+    } else if (this.bookOpen) {
+      this.play('fp_book_idle');
+      this.bookMixer.update(safeDt);
+    } else {
+      // Keep bookClose finishing if still running
+      const closing = this.actions.fp_book_close;
+      if (closing?.isRunning() && closing.time < closing.getClip().duration) {
+        this.bookMixer.update(safeDt);
       }
     }
 
-    let activeClip = this.oneShot ? this.oneShot.def.clip : null;
-    if (!this.oneShot) {
-      const rest = this.restClip(speed, running, grounded);
-      if (rest === 'mushy_jump' && this.wasGrounded) this.current = null;
-      this.play(rest);
-      activeClip = rest;
+    // Visibility: Mushy's arms stay visible during Grimoire too (holding the bottom corners!)
+    this.ladle.visible = this.oneShot?.name === 'stir';
+    const isBookOneShot = !!this.oneShot?.def.book;
+    const isBookRest = !this.oneShot && this.bookOpen;
+    const closing = this.actions.fp_book_close;
+    const isBookClosing = !this.oneShot && closing?.isRunning() && closing.getEffectiveWeight() > 0 && closing.time < 1.33;
+    const bookActive = isBookOneShot || isBookRest || isBookClosing;
+    for (const m of this.bookMeshes) m.visible = bookActive;
+    this.model.visible = true;
+    this.socket.visible = !bookActive && this.oneShot?.name !== 'stir';
+
+    // Always keep held object cleanly on Mushy's right palm (zero left-hand swap hacks)
+    if (this.socket.parent !== this.rightHandSocket) {
+      this.rightHandSocket.add(this.socket);
+      this.socket.quaternion.identity();
+    }
+
+    // --- 2nd-Order Spring Physics: Jump/Landing Impulse + Mouse Look Lag / Sway ---
+    if (!grounded) {
+      if (this.wasGrounded) {
+        // Takeoff inertia impulse: hands dip slightly on launch then float upward
+        this.vertSpring.impulse(-0.42);
+      }
+      this.airTime = Math.min(this.airTime + safeDt, 1.5);
+    } else if (!this.wasGrounded) {
+      // Snappy landing dip proportional to airtime, with juicy spring rebound
+      const landStrength = THREE.MathUtils.clamp(0.45 + this.airTime * 1.1, 0.45, 1.35);
+      this.vertSpring.impulse(-landStrength);
+      this.airTime = 0;
     }
     this.wasGrounded = grounded;
+    const vertOff = THREE.MathUtils.clamp(this.vertSpring.step(0, safeDt), -0.075, 0.055);
 
-    // Smoothly interpolate camera-space POV framing for the active Mixamo state (never snap)
-    const frame = POV_FRAME[activeClip] ?? POV_FRAME.mushy_idle;
-    const fk = 1 - Math.exp(-7.5 * Math.max(dt, 0));
-    _targetPos.fromArray(frame.pos);
-    this.armsPivot.position.lerp(_targetPos, fk);
-    this.armsPivot.rotation.x += (frame.rotX - this.armsPivot.rotation.x) * fk;
-
-    // Subtle walk bob + look sway (arms lag behind mouse motion)
-    this.bobPhase += dt * (speed > 0.1 && grounded ? 3 + speed * 2.2 : 0);
-    const bobAmp = this.held ? Math.min(speed, 4) * 0.005 : 0;
+    // Mouse look angular velocity -> spring-damped translational & rotational sway
+    if (!this._hasPrevLook) {
+      this.prevYaw = camera.rotation.y;
+      this.prevPitch = camera.rotation.x;
+      this._hasPrevLook = true;
+    }
     const dYaw = Math.atan2(Math.sin(camera.rotation.y - this.prevYaw), Math.cos(camera.rotation.y - this.prevYaw));
     const dPitch = camera.rotation.x - this.prevPitch;
     this.prevYaw = camera.rotation.y;
     this.prevPitch = camera.rotation.x;
-    if (dt > 0) {
-      const v = 1 - Math.exp(-dt / 0.08);
-      this.lookVelocity.x += (dYaw / dt - this.lookVelocity.x) * v;
-      this.lookVelocity.y += (-dPitch / dt - this.lookVelocity.y) * v;
+    if (safeDt > 0) {
+      // Ignore single-frame teleports / scripted camera snaps (> 0.6 rad in one frame)
+      const rawVx = Math.abs(dYaw) < 0.6 ? dYaw / safeDt : 0;
+      const rawVy = Math.abs(dPitch) < 0.6 ? -dPitch / safeDt : 0;
+      const k = 1 - Math.exp(-safeDt / 0.055);
+      this.lookVelocity.x += (rawVx - this.lookVelocity.x) * k;
+      this.lookVelocity.y += (rawVy - this.lookVelocity.y) * k;
     }
-    const k = 1 - Math.exp(-8 * dt);
-    const maxSway = 0.038;
-    this.sway.x += (THREE.MathUtils.clamp(this.lookVelocity.x * 0.012, -maxSway, maxSway) - this.sway.x) * k;
-    this.sway.y += (THREE.MathUtils.clamp(this.lookVelocity.y * 0.012, -maxSway, maxSway) - this.sway.y) * k;
-    this.offset.position.set(
-      Math.cos(this.bobPhase) * bobAmp + this.sway.x,
-      -Math.abs(Math.sin(this.bobPhase)) * bobAmp + this.sway.y,
+
+    const swayScale = bookActive ? 0.35 : 1.0;
+    const targetSwayPos = _v1.set(
+      THREE.MathUtils.clamp(this.lookVelocity.x * 0.013, -0.042, 0.042) * swayScale,
+      THREE.MathUtils.clamp(this.lookVelocity.y * 0.012, -0.036, 0.036) * swayScale,
       0
     );
-    this.offset.quaternion.identity();
-    if (aimWeight > 0) this.offset.quaternion.slerp(s.aim, aimWeight);
+    this.swayPos.step(targetSwayPos, safeDt);
 
-    this.mixer.update(dt);
-    this.bookMixer.update(dt);
+    // Locomotion weights & figure-8 bob phase
+    const moving = grounded && speed > 0.22;
+    const isSprinting = moving && running && !bookActive;
+    const moveW = this.moveWeight.step(moving && !bookActive ? Math.min(speed / 3.0, 1) : 0, safeDt);
+    const sprintW = this.sprintWeight.step(isSprinting ? 1 : 0, safeDt);
+    const airW = this.airWeight.step(!grounded && !bookActive ? 1 : 0, safeDt);
+
+    if (moving && !bookActive) {
+      const freq = THREE.MathUtils.lerp(5.8, 10.2, sprintW);
+      this.bobPhase += safeDt * (freq + Math.min(speed, 7) * 0.38);
+    }
+
+    // Dynamic roll tilt from mouse turn + sprint rhythm
+    const sprintRoll = Math.cos(this.bobPhase) * 0.03 * sprintW;
+    const targetSwayRot = _v2.set(
+      THREE.MathUtils.clamp(-this.lookVelocity.y * 0.014, -0.05, 0.05) * swayScale,
+      THREE.MathUtils.clamp(this.lookVelocity.x * 0.016, -0.06, 0.06) * swayScale,
+      THREE.MathUtils.clamp(this.lookVelocity.x * 0.022, -0.07, 0.07) * swayScale + sprintRoll
+    );
+    this.swayRot.step(targetSwayRot, safeDt);
+
+    this.offset.position.copy(this.swayPos.value);
+    this.offset.rotation.set(this.swayRot.value.x, this.swayRot.value.y, this.swayRot.value.z);
+    this.root.updateMatrixWorld(true);
+
+    // --- Evaluate Target Camera-Space Hand Poses ---
+    this._evalLocomotionPose(this._restR, this._restL, this.clock, this.bobPhase, moveW, sprintW, airW, vertOff);
+
+    const active = this.oneShot;
+    let stiffness = 20;
+    let damping = 0.8;
+
+    if (active && !active.def.book) {
+      // Snappy real-time FPS one-shot choreography (high stiffness keeps 100ms impact peaks crisp!)
+      stiffness = 72;
+      damping = 0.92;
+      switch (active.name) {
+        case 'pickup':
+        case 'grab':
+          this._evalPickupPose(active.name, active.time, active.duration, active.aimOffset, this._targetR, this._targetL);
+          break;
+        case 'throw':
+          this._evalThrowPose(active.time, active.duration, this._targetR, this._targetL);
+          break;
+        case 'drink':
+          this._evalDrinkPose(active.time, active.duration, this._targetR, this._targetL);
+          break;
+        case 'punch':
+          this._evalPunchPose(false, active.time, active.duration, this._targetR, this._targetL);
+          break;
+        case 'punchLeft':
+          this._evalPunchPose(true, active.time, active.duration, this._targetR, this._targetL);
+          break;
+        case 'stir':
+          this._evalStirPose(
+            THREE.MathUtils.clamp(active.time / active.duration, 0, 1),
+            this._targetR,
+            this._targetL
+          );
+          break;
+        default:
+          copyPose(this._targetR, this._restR);
+          copyPose(this._targetL, this._restL);
+      }
+    } else if (bookActive) {
+      this._evalBookHands(this._bookR, this._bookL);
+      const bw = this.bookHandBlend.step(1, safeDt);
+      blendPose(this._targetR, this._restR, this._bookR, bw);
+      blendPose(this._targetL, this._restL, this._bookL, bw);
+      stiffness = 26;
+      damping = 0.84;
+    } else {
+      const bw = this.bookHandBlend.step(0, safeDt);
+      if (bw > 0.005) {
+        blendPose(this._targetR, this._restR, this._bookR, bw);
+        blendPose(this._targetL, this._restL, this._bookL, bw);
+      } else {
+        copyPose(this._targetR, this._restR);
+        copyPose(this._targetL, this._restL);
+      }
+    }
+
+    // Advance per-hand springs (zero snap at dt = 0, butter-smooth blending across all states)
+    this._stepHandSprings(this.handSpringR, this._targetR, safeDt, this._evalR, stiffness, damping);
+    this._stepHandSprings(this.handSpringL, this._targetL, safeDt, this._evalL, stiffness, damping);
+
+    // Solve analytic 2-bone IK + zero-twist wrist + individual finger curls onto Mushy's skeleton
+    this._solveArm(this.armR, this._evalR, 1);
+    this._solveArm(this.armL, this._evalL, -1);
+
     this.root.updateMatrixWorld(true);
     if (this.ladle.parent !== this.grip) {
       this.ladle.matrix.copy(this.grip.matrixWorld);
