@@ -4,11 +4,24 @@ import fs from 'node:fs';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { ApprenticeKit, TP_ACTION, UPPER_BONE_RE } from '../src/apprentice.js';
+import { MUSHY_GLB_URL } from '../src/mushy.js';
 
 function loadGlb(path) {
   const buf = fs.readFileSync(path);
   const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
-  return new Promise((res, rej) => new GLTFLoader().parse(ab, '', res, rej));
+  const loader = new GLTFLoader();
+  loader.register((parser) => ({
+    name: 'NODE_TEXTURE_STUB',
+    loadTexture(textureIndex) {
+      const def = parser.json.textures?.[textureIndex];
+      const img = def ? parser.json.images?.[def.source] : null;
+      const tex = new THREE.Texture();
+      tex.flipY = false;
+      tex.name = def?.name || img?.name || '';
+      return Promise.resolve(tex);
+    },
+  }));
+  return new Promise((res, rej) => loader.parse(ab, '', res, rej));
 }
 
 function quatAngleDeg(a, b) {
@@ -286,4 +299,19 @@ test('3P held arm stays cleanly raised palm-up while RUNNING under repeated 20Hz
   const bL = app.armL.hand.getWorldPosition(new THREE.Vector3());
   assert.ok(bR.z > 0.28 && bR.y > 0.86, `3P book right hand must be raised in front of chest: ${bR.toArray().map((n) => n.toFixed(3))}`);
   assert.ok(bL.z > 0.28 && bL.y > 0.86, `3P book left hand must be raised in front of chest: ${bL.toArray().map((n) => n.toFixed(3))}`);
+});
+
+test('3P Mushy preserves embedded texture_25 baseColorTexture in SRGBColorSpace with pure #ffffff base multiplier', async () => {
+  const gltf = await loadGlb('public/models/mushy_33anims.glb');
+  assert.equal(gltf.animations.length, 33, 'mushy_33anims.glb must preserve all 33 animations');
+  assert.ok(MUSHY_GLB_URL.includes('?v=textured-ae72219'), `MUSHY_GLB_URL must include cache-bust query: ${MUSHY_GLB_URL}`);
+
+  const kit = new ApprenticeKit(gltf);
+  const app = kit.create(2.1);
+  const mesh = app.model.getObjectByName('mesh_char_27');
+  assert.ok(mesh?.isSkinnedMesh, 'missing SkinnedMesh mesh_char_27');
+  assert.ok(mesh.material.map, '3P Mushy material must preserve embedded baseColorTexture map');
+  assert.equal(mesh.material.map.name, 'texture_25');
+  assert.equal(mesh.material.map.colorSpace, THREE.SRGBColorSpace, '3P Mushy texture must use SRGBColorSpace');
+  assert.equal(mesh.material.color.getHex(), 0xffffff, '3P Mushy base color multiplier must stay pure #ffffff');
 });

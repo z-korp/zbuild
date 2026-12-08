@@ -16,7 +16,8 @@ class RemotePlayer {
   constructor(state, spawn, scene) {
     this.id = state.id;
     this.name = state.name;
-    this.body = spawn(state.hue);
+    this.hue = state.hue ?? 0;
+    this.body = spawn(this.hue);
     this.root = new THREE.Group(); // game position, yaw and potion scale; the model sits inside
     this.root.add(this.body.model);
     this.pitch = state.pitch ?? 0;
@@ -26,7 +27,7 @@ class RemotePlayer {
     this.back = false;
 
     this.nameTag = null;
-    this.setNameTag(state.name);
+    this.setNameTag(state.name, this.hue);
 
     this.target = new THREE.Vector3().fromArray(state.p);
     this.targetYaw = state.yaw;
@@ -37,8 +38,9 @@ class RemotePlayer {
     scene.add(this.root);
   }
 
-  setNameTag(name) {
-    if (this.nameTag?.userData.name === name) return;
+  setNameTag(name, hue = this.hue) {
+    const hueDeg = Math.round(((((hue ?? 0) / (Math.PI * 2)) % 1) + 1) % 1 * 360);
+    if (this.nameTag?.userData.name === name && this.nameTag?.userData.hueDeg === hueDeg) return;
     if (this.nameTag) {
       this.nameTag.removeFromParent();
       this.nameTag.material.map.dispose();
@@ -47,11 +49,15 @@ class RemotePlayer {
     canvas.width = 256;
     canvas.height = 56;
     const ctx = canvas.getContext('2d');
-    ctx.fillStyle = 'rgba(4, 14, 20, 0.7)';
+    const accent = `hsl(${hueDeg}, 86%, 72%)`;
+    ctx.fillStyle = 'rgba(4, 14, 20, 0.76)';
     ctx.beginPath();
-    ctx.roundRect(0, 0, 256, 56, 16);
+    ctx.roundRect(2, 2, 252, 52, 16);
     ctx.fill();
-    ctx.fillStyle = '#4ff7ff';
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.fillStyle = accent;
     ctx.font = '700 30px ui-monospace, Menlo, monospace';
     ctx.textAlign = 'center';
     ctx.fillText(name.slice(0, 14), 128, 38);
@@ -62,13 +68,15 @@ class RemotePlayer {
     sprite.position.y = 1.95;
     sprite.raycast = () => {};
     sprite.userData.name = name;
+    sprite.userData.hueDeg = hueDeg;
     this.nameTag = sprite;
     this.root.add(sprite);
   }
 
   apply(state) {
     this.name = state.name;
-    this.setNameTag(state.name);
+    if (state.hue !== undefined) this.hue = state.hue;
+    this.setNameTag(state.name, this.hue);
     this.target.fromArray(state.p);
 
     // Trust measured motion over the reported clip: a backgrounded tab stops sending, which
