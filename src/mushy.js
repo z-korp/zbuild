@@ -1,8 +1,9 @@
 import * as THREE from 'three/webgpu';
 import { toPeakToon } from './materials.js';
 
-// Shared helpers for public/models/mushy_33anims.glb (Mixamo skeleton, 61 nodes,
-// single SkinnedMesh "mesh_char_27" with material "char25", 33 animations at 30 fps).
+// Shared helpers for public/models/mushy_33anims.glb (Mixamo skeleton + native sockets
+// hand_R_socket, grip_R, hand_L_socket; single SkinnedMesh "mesh_char_27" with material
+// "char25"; 14 authored game_* animations at 30 fps with zero horizontal root motion).
 //
 // Important rig coordinate note:
 // Every clip keys Armature.rotation = +90 deg X ([0.7071, 0, 0, 0.7071]) and
@@ -136,35 +137,58 @@ export function createMushyMaterial(source, { hue = null, pov = false } = {}) {
 }
 
 /**
- * Attach standardized hand_R_socket, hand_L_socket, grip_R, and book_socket empties onto a
- * Mushy rig so 3rd-person and 1st-person props (ingredients, potions, ladle, grimoire) mount
- * seamlessly. When `unitScale` is provided, sockets are pre-scaled to 1 m world units.
+ * Resolve native GLB socket bones (`hand_R_socket`, `hand_L_socket`, `grip_R`) without mutating
+ * their animated transforms, and attach a chest-front `book_socket` on `mixamorigSpine2` for
+ * 3rd-person grimoire display.
+ *
+ * Because the native socket bones carry `.position`/`.quaternion`/`.scale` animation tracks in
+ * `mushy_33anims.glb`, any 1 m world-unit scaling (`unitScale`) is applied to lightweight child
+ * carrier nodes (`handMount`, `leftHandMount`, `gripMount`) rather than on the bones themselves.
  */
 export function attachMushySockets(root, { unitScale = null } = {}) {
   const handR = root.getObjectByName('mixamorigRightHand');
   const handL = root.getObjectByName('mixamorigLeftHand');
   const spine2 = root.getObjectByName('mixamorigSpine2');
 
-  const makeSocket = (name, parent, pos, rot = [0, 0, 0]) => {
+  const resolveSocket = (name, parent, fallbackPos, fallbackRot = [0, 0, 0]) => {
     let s = root.getObjectByName(name);
     if (!s) {
       s = new THREE.Object3D();
       s.name = name;
+      s.position.fromArray(fallbackPos);
+      s.rotation.fromArray(fallbackRot);
       parent?.add(s);
     }
-    s.position.fromArray(pos);
-    s.rotation.fromArray(rot);
-    if (unitScale !== null) s.scale.setScalar(unitScale);
     return s;
   };
 
-  // Palm center in Mixamo hand bone units (+Y along fingers, +Z out of palm, +X thumb side on R)
-  const handSocket = makeSocket('hand_R_socket', handR, [0.02, 0.36, 0.24]);
-  const leftHandSocket = makeSocket('hand_L_socket', handL, [-0.02, 0.36, 0.24]);
-  // Hammer grip for ladle: rotate -90 deg Z so grip +Y aligns with RightHand +X (thumb up)
-  const gripSocket = makeSocket('grip_R', handR, [0.02, 0.34, 0.16], [0, 0, -Math.PI / 2]);
-  // Chest-front socket on Spine2 for 3rd-person grimoire display
-  const bookSocket = makeSocket('book_socket', spine2, [0, 0.25, 2.35], [0, Math.PI, 0]);
+  const makeMount = (name, socket) => {
+    if (unitScale === null || !socket) return socket;
+    let m = socket.getObjectByName(name);
+    if (!m) {
+      m = new THREE.Object3D();
+      m.name = name;
+      socket.add(m);
+    }
+    m.scale.setScalar(unitScale);
+    return m;
+  };
 
-  return { handSocket, leftHandSocket, gripSocket, bookSocket };
+  // Native sockets in mushy_33anims.glb:
+  //   hand_R_socket / hand_L_socket: +Y points straight out of the palm cradle
+  //   grip_R: +Y points thumb-up so the ladle handle extends along -Y straight into the cauldron
+  const handSocket = resolveSocket('hand_R_socket', handR, [0.04, 0.48, 0.66], [-Math.PI / 2, 0, Math.PI]);
+  const leftHandSocket = resolveSocket('hand_L_socket', handL, [-0.04, 0.48, 0.66], [-Math.PI / 2, 0, -Math.PI]);
+  const gripSocket = resolveSocket('grip_R', handR, [0.04, 0.46, 0.38], [0, 0, -Math.PI / 2]);
+  // Chest-front socket on Spine2 for 3rd-person grimoire display
+  const bookSocket = resolveSocket('book_socket', spine2, [0, 0.25, 2.35], [0, Math.PI, 0]);
+  if (unitScale !== null && bookSocket && !bookSocket.isBone) {
+    bookSocket.scale.setScalar(unitScale);
+  }
+
+  const handMount = makeMount('hand_R_mount', handSocket);
+  const leftHandMount = makeMount('hand_L_mount', leftHandSocket);
+  const gripMount = makeMount('grip_R_mount', gripSocket);
+
+  return { handSocket, leftHandSocket, gripSocket, bookSocket, handMount, leftHandMount, gripMount };
 }

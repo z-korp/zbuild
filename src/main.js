@@ -139,7 +139,7 @@ let effectMs = 30_000;
 let commitment = null;
 
 const charLoader = new GLTFLoader();
-const mushyPromise = charLoader.loadAsync('/models/mushy_33anims.glb');
+const mushyPromise = charLoader.loadAsync('/models/mushy_33anims.glb?v=82501c0');
 const bookPromise = charLoader.loadAsync('/models/apprenti_fp.glb?v=10f2fae');
 
 Promise.all([mushyPromise, bookPromise]).then(([mushyGltf, bookGltf]) => {

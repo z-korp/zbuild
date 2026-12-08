@@ -1,11 +1,11 @@
-// Mushy Mixamo 3P + 1P POV live WebGPU benchmark & screenshot verification suite.
+// Mushy 14 game_* clips 3P + 1P POV live WebGPU benchmark & screenshot verification suite.
 //   PORT=8797 node server/index.js & VITE_ROOM_URL=ws://127.0.0.1:8797 npx vite --port 5177 &
-//   node tools/mushy-captures.mjs docs/captures-mushy http://localhost:5177
+//   node tools/mushy-captures.mjs docs/captures-mushy-v2 http://localhost:5177
 import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
-import { CAULDRON, FORAGE_SPOTS } from '../shared/level.js';
+import { FORAGE_SPOTS } from '../shared/level.js';
 
-const OUT = process.argv[2] ?? 'docs/captures-mushy';
+const OUT = process.argv[2] ?? 'docs/captures-mushy-v2';
 const GAME_URL = process.argv[3] ?? 'http://localhost:5177';
 mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -163,7 +163,7 @@ await page.evaluate(() => {
   z.keys.add('KeyW');
   z.keys.add('ShiftLeft');
 });
-await sleep(480);
+await sleep(420);
 await shot('04-pov-sprint');
 await page.evaluate(() => {
   window.__zf.keys.delete('KeyW');
@@ -171,7 +171,19 @@ await page.evaluate(() => {
 });
 await sleep(450);
 
-// --- 5. POV Hold CC0 Ingredient ---
+// --- 4b. POV Jump (mid-air apex ~0.30s) ---
+await page.evaluate(() => {
+  const z = window.__zf;
+  z.teleport(0, 0, 4.8);
+  z.look(0, 0);
+  z.keys.add('Space');
+});
+await sleep(300);
+await shot('04b-pov-jump');
+await page.evaluate(() => window.__zf.keys.delete('Space'));
+await sleep(600);
+
+// --- 5. POV Hold CC0 Ingredient (Amethyst Shard — stress test large crystal) ---
 const spot0 = FORAGE_SPOTS.find((s) => s.id === 'amethyst') ?? FORAGE_SPOTS[0];
 await page.evaluate((spot) => {
   const z = window.__zf;
@@ -181,13 +193,13 @@ await page.evaluate((spot) => {
 }, spot0);
 await sleep(450);
 await page.evaluate(() => window.__zf.verbs.use());
-await sleep(900);
+await sleep(800);
 await page.evaluate(() => {
   const z = window.__zf;
   z.teleport(0, 0, 4.4);
   z.look(0, 0);
 });
-await sleep(600);
+await sleep(550);
 await shot('05-pov-hold-ingredient');
 
 // --- 6. Pour 2 ingredients & Stir at Cauldron ---
@@ -198,7 +210,7 @@ await page.evaluate(() => {
 });
 await sleep(300);
 await page.evaluate(() => window.__zf.verbs.use()); // pour 1st
-await sleep(950);
+await sleep(900);
 
 const spot1 = FORAGE_SPOTS.find((s) => s.id === 'bluecap') ?? FORAGE_SPOTS[1];
 await page.evaluate((spot) => {
@@ -209,7 +221,7 @@ await page.evaluate((spot) => {
 }, spot1);
 await sleep(400);
 await page.evaluate(() => window.__zf.verbs.use()); // take 2nd
-await sleep(900);
+await sleep(800);
 await page.evaluate(() => {
   const z = window.__zf;
   z.teleport(0, 0, 1.7);
@@ -217,15 +229,15 @@ await page.evaluate(() => {
 });
 await sleep(350);
 await page.evaluate(() => window.__zf.verbs.use()); // pour 2nd
-await sleep(950);
+await sleep(900);
 
-// Brew -> triggers Stir animation at the cauldron!
+// Brew -> triggers game_stir (1.50s, at 0.75s) with ladle on grip_R!
 await page.evaluate(() => window.__zf.verbs.brew());
-await sleep(850);
+await sleep(760);
 await shot('09-pov-stirring');
-await sleep(2200); // finish stirring, potion spawns by cauldron
+await sleep(1300); // finish stirring, potion spawns by cauldron
 
-// Pick up brewed potion (or ensure one is in belt)
+// Pick up brewed potion
 await page.evaluate(() => {
   const z = window.__zf;
   const firstPotion = [...z.lab.potions.values()].find((p) => p.state.holder === null);
@@ -237,33 +249,39 @@ await page.evaluate(() => {
 });
 await sleep(400);
 await page.evaluate(() => window.__zf.verbs.use());
-await sleep(1850);
+await sleep(1100);
 await page.evaluate(() => {
   const z = window.__zf;
   z.teleport(0, 0, 4.4);
   z.look(0, 0);
 });
-await sleep(650);
+await sleep(550);
 await shot('06-pov-hold-potion');
 
-// --- 7. POV Drinking (mid-sip!) ---
+// --- 7. POV Drinking (right hand, mid-sip @ ~0.85s!) ---
 await page.evaluate(() => window.__zf.verbs.drink());
-await sleep(850);
+await sleep(840);
 await shot('07-pov-drinking');
-await sleep(1400);
+await sleep(1100);
 
-// --- 8. POV Punching (mid-jab!) ---
+// --- 8. POV Punching Right & Left alternation (at ~0.22s apex!) ---
 await page.evaluate(() => {
   const z = window.__zf;
   z.teleport(0, 0, 4.6);
   z.look(0, 0);
-  z.verbs.punch();
+  z.viewmodel().punchLeft = false;
+  z.verbs.punch(); // game_punch_R
 });
-await sleep(420);
-await shot('08-pov-punching');
-await sleep(900);
+await sleep(220);
+await shot('08a-pov-punch-R');
+await sleep(650);
 
-// --- 9. POV Grimoire Open (N) ---
+await page.evaluate(() => window.__zf.verbs.punch()); // game_punch_L
+await sleep(220);
+await shot('08b-pov-punch-L');
+await sleep(650);
+
+// --- 10. POV Grimoire Open (N) with Mushy hands holding bottom corners via game_book_hold ---
 await page.evaluate(() => window.__zf.verbs.book());
 await sleep(1250);
 const grimoireCheck = await page.evaluate(() => {
@@ -274,6 +292,7 @@ const grimoireCheck = await page.evaluate(() => {
     zoom: +vm.zoom.toFixed(3),
     bookVisible: vm.bookMeshes.every((m) => m.visible),
     armsVisible: vm.model.visible,
+    armsClip: vm.current?.getClip()?.name ?? null,
   };
 });
 console.log('GRIMOIRE:', JSON.stringify(grimoireCheck));
