@@ -70,16 +70,16 @@ const TP_POSE_DEFS = {
   book: { src: 'box idle' },
 };
 
-const TP_ACTION = Object.fromEntries(Object.keys(TP_ACTION_DEFS).map((k) => [k, `tp_${k}`]));
+export const TP_ACTION = Object.fromEntries(Object.keys(TP_ACTION_DEFS).map((k) => [k, `tp_${k}`]));
 
 /** Bones driven by the upper-body layer: spine, neck, head, shoulders, arms, hands, fingers. */
-const UPPER = /^mixamorig:?(Spine\d?|Neck|Head|HeadTop_End\w*|(Left|Right)(Shoulder|Arm|ForeArm|Hand\w*))$/;
+export const UPPER_BONE_RE = /^mixamorig:?(Spine\d?|Neck|Head|HeadTop_End\w*|(Left|Right)(Shoulder|Arm|ForeArm|Hand\w*))$/;
 const trackBone = (t) => t.name.slice(0, t.name.lastIndexOf('.'));
 
 /** Split a locomotion clip into lower-body (+ Armature/Hips) and upper-body halves. */
 function split(clip) {
-  const upper = clip.tracks.filter((t) => UPPER.test(trackBone(t)));
-  const lower = clip.tracks.filter((t) => !UPPER.test(trackBone(t)));
+  const upper = clip.tracks.filter((t) => UPPER_BONE_RE.test(trackBone(t)));
+  const lower = clip.tracks.filter((t) => !UPPER_BONE_RE.test(trackBone(t)));
   return [
     new THREE.AnimationClip(clip.name, clip.duration, lower),
     new THREE.AnimationClip(`${clip.name}__upper`, clip.duration, upper),
@@ -88,9 +88,16 @@ function split(clip) {
 
 /** Restrict an upper-body action/pose clip to upper-body tracks so it never fights Armature/legs. */
 function upperOnly(clip) {
-  const tracks = clip.tracks.filter((t) => UPPER.test(trackBone(t)));
+  const tracks = clip.tracks.filter((t) => UPPER_BONE_RE.test(trackBone(t)));
   return new THREE.AnimationClip(clip.name, clip.duration, tracks);
 }
+
+// Reusable scratch math for smooth 3P arm presentation lifts (zero per-frame allocations)
+const _qAxis = new THREE.Vector3();
+const _qDelta = new THREE.Quaternion();
+const _qWorld = new THREE.Quaternion();
+const _qParent = new THREE.Quaternion();
+const _qModel = new THREE.Quaternion();
 
 export class ApprenticeKit {
   /** @param {{ scene: THREE.Object3D, animations: THREE.AnimationClip[] }} gltf mushy_33anims.glb */
@@ -151,25 +158,33 @@ export class Apprentice {
     });
 
     this.sockets = attachMushySockets(this.model);
+    this.rightArmBone = this.model.getObjectByName('mixamorigRightArm');
+    this.rightForeBone = this.model.getObjectByName('mixamorigRightForeArm');
     this.mixer = new THREE.AnimationMixer(this.model);
 
-    // Each locomotion clip plays as a pair: lower body, and upper body weighted by 1 - upperWeight
+    // Explicit per-clip fade weights prevent Three.js actions from ever stacking or fighting
     this.actions = Object.fromEntries(
       kit.clips.map(([lower, upper]) => [
         lower.name,
-        { lower: this.mixer.clipAction(lower), upper: this.mixer.clipAction(upper) },
+        {
+          name: lower.name,
+          lower: this.mixer.clipAction(lower),
+          upper: this.mixer.clipAction(upper),
+          blend: 0,
+          fadeRate: 6,
+        },
       ])
     );
     if (this.actions.jump) {
-      for (const half of Object.values(this.actions.jump)) {
-        half.setLoop(THREE.LoopRepeat, Infinity);
-      }
+      this.actions.jump.lower.setLoop(THREE.LoopRepeat, Infinity);
+      this.actions.jump.upper.setLoop(THREE.LoopRepeat, Infinity);
     }
     this.current = null;
     this.play('idle', 0);
 
     // Upper-body layer: looping pose (holding item, reading) or one-shot action
     this.upperActions = Object.fromEntries(kit.upperClips.map((c) => [c.name, this.mixer.clipAction(c)]));
+    this.upperBlends = Object.fromEntries(kit.upperClips.map((c) => [c.name, { blend: 0, fadeRate: 7 }]));
     for (const clip of kit.upperClips) {
       const a = this.upperActions[clip.name];
       if (!a) continue;
@@ -180,9 +195,14 @@ export class Apprentice {
       }
     }
     this.upper = null;
+    this.upperName = null;
     this.oneShot = null;
     this.pose = null; // 'ingredient' | 'potion' | 'book' | null
     this.upperWeight = 0;
+    this.carryLift = 0; // smooth forward presentation lift on hold_idle / hold_walk
+    this.stirLift = 0; // smooth cauldron-rim arm lift during stir
+    this.bookLift = 0; // smooth right-arm balance lift during book reading
+    this._deferredClearHeld = false; // keep drink flask visible in hand until tp_drink completes
 
     // Evaluate initial frame so Armature scale (0.01) is active before measuring socket scales
     this.mixer.update(0);
@@ -207,15 +227,20 @@ export class Apprentice {
     const wood = new THREE.MeshStandardNodeMaterial({ color: 0x8d5a3b, roughness: 0.8 });
     const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.015, 0.7, 8), wood);
     handle.position.y = -0.22;
-    this.ladle.add(handle);
+    const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), wood);
+    bowl.position.y = -0.57;
+    this.ladle.add(handle, bowl);
     dress(this.ladle, 'ladle');
     this.ladle.scale.setScalar(unit(this.gripSocket));
+    // Angle ladle gently forward-down so its bowl plunges clearly into the cauldron in front of Mushy
+    this.ladle.rotation.set(0.22, 0, 0);
     this.ladle.visible = false;
     this.gripSocket.add(this.ladle);
 
-    this.bookClosed = fitted('book', 0.25 * 0.85);
-    this.bookOpen = fitted('grimoire', 0.36 * 0.85);
-    this.bookOpen.rotation.x = Math.PI / 2;
+    this.bookClosed = fitted('book', 0.25 * 0.9);
+    this.bookOpen = fitted('grimoire', 0.42 * 0.92);
+    // Lay open grimoire gently tilted up toward Mushy's eyes (natural open reading angle)
+    this.bookOpen.rotation.set(0.38, Math.PI, 0);
     for (const b of [this.bookClosed, this.bookOpen]) {
       b.scale.multiplyScalar(unit(this.bookSocket));
       b.visible = false;
@@ -229,14 +254,20 @@ export class Apprentice {
 
   /** Put `mesh` (an ingredient or a potion, built in metres) in the right hand, or empty it. */
   hold(mesh, kind) {
+    // If a bot/player drinks their last potion, keep the flask in hand until tp_drink finishes!
+    if (!mesh && this.upperName === 'tp_drink' && this.held && this.heldKind === 'potion') {
+      this._deferredClearHeld = true;
+      return;
+    }
+    this._deferredClearHeld = false;
     this.held?.removeFromParent();
     this.held = mesh;
     this.heldKind = mesh ? kind : null;
     if (!mesh) return;
-    mesh.scale.multiplyScalar(0.85 * this.handUnit);
+    mesh.scale.multiplyScalar(0.9 * this.handUnit);
     mesh.quaternion.copy(this.upright('tp_hold_idle'));
     mesh.position
-      .set(0, kind === 'potion' ? -0.05 : -0.02, 0)
+      .set(0, kind === 'potion' ? -0.04 : -0.015, 0)
       .applyQuaternion(mesh.quaternion)
       .multiplyScalar(this.handUnit);
     this.handSocket.add(mesh);
@@ -255,6 +286,9 @@ export class Apprentice {
       mixer.clipAction(action.getClip()).play();
       mixer.update(0);
       probe.updateMatrixWorld(true);
+      if (clip === 'tp_hold_idle') {
+        this._applyRightArmLift(probe, probe.getObjectByName('mixamorigRightArm'), probe.getObjectByName('mixamorigRightForeArm'), 0.72, 0.35);
+      }
       const socket = probe.getObjectByName('hand_R_socket');
       if (socket) {
         q.copy(socket.getWorldQuaternion(new THREE.Quaternion()))
@@ -265,26 +299,83 @@ export class Apprentice {
     return (this.uprights[clip] = q);
   }
 
-  play(clip, fade = 0.2) {
+  /** Rotate right upper arm & forearm forward-up around character's lateral X axis (model space). */
+  _applyRightArmLift(rootObj, upperBone, foreBone, upperRad, foreRad) {
+    if (!upperBone || (Math.abs(upperRad) < 1e-4 && Math.abs(foreRad) < 1e-4)) return;
+    if (rootObj.parent) rootObj.parent.updateMatrixWorld(true);
+    else rootObj.updateMatrixWorld(true);
+    rootObj.getWorldQuaternion(_qModel);
+    // Character faces +Z; rotating by -rad around +X lifts arm forward-up toward +Z / +Y!
+    _qAxis.set(1, 0, 0).applyQuaternion(_qModel);
+    if (Math.abs(upperRad) >= 1e-4) {
+      _qDelta.setFromAxisAngle(_qAxis, -upperRad);
+      upperBone.getWorldQuaternion(_qWorld).premultiply(_qDelta);
+      upperBone.parent.getWorldQuaternion(_qParent).invert();
+      upperBone.quaternion.copy(_qParent.multiply(_qWorld));
+      upperBone.updateMatrixWorld(true);
+    }
+    if (foreBone && Math.abs(foreRad) >= 1e-4) {
+      _qDelta.setFromAxisAngle(_qAxis, -foreRad);
+      foreBone.getWorldQuaternion(_qWorld).premultiply(_qDelta);
+      foreBone.parent.getWorldQuaternion(_qParent).invert();
+      foreBone.quaternion.copy(_qParent.multiply(_qWorld));
+      foreBone.updateMatrixWorld(true);
+    }
+  }
+
+  /** Switch locomotion clip cleanly using explicit blend weights (never leaves old clips fighting). */
+  play(clip, fade = 0.18) {
     const next = this.actions[clip];
     if (!next || next === this.current) return;
-    for (const half of ['lower', 'upper']) {
-      next[half].reset().play();
-      if (this.current) next[half].crossFadeFrom(this.current[half], fade, true);
+    const rate = fade > 1e-4 ? 1 / fade : 1000;
+    if (this.current) this.current.fadeRate = rate;
+    next.fadeRate = rate;
+    if (fade <= 1e-4) {
+      for (const pair of Object.values(this.actions)) {
+        if (pair !== next) {
+          pair.blend = 0;
+          pair.lower.stop();
+          pair.upper.stop();
+        }
+      }
+      next.blend = 1;
+    } else if (next.blend <= 0.001) {
+      next.blend = 0.01;
     }
+    next.lower.reset().play();
+    next.upper.reset().play();
+    next.lower.enabled = true;
+    next.upper.enabled = true;
     this.current = next;
   }
 
-  /** Upper body: switch to `clip` (or to nothing) with a crossfade; `restart` replays the same clip. */
-  playUpper(clip, fade = 0.2, restart = false) {
+  /** Upper body: switch to `clip` (or null) cleanly; outgoing clips fade out and stop completely. */
+  playUpper(clip, fade = 0.16, restart = false) {
     const next = clip ? this.upperActions[clip] : null;
     if (next === this.upper && !restart) return;
-    if (next) {
-      const warp = this.upper?.loop === THREE.LoopRepeat && next.loop === THREE.LoopRepeat;
+    const rate = fade > 1e-4 ? 1 / fade : 1000;
+    if (this.upperName && this.upperBlends[this.upperName]) {
+      this.upperBlends[this.upperName].fadeRate = rate;
+    }
+    if (next && clip) {
+      const slot = this.upperBlends[clip];
+      slot.fadeRate = rate;
+      if (fade <= 1e-4) {
+        for (const [k, a] of Object.entries(this.upperActions)) {
+          if (k !== clip) {
+            this.upperBlends[k].blend = 0;
+            a.stop();
+          }
+        }
+        slot.blend = 1;
+      } else if (slot.blend <= 0.001 || restart) {
+        slot.blend = this.upper ? 0.01 : 1;
+      }
       next.reset().play();
-      if (this.upper && this.upper !== next) next.crossFadeFrom(this.upper, fade, warp);
+      next.enabled = true;
     }
     this.upper = next;
+    this.upperName = next ? clip : null;
   }
 
   /** Resting upper-body pose clip for the current held state and movement speed. */
@@ -306,7 +397,7 @@ export class Apprentice {
   action(name) {
     const clip = TP_ACTION[name];
     if (!this.upperActions[clip]) return;
-    this.playUpper(clip, 0.15, true);
+    this.playUpper(clip, 0.12, true);
     this.oneShot = this.upper;
   }
 
@@ -318,6 +409,7 @@ export class Apprentice {
    * @param {number} dt
    */
   update(anim, speed, back, bodyScale, dt) {
+    const safeDt = Math.max(dt, 0);
     const clip = CLIP_OF[anim] ?? 'idle';
     this.play(clip);
     const base = CLIP_SPEED[clip];
@@ -328,35 +420,107 @@ export class Apprentice {
         : 1;
     this.current.lower.timeScale = this.current.upper.timeScale = scale;
 
-    // One-shot over: return to resting pose
+    // One-shot finished: clear deferred drink flask and transition cleanly to resting pose (or empty locomotion)
     if (this.oneShot) {
       const dur = this.oneShot.getClip().duration;
       const ts = Math.max(this.oneShot.timeScale, 0.1);
-      if (this.oneShot.time >= dur - Math.min(0.18 * ts, dur * 0.25)) {
+      if (this.oneShot.time >= dur - Math.min(0.16 * ts, dur * 0.22)) {
+        if (this._deferredClearHeld) {
+          this._deferredClearHeld = false;
+          this.held?.removeFromParent();
+          this.held = null;
+          this.heldKind = null;
+        }
         this.oneShot = null;
         this.playUpper(this.poseClip(speed));
       }
     } else if (this.pose) {
       this.playUpper(this.poseClip(speed));
+    } else if (this.upper) {
+      this.playUpper(null);
     }
 
-    const target = this.upper ? 1 : 0;
-    this.upperWeight += (target - this.upperWeight) * (1 - Math.exp(-10 * dt));
-    if (!this.upper && this.upperWeight < 0.01) {
-      for (const a of Object.values(this.upperActions)) a.stop();
+    // 1. Advance upper-body master layer weight (0 = pure locomotion arms, 1 = upper action/pose)
+    const targetUpper = this.upper ? 1 : 0;
+    this.upperWeight += (targetUpper - this.upperWeight) * (1 - Math.exp(-12 * safeDt));
+    if (!this.upper && this.upperWeight < 0.005) this.upperWeight = 0;
+
+    // 2. Advance per-clip upper blends; STOP every faded-out clip so old one-shots NEVER stack!
+    let upperSum = 0;
+    for (const [name, slot] of Object.entries(this.upperBlends)) {
+      const isActive = name === this.upperName;
+      if (isActive) {
+        slot.blend = Math.min(1, slot.blend + safeDt * slot.fadeRate);
+      } else if (this.upper) {
+        // Crossfading to a new upper clip -> fade outgoing clip down to 0 and stop it
+        slot.blend = Math.max(0, slot.blend - safeDt * slot.fadeRate);
+      }
+      // When returning to empty locomotion (this.upper === null), outgoing clip rides down via this.upperWeight
+      if (this.upperWeight <= 0.005 || slot.blend <= 0.001) {
+        slot.blend = 0;
+        const a = this.upperActions[name];
+        if (a.isRunning() || a.weight > 0) {
+          a.weight = 0;
+          a.stop();
+        }
+      } else {
+        upperSum += slot.blend;
+      }
     }
-    const full = this.upper?.getClip().userData.full ? this.upperWeight : 0;
+
+    let fullWeight = 0;
+    for (const [name, slot] of Object.entries(this.upperBlends)) {
+      if (slot.blend <= 0) continue;
+      const norm = upperSum > 1e-4 ? slot.blend / upperSum : 0;
+      const w = norm * this.upperWeight;
+      const a = this.upperActions[name];
+      a.weight = w;
+      if (!a.isRunning()) a.play();
+      if (a.getClip().userData.full) fullWeight += w;
+    }
+
+    // 3. Advance per-clip locomotion blends; STOP every faded-out locomotion clip!
+    let locoSum = 0;
     for (const pair of Object.values(this.actions)) {
-      pair.upper.weight = 1 - this.upperWeight;
-      pair.lower.weight = 1 - full;
-    }
-    for (const a of Object.values(this.upperActions)) a.weight = this.upperWeight;
+      const isCur = pair === this.current;
+      if (isCur) pair.blend = Math.min(1, pair.blend + safeDt * pair.fadeRate);
+      else pair.blend = Math.max(0, pair.blend - safeDt * pair.fadeRate);
 
-    // Props: ladle while stirring; grimoire while reading; move potion to left hand during Drinking
-    const act = this.upper?.getClip().name;
+      if (pair.blend <= 0.001) {
+        pair.blend = 0;
+        if (pair.lower.isRunning() || pair.lower.weight > 0) {
+          pair.lower.weight = 0;
+          pair.lower.stop();
+        }
+        if (pair.upper.isRunning() || pair.upper.weight > 0) {
+          pair.upper.weight = 0;
+          pair.upper.stop();
+        }
+      } else {
+        locoSum += pair.blend;
+      }
+    }
+
+    const lowerMask = Math.max(0, 1 - fullWeight);
+    const upperMask = Math.max(0, 1 - this.upperWeight);
+    for (const pair of Object.values(this.actions)) {
+      if (pair.blend <= 0) continue;
+      const norm = locoSum > 1e-4 ? pair.blend / locoSum : 0;
+      pair.lower.weight = norm * lowerMask;
+      pair.upper.weight = norm * upperMask;
+      if (!pair.lower.isRunning()) pair.lower.play();
+      if (!pair.upper.isRunning()) pair.upper.play();
+    }
+
+    // 4. Props: ladle while stirring; grimoire while reading; move potion to left hand during Drinking
+    const act = this.upperName;
     const t = this.upper?.time ?? 0;
     this.ladle.visible = act === 'tp_stir';
-    const open = act === 'tp_book' || act === 'tp_bookFlip' || (act === 'tp_bookOpen' && t > 0.35) || (act === 'tp_bookClose' && t < 0.5);
+    const open =
+      act === 'tp_book' ||
+      act === 'tp_bookFlip' ||
+      (act === 'tp_bookOpen' && t > 0.35) ||
+      (act === 'tp_bookClose' && t < 0.5);
     this.bookOpen.visible = open;
     this.bookClosed.visible = !open && (act === 'tp_bookOpen' || act === 'tp_bookClose');
     if (this.held) {
@@ -364,6 +528,34 @@ export class Apprentice {
       if (this.held.parent !== targetSocket) targetSocket.add(this.held);
       this.held.visible = !open && !this.bookClosed.visible && act !== 'tp_stir';
     }
-    this.mixer.update(dt);
+
+    this.mixer.update(safeDt);
+
+    // 5. Smooth 3P arm presentation: carry lift for held items, clean cauldron-stirring ladle plunge!
+    const liftK = 1 - Math.exp(-10 * safeDt);
+    const wantCarry = (act === 'tp_hold_idle' || act === 'tp_hold_walk') ? this.upperWeight : 0;
+    const wantStir = act === 'tp_stir' ? this.upperWeight : 0;
+    this.carryLift += (wantCarry - this.carryLift) * liftK;
+    this.stirLift += (wantStir - this.stirLift) * liftK;
+
+    if (this.carryLift > 0.005) {
+      this._applyRightArmLift(this.model, this.rightArmBone, this.rightForeBone, this.carryLift * 0.72, this.carryLift * 0.35);
+    }
+
+    // During 3P stir: reach right arm forward-up over the cauldron rim & plunge ladle bowl cleanly into the brew!
+    if (this.stirLift > 0.005 && this.ladle.visible) {
+      this._applyRightArmLift(this.model, this.rightArmBone, this.rightForeBone, this.stirLift * 1.12, -this.stirLift * 0.12);
+      if (this.model.parent) this.model.parent.updateMatrixWorld(true);
+      else this.model.updateMatrixWorld(true);
+      this.model.getWorldQuaternion(_qModel);
+      // Desired ladle -Y (bowl) direction in world space: down & forward right into the cauldron mouth
+      const wantDown = _qAxis.set(0, -0.78, 0.62).normalize().applyQuaternion(_qModel);
+      this.gripSocket.getWorldQuaternion(_qParent);
+      const curDown = new THREE.Vector3(0, -1, 0).applyQuaternion(_qParent);
+      _qDelta.setFromUnitVectors(curDown, wantDown);
+      this.ladle.quaternion.copy(_qParent).invert().multiply(_qDelta).multiply(_qParent);
+    } else if (this.ladle.visible) {
+      this.ladle.rotation.set(0, 0, 0);
+    }
   }
 }

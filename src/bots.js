@@ -122,6 +122,13 @@ class Bot {
     }
   }
 
+  /** Face the world point [tx, tz] before playing an interaction animation. */
+  facePoint(tx, tz) {
+    const dx = tx - this.p.x;
+    const dz = tz - this.p.z;
+    if (dx * dx + dz * dz > 1e-4) this.yaw = Math.atan2(dx, dz);
+  }
+
   act(step) {
     const shown = { take: 'grab', pour: 'throw', brew: 'stir', pick: 'pickup', drink: 'drink' }[step.do];
     if (shown) {
@@ -129,22 +136,47 @@ class Bot {
       this.actSeq += 1;
     }
     switch (step.do) {
-      case 'take':
+      case 'take': {
+        const spot = FORAGE_SPOTS[step.i];
+        if (spot) this.facePoint(spot.pos[0], spot.pos[2]);
         if (this.hand) this.send({ t: 'discard' });
         this.send({ t: 'take', i: step.i });
         break;
+      }
       case 'pour':
+        this.facePoint(CAULDRON[0], CAULDRON[2]);
         this.send({ t: 'pour' });
         break;
       case 'brew':
+        this.facePoint(CAULDRON[0], CAULDRON[2]);
         this.send({ t: 'brew' });
         break;
-      case 'pick':
+      case 'pick': {
+        const potion = this.potions.find((p) => p.id === step.id);
+        if (potion) this.facePoint(potion.p[0], potion.p[2]);
         this.send({ t: 'pick', id: step.id });
         break;
+      }
       case 'drink':
         this.send({ t: 'drink', slot: 0 });
         break;
+    }
+  }
+
+  /** Wait long enough after an action so other players clearly see the full 3P arm animation. */
+  actionWait(kind) {
+    switch (kind) {
+      case 'brew':
+        return rand(2.3, 2.9);
+      case 'drink':
+        return rand(2.0, 2.6);
+      case 'pour':
+        return rand(1.2, 1.7);
+      case 'take':
+      case 'pick':
+        return rand(1.0, 1.5);
+      default:
+        return rand(0.8, 1.8);
     }
   }
 
@@ -160,8 +192,9 @@ class Bot {
       if (dist < 0.25) {
         this.target = null;
         this.stuckTime = 0;
-        this.act(this.plan.shift());
-        this.wait = rand(0.6, 1.8);
+        const doneStep = this.plan.shift();
+        this.act(doneStep);
+        this.wait = this.actionWait(doneStep?.do);
       } else {
         const dir = d.clone().divideScalar(dist);
         if (this.stuckTime > 0.35) {
@@ -193,8 +226,9 @@ class Bot {
       const goal = this.goal(step);
       if (goal) this.target = goal;
       else {
-        this.act(this.plan.shift());
-        this.wait = rand(1, 2.5);
+        const doneStep = this.plan.shift();
+        this.act(doneStep);
+        this.wait = this.actionWait(doneStep?.do);
       }
     }
     this.anim = moving ? (speed > 2.0 ? 'run' : 'walk') : 'idle';

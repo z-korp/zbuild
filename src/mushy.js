@@ -163,8 +163,8 @@ export function attachMushySockets(root, { unitScale = null } = {}) {
   const leftHandSocket = makeSocket('hand_L_socket', handL, [-0.02, 0.4, 0.42]);
   // Hammer grip for ladle: rotate -90 deg Z so grip +Y aligns with RightHand +X (thumb up)
   const gripSocket = makeSocket('grip_R', handR, [0.02, 0.34, 0.16], [0, 0, -Math.PI / 2]);
-  // Chest-front socket on Spine2 for 3rd-person grimoire display
-  const bookSocket = makeSocket('book_socket', spine2, [0, 0.25, 2.35], [0, Math.PI, 0]);
+  // Chest-front socket on Spine2 for 3rd-person grimoire display (Spine2 local -Z = world +Z forward!)
+  const bookSocket = makeSocket('book_socket', spine2, [0, 1.4, -2.9], [0, Math.PI, 0]);
 
   return { handSocket, leftHandSocket, gripSocket, bookSocket };
 }
