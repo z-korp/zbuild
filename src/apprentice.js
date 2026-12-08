@@ -9,14 +9,14 @@ import {
   prepareMushyClip,
 } from './mushy.js';
 
-// Full-body character (public/models/mushy_33anims.glb): Mixamo skeleton + native sockets
-// (hand_R_socket, grip_R, hand_L_socket) with 14 authored game_* animations at 30 fps.
-// Normalized to ~1.72 m tall with feet planted at y = 0 facing +Z, zero horizontal root motion.
-// Used for remote players, bots, and the local player's shadow caster.
+// Full-body character (public/models/mushy_33anims.glb): Mixamo skeleton with 33 real animations.
+// Normalized to ~1.72 m tall with feet planted at y = 0 facing +Z. Horizontal root motion on
+// mixamorigHips is stripped while keeping vertical bounce. Used for remote players, bots, and
+// the local player's shadow caster.
 
 export const MODEL_SCALE = MUSHY_SCALE;
 
-/** Ground speed of each looping clip at MODEL_SCALE (m/s), matched to game_walk / game_run stride. */
+/** Ground speed of each looping clip at MODEL_SCALE (m/s), measured from Mixamo stride lengths. */
 const CLIP_SPEED = {
   walk: 1.22,
   run: 3.15,
@@ -36,44 +36,44 @@ const CLIP_OF = {
   strafeRight: 'strafe_run',
 };
 
-/** Source game_* clip definitions for locomotion. */
-export const LOCO_SOURCES = {
-  idle: { src: 'game_idle' },
-  walk: { src: 'game_walk' },
-  run: { src: 'game_run' },
-  jump: { src: 'game_jump' },
-  strafe_walk: { src: 'game_walk' },
-  strafe_run: { src: 'game_run' },
+/** Source Mixamo clip definitions for locomotion (root-motion stripped). */
+const LOCO_SOURCES = {
+  idle: { src: 'holding idle' },
+  walk: { src: 'Walking' },
+  run: { src: 'Fast Run' },
+  jump: { src: 'Running' },
+  strafe_walk: { src: 'Walking' },
+  strafe_run: { src: 'Running' },
 };
 
 /**
- * Upper-body / full-body actions over the network (see main.js `localAct`) mapped directly to
- * the 14 authored game_* clips of mushy_33anims.glb at native 30 fps (timeScale = 1.0).
+ * Upper-body / full-body actions over the network (see main.js `localAct`) mapped to
+ * real Mixamo clips of mushy_33anims.glb with snappy frame trims and timeScale.
  */
-export const TP_ACTION_DEFS = {
-  grab: { src: 'game_grab', timeScale: 1.0, full: false },
-  pickup: { src: 'game_pickup', timeScale: 1.0, full: true },
-  throw: { src: 'game_throw', timeScale: 1.0, full: false },
-  drink: { src: 'game_drink', timeScale: 1.0, full: false },
-  stir: { src: 'game_stir', timeScale: 1.0, full: false },
-  punch: { src: 'game_punch_R', timeScale: 1.0, full: false },
-  punchLeft: { src: 'game_punch_L', timeScale: 1.0, full: false },
-  bookOpen: { src: 'game_book_hold', timeScale: 1.0, full: false },
-  bookFlip: { src: 'game_book_hold', timeScale: 1.0, full: false },
-  bookClose: { src: 'game_book_hold', timeScale: 1.0, full: false },
+const TP_ACTION_DEFS = {
+  grab: { src: 'Pick Fruit', startFrame: 0, endFrame: 66, timeScale: 1.6, full: false },
+  pickup: { src: 'pull plant', startFrame: 6, endFrame: 111, timeScale: 2.0, full: true },
+  throw: { src: 'wheelbarrow dump', startFrame: 63, endFrame: 156, timeScale: 2.4, full: false },
+  drink: { src: 'Drinking', startFrame: 54, endFrame: 150, timeScale: 1.8, full: false },
+  stir: { src: 'watering', startFrame: 15, endFrame: 141, timeScale: 1.8, full: false },
+  punch: { src: 'Punching', startFrame: null, endFrame: null, timeScale: 1.25, full: false },
+  punchLeft: { src: 'Punching', startFrame: null, endFrame: null, timeScale: 1.25, full: false },
+  bookOpen: { src: 'box idle', startFrame: 0, endFrame: 30, timeScale: 1.1, full: false },
+  bookFlip: { src: 'box idle', startFrame: 0, endFrame: 24, timeScale: 1.1, full: false },
+  bookClose: { src: 'Closing', startFrame: 0, endFrame: 40, timeScale: 1.1, full: false },
 };
 
 /** Looping upper-body poses while carrying an item or reading the grimoire. */
-export const TP_POSE_DEFS = {
-  hold_idle: { src: 'game_hold' },
-  hold_walk: { src: 'game_hold_walk' },
-  book: { src: 'game_book_hold' },
+const TP_POSE_DEFS = {
+  hold_idle: { src: 'holding idle' },
+  hold_walk: { src: 'holding walk' },
+  book: { src: 'box idle' },
 };
 
 const TP_ACTION = Object.fromEntries(Object.keys(TP_ACTION_DEFS).map((k) => [k, `tp_${k}`]));
 
-/** Bones driven by the upper-body layer: spine, neck, head, shoulders, arms, hands, fingers & native sockets. */
-const UPPER = /^(mixamorig:?(Spine\d?|Neck|Head|HeadTop_End\w*|(Left|Right)(Shoulder|Arm|ForeArm|Hand\w*))|hand_[RL]_socket|grip_R)$/;
+/** Bones driven by the upper-body layer: spine, neck, head, shoulders, arms, hands, fingers. */
+const UPPER = /^mixamorig:?(Spine\d?|Neck|Head|HeadTop_End\w*|(Left|Right)(Shoulder|Arm|ForeArm|Hand\w*))$/;
 const trackBone = (t) => t.name.slice(0, t.name.lastIndexOf('.'));
 
 /** Split a locomotion clip into lower-body (+ Armature/Hips) and upper-body halves. */
@@ -112,9 +112,13 @@ export class ApprenticeKit {
     for (const [key, def] of Object.entries(TP_ACTION_DEFS)) {
       const src = byName.get(def.src);
       if (!src) continue;
-      const prepared = prepareMushyClip(src, { name: `tp_${key}` });
+      const prepared = prepareMushyClip(src, {
+        name: `tp_${key}`,
+        startFrame: def.startFrame,
+        endFrame: def.endFrame,
+      });
       const clip = def.full ? prepared : upperOnly(prepared);
-      clip.userData = { full: def.full, timeScale: def.timeScale ?? 1.0, oneShot: true };
+      clip.userData = { full: def.full, timeScale: def.timeScale ?? 1, oneShot: true };
       this.upperClips.push(clip);
     }
     for (const [key, def] of Object.entries(TP_POSE_DEFS)) {
@@ -122,7 +126,7 @@ export class ApprenticeKit {
       if (!src) continue;
       const prepared = prepareMushyClip(src, { name: `tp_${key}` });
       const clip = upperOnly(prepared);
-      clip.userData = { full: false, timeScale: 1.0, oneShot: false };
+      clip.userData = { full: false, timeScale: 1, oneShot: false };
       this.upperClips.push(clip);
     }
   }
@@ -158,8 +162,7 @@ export class Apprentice {
     );
     if (this.actions.jump) {
       for (const half of Object.values(this.actions.jump)) {
-        half.setLoop(THREE.LoopOnce, 1);
-        half.clampWhenFinished = true;
+        half.setLoop(THREE.LoopRepeat, Infinity);
       }
     }
     this.current = null;
@@ -170,7 +173,7 @@ export class Apprentice {
     for (const clip of kit.upperClips) {
       const a = this.upperActions[clip.name];
       if (!a) continue;
-      a.timeScale = clip.userData.timeScale ?? 1.0;
+      a.timeScale = clip.userData.timeScale ?? 1;
       if (clip.userData.oneShot) {
         a.setLoop(THREE.LoopOnce, 1);
         a.clampWhenFinished = true;
@@ -188,9 +191,9 @@ export class Apprentice {
   }
 
   /**
-   * Props held by the 3rd-person body: wooden ladle on native grip_R while stirring, closed/open
-   * grimoire on book_socket while reading, and held ingredients/potions on native hand_R_socket
-   * (including during game_drink — right-handed sip, no left-hand swap).
+   * Props held by the 3rd-person body: ladle on grip_R while stirring, closed/open grimoire on
+   * book_socket while reading, and `held` (ingredient/potion) on hand_R_socket (or hand_L_socket
+   * during the left-handed Drinking clip).
    */
   buildProps() {
     this.handSocket = this.sockets.handSocket;
@@ -224,18 +227,42 @@ export class Apprentice {
     this.heldKind = null;
   }
 
-  /** Put `mesh` (an ingredient or a potion, built in metres) in native hand_R_socket, or empty it. */
+  /** Put `mesh` (an ingredient or a potion, built in metres) in the right hand, or empty it. */
   hold(mesh, kind) {
     this.held?.removeFromParent();
     this.held = mesh;
     this.heldKind = mesh ? kind : null;
     if (!mesh) return;
-    // Native hand_R_socket already points +Y straight out of the palm cradle
-    const propScale = kind === 'potion' ? 0.56 : 0.6;
-    mesh.scale.multiplyScalar(propScale * this.handUnit);
-    mesh.quaternion.identity();
-    mesh.position.set(0, 0.004 * this.handUnit, 0);
+    mesh.scale.multiplyScalar(0.85 * this.handUnit);
+    mesh.quaternion.copy(this.upright('tp_hold_idle'));
+    mesh.position
+      .set(0, kind === 'potion' ? -0.05 : -0.02, 0)
+      .applyQuaternion(mesh.quaternion)
+      .multiplyScalar(this.handUnit);
     this.handSocket.add(mesh);
+  }
+
+  /** Socket-space rotation that keeps an object upright in the body's frame in pose `clip`. */
+  upright(clip) {
+    this.uprights ??= {};
+    if (this.uprights[clip]) return this.uprights[clip];
+    const q = new THREE.Quaternion();
+    const action = this.upperActions[clip];
+    if (action) {
+      const probe = cloneSkinned(this.model);
+      normalizeMushyArmature(probe);
+      const mixer = new THREE.AnimationMixer(probe);
+      mixer.clipAction(action.getClip()).play();
+      mixer.update(0);
+      probe.updateMatrixWorld(true);
+      const socket = probe.getObjectByName('hand_R_socket');
+      if (socket) {
+        q.copy(socket.getWorldQuaternion(new THREE.Quaternion()))
+          .invert()
+          .multiply(probe.getWorldQuaternion(new THREE.Quaternion()));
+      }
+    }
+    return (this.uprights[clip] = q);
   }
 
   play(clip, fade = 0.2) {
@@ -295,14 +322,16 @@ export class Apprentice {
     const base = CLIP_SPEED[clip];
     const scale = base
       ? THREE.MathUtils.clamp(speed / (base * bodyScale), 0.45, 2.4) * (back ? -1 : 1)
-      : 1.0;
+      : clip === 'jump'
+        ? 0.55
+        : 1;
     this.current.lower.timeScale = this.current.upper.timeScale = scale;
 
     // One-shot over: return to resting pose
     if (this.oneShot) {
       const dur = this.oneShot.getClip().duration;
       const ts = Math.max(this.oneShot.timeScale, 0.1);
-      if (this.oneShot.time >= dur - Math.min(0.16 * ts, dur * 0.25)) {
+      if (this.oneShot.time >= dur - Math.min(0.18 * ts, dur * 0.25)) {
         this.oneShot = null;
         this.playUpper(this.poseClip(speed));
       }
@@ -322,8 +351,7 @@ export class Apprentice {
     }
     for (const a of Object.values(this.upperActions)) a.weight = this.upperWeight;
 
-    // Props: ladle on grip_R while stirring; grimoire on book_socket while reading;
-    // held ingredient/potion stays on native hand_R_socket (including during game_drink!)
+    // Props: ladle while stirring; grimoire while reading; move potion to left hand during Drinking
     const act = this.upper?.getClip().name;
     const t = this.upper?.time ?? 0;
     this.ladle.visible = act === 'tp_stir';
@@ -331,7 +359,8 @@ export class Apprentice {
     this.bookOpen.visible = open;
     this.bookClosed.visible = !open && (act === 'tp_bookOpen' || act === 'tp_bookClose');
     if (this.held) {
-      if (this.held.parent !== this.handSocket) this.handSocket.add(this.held);
+      const targetSocket = act === 'tp_drink' && this.leftHandSocket ? this.leftHandSocket : this.handSocket;
+      if (this.held.parent !== targetSocket) targetSocket.add(this.held);
       this.held.visible = !open && !this.bookClosed.visible && act !== 'tp_stir';
     }
     this.mixer.update(dt);

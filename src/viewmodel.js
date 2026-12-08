@@ -12,87 +12,63 @@ import {
 } from './mushy.js';
 
 // First-person POV arms: real animated arms + hands from public/models/mushy_33anims.glb
-// (14 authored game_* clips @ 30 fps, zero horizontal root motion, native hand_R_socket /
-// grip_R / hand_L_socket bones, head/torso/legs triangles stripped via skin weights), paired
-// with the Grimoire mesh & page animations from public/models/apprenti_fp.glb while Mushy's
-// hands hold the lower corners with game_book_hold. Renders in its own scene after the world
-// (depth cleared) with a fixed 75° V FOV (78° H floor), decoupled from Giant/Tiny/Speed surges.
+// (head/torso/legs triangles stripped via skin weights so nothing ever clips into the camera),
+// paired with the Grimoire mesh & page animations from public/models/apprenti_fp.glb when
+// reading recipes. Renders in its own scene after the world (depth cleared) with a fixed
+// 75° V FOV (78° H floor), decoupled from Giant/Tiny/Speed world FOV surges.
 
-/** Resting / looping clips mapped directly to the authored game_* clips in mushy_33anims.glb. */
+/** Resting Mixamo clips mapped to mushy_33anims.glb. */
 export const REST_CLIPS = {
-  game_idle: { src: 'game_idle' },
-  game_walk: { src: 'game_walk' },
-  game_run: { src: 'game_run' },
-  game_jump: { src: 'game_jump', loopOnce: true },
-  game_hold: { src: 'game_hold' },
-  game_hold_potion: { src: 'game_hold' },
-  game_hold_walk: { src: 'game_hold_walk' },
-  game_book_hold: { src: 'game_book_hold' },
+  mushy_idle: { src: 'wheelbarrow idle' },
+  mushy_walk: { src: 'Walking' },
+  mushy_run: { src: 'Running' },
+  mushy_jump: { src: 'Fast Run' },
+  mushy_hold: { src: 'holding idle' },
+  mushy_hold_potion: { src: 'holding idle' },
+  mushy_hold_walk: { src: 'holding walk' },
 };
 
-/** One-shot actions: internal clip key, authored game_* source clip (or fp_book_* on grimoire) & key moment. */
+/** One-shot actions: internal clip key, Mixamo source clip (or fp_book_* on grimoire), trim & key moment. */
 export const ACTIONS = {
-  grab: { clip: 'game_grab', src: 'game_grab', timeScale: 1.0, at: 0.32 },
-  pickup: { clip: 'game_pickup', src: 'game_pickup', timeScale: 1.0, at: 0.42 },
-  throw: { clip: 'game_throw', src: 'game_throw', timeScale: 1.0, at: 0.35 },
-  drink: { clip: 'game_drink', src: 'game_drink', timeScale: 1.0, at: 0.90 },
-  stir: { clip: 'game_stir', src: 'game_stir', timeScale: 1.0, at: 0.75 },
-  punch: { clip: 'game_punch_R', src: 'game_punch_R', timeScale: 1.0, at: 0.22 },
-  punchLeft: { clip: 'game_punch_L', src: 'game_punch_L', timeScale: 1.0, at: 0.22 },
+  grab: { clip: 'mushy_grab', src: 'Pick Fruit', startFrame: 0, endFrame: 66, timeScale: 1.6, at: 1.05 },
+  pickup: { clip: 'mushy_pickup', src: 'pull plant', startFrame: 12, endFrame: 105, timeScale: 2.2, at: 1.45 },
+  throw: { clip: 'mushy_throw', src: 'wheelbarrow dump', startFrame: 63, endFrame: 156, timeScale: 2.3, at: 1.5 },
+  drink: { clip: 'mushy_drink', src: 'Drinking', startFrame: 54, endFrame: 150, timeScale: 1.8, at: 1.85 },
+  stir: { clip: 'mushy_stir', src: 'watering', startFrame: 15, endFrame: 141, timeScale: 1.8, at: 1.5 },
+  punch: { clip: 'mushy_punch', src: 'Punching', startFrame: null, endFrame: null, timeScale: 1.3, at: 0.62 },
+  punchLeft: { clip: 'mushy_punch', src: 'Punching', startFrame: null, endFrame: null, timeScale: 1.3, at: 0.62 },
   bookOpen: { clip: 'fp_book_open', book: true, at: 1.1 },
   bookFlip: { clip: 'fp_book_flip', book: true, at: 1.0 },
   bookClose: { clip: 'fp_book_close', book: true, at: 1.33 },
 };
 
-// Unified Blender-authored POVCam baseline:
-// In Blender, POVCam sits at (0, -0.0145, 0.0810) pitched down -atan(0.23) (-12.95 deg) at 75 deg VFOV.
-// Mapping that exact camera offset into Three.js camera space gives one consistent transform across all
-// 13 gameplay clips with zero jarring jumps between idle, walk, run, hold, drink, punch, and stir.
-const POV_RIG_Y = 0.081 * MUSHY_SCALE;
-const POV_RIG_Z = 0.0145 * MUSHY_SCALE;
-const POV_BASE_ROTX = Math.atan(0.23);
-
-const UNIFIED_POV = { pos: [0, 0, 0], rotX: POV_BASE_ROTX, scale: 1 };
-
-/** Per-state camera-space framing for the Mushy POV arms pivot. */
+/**
+ * Per-state camera-space framing for the Mushy POV arms pivot (anchored at Mushy's shoulder
+ * line y = 0.94 m so pitch rotates arms naturally up from off-screen shoulders).
+ */
 const POV_FRAME = {
-  game_idle: UNIFIED_POV,
-  game_walk: UNIFIED_POV,
-  game_run: UNIFIED_POV,
-  game_jump: UNIFIED_POV,
-  game_hold: UNIFIED_POV,
-  game_hold_potion: UNIFIED_POV,
-  game_hold_walk: UNIFIED_POV,
-  game_grab: UNIFIED_POV,
-  game_pickup: UNIFIED_POV,
-  game_throw: UNIFIED_POV,
-  game_drink: UNIFIED_POV,
-  game_stir: { pos: [0.02, -0.06, -0.22], rotX: POV_BASE_ROTX + 0.62, scale: 1 },
-  game_punch_R: UNIFIED_POV,
-  game_punch_L: UNIFIED_POV,
-  // Align Mushy's two hands onto the lower-left and lower-right corners of apprenti_fp.glb's Grimoire
-  game_book_hold: { pos: [0.014, -0.028, -0.105], rotX: POV_BASE_ROTX, scale: 1.18 },
-};
-
-/** Per-ingredient / potion calibration in native hand_R_socket (+Y straight out of palm, 1 m units). */
-const HELD_CALIBRATION = {
-  potion: { scale: 0.27, y: -0.014 },
-  amethyst: { scale: 0.22, rotY: 0.35, y: -0.01 },
-  bluecap: { scale: 0.3, rotY: 0.0, y: -0.01 },
-  crimsonroot: { scale: 0.3, rotY: 0.2, y: -0.01 },
-  grovehoney: { scale: 0.28, rotY: 0.2, y: -0.01 },
-  pumpkin: { scale: 0.3, rotY: 0.2, y: -0.01 },
-  skullcandle: { scale: 0.28, rotY: Math.PI * 0.85, y: -0.01 },
-  marshfrog: { scale: 0.3, rotY: Math.PI * 0.82, y: -0.01 },
-  moonfin: { scale: 0.38, rotY: -0.35, rotZ: 0.08, y: -0.008 },
+  mushy_idle: { pos: [0.0, -0.1, 0.04], rotX: 1.06 },
+  mushy_walk: { pos: [0.0, -0.1, 0.05], rotX: 0.88 },
+  mushy_run: { pos: [0.0, -0.14, 0.06], rotX: 0.56 },
+  mushy_jump: { pos: [0.0, -0.16, 0.08], rotX: 0.52 },
+  mushy_hold: { pos: [-0.01, -0.05, 0.07], rotX: 1.24 },
+  mushy_hold_potion: { pos: [-0.01, -0.05, 0.07], rotX: 1.24 },
+  mushy_hold_walk: { pos: [-0.01, -0.08, 0.07], rotX: 1.08 },
+  mushy_grab: { pos: [0.04, -0.18, 0.18], rotX: 0.28 },
+  mushy_pickup: { pos: [0.0, 0.18, 0.36], rotX: 0.25 },
+  mushy_drink: { pos: [0.06, -0.32, -0.2], rotX: 0.0 },
+  mushy_punch: { pos: [-0.04, -0.18, 0.18], rotX: 0.28 },
+  mushy_stir: { pos: [0.02, -0.14, 0.22], rotX: 0.46 },
+  mushy_throw: { pos: [0.0, -0.18, 0.28], rotX: 0.22 },
 };
 
 const PAGES = ['Grimoire_PageL', 'Grimoire_PageR', 'Grimoire_PageFlip', 'Grimoire_PageFlipBack'];
-const FADE = 0.16;
-const PICKUP_PITCH = THREE.MathUtils.degToRad(22);
-const MAX_AIM = THREE.MathUtils.degToRad(28);
+const FADE = 0.18;
+const PICKUP_PITCH = THREE.MathUtils.degToRad(25);
+const MAX_AIM = THREE.MathUtils.degToRad(30);
 const BASE_TAN_HALF_V = Math.tan(THREE.MathUtils.degToRad(75) / 2);
 const AUTHORED_TAN_HALF_H = Math.tan(THREE.MathUtils.degToRad(78) / 2);
+const SHOULDER_Y = 0.94;
 
 /** Fixed POV vertical FOV (deg): 75° base with 78° horizontal floor, independent of world FOV surges. */
 export function viewmodelFov(aspect, zoom = 1) {
@@ -105,7 +81,6 @@ const _q = new THREE.Quaternion();
 const _inv = new THREE.Quaternion();
 const _x = new THREE.Vector3(1, 0, 0);
 const _targetPos = new THREE.Vector3();
-const _targetScale = new THREE.Vector3();
 
 /** 0 before `a`, 1 between `b` and `c`, 0 after `d`, smooth in between. */
 export function envelope(t, a, b, c, d) {
@@ -140,7 +115,7 @@ export class Viewmodel {
     normalizeMushyArmature(rig);
     rig.scale.setScalar(MUSHY_SCALE);
     rig.rotation.y = Math.PI; // Mushy faces +Z; turn to face -Z (FPS camera look dir)
-    rig.position.set(0, -POV_RIG_Y, POV_RIG_Z); // exact Blender POVCam anchor
+    rig.position.set(0, -SHOULDER_Y, 0); // anchor shoulder height at armsPivot origin
     rig.traverse((o) => {
       if (!o.isMesh) return;
       o.castShadow = o.receiveShadow = false;
@@ -153,37 +128,19 @@ export class Viewmodel {
     this.armsPivot.add(rig);
     this.model = rig;
 
-    // Native GLB socket bones (hand_R_socket, hand_L_socket, grip_R) with 1 m child mounts
+    // Sockets pre-scaled to 1 m world units so lab.js props & ladle work 1:1 in metres
     const unitScale = 1 / (MUSHY_ARMATURE_SCALE * MUSHY_SCALE);
     const sockets = attachMushySockets(rig, { unitScale });
     this.rightHandSocket = sockets.handSocket;
     this.leftHandSocket = sockets.leftHandSocket;
-    this.gripSocket = sockets.gripSocket;
-    this.rightHandMount = sockets.handMount;
-    this.grip = sockets.gripMount;
+    this.grip = sockets.gripSocket;
 
-    /** Right palm carrier: held ingredients and potions stay on hand_R_socket even during game_drink. */
+    /** Right palm carrier: held ingredient or potion mounts here (swaps to left hand during Drinking). */
     this.socket = new THREE.Object3D();
     this.socket.name = 'hand_R_socket_carrier';
-    this.rightHandMount.add(this.socket);
+    this.rightHandSocket.add(this.socket);
 
-    // Native hand_R_socket already points +Y straight out of the palm cradle: keep identity upright
-    // and calibrate per-item scale & palm seating so crystals and flasks never clip Mushy's fingers.
-    this.socket.userData.upright = {
-      ingredient: new THREE.Quaternion(),
-      potion: new THREE.Quaternion(),
-    };
-    this.socket.userData.fitHeld = (mesh, kind, id) => {
-      const cal = kind === 'potion' ? HELD_CALIBRATION.potion : HELD_CALIBRATION[id] ?? { scale: 0.34, y: 0.004 };
-      mesh.quaternion.identity();
-      if (cal.rotY || cal.rotZ) {
-        mesh.quaternion.setFromEuler(new THREE.Euler(0, cal.rotY ?? 0, cal.rotZ ?? 0));
-      }
-      mesh.scale.setScalar(cal.scale);
-      mesh.position.set(0, cal.y ?? 0.004, 0);
-    };
-
-    // --- Grimoire rig from apprenti_fp.glb (only book + pages, legacy hands permanently hidden) ---
+    // --- Grimoire rig from apprenti_fp.glb (only book + pages, old hands permanently hidden) ---
     const steps = new Uint8Array([140, 200, 255]);
     const gradientMap = new THREE.DataTexture(steps, steps.length, 1, THREE.RedFormat);
     gradientMap.minFilter = gradientMap.magFilter = THREE.NearestFilter;
@@ -221,11 +178,7 @@ export class Viewmodel {
       if (!src) continue;
       const clip = prepareMushyClip(src, { name: key });
       const action = this.mixer.clipAction(clip);
-      action.timeScale = 1.0;
-      if (def.loopOnce) {
-        action.setLoop(THREE.LoopOnce, 1);
-        action.clampWhenFinished = true;
-      }
+      if (key === 'mushy_jump') action.timeScale = 0.65;
       this.actions[key] = action;
     }
 
@@ -235,9 +188,13 @@ export class Viewmodel {
       seenClips.add(def.clip);
       const src = mushyByName.get(def.src);
       if (!src) continue;
-      const clip = prepareMushyClip(src, { name: def.clip });
+      const clip = prepareMushyClip(src, {
+        name: def.clip,
+        startFrame: def.startFrame,
+        endFrame: def.endFrame,
+      });
       const action = this.mixer.clipAction(clip);
-      action.timeScale = def.timeScale ?? 1.0;
+      action.timeScale = def.timeScale ?? 1;
       action.setLoop(THREE.LoopOnce, 1);
       action.clampWhenFinished = true;
       this.actions[def.clip] = action;
@@ -263,10 +220,9 @@ export class Viewmodel {
 
     // Helper to apply a state's POV framing immediately during startup measurements
     const setFrame = (clipName) => {
-      const f = POV_FRAME[clipName] ?? UNIFIED_POV;
+      const f = POV_FRAME[clipName] ?? POV_FRAME.mushy_idle;
       this.armsPivot.position.fromArray(f.pos);
       this.armsPivot.rotation.set(f.rotX, 0, 0);
-      this.armsPivot.scale.setScalar(f.scale ?? 1);
     };
 
     // Where the right palm is at each reach's closing frame, to aim it at the real object
@@ -285,7 +241,40 @@ export class Viewmodel {
       action.stop();
     }
 
-    // Ladle, shown only while stirring: native grip_R holds it in a hammer grip (+Y thumb up, -Y down)
+    // Socket rotation that keeps a held object upright on screen in each resting pose
+    this.socket.userData.upright = {};
+    for (const [kind, clip] of [
+      ['ingredient', 'mushy_hold'],
+      ['potion', 'mushy_hold_potion'],
+    ]) {
+      const action = this.actions[clip];
+      if (!action) continue;
+      setFrame(clip);
+      action.reset().play();
+      action.time = 0.4;
+      this.mixer.update(0);
+      this.root.updateMatrixWorld(true);
+      this.socket.userData.upright[kind] = this.rightHandSocket.getWorldQuaternion(new THREE.Quaternion()).invert();
+      action.stop();
+    }
+
+    // Left-hand upright offset for Drinking so the flask stays upright while lifted to the mouth
+    this.drinkSocketRot = new THREE.Quaternion();
+    if (this.actions.mushy_drink) {
+      setFrame('mushy_drink');
+      const dAct = this.actions.mushy_drink;
+      dAct.reset().play();
+      dAct.time = 1.2;
+      this.mixer.update(0);
+      this.root.updateMatrixWorld(true);
+      const rightUpright = this.socket.userData.upright.potion ?? new THREE.Quaternion();
+      const leftUpright = this.leftHandSocket.getWorldQuaternion(new THREE.Quaternion()).invert();
+      // socket.quaternion * rightUpright ≈ leftUpright -> socket.quaternion = leftUpright * rightUpright^-1
+      this.drinkSocketRot.copy(leftUpright).multiply(rightUpright.clone().invert());
+      dAct.stop();
+    }
+
+    // Ladle, shown only while stirring: grip_R holds it in a hammer grip, bowl down in the cauldron
     this.ladle = new THREE.Group();
     const wood = new THREE.MeshStandardNodeMaterial({ color: 0x8d5a3b, roughness: 0.8 });
     const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.015, 0.7, 8), wood);
@@ -300,9 +289,9 @@ export class Viewmodel {
 
     // Where the bowl sits in camera space mid-stir so main.js lines the player up with the cauldron
     this.stirBowl = new THREE.Vector3(0, -0.55, -0.6);
-    if (this.actions.game_stir) {
-      setFrame('game_stir');
-      const stir = this.actions.game_stir;
+    if (this.actions.mushy_stir) {
+      setFrame('mushy_stir');
+      const stir = this.actions.mushy_stir;
       stir.reset().play();
       stir.time = ACTIONS.stir.at;
       this.mixer.update(0);
@@ -312,8 +301,8 @@ export class Viewmodel {
     }
 
     // Initialize into idle
-    setFrame('game_idle');
-    this.play('game_idle', 0);
+    setFrame('mushy_idle');
+    this.play('mushy_idle', 0);
     this.mixer.update(0);
 
     this.bobPhase = 0;
@@ -347,7 +336,7 @@ export class Viewmodel {
 
   /**
    * Play a one-shot action.
-   * @param {'grab' | 'pickup' | 'throw' | 'drink' | 'stir' | 'punch' | 'punchLeft' | 'bookOpen' | 'bookFlip' | 'bookClose'} name
+   * @param {'grab' | 'pickup' | 'throw' | 'drink' | 'stir' | 'punch' | 'bookOpen' | 'bookFlip' | 'bookClose'} name
    * @param {{ target?: THREE.Vector3, at?: () => void }} [opts]
    */
   act(name, { target = null, at = null } = {}) {
@@ -435,11 +424,11 @@ export class Viewmodel {
   /** Resting clip for the current state. */
   restClip(speed, running, grounded) {
     if (this.bookOpen) return 'fp_book_idle';
-    if (this.held === 'ingredient') return speed > 0.3 ? 'game_hold_walk' : 'game_hold';
-    if (this.held === 'potion') return speed > 0.3 ? 'game_hold_walk' : 'game_hold_potion';
-    if (!grounded) return 'game_jump';
-    if (speed > 0.3) return running ? 'game_run' : 'game_walk';
-    return 'game_idle';
+    if (this.held === 'ingredient') return speed > 0.3 ? 'mushy_hold_walk' : 'mushy_hold';
+    if (this.held === 'potion') return speed > 0.3 ? 'mushy_hold_walk' : 'mushy_hold_potion';
+    if (!grounded) return 'mushy_jump';
+    if (speed > 0.3) return running ? 'mushy_run' : 'mushy_walk';
+    return 'mushy_idle';
   }
 
   /**
@@ -461,7 +450,7 @@ export class Viewmodel {
     this.camera.aspect = camera.aspect;
     this.camera.updateProjectionMatrix();
 
-    // One-shot & Grimoire visibility (Mushy's POV arms stay visible and hold the open Grimoire!)
+    // One-shot & Grimoire visibility
     this.ladle.visible = this.oneShot?.name === 'stir';
     const isBookOneShot = !!this.oneShot?.def.clip.startsWith('fp_book');
     const isBookRest = !this.oneShot && this.bookOpen;
@@ -469,8 +458,17 @@ export class Viewmodel {
     const isBookClosing = !this.oneShot && closing?.isRunning() && closing.getEffectiveWeight() > 0 && closing.time < 1.33;
     const book = isBookOneShot || isBookRest || isBookClosing;
     for (const m of this.bookMeshes) m.visible = book;
-    this.model.visible = true;
+    this.model.visible = !book;
     this.socket.visible = !book && this.oneShot?.name !== 'stir';
+
+    // Swap held potion smoothly onto the left hand while Drinking plays (left-handed Mixamo clip)
+    const drinking = this.oneShot?.name === 'drink';
+    const wantParent = drinking ? this.leftHandSocket : this.rightHandSocket;
+    if (this.socket.parent !== wantParent) {
+      wantParent.add(this.socket);
+      if (drinking) this.socket.quaternion.copy(this.drinkSocketRot);
+      else this.socket.quaternion.identity();
+    }
 
     let aimWeight = 0;
     this.cameraPitch = 0;
@@ -478,8 +476,8 @@ export class Viewmodel {
     if (s) {
       const t = s.action.time;
       if (s.at && t >= s.def.at) this.flush();
-      if (s.aim) aimWeight = envelope(t, 0, s.def.at * 0.7, s.def.at, s.def.at + 0.32);
-      if (s.name === 'pickup') this.cameraPitch = PICKUP_PITCH * envelope(t, 0.08, 0.32, 0.56, 0.84);
+      if (s.aim) aimWeight = envelope(t, 0, s.def.at * 0.7, s.def.at, s.def.at + 0.45);
+      if (s.name === 'pickup') this.cameraPitch = PICKUP_PITCH * envelope(t, 0.25, 1.1, 2.0, 3.1);
       const dur = s.action.getClip().duration;
       const ts = Math.max(s.action.timeScale, 0.1);
       if (t >= dur - Math.min(FADE * ts, dur * 0.2)) {
@@ -491,30 +489,22 @@ export class Viewmodel {
     let activeClip = this.oneShot ? this.oneShot.def.clip : null;
     if (!this.oneShot) {
       const rest = this.restClip(speed, running, grounded);
-      if (rest === 'game_jump' && this.wasGrounded) this.current = null;
+      if (rest === 'mushy_jump' && this.wasGrounded) this.current = null;
       this.play(rest);
       activeClip = rest;
     }
-    // Keep Mushy's POV arms holding the open/flipping/closing Grimoire via game_book_hold
-    if (book) {
-      this.play('game_book_hold');
-      activeClip = 'game_book_hold';
-    }
     this.wasGrounded = grounded;
 
-    // Smoothly interpolate camera-space POV framing (unified across gameplay, aligned for Grimoire)
-    const frame = POV_FRAME[activeClip] ?? UNIFIED_POV;
+    // Smoothly interpolate camera-space POV framing for the active Mixamo state
+    const frame = POV_FRAME[activeClip] ?? POV_FRAME.mushy_idle;
     const fk = dt > 0 ? 1 - Math.exp(-10 * dt) : 1;
     _targetPos.fromArray(frame.pos);
     this.armsPivot.position.lerp(_targetPos, fk);
     this.armsPivot.rotation.x += (frame.rotX - this.armsPivot.rotation.x) * fk;
-    const fs = frame.scale ?? 1;
-    _targetScale.set(fs, fs, fs);
-    this.armsPivot.scale.lerp(_targetScale, fk);
 
     // Subtle walk bob + look sway (arms lag behind mouse motion)
     this.bobPhase += dt * (speed > 0.1 && grounded ? 3 + speed * 2.2 : 0);
-    const bobAmp = this.held && !book ? Math.min(speed, 4) * 0.004 : 0;
+    const bobAmp = this.held ? Math.min(speed, 4) * 0.005 : 0;
     const dYaw = Math.atan2(Math.sin(camera.rotation.y - this.prevYaw), Math.cos(camera.rotation.y - this.prevYaw));
     const dPitch = camera.rotation.x - this.prevPitch;
     this.prevYaw = camera.rotation.y;
@@ -525,9 +515,9 @@ export class Viewmodel {
       this.lookVelocity.y += (-dPitch / dt - this.lookVelocity.y) * v;
     }
     const k = 1 - Math.exp(-8 * dt);
-    const maxSway = book ? 0.018 : 0.032;
-    this.sway.x += (THREE.MathUtils.clamp(this.lookVelocity.x * 0.01, -maxSway, maxSway) - this.sway.x) * k;
-    this.sway.y += (THREE.MathUtils.clamp(this.lookVelocity.y * 0.01, -maxSway, maxSway) - this.sway.y) * k;
+    const maxSway = 0.038;
+    this.sway.x += (THREE.MathUtils.clamp(this.lookVelocity.x * 0.012, -maxSway, maxSway) - this.sway.x) * k;
+    this.sway.y += (THREE.MathUtils.clamp(this.lookVelocity.y * 0.012, -maxSway, maxSway) - this.sway.y) * k;
     this.offset.position.set(
       Math.cos(this.bobPhase) * bobAmp + this.sway.x,
       -Math.abs(Math.sin(this.bobPhase)) * bobAmp + this.sway.y,
