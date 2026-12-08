@@ -368,3 +368,71 @@ test('all actions & locomotion trajectories stay NaN-free, shoulder-hidden, cros
   }
   assert.equal(vm.bookOpen, false);
 });
+
+test('left arm stays smoothly stowed below viewport while holding (idle/walk/sprint/jump) and 1-hand actions, then rises cleanly on empty idle', async () => {
+  const [mushy, book] = await Promise.all([
+    loadGlb('public/models/mushy_33anims.glb'),
+    loadGlb('public/models/apprenti_fp.glb'),
+  ]);
+  const vm = new Viewmodel(mushy, book);
+  const cam = new THREE.PerspectiveCamera(75, 16 / 9, 0.01, 10);
+  const leftHand = vm.armL.hand;
+  const leftTip = vm.model.getObjectByName('mixamorigLeftHandIndex4_end') ?? vm.armL.fingers.Index3.bone;
+
+  const assertLeftOffscreen = (label) => {
+    for (const node of [leftHand, leftTip]) {
+      const wp = node.getWorldPosition(new THREE.Vector3());
+      const ndc = wp.clone().project(vm.camera);
+      const inView = wp.z < -0.02 && Math.abs(ndc.x) < 1.0 && ndc.y > -1.02 && ndc.y < 1.0;
+      assert.equal(inView, false, `${label}: ${node.name} popped into view wp=${wp.toArray().map((n) => n.toFixed(3))} ndc=${ndc.toArray().map((n) => n.toFixed(3))}`);
+    }
+  };
+
+  for (const kind of ['ingredient', 'potion']) {
+    vm.setHeld(kind);
+    // Let spring stow smoothly
+    for (let i = 0; i < 45; i++) vm.update(cam, 1 / 60, 0, true, false);
+    assertLeftOffscreen(`hold-${kind}-idle`);
+
+    // Hold-walk across full stride cycle
+    for (let i = 0; i < 60; i++) {
+      vm.update(cam, 1 / 60, 2.8, true, false);
+      assertLeftOffscreen(`hold-${kind}-walk:${i}`);
+    }
+    // Hold-sprint across full stride cycle
+    for (let i = 0; i < 60; i++) {
+      vm.update(cam, 1 / 60, 5.8, true, true);
+      assertLeftOffscreen(`hold-${kind}-sprint:${i}`);
+    }
+    // Hold-jump takeoff + airborne + landing bounce
+    for (let i = 0; i < 20; i++) {
+      vm.update(cam, 1 / 60, 4.0, false, true);
+      assertLeftOffscreen(`hold-${kind}-air:${i}`);
+    }
+    for (let i = 0; i < 25; i++) {
+      vm.update(cam, 1 / 60, 4.0, true, true);
+      assertLeftOffscreen(`hold-${kind}-land:${i}`);
+    }
+  }
+
+  // Single-handed drink & stir also keep left hand stowed off-screen
+  vm.setHeld('potion');
+  vm.act('drink');
+  for (let i = 0; i < 45; i++) {
+    vm.update(cam, 1 / 60, 0, true, false);
+    assertLeftOffscreen(`drink:${i}`);
+  }
+  vm.oneShot = null;
+  vm.act('stir');
+  for (let i = 0; i < 65; i++) {
+    vm.update(cam, 1 / 60, 0, true, false);
+    assertLeftOffscreen(`stir:${i}`);
+  }
+
+  // Releasing item lets left arm glide smoothly back up into relaxed empty-handed idle
+  vm.oneShot = null;
+  vm.setHeld(null);
+  for (let i = 0; i < 60; i++) vm.update(cam, 1 / 60, 0, true, false);
+  const tipIdle = leftTip.getWorldPosition(new THREE.Vector3()).project(vm.camera);
+  assert.ok(tipIdle.y > -1.0 && tipIdle.y < -0.35, `left hand should return to bottom-left on empty idle: ndc.y=${tipIdle.y.toFixed(3)}`);
+});

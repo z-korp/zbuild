@@ -178,6 +178,36 @@ await page.evaluate(() => {
 await sleep(500);
 await shot('07-hold-ingredient');
 
+// Verify left arm stays completely off-screen during hold-walk & hold-sprint (peak opposite stride phase)
+await page.evaluate(() => {
+  const z = window.__zf;
+  const vm = z.viewmodel();
+  z.timeScale = 0;
+  for (let i = 0; i < 45; i++) {
+    vm.bobPhase = Math.PI * 1.5;
+    vm.update(z.camera, 1 / 60, 2.8, true, false);
+  }
+});
+await sleep(120);
+await shot('16-hold-walk');
+
+await page.evaluate(() => {
+  const z = window.__zf;
+  const vm = z.viewmodel();
+  z.timeScale = 0;
+  for (let i = 0; i < 45; i++) {
+    vm.bobPhase = Math.PI * 1.5;
+    vm.update(z.camera, 1 / 60, 5.8, true, true);
+  }
+});
+await sleep(120);
+await shot('17-hold-sprint');
+
+await page.evaluate(() => {
+  window.__zf.timeScale = 1;
+});
+await sleep(180);
+
 // 4. Brew a potion cleanly (pour 2 ingredients -> brew -> pick up potion) and inspect Hold Potion + Drink + Stir!
 await page.evaluate(() => {
   const z = window.__zf;

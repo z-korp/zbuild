@@ -728,7 +728,19 @@ export class Viewmodel {
     );
   }
 
-  /** Hold ingredient / potion: ONLY right hand raised cleanly in lower-right; left hand low & relaxed. */
+  /** Smoothly stow left arm completely below viewport during 1-hand hold & single-hand actions. */
+  _stowLeftHand(l) {
+    setPose(
+      l,
+      [-0.36, -0.49, -0.18],
+      [0.05, -0.65, -0.76],
+      [0.95, 0.0, 0.3],
+      [0.22, 0.24, 0.26],
+      [-0.46, -0.58, -0.02]
+    );
+  }
+
+  /** Hold ingredient / potion: ONLY right hand raised cleanly in lower-right; left arm stowed off-screen below. */
   _evalHoldPose(kind, r, l, t = 0) {
     const breath = Math.sin(t * 1.7) * 0.005;
     if (kind === 'potion') {
@@ -752,15 +764,7 @@ export class Viewmodel {
         [0.01, 0, 0.015]
       );
     }
-    // Left hand stays tucked low, calm, and open in the bottom-left corner
-    setPose(
-      l,
-      [-0.32, -0.325 + breath * 0.7, -0.245],
-      [0.18, 0.04, -0.98],
-      [0.86, 0.34, 0.38],
-      [0.14, 0.17, 0.2],
-      [-0.46, -0.54, -0.1]
-    );
+    this._stowLeftHand(l);
   }
 
   /** Evaluate full resting + locomotion (idle / walk figure-8 / sprint pump / airborne) pose. */
@@ -778,14 +782,10 @@ export class Viewmodel {
       const figY = Math.sin(phase * 2) * 0.01 * walkW;
       const swing = Math.sin(phase) * 0.026 * walkW;
       if (this.held) {
-        // Right hand carries item steadily with gentle figure-8 float
+        // Right hand carries item steadily with gentle figure-8 float; left stays stowed off-screen
         r.pos.x += figX * 0.85;
         r.pos.y += figY * 0.9;
         r.pos.z += swing * 0.35;
-        // Left hand swings naturally
-        l.pos.x += figX * 0.5;
-        l.pos.y += figY - Math.sin(phase) * 0.012 * walkW;
-        l.pos.z -= swing * 1.1;
       } else {
         r.pos.x += figX;
         r.pos.y += figY + Math.sin(phase) * 0.014 * walkW;
@@ -801,20 +801,11 @@ export class Viewmodel {
       const s = Math.sin(phase);
       const c = Math.cos(phase);
       if (this.held) {
-        // Held sprint: right hand rides smoothly in lower-right with brisk figure-8 bounce; left hand pumps cleanly
+        // Held sprint: ONLY right hand rides smoothly in lower-right with brisk figure-8 bounce;
+        // left arm remains cleanly stowed below the viewport (never pops up!).
         r.pos.x += c * 0.018 * sprintW;
         r.pos.y += (-0.015 + Math.abs(s) * 0.018) * sprintW;
         r.pos.z += s * 0.02 * sprintW;
-
-        const lp = -s;
-        l.pos.x = THREE.MathUtils.lerp(l.pos.x, -0.255 + Math.max(0, lp) * 0.035, sprintW);
-        l.pos.y = THREE.MathUtils.lerp(l.pos.y, -0.23 + lp * 0.048, sprintW);
-        l.pos.z = THREE.MathUtils.lerp(l.pos.z, -0.31 - lp * 0.075, sprintW);
-        l.finger.lerp(_v1.set(0.32, 0.24 + lp * 0.2, -0.91), sprintW);
-        l.palm.lerp(_v1.set(0.92, 0.12, 0.34), sprintW);
-        l.thumbCurl = THREE.MathUtils.lerp(l.thumbCurl, 0.44, sprintW);
-        l.indexCurl = THREE.MathUtils.lerp(l.indexCurl, 0.5, sprintW);
-        l.middleCurl = THREE.MathUtils.lerp(l.middleCurl, 0.54, sprintW);
       } else {
         // Empty-hands sprint: compact athletic 90° elbow pump strictly in lower corners (crosshair 100% clear!)
         const rp = s;
@@ -849,18 +840,18 @@ export class Viewmodel {
       const lift = 0.026 * airW;
       r.pos.x += spread;
       r.pos.y += lift;
-      l.pos.x -= spread;
-      l.pos.y += lift;
       if (!this.held) {
+        l.pos.x -= spread;
+        l.pos.y += lift;
         r.indexCurl = THREE.MathUtils.lerp(r.indexCurl, 0.08, airW);
         r.middleCurl = THREE.MathUtils.lerp(r.middleCurl, 0.1, airW);
+        l.indexCurl = THREE.MathUtils.lerp(l.indexCurl, 0.08, airW);
+        l.middleCurl = THREE.MathUtils.lerp(l.middleCurl, 0.1, airW);
       }
-      l.indexCurl = THREE.MathUtils.lerp(l.indexCurl, 0.08, airW);
-      l.middleCurl = THREE.MathUtils.lerp(l.middleCurl, 0.1, airW);
     }
 
     r.pos.y += vertOff;
-    l.pos.y += vertOff;
+    if (!this.held) l.pos.y += vertOff;
   }
 
   // ==================== ONE-SHOT FPS ACTION CHOREOGRAPHERS ====================
@@ -910,9 +901,8 @@ export class Viewmodel {
       r.pos.y += arc * 0.028;
     }
 
-    // Left hand stays calm & counter-balances slightly back in lower-left
-    const cBal = Math.sin(THREE.MathUtils.clamp(t / dur, 0, 1) * Math.PI);
-    l.pos.set(-0.31, -0.3 - cBal * 0.015, -0.26 + cBal * 0.025);
+    // Single-handed pickup/grab: smoothly stow left arm below viewport
+    this._stowLeftHand(l);
   }
 
   /** Throw (0.36s, exact release at 0.15s): snappy windup -> explosive forward whip & open fingers -> follow-through. */
@@ -971,9 +961,8 @@ export class Viewmodel {
       blendPose(r, followR, idleR, easeInOut((t - 0.24) / Math.max(dur - 0.24, 0.01)));
     }
 
-    // Left hand subtly pulls back during whip
-    const env = Math.sin(THREE.MathUtils.clamp(t / dur, 0, 1) * Math.PI);
-    l.pos.set(-0.305, -0.29 - env * 0.012, -0.27 + env * 0.03);
+    // Single-handed throw: keep left arm cleanly stowed below viewport (rises smoothly back to idle after throw)
+    this._stowLeftHand(l);
   }
 
   /** Drink (0.95s, effect at 0.58s): smooth lift to lower-center mouth -> decisive ~95° flask tilt + 2 gulps -> lower. */
@@ -1035,8 +1024,8 @@ export class Viewmodel {
       blendPose(r, liftR, endR, easeInOut((t - 0.84) / Math.max(dur - 0.84, 0.01)));
     }
 
-    // Left hand stays calmly tucked in bottom-left
-    l.pos.set(-0.32, -0.325, -0.245);
+    // Single-handed drink: keep left arm stowed cleanly below viewport
+    this._stowLeftHand(l);
   }
 
   /** Punch & PunchLeft (0.30s, exact impact at 0.10s): true R/L alternating explosive jab + opposite guard! */
@@ -1140,15 +1129,8 @@ export class Viewmodel {
     const w = envelope(u, 0.0, 0.12, 0.88, 1.0);
     blendPose(r, idleR, stirR, w);
 
-    // Left hand stays low and relaxed in the bottom-left
-    setPose(
-      l,
-      [-0.31, -0.31, -0.255],
-      [0.18, 0.05, -0.98],
-      [0.86, 0.34, 0.38],
-      [0.16, 0.18, 0.2],
-      [-0.46, -0.52, -0.12]
-    );
+    // Single-handed stir: keep left arm stowed cleanly below viewport
+    this._stowLeftHand(l);
   }
 
   /**
