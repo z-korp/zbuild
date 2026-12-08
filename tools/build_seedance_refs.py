@@ -420,6 +420,10 @@ def key_visibility(ob, visible_frames):
 
 
 scene.frame_start, scene.frame_end = 1, 20
+scene.use_preview_range = False
+for ob in (fp, mains, witness_table):
+    ob.hide_set(False)
+    ob.hide_viewport = False if ob is not witness_table else ob.hide_viewport
 scene.render.fps = 24
 
 pose_idle()
