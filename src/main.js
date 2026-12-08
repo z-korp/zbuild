@@ -17,7 +17,7 @@ import { Notebook, describeEffect, showReveal } from './notebook.js';
 import { GrimoirePages } from './grimoirePages.js';
 import { GameAudio } from './audio.js';
 import { GAME_NAME } from '../shared/game.js';
-import { BASE, body, NEUTRAL } from '../shared/physics.js';
+import { BASE, body, createJumpState, NEUTRAL, stepHorizontalVelocity, stepJump } from '../shared/physics.js';
 import { SPAWN, CAULDRON } from '../shared/level.js';
 
 // The game: a co-op alchemy party game in a moonlit Night Forest. A secret grimoire, drawn by
@@ -142,6 +142,17 @@ const charLoader = new GLTFLoader();
 const mushyPromise = charLoader.loadAsync('/models/mushy_33anims.glb');
 const bookPromise = charLoader.loadAsync('/models/apprenti_fp.glb?v=10f2fae');
 
+const localNetState = () => ({
+  p: [player.position.x, player.position.y, player.position.z].map((v) => Math.round(v * 100) / 100),
+  yaw: player.rotation.y,
+  pitch: camera.rotation.x,
+  anim: localAnim.name,
+  back: localAnim.back,
+  act: localAct.name,
+  actSeq: localAct.seq,
+  book: !!viewmodel?.bookOpen,
+});
+
 Promise.all([mushyPromise, bookPromise]).then(([mushyGltf, bookGltf]) => {
   viewmodel = new Viewmodel(mushyGltf, bookGltf);
   viewmodel.addLadleTo(scene);
@@ -149,6 +160,9 @@ Promise.all([mushyPromise, bookPromise]).then(([mushyGltf, bookGltf]) => {
   viewmodel.onAct = (name) => {
     localAct.name = name;
     localAct.seq += 1;
+    localBody?.action(name);
+    // Flush state immediately so remote clients receive act/actSeq/book BEFORE inventory changes!
+    net?.send({ t: 'state', ...localNetState() });
   };
   lab.carrySocket = viewmodel.socket;
   refreshHeld();
@@ -194,7 +208,9 @@ function showSpread(s) {
 
 /** Show the inventory in the first-person hand and pick the matching resting pose. */
 function refreshHeld() {
-  viewmodel?.setHeld(lab.showHeld());
+  const kind = lab.showHeld();
+  viewmodel?.setHeld(kind);
+  localBody?.setPose(viewmodel?.bookOpen ? 'book' : kind);
 }
 
 /** Game messages from the server (net.js handles presence and snapshots). */
@@ -549,6 +565,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 let verticalSpeed = 0;
 let grounded = true;
 let wasGrounded = true;
+const jumpState = createJumpState();
 let camFov = 75;
 let camLandDip = 0;
 let camLandVel = 0;
@@ -580,13 +597,16 @@ function updatePlayer(dt) {
   else if (r < 0) clipName = running ? 'strafeLeft' : 'strafeLeftWalk';
   const clipSpeed = MOVE_SPEED[clipName] ?? 0;
 
-  // Steer crisply on the ground, keep momentum in the air (so a running jump carries)
+  // Crisp grounded steering + responsive arcade mid-air control (~73% ground responsiveness);
+  // releasing keys in mid-air preserves natural jump momentum cleanly.
   wish.set(0, 0, 0).addScaledVector(forward, f).addScaledVector(right, r);
   if (wish.lengthSq() > 0) wish.normalize().multiplyScalar(clipSpeed * b.moveFactor);
-  if (grounded) velocity.lerp(wish, 1 - Math.exp(-14 * dt));
+  stepHorizontalVelocity(velocity, wish, grounded, dt);
   player.position.addScaledVector(velocity, dt);
 
-  if (grounded && active() && keys.has('Space')) {
+  // Strictly edge-triggered jump (~100 ms fresh-press buffer + ~100 ms coyote time; never auto-jumps!)
+  const jumpHeld = active() && !stirring && keys.has('Space');
+  if (dt > 0 && stepJump(jumpState, jumpHeld, grounded, dt)) {
     verticalSpeed = b.jumpSpeed;
     grounded = false;
     vfx.jumpBoost(player.position, effect.fx);
@@ -615,6 +635,7 @@ function updatePlayer(dt) {
   localAnim.name = airTime > 0.12 ? 'jump' : clipName; // ignore stepping off a stair
   localAnim.back = f < 0 && (clipName === 'walk' || clipName === 'run');
   localAnim.running = running;
+  localBody?.setPose(viewmodel?.bookOpen ? 'book' : viewmodel?.held ?? null);
   localBody?.update(localAnim.name, speed, localAnim.back, effect.fx.scale, dt);
   player.scale.setScalar(effect.fx.scale);
 
@@ -800,16 +821,7 @@ renderer.setAnimationLoop((t) => {
   }
 
   updateHud();
-  net?.update(dt, () => ({
-    p: [player.position.x, player.position.y, player.position.z].map((v) => Math.round(v * 100) / 100),
-    yaw: player.rotation.y,
-    pitch: camera.rotation.x,
-    anim: localAnim.name,
-    back: localAnim.back,
-    act: localAct.name,
-    actSeq: localAct.seq,
-    book: !!viewmodel?.bookOpen,
-  }));
+  net?.update(dt, localNetState);
   atmosphere.update(timer.getElapsed(), player.position, lab);
   // Ground pick-up tilts the view down for the length of the reach (not kept by the mouse look)
   const tilt = viewmodel?.cameraPitch ?? 0;
@@ -848,6 +860,8 @@ if (import.meta.env.DEV) {
       player.position.set(x, y, z);
       velocity.set(0, 0, 0);
       verticalSpeed = 0;
+      jumpState.bufferTimer = 0;
+      jumpState.coyoteTimer = 0;
     },
     look(yaw, pitch = 0) {
       camera.rotation.set(pitch, yaw, 0);

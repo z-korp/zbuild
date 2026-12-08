@@ -7,18 +7,6 @@ import * as THREE from 'three/webgpu';
 const SEND_HZ = 20;
 const RECONNECT_MS = 3000;
 
-// Look pitch is spread over the upper body (fractions of the camera pitch, cumulative down
-// the chain) so other players see where someone looks.
-const PITCH_BONES = [
-  ['mixamorigSpine2', 0.35],
-  ['mixamorigHead', 0.5],
-];
-
-const _axis = new THREE.Vector3();
-const _rot = new THREE.Quaternion();
-const _wq = new THREE.Quaternion();
-const _pq = new THREE.Quaternion();
-
 class RemotePlayer {
   /**
    * @param {object} state first snapshot of this player
@@ -31,9 +19,8 @@ class RemotePlayer {
     this.body = spawn(state.hue);
     this.root = new THREE.Group(); // game position, yaw and potion scale; the model sits inside
     this.root.add(this.body.model);
-    this.pitchBones = PITCH_BONES.map(([name, share]) => [this.body.model.getObjectByName(name), share]).filter(([b]) => b);
-    this.pitch = state.pitch;
-    this.targetPitch = state.pitch;
+    this.pitch = state.pitch ?? 0;
+    this.targetPitch = state.pitch ?? 0;
     this.root.position.fromArray(state.p);
     this.anim = 'idle';
     this.back = false;
@@ -119,22 +106,9 @@ class RemotePlayer {
     d = Math.atan2(Math.sin(d), Math.cos(d));
     this.root.rotation.y += d * k;
     this.root.scale.setScalar(THREE.MathUtils.lerp(this.root.scale.x, this.targetScale, 1 - Math.exp(-6 * dt)));
-    this.body.update(this.anim, this.speed, this.back, this.root.scale.x, dt);
     this.pitch += (this.targetPitch - this.pitch) * k;
-    if (dt > 0) this.applyPitch();
-  }
-
-  /** Tilt the upper body around the character's lateral axis (camera pitch > 0 looks up). */
-  applyPitch() {
-    this.root.updateMatrixWorld(true);
-    _axis.set(1, 0, 0).applyQuaternion(this.root.quaternion);
-    for (const [bone, share] of this.pitchBones) {
-      _rot.setFromAxisAngle(_axis, -this.pitch * share);
-      bone.getWorldQuaternion(_wq).premultiply(_rot);
-      bone.parent.getWorldQuaternion(_pq).invert();
-      bone.quaternion.copy(_pq.multiply(_wq));
-      bone.updateMatrixWorld(true);
-    }
+    // Pass pitch into Apprentice.update so Spine2/Head pitch applies BEFORE procedural 3P arm IK & levitation!
+    this.body.update(this.anim, this.speed, this.back, this.root.scale.x, dt, this.pitch);
   }
 
   dispose() {
@@ -182,8 +156,13 @@ export class Net {
   receive(msg) {
     if (msg.t === 'welcome') {
       this.id = msg.id;
+      // Deliver welcome BEFORE upserting existing players so lab.setIngredients populates byId first!
+      this.events.onMessage?.(msg);
       for (const p of msg.players) this.upsert(p);
-    } else if (msg.t === 'join') {
+      this.onStatus(`${this.remotes.size + 1} player${this.remotes.size ? 's' : ''}`);
+      return;
+    }
+    if (msg.t === 'join') {
       this.upsert(msg.player);
     } else if (msg.t === 'leave') {
       this.remove(msg.id);
@@ -193,7 +172,7 @@ export class Net {
       this.onStatus('room full');
       return;
     }
-    if (['welcome', 'join', 'leave'].includes(msg.t)) this.onStatus(`${this.remotes.size + 1} player${this.remotes.size ? 's' : ''}`);
+    if (['join', 'leave'].includes(msg.t)) this.onStatus(`${this.remotes.size + 1} player${this.remotes.size ? 's' : ''}`);
     if (msg.t !== 'snap' && msg.t !== 'join' && msg.t !== 'leave') this.events.onMessage?.(msg);
   }
 

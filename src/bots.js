@@ -139,28 +139,48 @@ class Bot {
       case 'take': {
         const spot = FORAGE_SPOTS[step.i];
         if (spot) this.facePoint(spot.pos[0], spot.pos[2]);
+        this.flushState();
         if (this.hand) this.send({ t: 'discard' });
         this.send({ t: 'take', i: step.i });
         break;
       }
       case 'pour':
         this.facePoint(CAULDRON[0], CAULDRON[2]);
+        this.flushState();
         this.send({ t: 'pour' });
         break;
       case 'brew':
         this.facePoint(CAULDRON[0], CAULDRON[2]);
+        this.flushState();
         this.send({ t: 'brew' });
         break;
       case 'pick': {
         const potion = this.potions.find((p) => p.id === step.id);
         if (potion) this.facePoint(potion.p[0], potion.p[2]);
+        this.flushState();
         this.send({ t: 'pick', id: step.id });
         break;
       }
       case 'drink':
+        this.flushState();
         this.send({ t: 'drink', slot: 0 });
         break;
     }
+  }
+
+  /** Flush current facing + act/actSeq immediately so remote clients receive actions before inventory changes. */
+  flushState() {
+    const r = (v) => Math.round(v * 100) / 100;
+    this.send({
+      t: 'state',
+      p: [r(this.p.x), r(this.p.y), r(this.p.z)],
+      yaw: this.yaw,
+      pitch: -0.06,
+      anim: 'idle',
+      act: this.actName,
+      actSeq: this.actSeq,
+    });
+    this.sendTimer = 1 / SEND_HZ;
   }
 
   /** Wait long enough after an action so other players clearly see the full 3P arm animation. */

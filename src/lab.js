@@ -292,6 +292,7 @@ export class LabView {
   setRemoteHand(id, body, hand, potions) {
     const key = hand ? `i:${hand}` : potions ? 'potion' : '';
     if (this.remoteHeld.get(id)?.key === key) return;
+    if (hand && !this.byId.has(hand)) return; // wait until welcome populates ingredients catalogue
     const mesh = hand ? ingredientMesh(this.byId.get(hand)) : potions ? potionMesh() : null;
     body.hold(mesh, hand ? 'ingredient' : 'potion');
     this.remoteHeld.set(id, { key, mesh });
