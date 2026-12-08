@@ -1,124 +1,245 @@
 {
  "mapping": {
   "fp_idle": {
-   "source": "KayKit Med Idle_A",
+   "source": "KayKit Idle_A",
    "frames": 33,
-   "retime": "none (original keys, loop)"
+   "retime": "none (original keys, loop)",
+   "shoulder_raise_deg": 87.5,
+   "shoulder_shift_m": [
+    0.0,
+    -0.06,
+    0.0
+   ]
   },
   "fp_walk": {
-   "source": "KayKit Med Walking_A",
+   "source": "KayKit Walking_A",
    "frames": 33,
-   "retime": "none (original keys, loop)"
+   "retime": "none (original keys, loop)",
+   "shoulder_raise_deg": 67.5,
+   "shoulder_shift_m": [
+    0.0,
+    0.0,
+    0.0
+   ]
   },
   "fp_run": {
-   "source": "KayKit Med Running_A",
+   "source": "KayKit Running_A",
    "frames": 25,
-   "retime": "none (original keys, loop)"
+   "retime": "none (original keys, loop)",
+   "shoulder_raise_deg": 87.5,
+   "shoulder_shift_m": [
+    0.0,
+    -0.06,
+    0.0
+   ]
   },
   "fp_hold": {
-   "source": "KayKit Med Holding_A",
+   "source": "KayKit Holding_A",
    "frames": 31,
-   "retime": "none (original keys, loop)"
+   "retime": "none (original keys, loop)",
+   "shoulder_raise_deg": 55.0,
+   "shoulder_shift_m": [
+    0.0,
+    -0.06,
+    -0.08
+   ]
   },
   "fp_hold_potion": {
-   "source": "KayKit Med Holding_B",
+   "source": "KayKit Holding_B",
    "frames": 31,
-   "retime": "none (original keys, loop)"
+   "retime": "none (original keys, loop)",
+   "shoulder_raise_deg": 52.5,
+   "shoulder_shift_m": [
+    0.0,
+    -0.06,
+    0.0
+   ]
   },
   "fp_stir": {
-   "source": "KayKit Med Working_A",
+   "source": "KayKit Working_A",
    "frames": 46,
-   "retime": "none (original keys, loop)"
+   "retime": "none (original keys, loop)",
+   "shoulder_raise_deg": 85.0,
+   "shoulder_shift_m": [
+    0.0,
+    0.0,
+    -0.16
+   ]
   },
   "fp_jump": {
-   "source": "KayKit Med Jump_Full_Short",
+   "source": "KayKit Jump_Full_Short",
    "frames": 36,
    "key_moment_src_s": null,
    "at_s": null,
-   "retime": "none"
+   "retime": "none",
+   "shoulder_raise_deg": 110.0,
+   "shoulder_shift_m": [
+    0.0,
+    -0.06,
+    0.0
+   ]
   },
   "fp_grab": {
-   "source": "KayKit Med Interact",
-   "frames": 39,
-   "key_moment_src_s": 0.467,
+   "source": "KayKit Interact",
+   "frames": 36,
+   "key_moment_src_s": 0.567,
    "at_s": 0.43,
-   "retime": "0.47s -> 0.43s before the key moment, original speed after"
+   "retime": "0.57s -> 0.43s before the key moment, original speed after",
+   "shoulder_raise_deg": 95.0,
+   "shoulder_shift_m": [
+    0.0,
+    -0.12,
+    0.0
+   ]
   },
   "fp_pickup_ground": {
-   "source": "KayKit Med PickUp",
+   "source": "KayKit PickUp",
    "frames": 39,
    "key_moment_src_s": 0.567,
    "at_s": 0.53,
-   "retime": "0.57s -> 0.53s before the key moment, original speed after"
+   "retime": "0.57s -> 0.53s before the key moment, original speed after",
+   "shoulder_raise_deg": 102.5,
+   "shoulder_shift_m": [
+    0.0,
+    0.0,
+    0.0
+   ]
   },
   "fp_throw": {
-   "source": "KayKit Med Throw",
+   "source": "KayKit Throw",
    "frames": 38,
    "key_moment_src_s": 0.617,
    "at_s": 0.47,
-   "retime": "0.62s -> 0.47s before the key moment, original speed after"
+   "retime": "0.62s -> 0.47s before the key moment, original speed after",
+   "shoulder_raise_deg": 90.0,
+   "shoulder_shift_m": [
+    0.0,
+    -0.12,
+    0.0
+   ]
   },
   "fp_drink": {
-   "source": "KayKit Med Use_Item",
+   "source": "KayKit Use_Item",
    "frames": 58,
    "key_moment_src_s": 0.8,
    "at_s": 1.1,
-   "retime": "0.80s -> 1.10s before the key moment, original speed after"
+   "retime": "0.80s -> 1.10s before the key moment, original speed after",
+   "shoulder_raise_deg": 110.0,
+   "shoulder_shift_m": [
+    0.0,
+    -0.12,
+    0.0
+   ]
   },
   "fp_punch": {
-   "source": "KayKit Med Melee_Unarmed_Attack_Punch_A",
-   "frames": 23,
-   "key_moment_src_s": 0.633,
+   "source": "KayKit Melee_Unarmed_Attack_Punch_A",
+   "frames": 27,
+   "key_moment_src_s": 0.5,
    "at_s": 0.2,
-   "retime": "0.63s -> 0.20s before the key moment, original speed after"
+   "retime": "0.50s -> 0.20s before the key moment, original speed after",
+   "shoulder_raise_deg": 95.0,
+   "shoulder_shift_m": [
+    0.0,
+    -0.12,
+    -0.08
+   ]
   },
   "fp_punch_left": {
-   "source": "KayKit Med Melee_Unarmed_Attack_Punch_A (mirrored)",
-   "frames": 23,
-   "key_moment_src_s": 0.633,
+   "source": "KayKit Melee_Unarmed_Attack_Punch_A (mirrored)",
+   "frames": 27,
+   "key_moment_src_s": 0.5,
    "at_s": 0.2,
-   "retime": "0.63s -> 0.20s before the key moment, original speed after"
+   "retime": "0.50s -> 0.20s before the key moment, original speed after",
+   "shoulder_raise_deg": 92.5,
+   "shoulder_shift_m": [
+    0.0,
+    -0.12,
+    -0.08
+   ]
   },
   "fp_book_open": {
-   "source": "shipped grimoire animation (apprenti_fp.glb) + KayKit Med Idle_A body, arms IK to the shipped grips (baked)",
+   "source": "shipped Apprenti_FP grimoire clip (Peak hands on the cover edges)",
    "frames": 47,
    "retime": "none"
   },
   "fp_book_idle": {
-   "source": "shipped grimoire animation (apprenti_fp.glb) + KayKit Med Idle_A body, arms IK to the shipped grips (baked)",
+   "source": "shipped Apprenti_FP grimoire clip (Peak hands on the cover edges)",
    "frames": 61,
    "retime": "none"
   },
   "fp_book_flip": {
-   "source": "shipped grimoire animation (apprenti_fp.glb) + KayKit Med Idle_A body, arms IK to the shipped grips (baked)",
+   "source": "shipped Apprenti_FP grimoire clip; right hand follows the turning page (IK, baked)",
    "frames": 33,
-   "retime": "none"
+   "retime": "none",
+   "follow_frames": [
+    0,
+    13,
+    24
+   ]
   },
   "fp_book_close": {
-   "source": "shipped grimoire animation (apprenti_fp.glb) + KayKit Med Idle_A body, arms IK to the shipped grips (baked)",
+   "source": "shipped Apprenti_FP grimoire clip (Peak hands on the cover edges)",
    "frames": 45,
    "retime": "none"
   }
  },
  "checks": {
-  "arms_in_povcam_frame": {
+  "hands_in_povcam_frame": {
    "fp_idle": 1.0,
-   "fp_walk": 1.0,
-   "fp_run": 1.0,
-   "fp_jump": 1.0,
+   "fp_walk": 0.788,
+   "fp_run": 0.76,
+   "fp_jump": 0.583,
    "fp_hold": 1.0,
    "fp_hold_potion": 1.0,
-   "fp_grab": 1.0,
+   "fp_grab": 0.472,
    "fp_pickup_ground": 1.0,
-   "fp_throw": 1.0,
-   "fp_drink": 1.0,
+   "fp_throw": 0.632,
+   "fp_drink": 0.724,
    "fp_stir": 1.0,
-   "fp_punch": 1.0,
-   "fp_punch_left": 1.0,
-   "fp_book_open": 0.957,
+   "fp_punch": 0.481,
+   "fp_punch_left": 0.593,
+   "fp_book_open": 0.851,
    "fp_book_idle": 1.0,
    "fp_book_flip": 1.0,
-   "fp_book_close": 0.933
+   "fp_book_close": 0.8
+  },
+  "elbows_inside_frame_share": {
+   "fp_idle": 0.0,
+   "fp_walk": 0.0,
+   "fp_run": 0.0,
+   "fp_jump": 0.0,
+   "fp_hold": 0.0,
+   "fp_hold_potion": 0.0,
+   "fp_grab": 0.0,
+   "fp_pickup_ground": 0.0,
+   "fp_throw": 0.145,
+   "fp_drink": 0.0,
+   "fp_stir": 0.0,
+   "fp_punch": 0.111,
+   "fp_punch_left": 0.111,
+   "fp_book_open": 0.851,
+   "fp_book_idle": 0.959,
+   "fp_book_flip": 0.848,
+   "fp_book_close": 0.8
+  },
+  "higher_hand_mean_ndc_y": {
+   "fp_idle": -0.69,
+   "fp_walk": -0.79,
+   "fp_run": -0.64,
+   "fp_jump": -0.87,
+   "fp_hold": -0.44,
+   "fp_hold_potion": -0.45,
+   "fp_grab": -0.43,
+   "fp_pickup_ground": -0.54,
+   "fp_throw": 26.41,
+   "fp_drink": -0.27,
+   "fp_stir": -0.53,
+   "fp_punch": -0.52,
+   "fp_punch_left": -0.53,
+   "fp_book_open": -0.5,
+   "fp_book_idle": -0.29,
+   "fp_book_flip": -0.26,
+   "fp_book_close": -0.58
   },
   "fp_clips": 17,
   "all_17_present": true,
@@ -135,115 +256,50 @@
    "Grimoire_PageFlipBack": true
   },
   "meshes": [
-   "Apprenti_FP_Bras_L",
-   "Apprenti_FP_Bras_R",
+   "Apprenti_FP_Mains",
    "Grimoire",
    "Grimoire_PageFlip",
    "Grimoire_PageFlipBack",
    "Grimoire_PageL",
    "Grimoire_PageR"
   ],
-  "no_witness_or_camera": true,
-  "root": [
+  "no_mannequin_witness_or_camera": true,
+  "arm_materials": [
    [
-    "Apprenti_FP",
+    "Mat_Peau",
     [
-     0,
-     -0.5388109087944031,
-     -0.9792766571044922
-    ],
+     0.871,
+     0.485,
+     0.301,
+     1
+    ]
+   ],
+   [
+    "Mat_Manches",
     [
-     0,
-     0.9612616896629333,
-     -0.2756373882293701,
-     0
-    ],
+     0.687,
+     0.144,
+     0.027,
+     1
+    ]
+   ],
+   [
+    "Mat_Or",
     [
-     0.6200000047683716,
-     0.6200000643730164,
-     0.6200000643730164
+     0.584,
+     0.361,
+     0.05,
+     1
     ]
    ]
   ],
-  "glb_bytes": 638884
- },
- "kaykit_actions": [
-  "Chop",
-  "Chopping",
-  "Death_A",
-  "Death_A_Pose",
-  "Death_B",
-  "Death_B_Pose",
-  "Dig",
-  "Digging",
-  "Fishing_Bite",
-  "Fishing_Cast",
-  "Fishing_Catch",
-  "Fishing_Idle",
-  "Fishing_Reeling",
-  "Fishing_Struggling",
-  "Fishing_Tug",
-  "Hammer",
-  "Hammering",
-  "Hit_A",
-  "Hit_B",
-  "Holding_A",
-  "Holding_B",
-  "Holding_C",
-  "Idle_A",
-  "Idle_B",
-  "Interact",
-  "Jump_Full_Long",
-  "Jump_Full_Short",
-  "Jump_Idle",
-  "Jump_Land",
-  "Jump_Start",
-  "Lockpick",
-  "Lockpicking",
-  "Melee_1H_Attack_Chop",
-  "Melee_1H_Attack_Jump_Chop",
-  "Melee_1H_Attack_Slice_Diagonal",
-  "Melee_1H_Attack_Slice_Horizontal",
-  "Melee_1H_Attack_Stab",
-  "Melee_2H_Attack_Chop",
-  "Melee_2H_Attack_Slice",
-  "Melee_2H_Attack_Spin",
-  "Melee_2H_Attack_Spinning",
-  "Melee_2H_Attack_Stab",
-  "Melee_2H_Idle",
-  "Melee_Block",
-  "Melee_Block_Attack",
-  "Melee_Block_Hit",
-  "Melee_Blocking",
-  "Melee_Dualwield_Attack_Chop",
-  "Melee_Dualwield_Attack_Slice",
-  "Melee_Dualwield_Attack_Stab",
-  "Melee_Unarmed_Attack_Kick",
-  "Melee_Unarmed_Attack_Punch_A",
-  "Melee_Unarmed_Idle",
-  "PickUp",
-  "Pickaxe",
-  "Pickaxing",
-  "Running_A",
-  "Running_B",
-  "Saw",
-  "Sawing",
-  "Spawn_Air",
-  "Spawn_Ground",
-  "T-Pose",
-  "T-Pose.001",
-  "T-Pose.002",
-  "T-Pose.003",
-  "Throw",
-  "Use_Item",
-  "Walking_A",
-  "Walking_B",
-  "Walking_C",
-  "Work_A",
-  "Work_B",
-  "Work_C",
-  "Working_A",
-  "Working_B",
-  "Working_C"
- ]
+  "root": [
+   [
+    "Apprenti_FP",
+    null,
+    null
+   ]
+  ],
+  "glb_bytes": 767780
+ }
 }

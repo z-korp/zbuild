@@ -38,23 +38,25 @@ are not committed. Only the result is: `preview/characters/3d/apprenti_fp_cc0_pr
   Working_C 2.03
 - Not downloaded by the build: MovementAdvanced, Simulation, Special, CombatRanged.
 
-## The 17 clips
+## The 17 clips (V2: KayKit motion on the Apprenti_FP Peak arms)
 
-| clip | KayKit source | timing |
-|---|---|---|
-| fp_idle | Idle_A | original keys, loop |
-| fp_walk | Walking_A | original keys, loop |
-| fp_run | Running_A | original keys, loop |
-| fp_jump | Jump_Full_Short | original |
-| fp_hold | Holding_A | original keys, loop |
-| fp_hold_potion | Holding_B | original keys, loop |
-| fp_stir | Working_A | original keys, loop |
-| fp_grab | Interact | reach 0.47 s, moved to 0.43 s |
-| fp_pickup_ground | PickUp | lowest hand 0.57 s, moved to 0.53 s |
-| fp_throw | Throw | fastest hand 0.62 s, moved to 0.47 s |
-| fp_drink | Use_Item | hand at the mouth 0.80 s, moved to 1.10 s |
-| fp_punch | Melee_Unarmed_Attack_Punch_A | reach 0.63 s, moved to 0.20 s |
-| fp_punch_left | Melee_Unarmed_Attack_Punch_A, mirrored left/right | reach 0.63 s, moved to 0.20 s |
-| fp_book_open / idle / flip / close | grimoire animation of `public/models/apprenti_fp.glb`, KayKit Idle_A body, arms IK-baked onto the shipped grips | original |
+The KayKit mannequin mesh is not in the result. Each frame, the world rotations of KayKit upperarm, lowerarm and hand (relative to the KayKit rest pose) drive UpperArm, ForeArm and Hand of `Apprenti_FP` (relative to its own rest pose), in pure FK. The hand twist goes to the forearm, and 60 % of the chest motion goes to the shoulders.
+POVCam is horizontal (0 degree pitch, 75 degrees vertical FOV), so the shoulders sit 26 cm under the eye. Each clip gets one constant raise of both arms (and, when needed, a small shoulder shift that keeps the elbow end out of frame), fitted per clip. The finger curl is also set per clip.
 
-On the one-shot clips, only the part before the key moment is retimed; after it, the clip plays at its original speed.
+| clip | KayKit source | timing | shoulder raise | shoulder shift (m) |
+|---|---|---|---|---|
+| fp_idle | Idle_A | none (original keys, loop) | +87.5 deg | [0.0, -0.06, 0.0] |
+| fp_walk | Walking_A | none (original keys, loop) | +67.5 deg | [0.0, 0.0, 0.0] |
+| fp_run | Running_A | none (original keys, loop) | +87.5 deg | [0.0, -0.06, 0.0] |
+| fp_jump | Jump_Full_Short | none | +110 deg | [0.0, -0.06, 0.0] |
+| fp_hold | Holding_A | none (original keys, loop) | +55 deg | [0.0, -0.06, -0.08] |
+| fp_hold_potion | Holding_B | none (original keys, loop) | +52.5 deg | [0.0, -0.06, 0.0] |
+| fp_grab | Interact | 0.57s -> 0.43s before the key moment, original speed after | +95 deg | [0.0, -0.12, 0.0] |
+| fp_pickup_ground | PickUp | 0.57s -> 0.53s before the key moment, original speed after | +102.5 deg | [0.0, 0.0, 0.0] |
+| fp_throw | Throw | 0.62s -> 0.47s before the key moment, original speed after | +90 deg | [0.0, -0.12, 0.0] |
+| fp_drink | Use_Item | 0.80s -> 1.10s before the key moment, original speed after | +110 deg | [0.0, -0.12, 0.0] |
+| fp_stir | Working_A | none (original keys, loop) | +85 deg | [0.0, 0.0, -0.16] |
+| fp_punch | Melee_Unarmed_Attack_Punch_A | 0.50s -> 0.20s before the key moment, original speed after | +95 deg | [0.0, -0.12, -0.08] |
+| fp_punch_left | Melee_Unarmed_Attack_Punch_A (mirrored) | 0.50s -> 0.20s before the key moment, original speed after | +92.5 deg | [0.0, -0.12, -0.08] |
+| fp_book_open / idle / close | shipped Apprenti_FP grimoire clips (Peak hands on the cover edges) | original | - | - |
+| fp_book_flip | shipped clip, the right hand follows the turning page (IK, baked) | original | - | - |

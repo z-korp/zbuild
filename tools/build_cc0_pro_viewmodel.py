@@ -1,4 +1,4 @@
-"""Build the POV arms viewmodel from professional CC0 animations (KayKit Character Animations).
+"""POV arms viewmodel: professional CC0 KayKit motion on our smooth Peak arms (Apprenti_FP).
 
     blender -b --factory-startup --python tools/build_cc0_pro_viewmodel.py
 
@@ -9,25 +9,36 @@ Writes, from scratch and reproducibly:
   docs/blender-cc0-pro-anims/sheet_grimoire.png
   docs/blender-cc0-pro-anims/build_report.json
 
-Sources (CC0-1.0, downloaded on first run into the system temp folder, pinned commits):
-  KayKit Character Animations by Kay Lousberg, as packaged in sketchpunklabs/kaykit_char
-  (res/anim/Med_*.glb animations, res/models/mannequin_v2 mesh). See docs/blender-cc0-pro-anims/SOURCE.md.
+Motion source (CC0-1.0, downloaded on first run into the system temp folder, pinned commit):
+KayKit Character Animations by Kay Lousberg, as packaged in sketchpunklabs/kaykit_char
+(res/anim/Med_*.glb, Rig_Medium skeleton). See docs/blender-cc0-pro-anims/SOURCE.md.
+Only the motion is used: the KayKit mannequin mesh is not imported into the result.
 
-What is (and is not) done to the animations:
-  * the native KayKit skeleton and its keys are kept: no retargeting, no hand-written keys on the
-    locomotion/action clips. Loops are the original actions; one-shot clips are re-timed only (the
-    part before the key moment is stretched/compressed so it lands on viewmodel.js `at`, the rest
-    plays at its original speed). fp_punch_left is the exact left/right mirror of the punch.
-  * POV: the whole character is placed in camera space (a rigid transform, the animation is
-    untouched): the eye sits above and just behind the head, looking down 58 degrees, so the professionally
-    animated arms swing through the 75 degree vertical frame. Only the two arm meshes are kept
-    (no head, body or legs to see the inside of).
-  * Grimoire: the 5 meshes of public/models/apprenti_fp.glb and their bones are transplanted with
-    their own animation; the KayKit arms reach the same grips as the shipped clips (IK, baked),
-    body from the KayKit Idle_A.
+Model: the Peak arms of public/models/apprenti_fp.glb (Apprenti_FP armature, Apprenti_FP_Mains:
+round forearms and 4-finger hands, shoulders under and in front of the eye), given three Peak
+materials (skin, terracotta sleeve, gold cuff), plus its 5 grimoire meshes and book bones.
 
-Contract of src/viewmodel.js: 17 fp_* clips, bones hand_R_socket and grip_R (child of hand.r,
-+Y thumb side up), meshes Grimoire, Grimoire_PageL/R, Grimoire_PageFlip/FlipBack; the glTF root
+Transfer (pure FK, no hand-written arm curves on the 13 KayKit clips):
+  * every frame, the world rotation of KayKit upperarm / lowerarm / hand relative to the KayKit
+    rest pose is applied to UpperArm / ForeArm / Hand relative to the Apprenti_FP rest pose
+    (both rests are T-poses, palms down); the twist of the hand around the forearm goes to the
+    forearm (a round tube), so the wrist never wrings;
+  * the KayKit chest motion (bob, sway) moves the Apprenti_FP shoulders (60 %);
+  * POV framing: POVCam looks straight ahead (0 degree pitch, 75 degrees vertical FOV). The
+    arms of a third-person clip hang out of such a frame, so each clip gets one constant
+    additive shoulder rotation (both arms raised forward by `alpha`, fitted per clip so the
+    hands sit in the lower third in idle/walk and come up into the frame in the actions). The
+    rhythm, swing and follow-through of the KayKit curves are untouched;
+  * fingers: a curl per clip (relaxed, fist, grip, open-then-close on grab/pick-up,
+    close-then-open on the throw release);
+  * loops are the KayKit actions frame for frame; one-shots are only re-timed (the part before
+    the key moment lands on viewmodel.js `at`, the rest plays at its original speed);
+    fp_punch_left is the exact left/right mirror of the punch.
+Grimoire: the shipped fp_book_* clips (Peak hands on the cover edges); in fp_book_flip the right
+hand now follows the turning page (IK, baked) and comes back to the edge.
+
+Contract of src/viewmodel.js: 17 fp_* clips, bones hand_R_socket and grip_R (+Y up, the ladle
+hangs along -Y), meshes Grimoire, Grimoire_PageL/R, Grimoire_PageFlip/FlipBack; the glTF root
 is camera space (eye at the origin, looking down -Z).
 """
 import json
@@ -40,13 +51,13 @@ from pathlib import Path
 import bpy
 import numpy as np
 from bpy_extras import anim_utils
-from mathutils import Euler, Matrix, Vector
+from mathutils import Euler, Matrix, Quaternion, Vector
 
 REPO = Path(__file__).resolve().parent.parent
 OUT_BLEND = REPO / 'preview/characters/3d/apprenti_fp_cc0_pro.blend'
 OUT_GLB = REPO / 'preview/characters/3d/apprenti_fp_cc0_pro.glb'
 DOCS = REPO / 'docs/blender-cc0-pro-anims'
-SHIPPED_GLB = REPO / 'public/models/apprenti_fp.glb'      # grimoire meshes + book clips
+SHIPPED_GLB = REPO / 'public/models/apprenti_fp.glb'      # Peak arms, grimoire, book clips
 
 KAYKIT_SHA = 'de0d7e8749bfbe2dd175d4184d77bc89d752cd51'
 KAYKIT_RAW = f'https://raw.githubusercontent.com/sketchpunklabs/kaykit_char/{KAYKIT_SHA}/res'
@@ -56,22 +67,23 @@ KAYKIT_FILES = [f'anim/Med_{n}.glb' for n in ('MovementBasic', 'General', 'Comba
 CACHE = Path(tempfile.gettempdir()) / f'kaykit_char_{KAYKIT_SHA[:8]}'
 
 FPS = 30
-SCALE = float(os.environ.get('CC0_SCALE', 0.62))                  # character scale: the KayKit mitten ends up the size of the old hand
-EYE = Vector((0.0, *map(float, os.environ.get('CC0_EYE', '0.10,1.80').split(','))))   # KayKit character space (faces -Y): above, just behind the head
-PITCH = float(os.environ.get('CC0_PITCH', 58.0))                  # degrees the eye looks down
 GAME_VFOV = 75.0
-BOOK_HAND_OUT = 0.05     # metres, camera space
-BOOK_BODY_OFFSET = (0.0, -0.22, -0.08)   # root bone (armature Y up): down, back
-ONESHOT_STIR_AT = 0.8     # viewmodel.js stir `at`
+TAN_V = math.tan(math.radians(GAME_VFOV) / 2)
+ASPECT = 16 / 9
+# Apprenti_FP shoulders sit 50 cm under the eye (made for the hand-keyed clips, hands held high):
+# KayKit arms hang from the shoulder, so the POV shoulders go up and back, like a real body
+SHOULDER_OFFSET = Vector((0.0, -0.10, 0.24))   # camera space
+BOB = 0.6                 # share of the KayKit chest motion given to the Peak shoulders
+CUFF = 0.045              # forearm length (m) next to the wrist painted gold
+STIR_AT = 0.8             # viewmodel.js stir `at`
 
 PEAK = {  # Principled Base Color only (three.js turns it into MeshToonNodeMaterial)
-    'Mat_Peau': '#F0B995', 'Mat_Manches': '#D86A2E', 'Mat_Or': '#C9A23F', 'Mat_Sombre': '#3A2A22'}
+    'Mat_Peau': '#F0B995', 'Mat_Manches': '#D86A2E', 'Mat_Or': '#C9A23F'}
 
-# fp clip -> (KayKit action, kind, key moment detector, viewmodel.js `at` in seconds)
 LOOPS = {'fp_idle': 'Idle_A', 'fp_walk': 'Walking_A', 'fp_run': 'Running_A',
          'fp_hold': 'Holding_A', 'fp_hold_potion': 'Holding_B', 'fp_stir': 'Working_A'}
-ONESHOTS = {  # clip: (source, detector, at)
-    'fp_jump': ('Jump_Full_Short', None, None),
+ONESHOTS = {  # clip: (source, key moment detector, viewmodel.js `at`)
+    'fp_jump': (os.environ.get('CC0_JUMP', 'Jump_Full_Short'), None, None),
     'fp_grab': ('Interact', 'reach', 0.43),
     'fp_pickup_ground': ('PickUp', 'lowest', 0.53),
     'fp_throw': ('Throw', 'fastest', 0.47),
@@ -79,12 +91,17 @@ ONESHOTS = {  # clip: (source, detector, at)
     'fp_punch': ('Melee_Unarmed_Attack_Punch_A', 'reach', 0.20),
     'fp_punch_left': ('Melee_Unarmed_Attack_Punch_A', 'reach', 0.20),   # mirrored
 }
+# where the higher hand should sit on screen on average (normalised device y, -1 = bottom edge)
+FRAMING = {'fp_idle': -0.62, 'fp_walk': -0.60, 'fp_jump': -0.50, 'fp_run': -0.40,
+           'fp_hold': -0.30, 'fp_hold_potion': -0.30, 'fp_grab': -0.25, 'fp_pickup_ground': -0.45,
+           'fp_throw': -0.25, 'fp_drink': -0.20, 'fp_stir': -0.35, 'fp_punch': -0.20, 'fp_punch_left': -0.20}
 BOOK = ['fp_book_open', 'fp_book_idle', 'fp_book_flip', 'fp_book_close']
 GRIMOIRE = ['Grimoire', 'Grimoire_PageL', 'Grimoire_PageR', 'Grimoire_PageFlip', 'Grimoire_PageFlipBack']
-BOOK_BONES = ['book_socket', 'Grimoire_CoverL', 'Grimoire_CoverR', 'Grimoire_Clasp1', 'Grimoire_Clasp2',
-              'Grimoire_Spine', 'Grimoire_Flip1', 'Grimoire_Flip2']
 ALL_CLIPS = ['fp_idle', 'fp_walk', 'fp_run', 'fp_jump', 'fp_hold', 'fp_hold_potion', 'fp_grab',
              'fp_pickup_ground', 'fp_throw', 'fp_drink', 'fp_stir', 'fp_punch', 'fp_punch_left'] + BOOK
+ARM_MAP = {'upperarm': 'UpperArm', 'lowerarm': 'ForeArm', 'hand': 'Hand'}
+FINGERS = ('Index', 'Middle', 'Ring', 'Pinky')
+REST_PALM = Vector((0, 0, -1))   # Apprenti_FP T-pose: palms down
 
 sc = bpy.context.scene
 report = {'mapping': {}, 'checks': {}}
@@ -180,41 +197,72 @@ def mirrored(frames):
     out = []
     for fr in frames:
         m = {}
-        for b, (loc, q, s) in fr.items():
-            src = fr[mirror_name(b)]
-            loc, q, s = src
+        for b in fr:
+            loc, q, s = fr[mirror_name(b)]
             m[b] = ((-loc[0], loc[1], loc[2]), (q[0], q[1], -q[2], -q[3]), s)
         out.append(m)
     return out
 
 
+def smoothstep(e0, e1, x):
+    t = min(max((x - e0) / max(e1 - e0, 1e-6), 0.0), 1.0)
+    return t * t * (3 - 2 * t)
+
+
+def curls(clip, t, at):
+    """(right fingers, right thumb, left fingers, left thumb) curl, 0 open .. 1 fist."""
+    relaxed = (0.25, 0.2)
+    if clip in ('fp_idle', 'fp_walk', 'fp_jump'):
+        r = relaxed
+        l_ = relaxed
+    elif clip in ('fp_run', 'fp_punch', 'fp_punch_left'):
+        r = l_ = (0.8, 0.65)
+    elif clip in ('fp_hold', 'fp_hold_potion', 'fp_drink', 'fp_stir'):
+        r, l_ = (0.72, 0.55), (0.3, 0.2)
+    elif clip in ('fp_grab', 'fp_pickup_ground'):
+        k = smoothstep(at - 0.15, at, t)
+        r, l_ = (0.1 + 0.75 * k, 0.05 + 0.55 * k), (0.3, 0.2)
+    elif clip == 'fp_throw':
+        k = smoothstep(at, at + 0.08, t)
+        r, l_ = (0.85 - 0.8 * k, 0.6 - 0.55 * k), (0.3, 0.2)
+    else:
+        r = l_ = relaxed
+    return r[0], r[1], l_[0], l_[1]
+
+
 # ----------------------------------------------------------------------------- build
 
 def main():
-    src = fetch()
     global sc
+    src = fetch()
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sc = bpy.context.scene
     sc.render.fps = FPS
 
-    # -- shipped grimoire + book clips (imported first, renamed out of the way)
+    # -- Peak arms + grimoire + book clips (the shipped viewmodel)
     bpy.ops.import_scene.gltf(filepath=str(SHIPPED_GLB))
-    old = bpy.data.objects['Apprenti_FP']
-    old.name = 'OLD_FP'
-    old_acts = {a.name: a for a in bpy.data.actions if a.name.startswith('fp_')}
-    for a in old_acts.values():
-        a.name = 'OLD_' + a.name
+    fp = bpy.data.objects['Apprenti_FP']
+    mains = bpy.data.objects['Apprenti_FP_Mains']
+    shipped = {a.name: a for a in bpy.data.actions if a.name.startswith('fp_')}
+    for a in shipped.values():
+        a.name = 'SHIPPED_' + a.name
     for o in list(bpy.data.objects):
-        if o.name.startswith('Icosphere') or o.name == 'Apprenti_FP_Mains':
+        if o.name.startswith('Icosphere'):
             bpy.data.objects.remove(o)
+    fad = fp.animation_data or fp.animation_data_create()
+    for t in list(fad.nla_tracks):
+        fad.nla_tracks.remove(t)
+    fad.action = None
+    for pb in fp.pose.bones:
+        pb.rotation_mode = 'QUATERNION'
+    FB = fp.data.bones
 
-    # -- KayKit mannequin + animation libraries
+    # -- KayKit: motion only (the mannequin meshes are deleted on import)
     before = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=str(src / 'models/mannequin_v2/manny_med_mod.gltf'))
-    rig = bpy.data.objects['Rig_Medium']
-    keep_meshes = {'Mannequin_Medium_ArmLeft': 'Apprenti_FP_Bras_L', 'Mannequin_Medium_ArmRight': 'Apprenti_FP_Bras_R'}
+    kk = bpy.data.objects['Rig_Medium']
     for o in set(bpy.data.objects) - before:
-        if o.type == 'MESH' and o.name not in keep_meshes:
+        if o is not kk:
             bpy.data.objects.remove(o)
     before = set(bpy.data.objects)
     for f in KAYKIT_FILES:
@@ -222,312 +270,305 @@ def main():
             bpy.ops.import_scene.gltf(filepath=str(src / f))
     for o in set(bpy.data.objects) - before:
         bpy.data.objects.remove(o)
-    kk = {a.name.split('|')[-1]: a for a in bpy.data.actions if '|' in a.name}
-    # the glTF actions also key the armature object itself (the Y-up node): drop those channels,
-    # the object transform is our camera-space placement
-    for a in list(kk.values()) + list(old_acts.values()):
+    kact = {a.name.split('|')[-1]: a for a in bpy.data.actions if '|' in a.name}
+    for a in list(kact.values()) + list(shipped.values()):   # drop the glTF object-level channels
         for sl in a.slots:
             bag = anim_utils.action_get_channelbag_for_slot(a, sl)
             if bag:
                 for fc in [fc for fc in bag.fcurves if not fc.data_path.startswith('pose.bones')]:
                     bag.fcurves.remove(fc)
-    report['kaykit_actions'] = sorted(kk)
-    rig.name = 'Apprenti_FP'
-    rig.data.name = 'Apprenti_FP'
-    arms = []
-    for o in rig.children:
-        if o.name in keep_meshes:
-            o.name = keep_meshes[o.name]
-            arms.append(o)
-    kk_bones = [b.name for b in rig.data.bones]
-
-    # -- Peak materials, chosen from the mannequin palette column under each face
-    mats = [peak_material(n) for n in PEAK]
-    for o in arms:
-        me = o.data
-        me.materials.clear()
-        for m in mats:
-            me.materials.append(m)
-        uv = me.uv_layers.active.data
-        side = 'l' if o.name.endswith('Left') else 'r'
-        gh, gw = o.vertex_groups[f'hand.{side}'].index, o.vertex_groups[f'wrist.{side}'].index
-
-        def w(vi, gidx):
-            return next((g.weight for g in me.vertices[vi].groups if g.group == gidx), 0.0)
-        for p in me.polygons:
-            u = sum(uv[i].uv[0] for i in p.loop_indices) / p.loop_total
-            v = sum(uv[i].uv[1] for i in p.loop_indices) / p.loop_total
-            col = min(int(u * 8), 7) if v > 0.5 else 3
-            wh = sum(w(vi, gh) for vi in p.vertices) / len(p.vertices)
-            ww = sum(w(vi, gw) for vi in p.vertices) / len(p.vertices)
-            if wh > 0.5:
-                p.material_index = 0                      # skin: the mitten
-            elif ww > 0.35:
-                p.material_index = 2                      # gold cuff at the wrist
-            else:
-                p.material_index = 3 if col <= 2 else 1   # dark seams / terracotta sleeve
-
-    # -- camera space: eye at the origin, +Y forward, +Z up (glTF: -Z forward)
-    th = math.radians(PITCH)
-    right, fwd, up = Vector((-1, 0, 0)), Vector((0, -math.cos(th), -math.sin(th))), Vector((0, -math.sin(th), math.cos(th)))
-    F = Matrix((right, fwd, up)).transposed().to_4x4()
-    F.translation = EYE
-    T = Matrix.Diagonal((SCALE, SCALE, SCALE, 1)) @ F.inverted()
-    orig = rig.matrix_world.copy()          # glTF Y-up armature -> Blender Z-up character space
-    rig.matrix_world = T @ orig
-    Ti = rig.matrix_world.inverted()         # camera space -> armature space
-    Tc = T.inverted()                        # camera space -> character space
-    char_to_arm = orig.inverted().to_3x3()
-
-    # -- sockets: hand_R_socket in the palm, grip_R (+Y thumb side), children of hand.r
-    arm_r = [o for o in arms if o.name.endswith('_R')][0]
-    gi = arm_r.vertex_groups['hand.r'].index
-    pts = [v.co for v in arm_r.data.vertices if any(g.group == gi and g.weight > 0.6 for g in v.groups)]
-    ball = sum(pts, Vector()) / len(pts)          # rig space (mesh and rig share the origin)
-    normal = (char_to_arm @ Vector((0, 0, -1))).normalized()   # T-pose: palm faces down
-    radius = max((p - ball).dot(normal) for p in pts)
-    palm = ball + normal * radius                 # on the palm surface of the mitten
-    # grip_R: oriented from the stir pose so that the ladle (along -Y) hangs straight down on screen
-    a = kk[LOOPS['fp_stir']]
-    assign(rig, a)
-    set_frame(a.frame_range[0] + ONESHOT_STIR_AT * FPS)
-    Hp = rig.pose.bones['hand.r'].matrix.copy()
-    Hr = rig.data.bones['hand.r'].matrix_local.copy()
-    up_arm = (Ti.to_3x3() @ Vector((0, 0, 1))).normalized()          # screen up, armature space
-    along = Hp.to_3x3().col[1].normalized()
-    zax = (along - up_arm * along.dot(up_arm)).normalized()
-    G = Matrix((zax.cross(up_arm), up_arm, zax)).transposed()        # columns X, Y (up), Z
-    grip_rest = (Hr @ Hp.inverted()).to_3x3() @ G
-    assign(rig, None)
-    for pb in rig.pose.bones:
-        pb.matrix_basis = Matrix()
-    bpy.context.view_layer.objects.active = rig
-    bpy.ops.object.mode_set(mode='EDIT')
-    eb = rig.data.edit_bones
-    hb = eb['hand.r']
-    axis = (hb.tail - hb.head).normalized()
-    s = eb.new('hand_R_socket')
-    s.head = palm
-    s.tail = palm + axis * 0.05
-    s.parent = hb
-    g = eb.new('grip_R')
-    g.head = ball
-    g.tail = ball + grip_rest.col[1] * 0.05
-    g.align_roll(grip_rest.col[2])
-    g.parent = hb
-    # book bones, rest = shipped rest expressed in this armature (normalised, no scale)
-    for name in BOOK_BONES:
-        ob = old.data.bones[name]
-        W = old.matrix_world @ ob.matrix_local
-        A = Ti @ W
-        loc, rot, _ = A.decompose()
-        b = eb.new(name)
-        b.head = loc
-        b.tail = loc + rot @ Vector((0, ob.length / SCALE, 0))
-        b.align_roll(rot @ Vector((0, 0, 1)))
-        if ob.parent and ob.parent.name in BOOK_BONES:
-            b.parent = eb[ob.parent.name]
-    bpy.ops.object.mode_set(mode='OBJECT')
-    for pb in rig.pose.bones:
+    kk_bones = [b.name for b in kk.data.bones]
+    # character faces the camera's forward (+Y): KayKit faces -Y in Blender, turn it 180 degrees
+    kk.matrix_world = Matrix.Rotation(math.pi, 4, 'Z') @ kk.matrix_world
+    for pb in kk.pose.bones:
         pb.rotation_mode = 'QUATERNION'
+    kk_mw = kk.matrix_world.copy()
 
-    # -- grimoire meshes: same world placement, deformed by the transplanted bones
-    for n in GRIMOIRE:
-        o = bpy.data.objects[n]
-        mw = o.matrix_world.copy()
-        o.parent = rig
-        o.matrix_world = mw
-        for m in o.modifiers:
-            if m.type == 'ARMATURE':
-                m.object = rig
-        for vg in list(o.vertex_groups):
-            if vg.name not in BOOK_BONES:
-                o.vertex_groups.remove(vg)
+    # -- Peak materials: skin (hand, fingers), terracotta sleeve (forearm), gold cuff at the wrist
+    me = mains.data
+    me.materials.clear()
+    for n in PEAK:
+        me.materials.append(peak_material(n))
+    vg = {g.index: g.name for g in mains.vertex_groups}
+    for p in me.polygons:
+        tot = {}
+        for vi in p.vertices:
+            for g in me.vertices[vi].groups:
+                tot[vg[g.group]] = tot.get(vg[g.group], 0) + g.weight
+        dom = max(tot, key=tot.get) if tot else ''
+        if dom.startswith('ForeArm_'):
+            side = dom[-1]
+            wrist = FB[f'Hand_{side}'].head_local
+            axis = FB[f'ForeArm_{side}'].matrix_local.to_3x3().col[1].normalized()
+            c = mains.matrix_world @ p.center
+            p.material_index = 2 if (wrist - c).dot(axis) < CUFF else 1
+        else:
+            p.material_index = 0
 
-    ad = rig.animation_data or rig.animation_data_create()
-    for t in list(ad.nla_tracks):
-        ad.nla_tracks.remove(t)
-    if old.animation_data:
-        for t in list(old.animation_data.nla_tracks):
-            old.animation_data.nla_tracks.remove(t)
+    # -- rest correspondence KayKit -> Apprenti_FP (world rotations, both T-pose palms down)
+    for pb in kk.pose.bones:
+        pb.matrix_basis = Matrix()
+    bpy.context.view_layer.update()
+    Cmap, P_rest = {}, {}
+    for s_k, s_p in (('l', 'L'), ('r', 'R')):
+        for k, p in ARM_MAP.items():
+            wk = (kk_mw @ kk.data.bones[f'{k}.{s_k}'].matrix_local).to_quaternion()
+            wp = (fp.matrix_world @ FB[f'{p}_{s_p}'].matrix_local).to_quaternion()
+            Cmap[f'{p}_{s_p}'] = wk.inverted() @ wp
+    for name in [b.name for b in FB]:
+        P_rest[name] = FB[name].matrix_local.to_quaternion()
+    sock = {'R': FB['Hand_R'].matrix_local.inverted() @ FB['hand_R_socket'].head_local,
+            'L': FB['Hand_L'].matrix_local.inverted() @ FB['hand_L_socket'].head_local}
 
-    def hand_world(act, frames, bone='hand.r'):
-        assign(rig, act)
-        out = []
-        for f in frames:
-            set_frame(f)
-            out.append(rig.matrix_world @ rig.pose.bones[bone].matrix)
-        return out
+    def curl_axis(name):
+        b = FB[name]
+        if name.startswith('Thumb'):
+            axis = REST_PALM * (1 if name.endswith('_R') else -1)
+        else:
+            axis = b.matrix_local.to_3x3().col[1].cross(REST_PALM)
+        return (b.matrix_local.to_3x3().inverted() @ axis).normalized()
+    CURL_AX = {b.name: curl_axis(b.name) for b in FB if b.name[:-2].rstrip('0123456789') in FINGERS + ('Thumb',)}
 
-    # -- loops: the original actions, renamed copies
+    # -- KayKit source frames per clip (original keys; one-shots re-timed; punch_left mirrored)
+    src_frames = {}
     for clip, name in LOOPS.items():
-        a = kk[name]
+        a = kact[name]
         f0, f1 = a.frame_range
         n = int(round(f1 - f0))
-        frames = sample(rig, a, [f0 + i for i in range(n + 1)], kk_bones)
-        write_action(rig, clip, frames)
-        report['mapping'][clip] = dict(source=f'KayKit Med {name}', frames=n + 1, retime='none (original keys, loop)')
-
-    # -- one-shots: re-timed so the key moment lands on `at`
+        src_frames[clip] = sample(kk, a, [f0 + i for i in range(n + 1)], kk_bones)
+        report['mapping'][clip] = dict(source=f'KayKit {name}', frames=n + 1, retime='none (original keys, loop)')
     for clip, (name, det, at) in ONESHOTS.items():
-        a = kk[name]
+        a = kact[name]
         f0, f1 = a.frame_range
         src_len = (f1 - f0) / FPS
         key_t = None
         if det:
             fr = [f0 + i * 0.5 for i in range(int((f1 - f0) * 2) + 1)]
-            M = hand_world(a, fr)
-            head = hand_world(a, fr, 'head')
-            pos = [m.translation for m in M]
-            fwd_cam = Vector((0, 1, 0))
+            assign(kk, a)
+            pos, head = [], []
+            for f in fr:
+                set_frame(f)
+                pos.append(kk_mw @ kk.pose.bones['hand.r'].head)
+                head.append(kk_mw @ kk.pose.bones['head'].head)
             if det == 'reach':
-                score = [p.dot(fwd_cam) for p in pos]
-                k = max(range(len(fr)), key=lambda i: score[i])
+                k = max(range(len(fr)), key=lambda i: pos[i].y)
             elif det == 'lowest':
-                # lowest in character space
-                cz = [(Tc @ p).z for p in pos]
-                k = min(range(len(fr)), key=lambda i: cz[i])
+                k = min(range(len(fr)), key=lambda i: pos[i].z)
             elif det == 'fastest':
                 sp = [0] + [(pos[i] - pos[i - 1]).length for i in range(1, len(fr))]
                 k = max(range(len(fr)), key=lambda i: sp[i])
-            elif det == 'mouth':
-                dd = [(pos[i] - head[i].translation).length for i in range(len(fr))]
-                k = min(range(len(fr)), key=lambda i: dd[i])
+            else:   # mouth
+                k = min(range(len(fr)), key=lambda i: (pos[i] - head[i]).length)
             key_t = (fr[k] - f0) / FPS
         if key_t:
-            out_len = at + (src_len - key_t)
-            n = int(round(out_len * FPS))
+            n = int(round((at + src_len - key_t) * FPS))
 
-            def warp(t):
+            def warp(t, key_t=key_t, at=at):
                 return t * key_t / at if t <= at else key_t + (t - at)
         else:
             n = int(round(src_len * FPS))
 
             def warp(t):
                 return t
-        frames = sample(rig, a, [f0 + warp(i / FPS) * FPS for i in range(n + 1)], kk_bones)
+        frames = sample(kk, a, [f0 + warp(i / FPS) * FPS for i in range(n + 1)], kk_bones)
         if clip == 'fp_punch_left':
             frames = mirrored(frames)
-        write_action(rig, clip, frames)
+        src_frames[clip] = frames
         report['mapping'][clip] = dict(
-            source=f'KayKit Med {name}' + (' (mirrored)' if clip == 'fp_punch_left' else ''),
-            frames=n + 1, key_moment_src_s=round(key_t, 3) if key_t else None, at_s=at,
+            source=f'KayKit {name}' + (' (mirrored)' if clip == 'fp_punch_left' else ''), frames=n + 1,
+            key_moment_src_s=round(key_t, 3) if key_t else None, at_s=at,
             retime=(f'{key_t:.2f}s -> {at:.2f}s before the key moment, original speed after' if key_t else 'none'))
+    assign(kk, None)
 
-    # -- grimoire clips: shipped book animation + KayKit Idle_A body, arms reaching the shipped grips
-    idle = kk['Idle_A']
-    i0, i1 = idle.frame_range
-    book_rows = {}
-    for clip in BOOK:
-        oa = old_acts[clip] if clip in old_acts else bpy.data.actions['OLD_' + clip]
-        f0, f1 = oa.frame_range
-        n = int(round(f1 - f0))
-        assign(old, oa)
+    # -- world rotations of the KayKit arm bones and chest motion, per frame
+    kk_world = {}
+    for clip, frames in src_frames.items():
         rows = []
+        for fr in frames:
+            for b, (l, q, s) in fr.items():
+                pb = kk.pose.bones[b]
+                pb.location, pb.rotation_quaternion, pb.scale = l, q, s
+            bpy.context.view_layer.update()
+            row = {}
+            for s_k, s_p in (('l', 'L'), ('r', 'R')):
+                for k, p in ARM_MAP.items():
+                    row[f'{p}_{s_p}'] = (kk_mw @ kk.pose.bones[f'{k}.{s_k}'].matrix).to_quaternion()
+                row[f'chest_{s_p}'] = kk_mw @ kk.pose.bones[f'upperarm.{s_k}'].head
+            rows.append(row)
+        mean = {s: sum((r[f'chest_{s}'] for r in rows), Vector()) / len(rows) for s in 'LR'}
+        for r in rows:
+            for s in 'LR':
+                r[f'bob_{s}'] = (r[f'chest_{s}'] - mean[s]) * BOB
+        kk_world[clip] = rows
+    for pb in kk.pose.bones:
+        pb.matrix_basis = Matrix()
+
+    # -- Peak pose from the KayKit rotations (+ the clip's shoulder raise alpha)
+    def peak_targets(row, alpha):
+        O = Quaternion(Vector((1, 0, 0)), math.radians(alpha))
+        out = {}
+        for s in 'LR':
+            up = O @ row[f'UpperArm_{s}'] @ Cmap[f'UpperArm_{s}']
+            fo = O @ row[f'ForeArm_{s}'] @ Cmap[f'ForeArm_{s}']
+            ha = O @ row[f'Hand_{s}'] @ Cmap[f'Hand_{s}']
+            rel = fo.inverted() @ ha                        # hand twist goes to the forearm tube
+            tw = Quaternion((rel.w, 0, rel.y, 0))
+            tw = tw.normalized() if tw.magnitude > 1e-6 else Quaternion()
+            fo = fo @ tw
+            out[s] = (up, fo, ha)
+        return out
+
+    def palm_and_elbow(row, alpha, shift=Vector()):
+        t = peak_targets(row, alpha)
+        res = {}
+        for s in 'LR':
+            up, fo, ha = t[s]
+            uh = FB[f'UpperArm_{s}'].head_local + row[f'bob_{s}'] + SHOULDER_OFFSET + shift
+            fh = uh + up.to_matrix() @ Vector((0, FB[f'UpperArm_{s}'].length, 0))
+            hh = fh + fo.to_matrix() @ Vector((0, FB[f'ForeArm_{s}'].length, 0))
+            res[s] = (hh + ha.to_matrix() @ sock[s], fh)
+        return res
+
+    def ndc(p):
+        if p.y < 0.02:
+            return (0.0, -3.0)
+        return (p.x / (p.y * TAN_V * ASPECT), p.z / (p.y * TAN_V))
+
+    alphas, backs = {}, {}
+    for clip in src_frames:
+        rows = kk_world[clip][::max(1, len(kk_world[clip]) // 10)]
+        best = None
+        grid = [(a * 2.5, Vector((0, -b * 0.06, -d * 0.08))) for a in range(0, 45) for b in range(3) for d in range(3)]
+        for alpha, shift in grid:
+            ys, elbow_in, out = [], 0, 0
+            for r in rows:
+                pe = palm_and_elbow(r, alpha, shift)
+                hs = [ndc(pe[s][0]) for s in 'LR']
+                ys.append(max(h[1] for h in hs))
+                out += all(abs(h[0]) > 1 or abs(h[1]) > 1 for h in hs)
+                elbow_in += sum(1 for s in 'LR' if abs(ndc(pe[s][1])[0]) < 1 and -1 < ndc(pe[s][1])[1] < 1)
+            # the Peak mesh stops at the elbow: an elbow inside the frame shows the open sleeve end;
+            # both hands out of the frame is the other failure; the shoulders move only when it pays
+            cost = (abs(sum(ys) / len(ys) - FRAMING[clip]) + 3.0 * elbow_in / (2 * len(rows))
+                    + 1.5 * out / len(rows) + 0.2 * shift.length)
+            if best is None or cost < best[0]:
+                best = (cost, alpha, shift)
+        alphas[clip], backs[clip] = best[1], best[2]
+        report['mapping'][clip]['shoulder_raise_deg'] = best[1]
+        report['mapping'][clip]['shoulder_shift_m'] = [round(x, 2) for x in best[2]]
+
+    def peak_frames(clip, at=None):
+        out = []
+        for i, row in enumerate(kk_world[clip]):
+            t = peak_targets(row, alphas[clip])
+            fr = {'FP_Root': ((0, 0, 0), (1, 0, 0, 0), (1, 1, 1))}
+            cr = curls(clip, i / FPS, at or 0)
+            for s in 'LR':
+                up, fo, ha = t[s]
+                sh_rest = P_rest[f'Shoulder_{s}']
+                fr[f'Shoulder_{s}'] = (tuple(sh_rest.inverted() @ (row[f'bob_{s}'] + SHOULDER_OFFSET + backs[clip])), (1, 0, 0, 0), (1, 1, 1))
+                chain = [(f'UpperArm_{s}', sh_rest, up), (f'ForeArm_{s}', up, fo), (f'Hand_{s}', fo, ha)]
+                parent_rest = {f'UpperArm_{s}': f'Shoulder_{s}', f'ForeArm_{s}': f'UpperArm_{s}', f'Hand_{s}': f'ForeArm_{s}'}
+                for name, parent_world, target in chain:
+                    basis = P_rest[name].inverted() @ P_rest[parent_rest[name]] @ parent_world.inverted() @ target
+                    fr[name] = ((0, 0, 0), tuple(basis), (1, 1, 1))
+                fc, tc = (cr[0], cr[1]) if s == 'R' else (cr[2], cr[3])
+                for fn in FINGERS:
+                    for j, a in enumerate((70, 90, 65), 1):
+                        b = f'{fn}{j}_{s}'
+                        fr[b] = ((0, 0, 0), tuple(Quaternion(CURL_AX[b], math.radians(a * fc))), (1, 1, 1))
+                for j, a in enumerate((30, 40, 40), 1):
+                    b = f'Thumb{j}_{s}'
+                    fr[b] = ((0, 0, 0), tuple(Quaternion(CURL_AX[b], math.radians(a * tc))), (1, 1, 1))
+            out.append(fr)
+        return out
+
+    for clip in src_frames:
+        at = ONESHOTS.get(clip, (None, None, None))[2]
+        write_action(fp, clip, peak_frames(clip, at))
+
+    # -- grip_R re-oriented from the stir pose: the ladle (along -Y) hangs straight down on screen
+    row = kk_world['fp_stir'][int(round(STIR_AT * FPS)) % len(kk_world['fp_stir'])]
+    ha = peak_targets(row, alphas['fp_stir'])['R'][2]
+    along = ha.to_matrix().col[1]
+    up = Vector((0, 0, 1))
+    zax = (along - up * along.dot(up)).normalized()
+    G = Matrix((zax.cross(up), up, zax)).transposed()
+    grip_rest = FB['Hand_R'].matrix_local.to_3x3() @ ha.to_matrix().inverted() @ G
+    bpy.context.view_layer.objects.active = fp
+    bpy.ops.object.mode_set(mode='EDIT')
+    g = fp.data.edit_bones['grip_R']
+    ln = g.length
+    g.tail = g.head + grip_rest.col[1] * ln
+    g.align_roll(grip_rest.col[2])
+    bpy.ops.object.mode_set(mode='OBJECT')
+
+    # -- grimoire clips: shipped Peak hands; in fp_book_flip the right hand follows the turning page
+    for clip in BOOK:
+        a = shipped[clip]
+        if clip != 'fp_book_flip':
+            a.name = clip
+            report['mapping'][clip] = dict(source='shipped Apprenti_FP grimoire clip (Peak hands on the cover edges)',
+                                           frames=int(a.frame_range[1]) + 1, retime='none')
+            continue
+        f0, f1 = a.frame_range
+        n = int(round(f1 - f0))
+        bones = sorted({fc.data_path.split('"')[1] for fc in anim_utils.action_get_channelbag_for_slot(
+            a, a.slots[0]).fcurves if fc.data_path.startswith('pose.bones')})
+        base = sample(fp, a, [f0 + i for i in range(n + 1)], bones)
+        Hw, Pw, ang = [], [], []
         for i in range(n + 1):
             set_frame(f0 + i)
-            row = {}
-            for b in BOOK_BONES + ['Hand_L', 'Hand_R']:
-                row[b] = old.matrix_world @ old.pose.bones[b].matrix
-            rows.append(row)
-        book_rows[clip] = rows
-    assign(old, None)
-
-    # IK set-up on the KayKit arms
-    tgt = {}
-    for side, s_old in (('l', 'L'), ('r', 'R')):
-        e = bpy.data.objects.new(f'IK_target_{side}', None)
-        sc.collection.objects.link(e)
-        tgt[side] = e
-        pole = bpy.data.objects.new(f'IK_pole_{side}', None)
+            Hw.append(fp.matrix_world @ fp.pose.bones['Hand_R'].matrix)
+            Pw.append(fp.matrix_world @ fp.pose.bones['Grimoire_Flip2'].tail)
+            ang.append(math.degrees(fp.pose.bones['Grimoire_Flip1'].matrix_basis.to_quaternion().angle))
+        a_max = max(ang)
+        t0 = next(i for i, x in enumerate(ang) if x > 3)
+        t1 = next(i for i, x in enumerate(ang) if x > 0.5 * a_max)
+        t2 = next(i for i, x in enumerate(ang) if x > 0.97 * a_max)
+        off = Hw[t0].translation - Pw[t0]
+        tgt = bpy.data.objects.new('IK_flip_target', None)
+        sc.collection.objects.link(tgt)
+        pole = bpy.data.objects.new('IK_flip_pole', None)
         sc.collection.objects.link(pole)
-        pole.location = T @ Vector(((1.1 if side == 'l' else -1.1), -0.1, 0.1))   # elbows out and down
-        c = rig.pose.bones[f'wrist.{side}'].constraints.new('IK')
-        c.target = e
-        c.chain_count = 3
-        c.pole_target = pole
-        c.pole_angle = math.radians(-90 if side == 'l' else -90)
-        c.use_rotation = False
-        cr = rig.pose.bones[f'hand.{side}'].constraints.new('COPY_ROTATION')
-        cr.target = e
-        rig.pose.bones[f'wrist.{side}'].lock_ik_x = rig.pose.bones[f'wrist.{side}'].lock_ik_y = \
-            rig.pose.bones[f'wrist.{side}'].lock_ik_z = True
-    # rest-pose correspondence old hand -> KayKit hand (both T-pose, palms down)
-    C = {}
-    for side, s_old in (('l', 'L'), ('r', 'R')):
-        r_old = (old.matrix_world @ old.data.bones[f'Hand_{s_old}'].matrix_local).to_quaternion()
-        r_new = (rig.matrix_world @ rig.data.bones[f'hand.{side}'].matrix_local).to_quaternion()
-        C[side] = r_old.inverted() @ r_new
-    hand_len = {side: (rig.data.bones[f'hand.{side}'].head_local - rig.data.bones[f'wrist.{side}'].head_local).length
-                for side in 'lr'}
-
-    def arm_space_pose(W):
-        A = Ti @ W
-        loc, rot, _ = A.decompose()
-        return Matrix.Translation(loc) @ rot.to_matrix().to_4x4()
-
-    for clip in BOOK:
-        rows = book_rows[clip]
-        frames = []
-        assign(rig, idle)
-        for i, row in enumerate(rows):
-            set_frame(i0 + (i % int(i1 - i0)))
-            # reading: the body sinks 22 cm and leans back 8 cm (character space) so the shoulders
-            # leave the frame and the arms reach up to the book
-            rig.pose.bones['root'].location = BOOK_BODY_OFFSET
-            for side, s_old in (('l', 'L'), ('r', 'R')):
-                W = row[f'Hand_{s_old}']
-                q = W.to_quaternion() @ C[side]
-                # KayKit wrist joint: the mitten centre sits where the shipped palm was
-                palm_old = W @ Vector((0, 0.06, 0))
-                # the KayKit ball hand is bigger than the shipped fingers: sit it on the cover edge,
-                # outside the page text (camera space: outward and a little down)
-                palm_old = palm_old + Vector(((-1 if side == 'l' else 1) * BOOK_HAND_OUT, 0, -0.02))
-                wrist = palm_old - q.to_matrix() @ Vector((0, hand_len[side] * SCALE * 0.5, 0))
-                tgt[side].matrix_world = Matrix.Translation(wrist) @ q.to_matrix().to_4x4()
+        pole.location = fp.matrix_world @ Vector((0.8, 0.01, -0.59))
+        ik = fp.pose.bones['ForeArm_R'].constraints.new('IK')
+        ik.target, ik.chain_count, ik.pole_target, ik.pole_angle = tgt, 2, pole, math.radians(-50)
+        cr = fp.pose.bones['Hand_R'].constraints.new('COPY_ROTATION')
+        cr.target = tgt
+        for i in range(n + 1):
+            set_frame(f0 + i)
+            w = smoothstep(t0, (t0 + t1) / 2, i) * (1 - smoothstep(t1, t2, i))
+            p = Hw[i].translation.lerp(Pw[i] + off * 0.6, w * 0.85)
+            tgt.matrix_world = Matrix.Translation(p) @ Hw[i].to_quaternion().to_matrix().to_4x4()
             bpy.context.view_layer.update()
-            pose = {b: rig.pose.bones[b].matrix.copy() for b in kk_bones}
-            for b in BOOK_BONES:
-                pose[b] = arm_space_pose(row[b])
-            frames.append(pose)
-        book_rows[clip] = frames
-    for side in 'lr':
-        for pb in (rig.pose.bones[f'wrist.{side}'], rig.pose.bones[f'hand.{side}']):
-            for c in list(pb.constraints):
-                pb.constraints.remove(c)
-            pb.lock_ik_x = pb.lock_ik_y = pb.lock_ik_z = False
-    for o in list(bpy.data.objects):
-        if o.name.startswith('IK_'):
-            bpy.data.objects.remove(o)
-    B = rig.data.bones
-    for clip in BOOK:
-        out = []
-        for pose in book_rows[clip]:
-            fr = {}
-            for name in kk_bones + BOOK_BONES:
-                bone = B[name]
-                if bone.parent:
-                    P = pose[bone.parent.name]
-                    local = (P @ bone.parent.matrix_local.inverted() @ bone.matrix_local).inverted() @ pose[name]
-                else:
-                    local = bone.matrix_local.inverted() @ pose[name]
-                loc, rot, scl = local.decompose()
-                fr[name] = (tuple(loc), tuple(rot), (1.0, 1.0, 1.0))
-            out.append(fr)
-        write_action(rig, clip, out)
+            pm = {b: fp.pose.bones[b].matrix.copy() for b in ('UpperArm_R', 'ForeArm_R', 'Hand_R', 'Shoulder_R')}
+            for b in ('UpperArm_R', 'ForeArm_R', 'Hand_R'):
+                bone = FB[b]
+                P = pm[bone.parent.name]
+                local = (P @ bone.parent.matrix_local.inverted() @ bone.matrix_local).inverted() @ pm[b]
+                loc, rot, _ = local.decompose()
+                base[i][b] = (tuple(loc), tuple(rot), (1, 1, 1))
+        fp.pose.bones['ForeArm_R'].constraints.remove(ik)
+        fp.pose.bones['Hand_R'].constraints.remove(cr)
+        bpy.data.objects.remove(tgt)
+        bpy.data.objects.remove(pole)
+        assign(fp, None)
+        write_action(fp, clip, base)
         report['mapping'][clip] = dict(
-            source='shipped grimoire animation (apprenti_fp.glb) + KayKit Med Idle_A body, arms IK to the shipped grips (baked)',
-            frames=len(out), retime='none')
+            source='shipped Apprenti_FP grimoire clip; right hand follows the turning page (IK, baked)',
+            frames=n + 1, retime='none', follow_frames=[t0, t1, t2])
 
-    # rest pose for the book bones in the non-book clips: closed book out of frame like the shipped clips
-    # (the game hides the grimoire outside fp_book_*; the bones simply keep their rest)
-    bpy.data.objects.remove(old)
+    # -- clean-up: no KayKit rig, no source actions
+    bpy.data.objects.remove(kk)
     for a in list(bpy.data.actions):
         if not a.name.startswith('fp_'):
             bpy.data.actions.remove(a)
+    for arm in [d for d in bpy.data.armatures if d.users == 0]:
+        bpy.data.armatures.remove(arm)
 
     # -- NLA: one track per clip + REVIEW_all
-    ad = rig.animation_data
+    ad = fp.animation_data
     ad.action = None
     x = 0
     rev = ad.nla_tracks.new()
@@ -545,7 +586,7 @@ def main():
     rev.is_solo = True
     sc.frame_start, sc.frame_end = 0, x - 10
 
-    # -- POVCam (blend only, not exported): origin, looking +Y = glTF -Z
+    # -- POVCam (blend only): origin, horizontal (looking +Y = glTF -Z), 75 degrees vertical
     cam = bpy.data.objects.new('POVCam', bpy.data.cameras.new('POVCam'))
     sc.collection.objects.link(cam)
     cam.rotation_euler = Euler((math.radians(90), 0, 0))
@@ -553,16 +594,18 @@ def main():
     cam.data.angle_y = math.radians(GAME_VFOV)
     cam.data.clip_start = 0.01
     sc.camera = cam
+    # preview light from behind the eye, soft: the turning page casts no hard shadow on the left page
     sun = bpy.data.objects.new('KeySun', bpy.data.lights.new('KeySun', 'SUN'))
     sc.collection.objects.link(sun)
-    sun.rotation_euler = Euler((math.radians(50), math.radians(10), math.radians(30)))
+    sun.rotation_euler = Euler((math.radians(40), 0, math.radians(15)))
     sun.data.energy = 3.0
+    sun.data.angle = math.radians(25)
     sc.world = bpy.data.worlds.new('World')
-    sc.world.color = (0.12, 0.12, 0.14)
+    sc.world.color = (0.22, 0.22, 0.25)
     sc.render.engine = 'BLENDER_EEVEE'
     sc.view_settings.view_transform = 'Standard'
 
-    export_and_check(rig, arms, cam)
+    export_and_check(fp, cam)
 
 
 # ----------------------------------------------------------------------------- export / checks / sheets
@@ -576,34 +619,37 @@ def solo_clip(rig, clip):
     ad.action_slot = ad.action.slots[0]
 
 
-def in_frame(cam, p):
+def to_ndc(cam, p):
     from bpy_extras.object_utils import world_to_camera_view
     v = world_to_camera_view(sc, cam, p)
-    return 0 <= v.x <= 1 and 0 <= v.y <= 1 and v.z > 0
+    return 2 * v.x - 1, 2 * v.y - 1, v.z
 
 
-def export_and_check(rig, arms, cam):
+def export_and_check(rig, cam):
     sc.render.resolution_x, sc.render.resolution_y = 1920, 1080
-    # visibility of the arms in the POVCam frame on every clip (palm / wrist samples)
-    vis = {}
+    vis, elbows, low = {}, {}, {}
     for clip in ALL_CLIPS:
         solo_clip(rig, clip)
-        a = bpy.data.actions[clip]
-        n = int(a.frame_range[1])
-        seen = 0
+        n = int(bpy.data.actions[clip].frame_range[1])
+        seen = el = 0
+        ys = []
         for f in range(n + 1):
             sc.frame_set(f)
-            pts = [rig.matrix_world @ rig.pose.bones[b].matrix.translation for b in
-                   ('hand.l', 'hand.r', 'wrist.l', 'wrist.r', 'lowerarm.l', 'lowerarm.r')]
-            if any(in_frame(cam, p) for p in pts):
+            hands = [to_ndc(cam, rig.matrix_world @ rig.pose.bones[b].matrix.translation) for b in ('Hand_L', 'Hand_R')]
+            elb = [to_ndc(cam, rig.matrix_world @ rig.pose.bones[b].matrix.translation) for b in ('ForeArm_L', 'ForeArm_R')]
+            if any(abs(x) <= 1 and abs(y) <= 1 and z > 0 for x, y, z in hands):
                 seen += 1
+            el += sum(1 for x, y, z in elb if abs(x) < 0.98 and abs(y) < 0.98 and z > 0)
+            ys.append(max(y for _, y, _ in hands))
         vis[clip] = round(seen / (n + 1), 3)
-    report['checks']['arms_in_povcam_frame'] = vis
+        elbows[clip] = round(el / (2 * (n + 1)), 3)
+        low[clip] = round(sum(ys) / len(ys), 2)
+    report['checks']['hands_in_povcam_frame'] = vis
+    report['checks']['elbows_inside_frame_share'] = elbows
+    report['checks']['higher_hand_mean_ndc_y'] = low
 
-    # sheets (POVCam, witnesses for held props / ladle, rendered only)
     render_sheets(rig, cam)
 
-    # restore the review track and save
     ad = rig.animation_data
     ad.action = None
     for t in ad.nla_tracks:
@@ -611,15 +657,14 @@ def export_and_check(rig, arms, cam):
     ad.nla_tracks['REVIEW_all'].is_solo = True
     sc.frame_set(0)
     for c in [c for c in bpy.data.collections if c.name.startswith('glTF_not_exported')]:
-        bpy.data.collections.remove(c)     # empty glTF-importer leftover
+        bpy.data.collections.remove(c)
     bpy.context.preferences.filepaths.save_version = 0
     bpy.ops.wm.save_as_mainfile(filepath=str(OUT_BLEND), compress=True)
 
-    # glTF: the rig, its arms and the grimoire only
     bpy.ops.object.select_all(action='DESELECT')
     rig.select_set(True)
     for o in rig.children:
-        o.select_set(o.name in GRIMOIRE or o.name.startswith('Apprenti_FP_Bras'))
+        o.select_set(o.name in GRIMOIRE or o.name == 'Apprenti_FP_Mains')
     bpy.ops.export_scene.gltf(filepath=str(OUT_GLB), export_format='GLB', use_selection=True,
                               export_animation_mode='ACTIONS', export_force_sampling=True,
                               export_cameras=False, export_lights=False, export_apply=False,
@@ -640,7 +685,6 @@ def verify_glb():
     mesh_nodes = {nd['name']: nd for nd in j['nodes'] if 'mesh' in nd}
     meshes_uv = {name: 'TEXCOORD_0' in j['meshes'][nd['mesh']]['primitives'][0]['attributes']
                  for name, nd in mesh_nodes.items()}
-    roots = [j['nodes'][i] for i in j['scenes'][0]['nodes']]
     c = report['checks']
     c['fp_clips'] = len([a for a in anims if a.startswith('fp_')])
     c['all_17_present'] = sorted(ALL_CLIPS) == [a for a in anims if a.startswith('fp_')]
@@ -648,16 +692,22 @@ def verify_glb():
     c['sockets'] = {k: k in nodes for k in ('hand_R_socket', 'grip_R')}
     c['grimoire_meshes_with_uv'] = {k: meshes_uv.get(k, False) for k in GRIMOIRE}
     c['meshes'] = sorted(mesh_nodes)
-    c['no_witness_or_camera'] = all(k in GRIMOIRE or k.startswith('Apprenti_FP_Bras') for k in mesh_nodes) \
-        and not any('camera' in nd for nd in j['nodes'])
-    c['root'] = [(r['name'], r.get('translation'), r.get('rotation'), r.get('scale')) for r in roots]
+    c['no_mannequin_witness_or_camera'] = set(mesh_nodes) == set(GRIMOIRE) | {'Apprenti_FP_Mains'} \
+        and not any('camera' in nd for nd in j['nodes']) and not any('Mannequin' in x or 'Rig_Medium' in x for x in nodes)
+    arms = j['meshes'][mesh_nodes['Apprenti_FP_Mains']['mesh']]
+    c['arm_materials'] = [
+        (j['materials'][p['material']]['name'],
+         [round(x, 3) for x in j['materials'][p['material']].get('pbrMetallicRoughness', {}).get('baseColorFactor', [])])
+        for p in arms['primitives']]
+    c['root'] = [(j['nodes'][i]['name'], j['nodes'][i].get('translation'), j['nodes'][i].get('rotation'))
+                 for i in j['scenes'][0]['nodes']]
     c['glb_bytes'] = len(b)
 
 
 def text_obj(cam, body, y):
     cu = bpy.data.curves.new('lbl', 'FONT')
     cu.body = body
-    cu.size = 0.018
+    cu.size = 0.016
     cu.align_x = 'LEFT'
     o = bpy.data.objects.new('lbl', cu)
     sc.collection.objects.link(o)
@@ -673,7 +723,7 @@ def text_obj(cam, body, y):
 
 
 def witnesses(rig):
-    """Render-only props: ingredient/potion on hand_R_socket, ladle on grip_R."""
+    """Render-only props: ingredient/potion on hand_R_socket, ladle on grip_R (never exported)."""
     def prim(kind, name, color, **kw):
         getattr(bpy.ops.mesh, f'primitive_{kind}_add')(**kw)
         o = bpy.context.active_object
@@ -685,8 +735,8 @@ def witnesses(rig):
         o.data.materials.append(m)
         return o
     out = {}
-    ing = prim('ico_sphere', 'TEMOIN_ingredient', (0.55, 0.2, 0.6, 1), radius=0.035, subdivisions=2)
-    pot = prim('cylinder', 'TEMOIN_fiole', (0.2, 0.6, 0.9, 1), radius=0.025, depth=0.09)
+    ing = prim('ico_sphere', 'TEMOIN_ingredient', (0.55, 0.2, 0.6, 1), radius=0.03, subdivisions=2)
+    pot = prim('cylinder', 'TEMOIN_fiole', (0.2, 0.6, 0.9, 1), radius=0.022, depth=0.08)
     lad = prim('cylinder', 'TEMOIN_louche', (0.55, 0.35, 0.23, 1), radius=0.012, depth=0.7)
     lad.data.transform(Matrix.Translation((0, 0, -0.22)))
     lad.data.transform(Matrix.Rotation(math.radians(-90), 4, 'X'))   # cylinder Z -> bone -Y
@@ -695,12 +745,9 @@ def witnesses(rig):
         o.parent_type = 'BONE'
         o.parent_bone = bone
         o.matrix_parent_inverse = Matrix()
+        o.location = (0, -rig.data.bones[bone].length, 0)   # bone parenting starts at the tail
         o.hide_render = True
         out[o.name] = o
-    # bone parenting puts the child at the bone tail: move it back to the head
-    for o in out.values():
-        o.location = (0, -rig.data.bones[o.parent_bone].length, 0)
-        o.scale = (1 / SCALE,) * 3
     return out
 
 
@@ -740,16 +787,17 @@ def render_sheets(rig, cam):
     times = {'fp_grab': 0.43, 'fp_pickup_ground': 0.53, 'fp_throw': 0.47, 'fp_drink': 1.1, 'fp_stir': 0.8,
              'fp_punch': 0.2, 'fp_punch_left': 0.2}
     show = {'fp_hold': ['TEMOIN_ingredient'], 'fp_hold_potion': ['TEMOIN_fiole'], 'fp_drink': ['TEMOIN_fiole'],
-            'fp_grab': ['TEMOIN_ingredient'], 'fp_stir': ['TEMOIN_louche']}
+            'fp_stir': ['TEMOIN_louche']}
     tiles = []
-    lbl = text_obj(cam, '', 0.12)
+    lbl = text_obj(cam, '', 0.125)
     for clip in ALL_CLIPS[:13]:
         solo_clip(rig, clip)
         a = bpy.data.actions[clip]
-        f = int(round(times[clip] * FPS)) if clip in times else int(a.frame_range[1] * 0.4)
+        f = int(round(times[clip] * FPS)) if clip in times else int(a.frame_range[1] * (0.15 if clip == 'fp_jump' else 0.4))
         for o in wit.values():
             o.hide_render = o.name not in show.get(clip, [])
-        lbl.data.body = f'{clip}  f{f}  <- {report["mapping"][clip]["source"].replace("KayKit Med ", "")}'
+        m = report['mapping'][clip]
+        lbl.data.body = f'{clip}  f{f}  <- {m["source"].replace("KayKit ", "")}  (+{m["shoulder_raise_deg"]:g} deg)'
         sc.frame_set(f)
         p = tmp / f'{clip}.png'
         render_tile(p)
@@ -766,22 +814,21 @@ def render_sheets(rig, cam):
         render_tile(p)
         tiles.append(p)
     montage(tiles, 4, DOCS / 'sheet_loco_actions.png')
-    # grimoire sheet: 2 frames per clip
     for o in rig.children:
         if o.name in GRIMOIRE:
             o.hide_render = False
     tiles = []
+    picks = {'fp_book_open': (20, 33), 'fp_book_idle': (0, 30), 'fp_book_flip': (8, 14, 20, 30), 'fp_book_close': (12, 24)}
     for clip in BOOK:
         solo_clip(rig, clip)
         n = int(bpy.data.actions[clip].frame_range[1])
-        at = {'fp_book_open': 1.1, 'fp_book_flip': 0.5, 'fp_book_close': 0.4, 'fp_book_idle': 1.0}[clip]
-        for f in (int(round(at * FPS)), min(n, int(round(at * FPS)) + 8) if clip != 'fp_book_idle' else 0):
+        for f in picks[clip]:
             lbl.data.body = f'{clip}  f{f}/{n}'
             sc.frame_set(f)
             p = tmp / f'{clip}_{f}.png'
             render_tile(p)
             tiles.append(p)
-    montage(tiles, 4, DOCS / 'sheet_grimoire.png')
+    montage(tiles, 5, DOCS / 'sheet_grimoire.png')
     bpy.data.objects.remove(lbl)
     for o in wit.values():
         o.hide_viewport = True
