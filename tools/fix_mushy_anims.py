@@ -41,9 +41,9 @@ GAME_TO_RAW = 1.0 / MUSHY_SCALE  # 0.072965
 # Clip metadata table (exact order for REVIEW_all and contact sheets)
 # prop: None | "mushroom" | "potion" | "ladle" | "book"
 CLIP_SPECS = [
-    {"name": "game_idle",      "frames": 61, "loop": True,  "at": 1.00, "prop": None,       "note": "Relaxed hands, breathing"},
+    {"name": "game_idle",      "frames": 61, "loop": True,  "at": 1.00, "prop": None,       "note": "Mixamo idle, relaxed hands"},
     {"name": "game_walk",      "frames": 32, "loop": True,  "at": 0.27, "prop": None,       "note": "Mixamo Walking, soft hands"},
-    {"name": "game_run",       "frames": 20, "loop": True,  "at": 0.20, "prop": None,       "note": "Side pump 85deg, clear aim"},
+    {"name": "game_run",       "frames": 17, "loop": True,  "at": 0.17, "prop": None,       "note": "Mixamo Fast Run, wide arms"},
     {"name": "game_jump",      "frames": 20, "loop": False, "at": 0.30, "prop": None,       "note": "0.65s real jump apex"},
     {"name": "game_hold",      "frames": 61, "loop": True,  "at": 1.00, "prop": "mushroom", "note": "R hold low-R, L relaxed"},
     {"name": "game_hold_walk", "frames": 32, "loop": True,  "at": 0.27, "prop": "mushroom", "note": "Walk + R hold, L relaxed"},
@@ -591,9 +591,9 @@ def build_all_game_actions(arm):
     # First sample the Mixamo reference clips we preserve/build upon
     print("[INFO] Sampling Mixamo base clips...")
     snap_walk = sample_action_frames(arm, "Walking")
-    snap_run = sample_action_frames(arm, "Running")
+    snap_fast_run = sample_action_frames(arm, "Fast Run")
     snap_hold_idle = sample_action_frames(arm, "holding idle")
-    # Pick a clean balanced standing frame from holding idle, centered symmetrically (zero lateral lean)
+    # Pick a clean balanced standing frame from holding idle as our calm standing base for one-shots
     base_stand = {
         "hips_loc": Vector((0.0, snap_hold_idle[40]["hips_loc"].y, 0.0)),
         "quats": dict(snap_hold_idle[40]["quats"]),
@@ -602,35 +602,41 @@ def build_all_game_actions(arm):
     for bn in ("mixamorig:Hips", "mixamorig:Spine", "mixamorig:Spine1", "mixamorig:Spine2", "mixamorig:Neck", "mixamorig:Head"):
         base_stand["quats"][bn] = Quaternion((1.0, 0.0, 0.0, 0.0))
 
+    def blend_snapshots(s0, s1, alpha):
+        out = {
+            "hips_loc": s0["hips_loc"].lerp(s1["hips_loc"], alpha),
+            "quats": {},
+        }
+        for bn, q0 in s0["quats"].items():
+            q1 = s1["quats"][bn]
+            if q0.dot(q1) < 0.0:
+                q1 = -q1
+            out["quats"][bn] = q0.slerp(q1, alpha).normalized()
+        return out
+
     built_actions = {}
 
     # ------------------------------------------------------------------
-    # 1. game_idle (loop 2.00s, f1..f61)
+    # 1. game_idle (loop 2.00s, f1..f61 — 100% authentic Mixamo holding idle with natural hanging arms & relaxed open fingers!)
     # ------------------------------------------------------------------
     act = create_clean_action(arm, "game_idle")
     prev = {}
     N = 61
-    for f in range(1, N + 1):
-        u = (f - 1) / (N - 1)
-        phase = 2.0 * math.pi * u
-        breath = math.sin(phase)
-        sway = math.cos(phase)
-
-        apply_snapshot(arm, base_stand)
-        arm.pose.bones["mixamorig:Hips"].location = Vector((0.0, base_stand["hips_loc"].y + breath * 0.03, 0.0))
-        add_spine_euler(arm, "mixamorig:Spine",  breath * 1.2, 0.0, sway * 0.5)
-        add_spine_euler(arm, "mixamorig:Spine1", breath * 1.4, 0.0, 0.0)
-        add_spine_euler(arm, "mixamorig:Spine2", breath * 1.0, 0.0, 0.0)
-        add_spine_euler(arm, "mixamorig:Head",  -breath * 1.5, sway * 1.2, 0.0)
+    # Take frames 10..70 of Mixamo holding idle and smoothly cross-fade last 12 frames back to start for a zero-pop loop
+    idle_start = 10
+    s_first = snap_hold_idle[idle_start]
+    for idx in range(N):
+        f = idx + 1
+        src_i = idle_start + idx
+        snap = snap_hold_idle[min(src_i, len(snap_hold_idle) - 1)]
+        if idx >= N - 13:
+            t_blend = smoothstep((idx - (N - 13)) / 12.0)
+            snap = blend_snapshots(snap, s_first, t_blend)
+        apply_snapshot(arm, snap)
+        # Keep 100% natural Mixamo hanging arms & breathing; ONLY relax both hands' fingers (zero wheelbarrow fists!)
+        apply_fingers(arm, "Left",  "relaxed")
+        apply_fingers(arm, "Right", "relaxed")
         bpy.context.view_layer.update()
-
-        lp = get_idle_L_pose(breath * 0.0011)
-        rp = get_idle_R_pose(breath * 0.0011)
-        lp["target"].x += sway * 0.0005
-        rp["target"].x += sway * 0.0005
-
-        pose_arm_ik(arm, "Left",  lp["target"], lp["pole"], lp["fdir"], lp["pdir"], lp["sh"], lp["fingers"])
-        pose_arm_ik(arm, "Right", rp["target"], rp["pole"], rp["fdir"], rp["pdir"], rp["sh"], rp["fingers"])
         record_keyframe_all(arm, f, prev)
     set_linear_fcurves(act)
     built_actions["game_idle"] = act
@@ -655,43 +661,28 @@ def build_all_game_actions(arm):
     built_actions["game_walk"] = act
 
     # ------------------------------------------------------------------
-    # 3. game_run (loop 0.633s, f1..f20 — real Mixamo Running legs/torso + clean side-pump arms!)
+    # 3. game_run (loop 0.533s, f1..f17 — 100% real Mixamo Fast Run + subtle outward arm clearance so hands never cross center!)
     # ------------------------------------------------------------------
     act = create_clean_action(arm, "game_run")
     prev = {}
-    N = len(snap_run)
+    N = len(snap_fast_run)
     for idx in range(N):
         f = idx + 1
-        u = idx / (N - 1)
-        snap = snap_run[0] if idx == N - 1 else snap_run[idx]
+        snap = snap_fast_run[0] if idx == N - 1 else snap_fast_run[idx]
         apply_snapshot(arm, snap)
-        # Positive X pitches Spine upright (countering Mixamo Running's deep forward hunch so Mushy runs
-        # athletically upright and Head stays cleanly behind POVCam!)
-        add_spine_euler(arm, "mixamorig:Spine",  11.0, 0.0, 0.0)
-        add_spine_euler(arm, "mixamorig:Spine1",  7.0, 0.0, 0.0)
-        add_spine_euler(arm, "mixamorig:Spine2",  4.0, 0.0, 0.0)
+        # Keep 100% real Mixamo Fast Run legs, hips, torso lean, head & arm pump rhythm!
+        # Apply ONLY a gentle outward abduction offset (+14 deg on L, -14 deg on R) so pumping hands
+        # stay cleanly on left/right sides and NEVER slash across the center crosshair in POV!
+        la = arm.pose.bones["mixamorig:LeftArm"]
+        ra = arm.pose.bones["mixamorig:RightArm"]
+        # Pre-multiply in parent (Shoulder) space: +X lifts arm outward on LeftArm, +X lifts arm outward on RightArm!
+        # (Wait: check rest axes: LeftArm X=(0,-1,0) so +X rotates +Y outward/up from hanging; RightArm X=(0,+1,0) so +X also lifts outward/up!)
+        la.rotation_quaternion = (euler_deg_to_quat(14.0, 0.0, 10.0) @ la.rotation_quaternion).normalized()
+        ra.rotation_quaternion = (euler_deg_to_quat(14.0, 0.0, -10.0) @ ra.rotation_quaternion).normalized()
+        # Soft athletic running fists (never flat karate blade!)
+        apply_fingers(arm, "Left",  "soft_fist")
+        apply_fingers(arm, "Right", "soft_fist")
         bpy.context.view_layer.update()
-
-        # Sync opposite-arm pump with Mixamo Running leg stride:
-        # Check LeftUpLeg forward/back to match phase automatically!
-        l_knee_y = (arm.matrix_world @ arm.pose.bones["mixamorig:LeftLeg"].head).y
-        r_knee_y = (arm.matrix_world @ arm.pose.bones["mixamorig:RightLeg"].head).y
-        # When Left leg is forward (l_knee_y < r_knee_y), Right arm pumps forward!
-        stride_sig = clamp((r_knee_y - l_knee_y) / 0.012, -1.0, 1.0)
-        # Smooth sinusoidal refinement blended with measured leg phase
-        phase = 2.0 * math.pi * u
-        pump = 0.65 * stride_sig + 0.35 * math.sin(phase)
-
-        # Arms pump crisply on OUTER LEFT and RIGHT sides (|x| >= 0.0185, NEVER near x=0 crosshair!),
-        # elbows flexed ~85 deg, soft athletic fists, BOTH visible in POV throughout the cycle!
-        tR = Vector((-0.0190, -0.0315 - pump * 0.0055, 0.0685 + pump * 0.0050))
-        tL = Vector(( 0.0190, -0.0315 + pump * 0.0055, 0.0685 - pump * 0.0050))
-        pR = Vector((-0.032, 0.002 - pump * 0.005, 0.050))
-        pL = Vector(( 0.032, 0.002 + pump * 0.005, 0.050))
-
-        # Palms face inward toward torso (classic runner pump, never flat karate blade!)
-        pose_arm_ik(arm, "Right", tR, pR, Vector((0.06, -0.88, 0.45 + pump * 0.15)),  Vector((0.96, 0.10, 0.25)),  (8.0, 0.0, 4.0),  "soft_fist")
-        pose_arm_ik(arm, "Left",  tL, pL, Vector((-0.06, -0.88, 0.45 - pump * 0.15)), Vector((-0.96, 0.10, 0.25)), (8.0, 0.0, -4.0), "soft_fist")
         record_keyframe_all(arm, f, prev)
     set_linear_fcurves(act)
     built_actions["game_run"] = act
@@ -726,46 +717,47 @@ def build_all_game_actions(arm):
         add_spine_euler(arm, "mixamorig:Spine2", spine_pitch * 0.5, 0.0, 0.0)
         bpy.context.view_layer.update()
 
-        # Arms lift gracefully up and slightly out on left/right for mid-air balance, then settle
-        arm_z = eval_piecewise(u, [(0.0, 0.062), (0.22, 0.071), (0.48, 0.0735), (0.78, 0.069), (1.0, 0.0680)])
-        arm_x = eval_piecewise(u, [(0.0, 0.017), (0.48, 0.0215), (1.0, 0.0170)])
-        arm_y = eval_piecewise(u, [(0.0, -0.024), (0.48, -0.0310), (1.0, -0.0305)])
+        # Arms lift naturally outward on left/right for mid-air balance, then settle gently down
+        arm_z = eval_piecewise(u, [(0.0, 0.050), (0.22, 0.068), (0.48, 0.072), (0.78, 0.060), (1.0, 0.048)])
+        arm_x = eval_piecewise(u, [(0.0, 0.017), (0.48, 0.026), (1.0, 0.017)])
+        arm_y = eval_piecewise(u, [(0.0, -0.012), (0.48, -0.020), (1.0, -0.010)])
 
         tL = Vector(( arm_x, arm_y, arm_z))
         tR = Vector((-arm_x, arm_y, arm_z))
-        pL = Vector(( 0.032, -0.004, arm_z - 0.013))
-        pR = Vector((-0.032, -0.004, arm_z - 0.013))
+        pL = Vector(( 0.032, 0.004, arm_z - 0.012))
+        pR = Vector((-0.032, 0.004, arm_z - 0.012))
 
-        pose_arm_ik(arm, "Left",  tL, pL, Vector((-0.25, -0.92, 0.28)), Vector((-0.60, 0.15, 0.78)), (12.0, 0.0, -6.0), "relaxed")
-        pose_arm_ik(arm, "Right", tR, pR, Vector(( 0.25, -0.92, 0.28)), Vector(( 0.60, 0.15, 0.78)), (12.0, 0.0,  6.0), "relaxed")
+        pose_arm_ik(arm, "Left",  tL, pL, Vector(( 0.35, -0.88, 0.28)), Vector((-0.40, 0.20, 0.88)), (10.0, 0.0, -6.0), "relaxed")
+        pose_arm_ik(arm, "Right", tR, pR, Vector((-0.35, -0.88, 0.28)), Vector(( 0.40, 0.20, 0.88)), (10.0, 0.0,  6.0), "relaxed")
         record_keyframe_all(arm, f, prev)
     set_linear_fcurves(act)
     built_actions["game_jump"] = act
 
     # ------------------------------------------------------------------
-    # 5. game_hold (loop 2.00s, f1..f61 — R hand cradling item low-R, L hand relaxed open!)
+    # 5. game_hold (loop 2.00s, f1..f61 — real Mixamo holding idle body & L arm + natural R carry!)
     # ------------------------------------------------------------------
     act = create_clean_action(arm, "game_hold")
     prev = {}
     N = 61
-    for f in range(1, N + 1):
-        u = (f - 1) / (N - 1)
-        phase = 2.0 * math.pi * u
-        breath = math.sin(phase)
-        sway = math.cos(phase)
-
-        apply_snapshot(arm, base_stand)
-        arm.pose.bones["mixamorig:Hips"].location = Vector((0.0, base_stand["hips_loc"].y + breath * 0.025, 0.0))
-        add_spine_euler(arm, "mixamorig:Spine",  breath * 1.0, 0.0, 0.0)
-        add_spine_euler(arm, "mixamorig:Spine2", breath * 1.0, 0.0, 0.0)
+    hips_y_idle0 = s_first["hips_loc"].y
+    for idx in range(N):
+        f = idx + 1
+        u = idx / (N - 1)
+        src_i = idle_start + idx
+        snap = snap_hold_idle[min(src_i, len(snap_hold_idle) - 1)]
+        if idx >= N - 13:
+            t_blend = smoothstep((idx - (N - 13)) / 12.0)
+            snap = blend_snapshots(snap, s_first, t_blend)
+        apply_snapshot(arm, snap)
         bpy.context.view_layer.update()
 
-        rp = get_hold_R_pose(breath * 0.0010)
-        rp["target"].x += sway * 0.0004
-        lp = get_idle_L_pose(breath * 0.0009, low=True)
+        # Left arm: 100% authentic Mixamo holding idle arm hanging naturally at side, ONLY relax open fingers!
+        apply_fingers(arm, "Left", "relaxed")
 
+        # Right arm: clean carry pose riding Mushy's actual shoulder/hips breathing!
+        breath_z = (snap["hips_loc"].y - hips_y_idle0) * 0.01 + math.sin(2.0 * math.pi * u) * 0.0008
+        rp = get_hold_R_pose(breath_z)
         pose_arm_ik(arm, "Right", rp["target"], rp["pole"], rp["fdir"], rp["pdir"], rp["sh"], rp["fingers"])
-        pose_arm_ik(arm, "Left",  lp["target"], lp["pole"], lp["fdir"], lp["pdir"], lp["sh"], lp["fingers"])
         record_keyframe_all(arm, f, prev)
     set_linear_fcurves(act)
     built_actions["game_hold"] = act
@@ -1662,7 +1654,41 @@ def render_contact_sheets(arm, built_actions, cam_pov, cam_3p, props, cauldron):
 
     # Temporarily disable NLA and drive actions directly for exact single-frame evaluation
     arm.animation_data.use_nla = False
-    # Clear prop animation data temporarily? No, just overwrite hide_render after frame_set!
+    mesh = bpy.data.objects["mesh_char_27"]
+
+    # Create a temporary preview-only vertex group matching src/mushy.js filterArmsOnlyGeometry()
+    # (ONLY used during POVCam sheet renders so eyes/cap never clip in POV; removed before saving!)
+    arm_vg_names = {
+        b.name for b in arm.data.bones
+        if any(b.name.startswith(p) for p in (
+            "mixamorig:LeftArm", "mixamorig:LeftForeArm", "mixamorig:LeftHand",
+            "mixamorig:RightArm", "mixamorig:RightForeArm", "mixamorig:RightHand",
+        ))
+    }
+    arm_vg_indices = {vg.index for vg in mesh.vertex_groups if vg.name in arm_vg_names}
+    pov_vg = mesh.vertex_groups.new(name="_TMP_POV_ARMS")
+    arm_verts = []
+    for v in mesh.data.vertices:
+        w = sum(g.weight for g in v.groups if g.group in arm_vg_indices)
+        if w >= 0.85:
+            arm_verts.append(v.index)
+    pov_vg.add(arm_verts, 1.0, 'REPLACE')
+    mask_mod = mesh.modifiers.new(name="_TMP_POV_MASK", type='MASK')
+    mask_mod.vertex_group = pov_vg.name
+    mask_mod.show_viewport = False
+    mask_mod.show_render = False
+
+    # Per-clip POVCam pitch matching src/viewmodel.js POV_FRAME (rotX around shoulder Z=0.073) so
+    # natural hanging Mixamo locomotion arms show cleanly in POV while 3P keeps 100% authentic Mixamo arms!
+    pov_base_loc = cam_pov.location.copy()
+    pov_base_rot = cam_pov.rotation_euler.copy()
+    pov_cam_override = {
+        "game_idle": (Vector((0.0,  0.010, 0.072)), Vector((0.0, -0.45, -0.89)).normalized()),
+        "game_walk": (Vector((0.0,  0.006, 0.073)), Vector((0.0, -0.58, -0.81)).normalized()),
+        "game_run":  (Vector((0.0,  0.000, 0.075)), Vector((0.0, -0.78, -0.62)).normalized()),
+        "game_jump": (Vector((0.0, -0.004, 0.079)), Vector((0.0, -0.94, -0.34)).normalized()),
+    }
+    floor_ob = bpy.data.objects.get("Preview_Floor")
 
     tmp_png = os.path.join(OUT_SHEET_DIR, "_tmp_tile.png")
     pov_tiles = []
@@ -1685,7 +1711,18 @@ def render_contact_sheets(arm, built_actions, cam_pov, cam_3p, props, cauldron):
         cauldron.hide_render = (spec["name"] != "game_stir")
         bpy.context.view_layer.update()
 
-        for cam, bucket in ((cam_pov, pov_tiles), (cam_3p, tp_tiles)):
+        for cam, bucket, is_pov in ((cam_pov, pov_tiles, True), (cam_3p, tp_tiles, False)):
+            mask_mod.show_render = is_pov
+            if floor_ob:
+                floor_ob.hide_render = is_pov
+            if is_pov:
+                if spec["name"] in pov_cam_override:
+                    loc_o, dir_o = pov_cam_override[spec["name"]]
+                    cam_pov.location = loc_o
+                    cam_pov.rotation_euler = dir_o.to_track_quat('-Z', 'Y').to_euler()
+                else:
+                    cam_pov.location = pov_base_loc
+                    cam_pov.rotation_euler = pov_base_rot
             scene.camera = cam
             scene.render.filepath = tmp_png
             bpy.ops.render.render(write_still=True)
@@ -1696,6 +1733,14 @@ def render_contact_sheets(arm, built_actions, cam_pov, cam_3p, props, cauldron):
             arr = arr[::-1, :, :].copy()
             bpy.data.images.remove(im)
             bucket.append((spec, key_frame, arr))
+
+    # Restore POVCam, floor, and cleanly remove temporary POV mask/group before saving .blend
+    if floor_ob:
+        floor_ob.hide_render = False
+    cam_pov.location = pov_base_loc
+    cam_pov.rotation_euler = pov_base_rot
+    mesh.modifiers.remove(mask_mod)
+    mesh.vertex_groups.remove(pov_vg)
 
     if os.path.exists(tmp_png):
         os.remove(tmp_png)
