@@ -199,3 +199,55 @@ test('3P arm & forearm quaternions animate with clear amplitude on walk, run, gr
     assert.ok(holdR.y > 0.68, `hold right hand should sit at readable chest height: y=${holdR.y.toFixed(2)}`);
   }
 });
+
+test('3P held ingredients & potions float cleanly above right palm with bob/spin and suppress levitation during drink & stir', async () => {
+  const gltf = await loadGlb('public/models/mushy_33anims.glb');
+  const kit = new ApprenticeKit(gltf);
+  const app = kit.create(0.9);
+
+  const ing = new THREE.Group();
+  app.hold(ing, 'ingredient');
+  app.setPose('ingredient');
+  for (let i = 0; i < 65; i++) app.update('idle', 0, false, 1, 1 / 60);
+
+  assert.ok(app.levBlend > 0.9, `expected levBlend near 1 while holding, got ${app.levBlend.toFixed(3)}`);
+  assert.equal(app.levFx.visible, true, '3P levitation motes/glow must be visible while holding');
+
+  let minGap = Infinity;
+  let maxGap = -Infinity;
+  app.model.updateMatrixWorld(true);
+  const q0 = ing.getWorldQuaternion(new THREE.Quaternion());
+  let maxSpinDeg = 0;
+  for (let i = 0; i < 150; i++) {
+    app.update('idle', 0, false, 1, 1 / 60);
+    app.model.updateMatrixWorld(true);
+    const handW = app.handSocket.getWorldPosition(new THREE.Vector3());
+    const ingW = ing.getWorldPosition(new THREE.Vector3());
+    const gapY = ingW.y - handW.y;
+    minGap = Math.min(minGap, gapY);
+    maxGap = Math.max(maxGap, gapY);
+    const q = ing.getWorldQuaternion(new THREE.Quaternion());
+    maxSpinDeg = Math.max(maxSpinDeg, quatAngleDeg(q, q0));
+  }
+  assert.ok(minGap >= 0.065, `3P held ingredient must clearly float above right palm: minGap=${minGap.toFixed(4)}`);
+  assert.ok(maxGap - minGap >= 0.022, `3P held ingredient should visibly bob: range=${(maxGap - minGap).toFixed(4)}`);
+  assert.ok(maxSpinDeg >= 45, `3P held ingredient should gently spin: maxSpinDeg=${maxSpinDeg.toFixed(1)}`);
+
+  // Drink must snap levitation off cleanly and keep flask gripped on left hand
+  const flask = new THREE.Group();
+  app.hold(flask, 'potion');
+  app.setPose('potion');
+  for (let i = 0; i < 30; i++) app.update('idle', 0, false, 1, 1 / 60);
+  app.action('drink');
+  for (let i = 0; i < 20; i++) app.update('idle', 0, false, 1, 1 / 60);
+  assert.equal(app.levBlend, 0, '3P levBlend must snap to 0 during tp_drink');
+  assert.equal(app.levFx.visible, false, '3P levFx must hide during tp_drink');
+  assert.equal(app.held.parent, app.leftHandSocket);
+  assert.ok(app.held.position.distanceTo(app._heldBasePos) < 1e-4, 'flask position must stay cleanly gripped during tp_drink');
+
+  // Stir must hide levFx while gripping ladle
+  app.action('stir');
+  for (let i = 0; i < 20; i++) app.update('idle', 0, false, 1, 1 / 60);
+  assert.equal(app.ladle.visible, true);
+  assert.equal(app.levFx.visible, false);
+});
