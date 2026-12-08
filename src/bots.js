@@ -7,8 +7,8 @@ import { collide } from './world.js';
 // Night Forest, carry them back to the central cauldron, brew potions, and drink them.
 
 const NAMES = ['Lila', 'Basil', 'Ondine', 'Pippin', 'Mira', 'Gaspard', 'Iris'];
-const FORAGE_SPEED = 2.6; // m/s while foraging through the woods
-const STROLL_SPEED = 1.3; // m/s while strolling in the clearing
+const FORAGE_SPEED = 3.8; // m/s while foraging briskly through the woods
+const STROLL_SPEED = 2.0; // m/s while strolling in the clearing
 const SEND_HZ = 10;
 const RADIUS = 0.3;
 
@@ -139,28 +139,48 @@ class Bot {
       case 'take': {
         const spot = FORAGE_SPOTS[step.i];
         if (spot) this.facePoint(spot.pos[0], spot.pos[2]);
+        this.flushState();
         if (this.hand) this.send({ t: 'discard' });
         this.send({ t: 'take', i: step.i });
         break;
       }
       case 'pour':
         this.facePoint(CAULDRON[0], CAULDRON[2]);
+        this.flushState();
         this.send({ t: 'pour' });
         break;
       case 'brew':
         this.facePoint(CAULDRON[0], CAULDRON[2]);
+        this.flushState();
         this.send({ t: 'brew' });
         break;
       case 'pick': {
         const potion = this.potions.find((p) => p.id === step.id);
         if (potion) this.facePoint(potion.p[0], potion.p[2]);
+        this.flushState();
         this.send({ t: 'pick', id: step.id });
         break;
       }
       case 'drink':
+        this.flushState();
         this.send({ t: 'drink', slot: 0 });
         break;
     }
+  }
+
+  /** Flush current facing + act/actSeq immediately so remote clients receive actions before inventory changes. */
+  flushState() {
+    const r = (v) => Math.round(v * 100) / 100;
+    this.send({
+      t: 'state',
+      p: [r(this.p.x), r(this.p.y), r(this.p.z)],
+      yaw: this.yaw,
+      pitch: -0.06,
+      anim: 'idle',
+      act: this.actName,
+      actSeq: this.actSeq,
+    });
+    this.sendTimer = 1 / SEND_HZ;
   }
 
   /** Wait long enough after an action so other players clearly see the full 3P arm animation. */
@@ -231,7 +251,7 @@ class Bot {
         this.wait = this.actionWait(doneStep?.do);
       }
     }
-    this.anim = moving ? (speed > 2.0 ? 'run' : 'walk') : 'idle';
+    this.anim = moving ? (speed > 2.4 ? 'run' : 'walk') : 'idle';
 
     this.sendTimer -= dt;
     if (this.sendTimer > 0) return;

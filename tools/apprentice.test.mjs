@@ -112,7 +112,7 @@ test('chaining idle -> walk -> run -> grab -> hold -> throw -> stir -> drink -> 
   assert.deepEqual(runningUpper(), ['tp_stir']);
   assert.equal(app.ladle.visible, true);
 
-  // Mid-drink deferred flask retention check
+  // Mid-drink deferred flask retention check (right-handed mouth tilt!)
   const dummyFlask = new THREE.Group();
   app.hold(dummyFlask, 'potion');
   app.action('drink');
@@ -120,7 +120,7 @@ test('chaining idle -> walk -> run -> grab -> hold -> throw -> stir -> drink -> 
   app.hold(null); // simulates server clearing belt immediately on drink
   step('idle', 0, 25);
   assert.deepEqual(runningUpper(), ['tp_drink']);
-  assert.ok(app.held === dummyFlask && app.held.parent === app.leftHandSocket, 'drink flask must stay on left hand during tp_drink');
+  assert.ok(app.held === dummyFlask && app.held.parent === app.handSocket, 'drink flask must stay on right hand during tp_drink');
   step('idle', 0, 140); // drink finishes -> flask cleared, 0 upper actions
   assert.equal(app.held, null, 'deferred drink flask must clear when tp_drink finishes');
   assert.deepEqual(runningUpper(), []);
@@ -198,4 +198,92 @@ test('3P arm & forearm quaternions animate with clear amplitude on walk, run, gr
     assert.ok(holdR.z > idleR.z + 0.2, `hold should lift right hand clearly forward: idle=${idleR.toArray()} hold=${holdR.toArray()}`);
     assert.ok(holdR.y > 0.68, `hold right hand should sit at readable chest height: y=${holdR.y.toFixed(2)}`);
   }
+});
+
+test('3P held ingredients & potions float cleanly above right palm with bob/spin and suppress levitation during drink & stir', async () => {
+  const gltf = await loadGlb('public/models/mushy_33anims.glb');
+  const kit = new ApprenticeKit(gltf);
+  const app = kit.create(0.9);
+
+  const ing = new THREE.Group();
+  app.hold(ing, 'ingredient');
+  app.setPose('ingredient');
+  for (let i = 0; i < 65; i++) app.update('idle', 0, false, 1, 1 / 60);
+
+  assert.ok(app.levBlend > 0.9, `expected levBlend near 1 while holding, got ${app.levBlend.toFixed(3)}`);
+  assert.equal(app.levFx.visible, true, '3P levitation motes/glow must be visible while holding');
+
+  let minGap = Infinity;
+  let maxGap = -Infinity;
+  app.model.updateMatrixWorld(true);
+  const q0 = ing.getWorldQuaternion(new THREE.Quaternion());
+  let maxSpinDeg = 0;
+  for (let i = 0; i < 150; i++) {
+    app.update('idle', 0, false, 1, 1 / 60);
+    app.model.updateMatrixWorld(true);
+    const handW = app.handSocket.getWorldPosition(new THREE.Vector3());
+    const ingW = ing.getWorldPosition(new THREE.Vector3());
+    const gapY = ingW.y - handW.y;
+    minGap = Math.min(minGap, gapY);
+    maxGap = Math.max(maxGap, gapY);
+    const q = ing.getWorldQuaternion(new THREE.Quaternion());
+    maxSpinDeg = Math.max(maxSpinDeg, quatAngleDeg(q, q0));
+  }
+  assert.ok(minGap >= 0.065, `3P held ingredient must clearly float above right palm: minGap=${minGap.toFixed(4)}`);
+  assert.ok(maxGap - minGap >= 0.022, `3P held ingredient should visibly bob: range=${(maxGap - minGap).toFixed(4)}`);
+  assert.ok(maxSpinDeg >= 45, `3P held ingredient should gently spin: maxSpinDeg=${maxSpinDeg.toFixed(1)}`);
+
+  // Drink must snap levitation off cleanly, raise right hand to mouth height, and tilt flask toward face
+  const flask = new THREE.Group();
+  app.hold(flask, 'potion');
+  app.setPose('potion');
+  for (let i = 0; i < 30; i++) app.update('idle', 0, false, 1, 1 / 60);
+  app.action('drink');
+  for (let i = 0; i < 28; i++) app.update('idle', 0, false, 1, 1 / 60);
+  assert.equal(app.levBlend, 0, '3P levBlend must snap to 0 during tp_drink');
+  assert.equal(app.levFx.visible, false, '3P levFx must hide during tp_drink');
+  assert.equal(app.held.parent, app.handSocket);
+  app.model.updateMatrixWorld(true);
+  const drinkHandW = app.armR.hand.getWorldPosition(new THREE.Vector3());
+  assert.ok(drinkHandW.y > 0.98, `3P drink must raise right hand to mouth height: y=${drinkHandW.y.toFixed(3)}`);
+  const flaskUp = new THREE.Vector3(0, 1, 0).applyQuaternion(flask.getWorldQuaternion(new THREE.Quaternion())).normalize();
+  assert.ok(flaskUp.z < -0.5, `3P drink flask cork (+Y) must tilt back (-Z) toward Mushy face: flaskUp=${flaskUp.toArray().map((n) => n.toFixed(2))}`);
+
+  // Stir must hide levFx while gripping ladle
+  app.action('stir');
+  for (let i = 0; i < 20; i++) app.update('idle', 0, false, 1, 1 / 60);
+  assert.equal(app.ladle.visible, true);
+  assert.equal(app.levFx.visible, false);
+});
+
+test('3P held arm stays cleanly raised palm-up while RUNNING under repeated 20Hz setPose calls, and Grimoire raises both hands', async () => {
+  const gltf = await loadGlb('public/models/mushy_33anims.glb');
+  const kit = new ApprenticeKit(gltf);
+  const app = kit.create(0.3);
+
+  const pumpkin = new THREE.Group();
+  app.hold(pumpkin, 'ingredient');
+  app.setPose('ingredient');
+  // Simulate 1.2s of sprinting at 4.6 m/s while receiving 20 Hz WS setPose('ingredient') calls!
+  for (let i = 0; i < 72; i++) {
+    if (i % 3 === 0) app.setPose('ingredient');
+    app.update('run', 4.6, false, 1, 1 / 60, -0.15);
+  }
+  assert.equal(app.upperName, 'tp_hold_walk', '20Hz setPose must NEVER ping-pong tp_hold_walk back to tp_hold_idle');
+  app.model.updateMatrixWorld(true);
+  const rHand = app.armR.hand.getWorldPosition(new THREE.Vector3());
+  const sockW = app.handSocket.getWorldPosition(new THREE.Vector3());
+  const itemW = pumpkin.getWorldPosition(new THREE.Vector3());
+  assert.ok(rHand.z > 0.28 && rHand.y > 0.8, `3P held right hand must stay raised forward while running: ${rHand.toArray().map((n) => n.toFixed(3))}`);
+  assert.ok(itemW.y - sockW.y >= 0.07, `3P held item must stay levitating above palm while running: gap=${(itemW.y - sockW.y).toFixed(3)}`);
+  assert.equal(app.levFx.visible, true);
+
+  // Grimoire pose raises BOTH left & right hands cleanly in front of chest
+  app.setPose('book');
+  for (let i = 0; i < 45; i++) app.update('idle', 0, false, 1, 1 / 60, 0);
+  app.model.updateMatrixWorld(true);
+  const bR = app.armR.hand.getWorldPosition(new THREE.Vector3());
+  const bL = app.armL.hand.getWorldPosition(new THREE.Vector3());
+  assert.ok(bR.z > 0.28 && bR.y > 0.86, `3P book right hand must be raised in front of chest: ${bR.toArray().map((n) => n.toFixed(3))}`);
+  assert.ok(bL.z > 0.28 && bL.y > 0.86, `3P book left hand must be raised in front of chest: ${bL.toArray().map((n) => n.toFixed(3))}`);
 });

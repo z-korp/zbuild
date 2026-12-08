@@ -31,18 +31,39 @@ export const ACTIONS = {
   bookClose: { clip: 'fp_book_close', book: true, at: 1.33 },
 };
 
-/** Per-item POV palm fit so bulky ingredients & flasks sit cleanly in Mushy's curled right hand without clipping. */
+/** Per-item POV fit: base sits cleanly at y = 0 so levitation hovers above the open palm with zero clipping. */
 const POV_HELD_FIT = {
-  potion: { scale: 0.28, x: 0.005, y: -0.025, z: 0.013 },
-  moonfin: { scale: 0.36, rotY: -0.35, rotZ: 0.08, x: 0.003, y: -0.008, z: 0.01 },
-  marshfrog: { scale: 0.29, rotY: Math.PI * 0.82, x: 0.003, y: -0.006, z: 0.01 },
-  skullcandle: { scale: 0.28, rotY: Math.PI * 0.85, x: 0.003, y: -0.014, z: 0.01 },
-  amethyst: { scale: 0.27, rotY: 0.35, x: 0.003, y: -0.012, z: 0.01 },
-  bluecap: { scale: 0.29, rotY: 0.1, x: 0.003, y: -0.012, z: 0.01 },
-  crimsonroot: { scale: 0.34, rotY: 0.2, x: 0.003, y: -0.022, z: 0.01 },
-  grovehoney: { scale: 0.28, rotY: 0.2, x: 0.003, y: -0.012, z: 0.01 },
-  pumpkin: { scale: 0.28, rotY: 0.2, x: 0.003, y: -0.008, z: 0.01 },
+  potion: { scale: 0.27, x: 0.0, y: 0.0, z: 0.0 },
+  moonfin: { scale: 0.34, rotY: -0.35, rotZ: 0.08, x: 0.0, y: 0.004, z: 0.0 },
+  marshfrog: { scale: 0.27, rotY: Math.PI * 0.82, x: 0.0, y: 0.004, z: 0.0 },
+  skullcandle: { scale: 0.27, rotY: Math.PI * 0.85, x: 0.0, y: 0.0, z: 0.0 },
+  amethyst: { scale: 0.27, rotY: 0.35, x: 0.0, y: 0.0, z: 0.0 },
+  bluecap: { scale: 0.28, rotY: 0.1, x: 0.0, y: 0.0, z: 0.0 },
+  crimsonroot: { scale: 0.32, rotY: 0.2, x: 0.0, y: 0.0, z: 0.0 },
+  grovehoney: { scale: 0.27, rotY: 0.2, x: 0.0, y: 0.0, z: 0.0 },
+  pumpkin: { scale: 0.25, rotY: 0.2, x: 0.0, y: 0.006, z: 0.0 },
 };
+
+/** Soft radial arcane glow texture for palm levitation (null-safe in headless Node tests). */
+let _arcaneGlowTex = null;
+function getArcaneGlowTexture() {
+  if (_arcaneGlowTex || typeof document === 'undefined') return _arcaneGlowTex;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, 128, 128);
+  const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 60);
+  g.addColorStop(0, 'rgba(240,252,255,0.98)');
+  g.addColorStop(0.28, 'rgba(155,222,255,0.68)');
+  g.addColorStop(0.58, 'rgba(166,126,255,0.28)');
+  g.addColorStop(1, 'rgba(128,96,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  _arcaneGlowTex = new THREE.CanvasTexture(canvas);
+  _arcaneGlowTex.colorSpace = THREE.SRGBColorSpace;
+  return _arcaneGlowTex;
+}
 
 const PAGES = ['Grimoire_PageL', 'Grimoire_PageR', 'Grimoire_PageFlip', 'Grimoire_PageFlipBack'];
 const FADE = 0.18;
@@ -197,8 +218,16 @@ const _q1 = new THREE.Quaternion();
 const _q2 = new THREE.Quaternion();
 const _qParent = new THREE.Quaternion();
 const _qOff = new THREE.Quaternion();
+const _qLevCam = new THREE.Quaternion();
+const _qLevLocal = new THREE.Quaternion();
+const _qHandCam = new THREE.Quaternion();
+const _qInvHandCam = new THREE.Quaternion();
+const _qIdent = new THREE.Quaternion();
+const _vLev = new THREE.Vector3();
+const _vLevTarget = new THREE.Vector3();
 const _invOff = new THREE.Matrix4();
 const _euler = new THREE.Euler(0, 0, 0, 'XYZ');
+const _levEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 const _upVec = new THREE.Vector3(0, 1, 0);
 const _fwdVec = new THREE.Vector3(0, 0, -1);
 
@@ -456,6 +485,10 @@ export class Viewmodel {
     this.sprintWeight = new Spring1D(0, 13, 0.82);
     this.airWeight = new Spring1D(0, 11, 0.8);
     this.bookHandBlend = new Spring1D(0, 14, 0.86);
+    this.levBlend = new Spring1D(0, 14, 0.82); // 0 = gripped/empty, 1 = levitating above open palm
+    this.drinkGripBlend = new Spring1D(0, 18, 0.88); // 1 = side-gripped flask during drink pour
+    this.levLag = new SpringVec3(0, 0, 0, 10.5, 0.56); // soft weightless lag during turns & movement
+    this.levClock = 0;
 
     // Per-hand smooth kinematic springs (carry hands seamlessly between poses)
     this.handSpringR = this._makeHandSprings(makeHandPose(0.28, -0.27, -0.29));
@@ -477,8 +510,9 @@ export class Viewmodel {
     this.prevPitch = 0;
     this._hasPrevLook = false;
 
-    // Compute exact upright quaternions for held ingredients & potions from our clean resting hold poses
+    // Compute exact upright quaternions for held ingredients & potions from our open palm-up hold poses
     this.socket.userData.upright = {};
+    this._holdHandQ = {};
     for (const kind of ['ingredient', 'potion']) {
       this._evalHoldPose(kind, this._targetR, this._targetL);
       this._snapHandSprings(this.handSpringR, this._targetR);
@@ -491,24 +525,40 @@ export class Viewmodel {
       this._solveArm(this.armR, this._targetR, 1);
       this._solveArm(this.armL, this._targetL, -1);
       this.root.updateMatrixWorld(true);
-      this.socket.userData.upright[kind] = this.rightHandSocket.getWorldQuaternion(new THREE.Quaternion()).invert();
+      const qHand = this.rightHandSocket.getWorldQuaternion(new THREE.Quaternion());
+      this._holdHandQ[kind] = qHand;
+      this.socket.userData.upright[kind] = qHand.clone().invert();
     }
 
-    // Fit held ingredients and potions cleanly inside Mushy's curled palm (called by lab.js showHeld)
+    // Measure exact socket transform that rotates a levitating potion smoothly into Mushy's side-grip for drinking
+    this._evalDrinkGripPose(this._targetR, this._targetL);
+    this.root.updateMatrixWorld(true);
+    this._solveArm(this.armR, this._targetR, 1);
+    this._solveArm(this.armL, this._targetL, -1);
+    this.root.updateMatrixWorld(true);
+    const qDrinkGrip = this.rightHandSocket.getWorldQuaternion(new THREE.Quaternion());
+    this._drinkSocketQ = qDrinkGrip.clone().invert().multiply(this._holdHandQ.potion);
+    this._drinkSocketPos = new THREE.Vector3(0.005, -0.025, 0.013).applyQuaternion(qDrinkGrip.clone().invert());
+
+    // Fit held ingredients and potions cleanly upright above Mushy's open right palm (called by lab.js showHeld)
     this.socket.userData.fitHeld = (mesh, kind, id) => {
       const fit =
         kind === 'potion'
           ? POV_HELD_FIT.potion
-          : (POV_HELD_FIT[id] ?? { scale: 0.29, x: 0.002, y: -0.012, z: 0.008 });
+          : (POV_HELD_FIT[id] ?? { scale: 0.27, x: 0.0, y: 0.0, z: 0.0 });
       const upright = this.socket.userData.upright?.[kind];
       if (upright) mesh.quaternion.copy(upright);
-      mesh.position.set(fit.x ?? 0, fit.y ?? -0.01, fit.z ?? 0);
+      mesh.position.set(fit.x ?? 0, fit.y ?? 0, fit.z ?? 0);
       if (upright) mesh.position.applyQuaternion(upright);
       if (fit.rotY || fit.rotZ) {
         mesh.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, fit.rotY ?? 0, fit.rotZ ?? 0)));
       }
       mesh.scale.setScalar(fit.scale);
     };
+
+    // Subtle arcane levitation glow + 4 tiny drifting magic motes between open palm and floating item
+    this.levFx = this._buildLevitationFx();
+    this.rightHandSocket.add(this.levFx);
 
     // Ladle, shown only while stirring: grip_R holds it in a hammer grip, bowl straight down in the cauldron
     this.ladle = new THREE.Group();
@@ -540,6 +590,52 @@ export class Viewmodel {
     this._solveArm(this.armR, this._targetR, 1);
     this._solveArm(this.armL, this._targetL, -1);
     this.root.updateMatrixWorld(true);
+  }
+
+  /** Lightweight WebGPU-safe palm glow + 4 drifting arcane motes (no solid rings). */
+  _buildLevitationFx() {
+    const group = new THREE.Group();
+    group.name = 'pov_levitation_fx';
+    group.visible = false;
+
+    const tex = getArcaneGlowTexture();
+    const glowMat = new THREE.SpriteNodeMaterial({
+      color: 0xa488ff,
+      map: tex,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.levGlow = new THREE.Sprite(glowMat);
+    this.levGlow.frustumCulled = false;
+    this.levGlow.scale.setScalar(0.095);
+    group.add(this.levGlow);
+
+    const moteGeo = new THREE.OctahedronGeometry(0.0052, 0);
+    const moteColors = [0xd9c2ff, 0x8ef7ff, 0xc4a2ff, 0xa8f0ff];
+    this.levMotes = moteColors.map((hex, i) => {
+      const mat = new THREE.MeshBasicNodeMaterial({
+        color: hex,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const mesh = new THREE.Mesh(moteGeo, mat);
+      mesh.frustumCulled = false;
+      group.add(mesh);
+      return {
+        mesh,
+        mat,
+        phase: i * 0.25,
+        angle: i * (Math.PI * 0.5) + 0.3,
+        radius: 0.024 + (i % 2) * 0.012,
+        speed: 0.62 + i * 0.09,
+      };
+    });
+
+    return group;
   }
 
   /** Collect bone references, rest transforms, and exact limb lengths for one Mushy arm. */
@@ -743,30 +839,45 @@ export class Viewmodel {
     );
   }
 
-  /** Hold ingredient / potion: ONLY right hand raised cleanly in lower-right; left arm stowed off-screen below. */
+  /** Hold ingredient / potion: open palm-up right hand cradling levitating item; left arm stowed off-screen. */
   _evalHoldPose(kind, r, l, t = 0) {
-    const breath = Math.sin(t * 1.7) * 0.005;
+    const breath = Math.sin(t * 1.7) * 0.0045;
+    const fingerWave = Math.sin(t * 2.1 - 0.5) * 0.025;
     if (kind === 'potion') {
       setPose(
         r,
-        [0.22, -0.19 + breath, -0.325],
-        [-0.26, 0.14, -0.95],
-        [-0.93, 0.12, 0.34],
-        [0.48, 0.55, 0.6],
-        [0.42, -0.48, -0.12],
-        [0.01, 0, 0.015]
+        [0.23, -0.228 + breath, -0.335],
+        [-0.22, 0.07, -0.97],
+        [-0.26, 0.94, 0.21], // open palm facing UP & gently inward toward camera
+        [0.22 + fingerWave, 0.24 + fingerWave, 0.28 + fingerWave],
+        [0.43, -0.5, -0.13],
+        [0.01, 0, 0.02]
       );
     } else {
       setPose(
         r,
-        [0.225, -0.195 + breath, -0.33],
-        [-0.24, 0.15, -0.96],
-        [-0.92, 0.16, 0.35],
-        [0.48, 0.56, 0.62],
-        [0.42, -0.48, -0.12],
-        [0.01, 0, 0.015]
+        [0.235, -0.232 + breath, -0.34],
+        [-0.2, 0.06, -0.98],
+        [-0.24, 0.95, 0.2], // open palm-up spellcaster cradling pose
+        [0.18 + fingerWave, 0.2 + fingerWave, 0.24 + fingerWave],
+        [0.43, -0.5, -0.13],
+        [0.01, 0, 0.02]
       );
     }
+    this._stowLeftHand(l);
+  }
+
+  /** Reference side-grip pose used to align the flask cleanly in Mushy's fingers during `drink`. */
+  _evalDrinkGripPose(r, l) {
+    setPose(
+      r,
+      [0.22, -0.19, -0.325],
+      [-0.26, 0.14, -0.95],
+      [-0.93, 0.12, 0.34],
+      [0.48, 0.55, 0.6],
+      [0.42, -0.48, -0.12],
+      [0.01, 0, 0.015]
+    );
     this._stowLeftHand(l);
   }
 
@@ -1559,16 +1670,16 @@ export class Viewmodel {
     );
     this.swayPos.step(targetSwayPos, safeDt);
 
-    // Locomotion weights & figure-8 bob phase
+    // Locomotion weights & figure-8 bob phase (synced to brisk 2.4 m/s walk & 4.6 m/s sprint)
     const moving = grounded && speed > 0.22;
     const isSprinting = moving && running && !bookActive;
-    const moveW = this.moveWeight.step(moving && !bookActive ? Math.min(speed / 3.0, 1) : 0, safeDt);
+    const moveW = this.moveWeight.step(moving && !bookActive ? Math.min(speed / 2.4, 1) : 0, safeDt);
     const sprintW = this.sprintWeight.step(isSprinting ? 1 : 0, safeDt);
     const airW = this.airWeight.step(!grounded && !bookActive ? 1 : 0, safeDt);
 
     if (moving && !bookActive) {
-      const freq = THREE.MathUtils.lerp(5.8, 10.2, sprintW);
-      this.bobPhase += safeDt * (freq + Math.min(speed, 7) * 0.38);
+      const freq = THREE.MathUtils.lerp(6.4, 10.6, sprintW);
+      this.bobPhase += safeDt * (freq + Math.min(speed, 10) * 0.32);
     }
 
     // Dynamic roll tilt from mouse turn + sprint rhythm
@@ -1649,6 +1760,90 @@ export class Viewmodel {
     // Solve analytic 2-bone IK + zero-twist wrist + individual finger curls onto Mushy's skeleton
     this._solveArm(this.armR, this._evalR, 1);
     this._solveArm(this.armL, this._evalL, -1);
+
+    this.root.updateMatrixWorld(true);
+
+    // --- Magical Levitation Above Open Right Palm + Arcane Glow & Drifting Motes ---
+    const isDrinking = active?.name === 'drink' && active.time < active.duration * 0.86;
+    const pickupReady = (active?.name === 'pickup' || active?.name === 'grab') && active.time >= active.def.at;
+    const wantLev =
+      this.held && !bookActive && (!active || pickupReady) ? 1 : 0;
+    const levStiff = wantLev > 0.5 ? 12 : 28; // crisp catch on drink/throw, airy float-up on hold
+    const levDamp = wantLev > 0.5 ? 0.72 : 0.92;
+    const lev = THREE.MathUtils.clamp(this.levBlend.step(wantLev, safeDt, levStiff, levDamp), 0, 1);
+    const drinkGrip = THREE.MathUtils.clamp(
+      this.drinkGripBlend.step(isDrinking ? 1 : 0, safeDt, 26, 0.92),
+      0,
+      1
+    );
+
+    if (lev > 0.005) this.levClock += safeDt;
+    const isPotion = this.held === 'potion';
+
+    // Responsive weightless lag behind mouse look & vertical bounce
+    _vLevTarget.set(
+      THREE.MathUtils.clamp(-this.lookVelocity.x * 0.012, -0.028, 0.028),
+      THREE.MathUtils.clamp(this.lookVelocity.y * 0.01 - vertOff * 0.35, -0.024, 0.024),
+      0
+    );
+    const lag = this.levLag.step(wantLev > 0.5 ? _vLevTarget : _v3.set(0, 0, 0), safeDt);
+
+    // Compute live camera-space hand orientation so levitation floats straight UP in camera/world frame
+    _q1.copy(this.root.quaternion).invert();
+    this.rightHandSocket.getWorldQuaternion(_qHandCam).premultiply(_q1);
+    _qInvHandCam.copy(_qHandCam).invert();
+
+    const baseLift = isPotion ? 0.042 : 0.054; // +~1.8 cm above palm skin = 6.0..7.2 cm clear palm gap
+    const bobY = Math.sin(this.levClock * 2.45) * (isPotion ? 0.009 : 0.013);
+    const driftX = Math.cos(this.levClock * 1.15) * (isPotion ? 0.0025 : 0.004);
+    const centerX = -0.014; // center item directly above the cupped palm & fingers
+
+    _vLev.set(centerX + driftX + lag.x, baseLift + bobY + lag.y, lag.z).multiplyScalar(lev);
+    _vLev.applyQuaternion(_qInvHandCam);
+    if (drinkGrip > 0.001) {
+      _vLev.lerp(this._drinkSocketPos, drinkGrip);
+    }
+    this.socket.position.copy(_vLev);
+
+    // Graceful slow spin + gentle airy tilt around camera UP, smoothly blending to side-grip for drinking
+    const spinY = this.levClock * (isPotion ? 0.42 : 0.68);
+    const tiltX = Math.sin(this.levClock * 1.35) * (isPotion ? 0.04 : 0.075);
+    const tiltZ = Math.cos(this.levClock * 1.1) * (isPotion ? 0.035 : 0.065);
+    _levEuler.set(tiltX, spinY, tiltZ, 'YXZ');
+    _qLevCam.setFromEuler(_levEuler);
+
+    const holdRefQ = this._holdHandQ[isPotion ? 'potion' : 'ingredient'] ?? this._holdHandQ.ingredient;
+    _qLevLocal.copy(_qInvHandCam).multiply(_qLevCam).multiply(holdRefQ);
+    this.socket.quaternion.copy(_qIdent).slerp(_qLevLocal, lev);
+    if (drinkGrip > 0.001) {
+      this.socket.quaternion.slerp(this._drinkSocketQ, drinkGrip);
+    }
+
+    // Update subtle arcane palm glow & 4 rising magic motes (strictly hidden during drink/stir/throw/book)
+    const fxAlpha = this.socket.visible ? lev * (1 - drinkGrip) : 0;
+    this.levFx.visible = fxAlpha > 0.02;
+    if (this.levFx.visible) {
+      const pulse = 0.88 + 0.12 * Math.sin(this.levClock * 3.4);
+      const glowScale = (isPotion ? 0.115 : 0.14) * (0.85 + 0.15 * lev) * pulse;
+      this.levGlow.position.set(centerX, baseLift * 0.44, 0).applyQuaternion(_qInvHandCam);
+      this.levGlow.scale.set(glowScale, glowScale, 1);
+      this.levGlow.material.color.setHex(isPotion ? 0xb49cff : 0xa4dcff);
+      this.levGlow.material.opacity = (isPotion ? 0.46 : 0.62) * fxAlpha * pulse;
+
+      for (const m of this.levMotes) {
+        const u = (this.levClock * m.speed + m.phase) % 1;
+        const env = Math.sin(u * Math.PI);
+        const a = m.angle + u * 3.1 + this.levClock * 0.5;
+        const r = m.radius * (1 - u * 0.28);
+        const y = THREE.MathUtils.lerp(-0.002, baseLift + 0.024, u);
+        m.mesh.position.set(centerX + Math.cos(a) * r + lag.x * u * 0.7, y + lag.y * u * 0.7, Math.sin(a) * r);
+        m.mesh.position.applyQuaternion(_qInvHandCam);
+        m.mesh.rotation.set(this.levClock * 1.6 + m.angle, this.levClock * 2.1, 0);
+        const s = Math.max(0.001, (0.7 + 0.55 * env) * fxAlpha);
+        m.mesh.scale.setScalar(s);
+        m.mat.opacity = (isPotion ? 0.68 : 0.86) * env * fxAlpha;
+      }
+    }
 
     this.root.updateMatrixWorld(true);
     if (this.ladle.parent !== this.grip) {

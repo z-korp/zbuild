@@ -150,8 +150,12 @@ test('Viewmodel initializes sockets, grimoire pages, and pure spring IK (no Mixa
   assert.equal(oldHands?.visible, false, 'legacy Apprenti_FP_Mains must be hidden');
   assert.ok(vm.stirBowl.z < -0.25 && vm.stirBowl.y < -0.15, `stirBowl should sit ahead & below camera, got ${vm.stirBowl.toArray()}`);
   assert.equal(BASE.eye, 1.26, 'BASE.eye must match Mushy true eye height under cap');
+  assert.equal(BASE.walkSpeed, 2.4, 'BASE.walkSpeed must reflect brisk Night Forest clearing speed');
+  assert.equal(BASE.runSpeed, 4.6, 'BASE.runSpeed must reflect brisk Night Forest sprint speed');
   assert.ok(Math.abs(body({ scale: 2, gravity: 1, speed: 1 }).eye - 2.52) < 1e-6);
   assert.ok(Math.abs(body({ scale: 0.5, gravity: 1, speed: 1 }).eye - 0.63) < 1e-6);
+  assert.ok(Math.abs(body({ scale: 2, gravity: 1, speed: 1 }).moveFactor - Math.SQRT2) < 1e-6);
+  assert.ok(Math.abs(body({ scale: 1, gravity: 1, speed: 2 }).moveFactor - 2) < 1e-6);
 
   for (const clipName of ['fp_book_open', 'fp_book_idle', 'fp_book_flip', 'fp_book_close']) {
     assert.ok(vm.actions[clipName], `missing grimoire clip ${clipName}`);
@@ -522,4 +526,74 @@ test('Grimoire hands have ZERO skinned-vertex intersections across 100% of bookO
   auditPhase('bookFlip', 66, true);
   vm.closeBook();
   auditPhase('bookClose', 90);
+});
+
+test('1P held ingredients & potions levitate above Mushy open palm with bob/spin/FX and suppress cleanly during drink, stir, and throw', async () => {
+  const [mushy, book] = await Promise.all([
+    loadGlb('public/models/mushy_33anims.glb'),
+    loadGlb('public/models/apprenti_fp.glb'),
+  ]);
+  const vm = new Viewmodel(mushy, book);
+  const cam = new THREE.PerspectiveCamera(75, 16 / 9, 0.01, 10);
+
+  // 1. Ingredient levitation: clear vertical gap above open palm-up hand, relaxed fingers, bob + spin + arcane FX
+  const ing = new THREE.Group();
+  vm.socket.userData.fitHeld(ing, 'ingredient', 'pumpkin');
+  vm.socket.add(ing);
+  vm.setHeld('ingredient');
+  for (let i = 0; i < 65; i++) vm.update(cam, 1 / 60, 0, true, false);
+
+  const handQ = vm.armR.hand.getWorldQuaternion(new THREE.Quaternion());
+  const palmDir = new THREE.Vector3(0, 0, 1).applyQuaternion(handQ).normalize();
+  assert.ok(palmDir.y > 0.78, `open palm should face upward underneath item: palmDir=${palmDir.toArray().map((n) => n.toFixed(3))}`);
+  assert.ok(vm._evalR.thumbCurl < 0.35 && vm._evalR.indexCurl < 0.35, `fingers should stay relaxed/open, got ${vm._evalR.thumbCurl}, ${vm._evalR.indexCurl}`);
+  assert.equal(vm.levFx.visible, true, 'arcane palm glow & motes must be visible while levitating');
+
+  let minGap = Infinity;
+  let maxGap = -Infinity;
+  const q0 = ing.getWorldQuaternion(new THREE.Quaternion());
+  let maxSpinDeg = 0;
+  for (let i = 0; i < 150; i++) {
+    vm.update(cam, 1 / 60, 0, true, false);
+    const sockW = vm.rightHandSocket.getWorldPosition(new THREE.Vector3());
+    const itemW = ing.getWorldPosition(new THREE.Vector3());
+    const gapY = itemW.y - sockW.y;
+    minGap = Math.min(minGap, gapY);
+    maxGap = Math.max(maxGap, gapY);
+    const q = ing.getWorldQuaternion(new THREE.Quaternion());
+    const dot = Math.min(1, Math.abs(q.dot(q0)));
+    maxSpinDeg = Math.max(maxSpinDeg, THREE.MathUtils.radToDeg(2 * Math.acos(dot)));
+
+    // Floating item must not obstruct center crosshair
+    const ndc = itemW.clone().project(vm.camera);
+    assert.equal(Math.abs(ndc.x) < 0.24 && Math.abs(ndc.y) < 0.24, false, `levitating item encroached on crosshair: ndc=${ndc.toArray()}`);
+  }
+  assert.ok(minGap >= 0.04, `levitating ingredient gap too small: minGap=${minGap.toFixed(4)}`);
+  assert.ok(maxGap - minGap >= 0.018, `levitating ingredient should bob smoothly: range=${(maxGap - minGap).toFixed(4)}`);
+  assert.ok(maxSpinDeg >= 40, `levitating ingredient should gently spin: maxSpinDeg=${maxSpinDeg.toFixed(1)}`);
+
+  // 2. Potion light levitation -> crisp drink transition tilting cork ~95deg toward mouth with FX hidden
+  vm.socket.remove(ing);
+  const flask = new THREE.Group();
+  vm.socket.userData.fitHeld(flask, 'potion', null);
+  vm.socket.add(flask);
+  vm.setHeld('potion');
+  for (let i = 0; i < 65; i++) vm.update(cam, 1 / 60, 0, true, false);
+  const potGap = flask.getWorldPosition(new THREE.Vector3()).y - vm.rightHandSocket.getWorldPosition(new THREE.Vector3()).y;
+  assert.ok(potGap >= 0.03, `potion should lightly levitate at rest: potGap=${potGap.toFixed(4)}`);
+  assert.equal(vm.levFx.visible, true);
+
+  vm.act('drink');
+  for (let i = 0; i < 27; i++) vm.update(cam, 1 / 60, 0, true, false); // t = 0.45s mid-gulp
+  assert.equal(vm.levFx.visible, false, 'arcane glow must hide during drink');
+  assert.ok(vm.levBlend.x < 0.08, `levBlend should drop to 0 during drink, got ${vm.levBlend.x.toFixed(3)}`);
+  const flaskUp = new THREE.Vector3(0, 1, 0).applyQuaternion(flask.getWorldQuaternion(new THREE.Quaternion())).normalize();
+  assert.ok(flaskUp.z > 0.72, `flask cork (+Y) should tip decisively toward mouth (+Z) during drink: flaskUp=${flaskUp.toArray().map((n) => n.toFixed(3))}`);
+
+  // 3. Stir hides levitation FX & socket while gripping ladle firmly
+  vm.act('stir');
+  for (let i = 0; i < 20; i++) vm.update(cam, 1 / 60, 0, true, false);
+  assert.equal(vm.ladle.visible, true);
+  assert.equal(vm.socket.visible, false);
+  assert.equal(vm.levFx.visible, false);
 });
