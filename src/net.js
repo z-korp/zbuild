@@ -121,7 +121,7 @@ class RemotePlayer {
     this.root.scale.setScalar(THREE.MathUtils.lerp(this.root.scale.x, this.targetScale, 1 - Math.exp(-6 * dt)));
     this.body.update(this.anim, this.speed, this.back, this.root.scale.x, dt);
     this.pitch += (this.targetPitch - this.pitch) * k;
-    this.applyPitch();
+    if (dt > 0) this.applyPitch();
   }
 
   /** Tilt the upper body around the character's lateral axis (camera pitch > 0 looks up). */

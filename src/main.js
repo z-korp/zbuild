@@ -138,8 +138,12 @@ const effect = { fx: NEUTRAL, until: 0 };
 let effectMs = 30_000;
 let commitment = null;
 
-new GLTFLoader().load('/models/apprenti_fp.glb?v=10f2fae', (gltf) => {
-  viewmodel = new Viewmodel(gltf);
+const charLoader = new GLTFLoader();
+const mushyPromise = charLoader.loadAsync('/models/mushy_33anims.glb');
+const bookPromise = charLoader.loadAsync('/models/apprenti_fp.glb?v=10f2fae');
+
+Promise.all([mushyPromise, bookPromise]).then(([mushyGltf, bookGltf]) => {
+  viewmodel = new Viewmodel(mushyGltf, bookGltf);
   viewmodel.addLadleTo(scene);
   addViewmodelPass(viewmodel);
   viewmodel.onAct = (name) => {
@@ -151,7 +155,7 @@ new GLTFLoader().load('/models/apprenti_fp.glb?v=10f2fae', (gltf) => {
   showSpread(spread);
 });
 
-new GLTFLoader().load('/models/apprenti.glb', (gltf) => {
+mushyPromise.then((gltf) => {
   const kit = new ApprenticeKit(gltf);
   const room = new URLSearchParams(location.search).get('room') ?? 'lobby';
   const base = import.meta.env.VITE_ROOM_URL ?? `ws://${location.hostname || 'localhost'}:8790`;
