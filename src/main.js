@@ -1,881 +1,856 @@
-import { cameraFrames } from "./camera-model.js";
-import {
-  surfaceMaterials,
-  floorFinish,
-  wallFinish,
-} from "./surface-materials.js";
-import "./style.css";
-import {
-  catalog,
-  distance,
-  emptyProject,
-  demoProject,
-  findRooms,
-  format,
-  ProjectStore,
-  projectExport,
-  validateProject,
-} from "./model.js";
-import { icon } from "./icons.js";
-import { PlanView } from "./plan-view.js";
-import { SceneView } from "./scene-view.js";
-import {
-  ABO_SOURCE,
-  aboCatalog,
-  searchAssets,
-  thumbnailURL,
-} from "./abo-catalog.js";
+import * as THREE from 'three/webgpu';
+import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import Stats from 'three/addons/libs/stats.module.js';
+import { pass, mix, screenUV, vec2, vec3, vec4, float, length, smoothstep, dot } from 'three/tsl';
+import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+import { Viewmodel } from './viewmodel.js';
+import { buildWorld, collide } from './world.js';
+import { BREW_SURFACE, BREW_RADIUS, furnishLevel, setAssetCompileHook } from './assets.js';
+import { setupAtmosphere } from './atmosphere.js';
+import { Net } from './net.js';
+import { ApprenticeKit } from './apprentice.js';
+import { DemoBots } from './bots.js';
+import { LabView } from './lab.js';
+import { VfxSystem, effectPalette } from './vfx.js';
+import { Notebook, describeEffect, showReveal } from './notebook.js';
+import { GrimoirePages } from './grimoirePages.js';
+import { GameAudio } from './audio.js';
+import { GAME_NAME } from '../shared/game.js';
+import { body, NEUTRAL } from '../shared/physics.js';
+import { SPAWN, CAULDRON } from '../shared/level.js';
 
-const store = new ProjectStore();
-const state = {
-  tool: "select",
-  view: "split",
-  selected: null,
-  grid: true,
-  snap: true,
-  dimensions: true,
-  furniture: true,
-  cutaway: false,
-  thickness: 0.2,
-  height: 2.7,
-  space: false,
+// The game: a co-op alchemy party game in a moonlit Night Forest. A secret grimoire, drawn by
+// the server, gives every ingredient hidden properties; forage ingredients in the woods, bring
+// them back to the central cauldron, brew secret potions, and watch what happens when drunk.
+
+document.title = GAME_NAME;
+document.getElementById('game-name').textContent = GAME_NAME;
+
+// --- Renderer / scene -------------------------------------------------------
+const renderer = new THREE.WebGPURenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+
+const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.03, 300);
+camera.rotation.order = 'YXZ';
+
+const PLAYER_BODY_LAYER = 1;
+const atmosphere = setupAtmosphere(renderer, scene, PLAYER_BODY_LAYER);
+
+// World pass + quarter-res soft bloom on what glows (moon, campfire, embers, brew) + subtle
+// cinematic color grading & light edge vignette; the first-person arms are composited cleanly
+// on top (transparent clear) so hands & grimoire stay crisp and unaffected by bloom/vignette.
+renderer.setClearColor(0x000000, 0);
+const pipeline = new THREE.RenderPipeline(renderer);
+const worldColour = pass(scene, camera).getTextureNode('output');
+const bloomPass = bloom(worldColour, 0.28, 0.34, 1.04).setResolutionScale(0.25);
+const worldLit = worldColour.add(bloomPass);
+// Subtle filmic night balance: gentle vibrancy boost + soft edge vignette (center untouched)
+const luma = dot(worldLit.rgb, vec3(0.299, 0.587, 0.114));
+const gradedRgb = mix(vec3(luma, luma, luma), worldLit.rgb, float(1.07));
+const vigDist = length(screenUV.sub(0.5).mul(vec2(1.12, 0.96)));
+const vignette = mix(float(0.84), float(1.0), smoothstep(0.76, 0.28, vigDist));
+const worldGraded = vec4(gradedRgb.mul(vignette), float(1.0));
+pipeline.outputNode = worldGraded;
+/** Composite the arms over the world once the viewmodel exists. */
+function addViewmodelPass(vm) {
+  const arms = pass(vm.scene, vm.camera).getTextureNode('output');
+  pipeline.outputNode = vec4(mix(worldGraded.rgb, arms.rgb, arms.a), float(1.0));
+  pipeline.needsUpdate = true;
+}
+
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardNodeMaterial({ color: 0x5b5068, roughness: 0.95 }));
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+const grid = new THREE.GridHelper(400, 400, 0x6d6280, 0x6d6280);
+grid.position.y = 0.002;
+scene.add(grid);
+let compileTimer = null;
+function scheduleCompile() {
+  clearTimeout(compileTimer);
+  compileTimer = setTimeout(() => {
+    if (renderer.hasInitialized()) renderer.compileAsync(scene, camera).catch(() => {});
+  }, 200);
+}
+setAssetCompileHook(scheduleCompile);
+buildWorld(scene);
+furnishLevel(scene, { grid, floor });
+
+const vfx = new VfxSystem(scene);
+const lab = new LabView(scene, vfx);
+const pages = new GrimoirePages(); // the notebook, handwritten in the POV grimoire
+const notebook = new Notebook(pages);
+let spread = 0; // open pages: (2 * spread, 2 * spread + 1)
+const audio = new GameAudio(camera);
+
+// --- Movement -----------------------------------------------------------------
+/** Ground speed of each move (m/s); the level and the grimoire's solvability check rely on them. */
+const MOVE_SPEED = {
+  walk: 1.207,
+  run: 3.165,
+  strafeLeftWalk: 1.252,
+  strafeRightWalk: 1.252,
+  strafeLeft: 3.268,
+  strafeRight: 3.113,
 };
-const $ = (selector) => document.querySelector(selector);
-const $$ = (selector) => [...document.querySelectorAll(selector)];
-const escape = (s) =>
-  String(s).replace(
-    /[&<>"']/g,
-    (c) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        c
-      ],
-  );
-const tools = [
-  ["select", "cursor", "Select", "V"],
-  ["wall", "wall", "Wall", "M"],
-  ["room", "room", "Room", "P"],
-  ["door", "door", "Door", "D"],
-  ["window", "window", "Window", "F"],
-  ["hand", "hand", "Pan", "H"],
-  ["camera", "camera", "Camera", "C"],
-];
-const toolHints = {
-  select: "Select an element to edit it",
-  wall: "Click to draw · Shift for right angles · Esc to finish",
-  room: "Click two opposite corners to draw a room",
-  door: "Click a wall to add a door",
-  window: "Click a wall to add a window",
-  hand: "Drag to pan · Scroll to zoom",
-  camera: "Click to place the camera, then click where it should look",
-};
-document.querySelector("#app").innerHTML = `
-  <header class="topbar">
-    <a class="brand" href="#" aria-label="Zbuild studio home"><span class="brand-mark"><svg viewBox="0 0 32 32" fill="none"><path d="M7 22V10l9-5 9 5v12l-9 5-9-5Z" stroke="currentColor" stroke-width="1.6"/><path d="m7 10 9 5 9-5m-9 5v12M11 12l10 8m0-8-10 8" stroke="currentColor" stroke-width="1.6"/></svg></span><span>zbuild<span class="brand-dot">.</span></span><span class="beta">STUDIO</span></a>
-    <div class="project-breadcrumb"><span class="breadcrumb-home">My projects</span>${icon("chevron", 12)}<input id="project-name" aria-label="Project name" maxlength="100" spellcheck="false"/><span class="save-state" id="save-state" title="Saved in this browser"><span></span>Saved</span></div>
-    <div class="top-actions"><button class="icon-button mobile-project" id="toggle-project" title="Show project" aria-label="Show project">${icon("layers")}</button><button class="text-button" id="new-project">${icon("plus", 16)}<span>New</span></button><button class="icon-button" id="import-project" title="Open a JSON project" aria-label="Open a JSON project">${icon("import")}</button><div class="export-wrap"><button class="primary-button" id="export-menu-button" aria-expanded="false">${icon("export", 16)}<span>Export</span>${icon("down", 13)}</button><div id="export-menu" class="popover" hidden><button data-export="json">${icon("folder")}Editable project <small>.json</small></button><button data-export="svg">${icon("plan")}Vector plan <small>.svg</small></button><button data-export="png">${icon("cube")}3D model image <small>.png</small></button></div></div><button class="avatar" id="help-button" aria-label="Help and shortcuts" title="Help and shortcuts">${icon("help", 19)}</button></div>
-  </header>
-  <div class="app-body">
-    <aside class="sidebar" id="sidebar">
-      <div class="sidebar-tabs"><button class="active" data-sidebar="project">Project</button><button data-sidebar="library">Library</button></div>
-      <div id="project-panel" class="sidebar-panel">
-        <div class="section-eyebrow">PROJECT EXPLORER</div>
-        <div class="project-root">${icon("folder", 17)}<span id="sidebar-name"></span></div>
-        <button class="floor-item active" id="floor-select"><span class="floor-icon">${icon("layers", 17)}</span><span>Ground floor<small>Level 0 · ± 0.00 m</small></span><span class="floor-dot"></span></button>
-        <div class="sidebar-section"><div class="section-heading"><span>LAYERS</span><span class="tiny-count">03</span></div>
-          <label class="layer"><span class="layer-dot walls-dot"></span><span>Walls & openings</span><span id="wall-count" class="layer-count">7</span>${icon("eye", 15)}</label>
-          <button class="layer" data-toggle="dimensions" aria-pressed="true"><span class="layer-dot dimensions-dot"></span><span>Dimensions</span>${icon("eye", 15)}</button>
-          <button class="layer" data-toggle="furniture" aria-pressed="true"><span class="layer-dot furniture-dot"></span><span>Furniture</span>${icon("eye", 15)}</button>
-        </div>
-        <div class="sidebar-section"><div class="section-heading"><span>ELEMENTS</span><span id="element-count" class="tiny-count"></span></div><div id="element-list" class="element-list"></div></div>
-        <div class="sidebar-bottom"><div class="studio-illustration"><svg viewBox="0 0 160 72" fill="none"><path d="m24 53 52-28 60 24-53 22-59-18Z" fill="#e4e8dc"/><path d="M37 46V24l39-20 46 20v24L83 65 37 46Z" stroke="#91a18c"/><path d="m37 24 46 18 39-18M83 42v23M76 4v25l46 19M60 34V20l12-6v25M92 38V25l14-7v26" stroke="#91a18c"/><path d="m37 46 39-17 46 19" stroke="#91a18c" stroke-dasharray="3 3"/></svg></div><strong>Every space starts with a line.</strong><p>Draw your plan.<br>See it in 3D.</p><button id="load-demo" class="demo-button">Open the sample project ${icon("arrow", 14)}</button></div>
-      </div>
-      <div id="library-panel" class="sidebar-panel" hidden>
-        <div class="section-eyebrow">AMAZON BERKELEY OBJECTS</div>
-        <p class="library-intro">${format(Object.keys(aboCatalog).length, 0)} objects at real scale. Choose a model, then place it on the plan.</p>
-        <div class="library-filters"><input id="library-search" type="search" placeholder="Sofa, Rivet, lamp…" aria-label="Search objects"/><select id="library-category" aria-label="Object category"><option value="featured">Featured · available locally</option><option value="all">All objects</option>${[
-          ...new Map(
-            Object.values(aboCatalog).map((item) => [
-              item.group,
-              item.groupName,
-            ]),
-          ),
-        ]
-          .sort((a, b) => a[1].localeCompare(b[1]))
-          .map(([key, name]) => `<option value="${key}">${name}</option>`)
-          .join(
-            "",
-          )}<option value="basics">Starter objects</option></select></div>
-        <div class="catalog-summary"><span id="library-count"></span><span id="library-load-status" role="status" aria-live="polite"></span></div>
-        <div id="asset-catalog" class="catalog"></div><button id="library-more" class="secondary-button" hidden>Show more</button>
-        <p class="library-note">Models download on demand and are cached in this browser when storage is available.</p>
-        <p class="asset-credits">Models & images: Amazon.com · ABO<br>GLB adaptation: CodePawl<br><a href="${ABO_SOURCE}" target="_blank" rel="noreferrer">Source</a> · <a href="/abo/LICENSE-CC-BY-4.0.txt" target="_blank">CC BY 4.0</a></p>
-      </div>
-      <div class="sidebar-footer"><span class="local-dot"></span>Local workspace<span>v0.1</span></div>
-    </aside>
-    <main class="editor">
-      <div class="editor-toolbar"><div class="drawing-tools" role="toolbar" aria-label="Drawing tools">${tools.map(([key, glyph, label, shortcut], i) => `${i === 3 || i === 5 ? '<span class="tool-separator"></span>' : ""}<button class="tool ${key === "select" ? "active" : ""}" data-tool="${key}" title="${label} (${shortcut})" aria-label="${label}" aria-pressed="${key === "select"}">${icon(glyph, 19)}<span>${label}</span><kbd>${shortcut}</kbd></button>`).join("")}</div><div class="history-tools"><button id="undo" class="icon-button" title="Undo (⌘/Ctrl Z)" aria-label="Undo" disabled>${icon("undo")}</button><button id="redo" class="icon-button" title="Redo (⌘/Ctrl Shift Z)" aria-label="Redo" disabled>${icon("redo")}</button><span class="tool-separator"></span><button id="toggle-inspector" class="icon-button" title="Properties" aria-label="Show properties">${icon("ruler")}</button></div></div>
-      <div class="workspace-toolbar"><div class="level-label"><span class="level-marker"></span>Ground floor <span class="level-label-detail">/ Design</span></div><div class="view-switch" role="group" aria-label="View mode"><button data-view="plan" aria-pressed="false">${icon("plan", 15)}<span>2D plan</span></button><button data-view="3d" aria-pressed="false">${icon("cube", 15)}<span>3D view</span></button><button data-view="split" class="active" aria-pressed="true">${icon("split", 15)}<span>Split view</span></button></div></div>
-      <div class="viewport-area" data-view="split">
-        <section class="plan-pane"><div class="pane-label"><span>01</span> FLOOR PLAN</div><div id="plan-view"></div><div class="north-arrow"><span>N</span><svg width="20" height="38" viewBox="0 0 20 38"><path d="M10 3 4 24l6-4 6 4Z" fill="#75816f"/><path d="M10 3v31" stroke="#75816f"/></svg></div><div class="plan-bottom"><div class="scale-indicator"><span>0</span><span>1 m</span><div></div></div><div class="zoom-controls"><button id="zoom-out" aria-label="Zoom out">${icon("minus", 14)}</button><span id="zoom-level">100 %</span><button id="zoom-in" aria-label="Zoom in">${icon("plus", 14)}</button><span class="zoom-separator"></span><button id="fit-plan" aria-label="Fit plan" title="Fit plan">${icon("fit", 15)}</button></div></div><div class="empty-plan" hidden><span>${icon("room", 35)}</span><h2>Your next space starts here.</h2><p>Choose the Wall or Room tool<br>and draw your first space.</p><button class="primary-button" id="start-drawing">${icon("wall", 16)}Draw a wall</button></div></section>
-        <section class="scene-pane"><div class="pane-label"><span>02</span> 3D MODEL <i class="live-indicator"></i></div><div id="scene-view"></div><div class="scene-top-actions"><button class="cutaway-button" id="render-test" title="Render with WebGPU path tracing">${icon("cube", 15)}WebGPU render</button><button class="cutaway-button" data-toggle="cutaway" aria-pressed="false">${icon("layers", 15)}Cutaway</button><button class="icon-button" id="fit-scene" title="Fit model" aria-label="Fit model">${icon("fit", 16)}</button></div><div class="scene-bottom"><span>${icon("rotate", 13)}Drag to explore</span><span class="scene-orientation">AXONOMETRIC</span></div></section>
-      </div>
-      <div class="editor-status"><span id="tool-hint"><span class="status-dot"></span>Select an element to edit it</span><span id="coordinates">X 0.00 · Y 0.00</span><div class="status-toggles"><button data-toggle="snap" class="active" aria-pressed="true" title="Snap to grid (G)">${icon("magnet", 14)}<span>Snapping</span></button><button data-toggle="grid" class="active" aria-pressed="true" title="Show grid">${icon("grid", 14)}<span>Grid</span></button><span class="unit-badge">METRES</span></div></div>
-    </main>
-    <aside class="inspector" id="inspector"><div class="inspector-heading"><span>Properties</span><button class="icon-button" id="close-inspector" aria-label="Close properties">${icon("close", 15)}</button></div><div id="inspector-content"></div><div class="inspector-footer">${icon("check", 14)}Views update together in real time</div></aside>
-  </div>
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <input type="file" id="file-input" accept=".json,application/json" hidden/>
-  <dialog id="dialog"><div id="dialog-content"></div></dialog>
-`;
+const BODY_OFFSET = 0.18; // shadow body sits behind the eye
 
-let toastTimer;
-function toast(message) {
-  $("#toast").textContent = message;
-  $("#toast").classList.add("visible");
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => $("#toast").classList.remove("visible"), 3800);
-}
-function select(selection) {
-  state.selected = selection;
-  renderInspector();
-  renderElements();
-  plan.render();
-  scene.rebuild();
-}
-function setTool(tool) {
-  state.tool = tool;
-  plan.cancel();
-  if (!["select", "hand"].includes(tool) && state.view === "3d")
-    setView("split");
-  $$(".tool").forEach((button) => {
-    const active = button.dataset.tool === tool;
-    button.classList.toggle("active", active);
-    button.setAttribute("aria-pressed", active);
-  });
-  $$("[data-furniture]").forEach((button) =>
-    button.classList.toggle(
-      "active",
-      tool === `furniture:${button.dataset.furniture}`,
-    ),
-  );
-  $("#tool-hint").innerHTML =
-    `<span class="status-dot"></span>${toolHints[tool] || "Click the plan to place the furniture"}`;
-  $(".empty-plan").hidden = !!store.project.walls.length || tool !== "select";
-  plan.render();
-  renderInspector();
-}
-function setView(view) {
-  state.view = view;
-  $(".viewport-area").dataset.view = view;
-  $$("[data-view]")
-    .filter((el) => el.tagName === "BUTTON")
-    .forEach((button) => {
-      const active = button.dataset.view === view;
-      button.classList.toggle("active", active);
-      button.setAttribute("aria-pressed", active);
-    });
-  requestAnimationFrame(() => {
-    if (view !== "3d") plan.fit();
-    if (view !== "plan") scene.fit();
-  });
-}
-const plan = new PlanView($("#plan-view"), store, state, {
-  select,
-  tool: setTool,
-  message: toast,
-  camera: (shot) => {
-    scene.setShot(shot);
-    $(".scene-orientation").textContent = shot ? `CAMERA · ${shot.frame}` : "AXONOMETRIC";
-    $(".scene-bottom > span:first-child").innerHTML = shot ? "Camera preview · edit on the plan" : `${icon("rotate", 13)}Drag to explore`;
-  },
-  zoom: (n) => {
-    $("#zoom-level").textContent = `${n} %`;
-    $(".scale-indicator").style.width = `${plan.scale}px`;
-  },
-  coordinates: (p) => {
-    $("#coordinates").textContent = `X ${format(p.x)} · Y ${format(p.y)}`;
-  },
-});
-const scene = new SceneView($("#scene-view"), store, state, {
-  select,
-  assets: () => queueMicrotask(updateAssetStatus),
-  surfaces: () => queueMicrotask(updateSurfaceStatus),
-});
+// --- Player (first person) --------------------------------------------------
+const player = new THREE.Group(); // feet position; body yaw follows the camera
+scene.add(player);
 
-let libraryLimit = 24;
-function renderLibrary(reset = true) {
-  if (reset) libraryLimit = 24;
-  const query = $("#library-search").value,
-    category = $("#library-category").value;
-  const results =
-    category === "basics"
-      ? Object.entries(catalog).filter(
-          ([key, item]) =>
-            !key.startsWith("abo_") &&
-            item.name.toLowerCase().includes(query.toLowerCase()),
-        )
-      : searchAssets(
-          query,
-          query.trim() && category === "featured" ? "all" : category,
-        );
-  $("#library-count").textContent =
-    `${format(results.length, 0)} object${results.length === 1 ? "" : "s"}`;
-  $("#asset-catalog").innerHTML =
-    results
-      .slice(0, libraryLimit)
-      .map(
-        ([key, item]) =>
-          `<button data-furniture="${key}" class="${state.tool === `furniture:${key}` ? "active" : ""}" title="${escape(item.name)}" aria-label="Place ${escape(item.name)}">${item.assetId ? `<span class="asset-thumbnail"><img src="${thumbnailURL(item.assetId)}" alt="" loading="lazy"/><span class="asset-local">${item.bundled ? "LOCAL" : "3D"}</span></span>` : `<span class="catalog-icon">${icon(item.glyph || key, 30)}</span>`}<strong>${escape(item.name)}</strong><small>${format(item.w, 2)} × ${format(item.d, 2)} m</small></button>`,
-      )
-      .join("") ||
-    '<p class="library-empty">No objects match your search.</p>';
-  $("#library-more").hidden = results.length <= libraryLimit;
-  $("#asset-catalog")
-    .querySelectorAll("img")
-    .forEach((img) =>
-      img.addEventListener("error", () => {
-        img.hidden = true;
-        img.parentElement.classList.add("thumbnail-missing");
-      }),
-    );
-}
-function updateAssetStatus() {
-  const counts = scene.assetSummary();
-  $("#library-load-status").textContent = counts.loading
-    ? `${counts.loading} loading…`
-    : counts.error
-      ? `${counts.error} unavailable`
-      : counts.ready
-        ? `${counts.ready} loaded`
-        : "";
-  const status =
-    state.selected?.kind === "furniture"
-      ? scene.furnitureStatus(state.selected.id)
-      : null;
-  const element = $("#selected-asset-status");
-  if (element) {
-    element.textContent =
-      status?.assetStatus === "loading"
-        ? "Loading 3D model…"
-        : status?.assetStatus === "error"
-          ? "Model unavailable. Check your connection and try again."
-          : status?.assetStatus === "ready"
-            ? status.cached
-              ? "3D model loaded · local copy available"
-              : "3D model loaded · cache unavailable"
-            : "Placeholder model";
-    element.classList.toggle("asset-error", status?.assetStatus === "error");
+const fps = new PointerLockControls(camera, renderer.domElement);
+const overlay = document.getElementById('overlay');
+overlay.addEventListener('click', () => {
+  fps.lock();
+  audio.unlock(); // browsers start audio only after a gesture
+  if (net) {
+    net.name = playerName();
+    net.send({ t: 'hello', hue: net.hue, name: net.name });
   }
-  const retry = $("#retry-asset");
-  if (retry) retry.hidden = status?.assetStatus !== "error";
+});
+fps.addEventListener('lock', () => overlay.classList.add('hidden'));
+let chatting = false;
+fps.addEventListener('unlock', () => {
+  if (!chatting) overlay.classList.remove('hidden');
+  keys.clear(); // keyups can be lost while the pointer is released
+});
+/** Dev automation (window.__zf) drives the game without pointer lock. */
+let scripted = false;
+const active = () => fps.isLocked || scripted;
+
+let localBody = null; // full-body apprentice, seen only by the sun's shadow camera
+let net = null;
+let demoBots = null;
+const localAnim = { name: 'idle', back: false };
+/** Last upper-body action, numbered, so other players replay it (see Apprentice.action). */
+const localAct = { name: null, seq: 0 };
+let viewmodel = null;
+
+/** Potion effect on the local player, as the server applied it. */
+const effect = { fx: NEUTRAL, until: 0 };
+let effectMs = 30_000;
+let commitment = null;
+
+const charLoader = new GLTFLoader();
+const mushyPromise = charLoader.loadAsync('/models/mushy_33anims.glb');
+const bookPromise = charLoader.loadAsync('/models/apprenti_fp.glb?v=10f2fae');
+
+Promise.all([mushyPromise, bookPromise]).then(([mushyGltf, bookGltf]) => {
+  viewmodel = new Viewmodel(mushyGltf, bookGltf);
+  viewmodel.addLadleTo(scene);
+  addViewmodelPass(viewmodel);
+  viewmodel.onAct = (name) => {
+    localAct.name = name;
+    localAct.seq += 1;
+  };
+  lab.carrySocket = viewmodel.socket;
+  refreshHeld();
+  showSpread(spread);
+});
+
+mushyPromise.then((gltf) => {
+  const kit = new ApprenticeKit(gltf);
+  const room = new URLSearchParams(location.search).get('room') ?? 'lobby';
+  const base = import.meta.env.VITE_ROOM_URL ?? `ws://${location.hostname || 'localhost'}:8790`;
+  const status = document.getElementById('net-status');
+  const bots = Math.min(Math.max(Number(new URLSearchParams(location.search).get('bots')) || 0, 0), 2);
+  if (bots) demoBots = new DemoBots(`${base}/room/${room}`, bots); // ?bots=2: demo players (2 at most)
+  net = new Net(`${base}/room/${room}`, scene, (hue) => kit.create(hue), (text) => (status.textContent = text), {
+    name: playerName(),
+    onState: (remote, state) => lab.setRemoteHand(remote.id, remote.body, state.hand, state.potions),
+    onLeave: (remote) => {
+      lab.remoteHeld.delete(remote.id);
+      vfx.removePlayerEffect(remote.id);
+    },
+    onMessage: receive,
+  });
+  // Own body on its own layer: only the sun's shadow camera sees it
+  localBody = kit.create(net.hue);
+  localBody.model.position.z = -BODY_OFFSET;
+  localBody.model.traverse((o) => {
+    o.layers.set(PLAYER_BODY_LAYER);
+  });
+  player.add(localBody.model);
+  scheduleCompile();
+});
+
+/** Put pages (2s, 2s + 1) on the open grimoire. */
+function setPage(mesh, i) {
+  const m = viewmodel.pageMaterials[mesh];
+  m.map = pages.texture(i);
+  m.needsUpdate = true;
+}
+function showSpread(s) {
+  setPage('Grimoire_PageL', 2 * s);
+  setPage('Grimoire_PageR', 2 * s + 1);
 }
 
-function selectedObject() {
-  if (!state.selected) return null;
-  if (state.selected.kind === "camera") return store.project.renderCamera;
-  if (state.selected.kind === "room")
-    return findRooms(store.project.walls).find(
-      (room) => room.id === state.selected.id,
-    );
-  if (state.selected.kind === "wall")
-    return store.project.walls.find((w) => w.id === state.selected.id);
-  if (state.selected.kind === "furniture")
-    return store.project.furniture.find((f) => f.id === state.selected.id);
-  return store.project.walls
-    .find((w) => w.id === state.selected.wallId)
-    ?.openings.find((o) => o.id === state.selected.id);
+/** Show the inventory in the first-person hand and pick the matching resting pose. */
+function refreshHeld() {
+  viewmodel?.setHeld(lab.showHeld());
 }
-const field = (label, id, value, unit, min, max, step = 0.1) =>
-  `<label class="property-field"><span>${label}</span><div><input id="${id}" type="number" value="${value}" min="${min}" max="${max}" step="${step}"/><span>${unit}</span></div></label>`;
-function surfacePicker(finish, usage, title) {
-  return `<div class="inspector-section surface-editor"><h3>${title}</h3><div class="surface-options">${Object.entries(
-    surfaceMaterials,
-  )
-    .filter(([, item]) => item.uses.includes(usage))
-    .map(
-      ([key, item]) =>
-        `<button data-surface="${key}" aria-pressed="${finish.material === key}" class="${finish.material === key ? "active" : ""}"><img src="${item.maps.color.path}" alt="" loading="lazy"/><span>${escape(item.name)}</span></button>`,
-    )
-    .join(
-      "",
-    )}</div><div class="field-row">${field("Pattern scale", "surface-scale", finish.scale, "×", 0.25, 4, 0.25)}${field("Orientation", "surface-rotation", finish.rotation, "°", -360, 360, 15)}</div><p class="field-help">At 1×: pattern size ${format(surfaceMaterials[finish.material].size[0], 2)} × ${format(surfaceMaterials[finish.material].size[1], 2)} m. Surface detail and roughness follow the material.</p><button id="apply-surface-all" class="secondary-button">Apply to all ${usage === "wall" ? "walls" : "floors"}</button><p class="surface-status" role="status" aria-live="polite"></p><p class="surface-credit">Powered by <a href="https://polyhaven.com" target="_blank" rel="noreferrer">Poly Haven</a> · <a href="/textures/ATTRIBUTION.md" target="_blank">CC0 textures</a></p></div>`;
-}
-function updateSurfaceStatus() {
-  const status = scene.surfaces?.summary();
-  document.querySelectorAll(".surface-status").forEach((el) => {
-    el.textContent = status?.loading
-      ? "Loading textures…"
-      : status?.error
-        ? "Some textures are unavailable: showing a fallback colour."
-        : "";
-  });
-}
-function selectedFinish() {
-  const object = selectedObject();
-  return state.selected?.kind === "wall" && object
-    ? wallFinish(object)
-    : floorFinish(
-        store.project,
-        state.selected?.kind === "room" ? object : null,
-      );
-}
-function changeFinish(change, all = false) {
-  const finish = { ...selectedFinish(), ...change };
-  safeChange((project) => {
-    if (state.selected?.kind === "wall") {
-      const walls = all
-        ? project.walls
-        : project.walls.filter((w) => w.id === state.selected.id);
-      walls.forEach((w) => {
-        w.material = finish.material;
-        w.materialScale = finish.scale;
-        w.materialRotation = finish.rotation;
-      });
-    } else if (state.selected?.kind === "room" && !all) {
-      project.roomFinishes ||= {};
-      project.roomFinishes[state.selected.id] = finish;
-    } else {
-      project.floorFinish = finish;
-      if (all) project.roomFinishes = {};
+
+/** Game messages from the server (net.js handles presence and snapshots). */
+function receive(msg) {
+  switch (msg.t) {
+    case 'welcome':
+      lab.myId = msg.id;
+      effectMs = msg.effectMs;
+      lab.setIngredients(msg.ingredients);
+      pages.title = net?.name ? `${net.name}'s grimoire` : 'My grimoire';
+      notebook.setIngredients(msg.ingredients);
+      ingredientNames = new Map(msg.ingredients.map((i) => [i.id, i.name]));
+      player.position.fromArray(msg.spawn);
+      break;
+    case 'lab':
+      lab.sync(msg);
+      if (msg.commitment !== commitment) {
+        commitment = msg.commitment;
+        hud.seal.textContent = `Grimoire sealed · ${commitment.slice(0, 16)}…`;
+      }
+      break;
+    case 'inventory': {
+      const poured = lab.hand && !msg.hand && lab.nearCauldron(player.position);
+      const gained = (msg.hand && !lab.hand) || msg.belt.length > lab.belt.length;
+      audio.blip(poured ? 'pour' : gained ? 'pickup' : 'drop');
+      lab.setInventory(msg.hand, msg.belt);
+      // An action in progress swaps the hand's content at its key moment (release, grab)
+      if (!viewmodel?.oneShot?.at) refreshHeld();
+      renderBelt();
+      break;
     }
-  });
-}
-function renderInspector() {
-  const selected = selectedObject(),
-    rooms = findRooms(store.project.walls);
-  const area = rooms.reduce((sum, room) => sum + room.area, 0);
-  if (state.selected && !selected) state.selected = null;
-  let content = "";
-  if (selected && state.selected.kind === "camera") {
-    content = `<div class="inspector-section"><div class="eyebrow">RENDER CAMERA</div><h3>Compose your view</h3><p class="field-help">Drag the orange camera and its target on the plan. The 3D preview shows the exact frame.</p><div class="field-row">${field("Position X", "camera-x", selected.position.x, "m", -500, 500)}${field("Position Y", "camera-y", selected.position.y, "m", -500, 500)}</div><div class="field-row">${field("Eye height", "camera-height", selected.height, "m", .2, 10, .05)}${field("Target height", "camera-target-height", selected.targetHeight, "m", .2, 10, .05)}</div>${field("Field of view", "camera-fov", selected.fov, "°", 20, 100, 1)}<label class="property-field"><span>Image frame</span><select id="camera-frame">${Object.keys(cameraFrames).map((frame) => `<option ${selected.frame === frame ? "selected" : ""}>${frame}</option>`).join("")}</select></label><label class="camera-ceiling"><input type="checkbox" id="camera-ceiling" ${selected.ceiling ? "checked" : ""}/>Include room ceilings</label><button id="render-camera-image" class="primary-button">${icon("camera", 16)}Render this view</button><button id="reposition-camera" class="text-button">Place camera again</button></div>`;
-  } else if (selected && state.selected.kind === "wall") {
-    const index = store.project.walls.indexOf(selected) + 1;
-    content = `<div class="selection-card"><span class="selection-symbol">${icon("wall", 24)}</span><span class="eyebrow">SELECTED ELEMENT</span><h2>Wall ${String(index).padStart(2, "0")}</h2><p>Ground floor · Structure</p></div><div class="inspector-section"><h3>Dimensions</h3>${field("Length", "wall-length", distance(selected.a, selected.b).toFixed(2), "m", 0.1, 100, 0.01)}<div class="field-row">${field("Thickness", "wall-thickness", Math.round(selected.thickness * 100), "cm", 5, 100, 1)}${field("Height", "wall-height", selected.height, "m", 0.5, 10, 0.05)}</div><p class="field-help">Drag the wall handles on the plan to adjust its endpoints.</p></div>${surfacePicker(wallFinish(selected), "wall", "Wall finish")}<div class="inspector-section"><h3>Openings <span>${selected.openings.length}</span></h3><div class="opening-actions"><button data-add-opening="door">${icon("door", 16)}Door</button><button data-add-opening="window">${icon("window", 16)}Window</button></div></div>`;
-  } else if (selected && state.selected.kind === "room") {
-    content = `<div class="selection-card"><span class="selection-symbol">${icon("room", 24)}</span><span class="eyebrow">SELECTED ROOM</span><h2>Room ${String(rooms.findIndex((room) => room.id === selected.id) + 1).padStart(2, "0")}</h2><p>${format(selected.area, 1)} m² · Floor finish</p></div>${surfacePicker(floorFinish(store.project, selected), "floor", "Room floor finish")}<div class="inspector-section"><p class="field-help">Click another room to change its floor finish. Move its walls to change the room shape.</p></div>`;
-  } else if (selected && state.selected.kind === "opening") {
-    const wall = store.project.walls.find(
-      (w) => w.id === state.selected.wallId,
-    );
-    content = `<div class="selection-card"><span class="selection-symbol">${icon(selected.type, 24)}</span><span class="eyebrow">SELECTED ELEMENT</span><h2>${selected.type === "door" ? "Door" : "Window"}</h2><p>Wall opening</p></div><div class="inspector-section"><h3>Dimensions & position</h3>${field("Width", "opening-width", selected.width, "m", 0.4, Math.min(5, distance(wall.a, wall.b)), 0.05)}${field("Distance from wall start", "opening-position", (selected.at * distance(wall.a, wall.b)).toFixed(2), "m", 0, distance(wall.a, wall.b), 0.1)}<p class="field-help">The opening appears in both views. Overlapping openings are prevented.</p></div>`;
-  } else if (selected && state.selected.kind === "furniture") {
-    const item = catalog[selected.type];
-    content = `<div class="selection-card asset-selection"><span class="selection-symbol">${icon(item.glyph || selected.type, 24)}</span><span class="eyebrow">${item.assetId ? "AMAZON BERKELEY OBJECT" : "SELECTED ELEMENT"}</span><h2>${escape(item.name)}</h2><p>${format(item.w, 2)} × ${format(item.d, 2)} × ${format(item.h, 2)} m</p>${item.assetId ? `<p class="asset-id">${item.assetId} · Real scale</p><p id="selected-asset-status" role="status"></p><button id="retry-asset" class="secondary-button" hidden>Retry loading</button>` : ""}</div><div class="inspector-section"><h3>Position</h3><div class="field-row">${field("X axis", "furniture-x", selected.x.toFixed(2), "m", -500, 500, 0.1)}${field("Y axis", "furniture-y", selected.y.toFixed(2), "m", -500, 500, 0.1)}</div>${field("Height above floor", "furniture-elevation", selected.elevation || 0, "m", 0, 10, 0.05)}${field("Rotation", "furniture-rotation", selected.rotation, "°", 0, 360, 15)}<button id="rotate-furniture" class="secondary-button">${icon("rotate", 16)}Rotate 90°</button><p class="field-help">Drag the furniture on the plan to move it. Press R to rotate.</p></div>`;
-  } else {
-    content = `<div class="project-overview"><div class="eyebrow">YOUR SPACE AT A GLANCE</div><div class="surface-number">${format(area, 1)}<span>m²</span></div><p>Enclosed floor area <span class="info-tip" title="Approximate area measured to wall centrelines, including wall thickness.">ⓘ</span></p><div class="overview-counts"><div><strong>${rooms.length.toString().padStart(2, "0")}</strong><span>rooms</span></div><div><strong>${store.project.walls.length.toString().padStart(2, "0")}</strong><span>walls</span></div><div><strong>${store.project.walls
-      .reduce((n, w) => n + w.openings.length, 0)
-      .toString()
-      .padStart(
-        2,
-        "0",
-      )}</strong><span>openings</span></div></div></div><div class="inspector-section"><h3>Drawing settings</h3><p class="section-description">Dimensions for new walls</p><div class="field-row">${field("Thickness", "default-thickness", Math.round(state.thickness * 100), "cm", 5, 100, 1)}${field("Height", "default-height", state.height, "m", 0.5, 10, 0.05)}</div><div class="default-material"><span class="material-swatch plaster"></span><span>Light plaster<small>Default material</small></span></div></div><div class="inspector-section tips-section"><h3>Start drawing</h3><div class="tip-row"><span>01</span><p>Choose <strong>Wall</strong>, then click to place its endpoints.</p></div><div class="tip-row"><span>02</span><p>Close the outline to form a room.</p></div><div class="tip-row"><span>03</span><p>Add openings and explore in <strong>3D</strong>.</p></div><button id="inspector-help" class="shortcut-link">View shortcuts ${icon("arrow", 14)}</button></div>`;
-  }
-  if (!selected)
-    content += surfacePicker(
-      floorFinish(store.project),
-      "floor",
-      "Default floor finish",
-    );
-  if (selected && state.selected.kind !== "room")
-    content += `<div class="inspector-section"><button id="delete-selection" class="delete-button">${icon("trash", 15)}Delete this element <kbd>⌫</kbd></button></div>`;
-  content += `<div class="inspector-section view-settings"><h3>3D display</h3><label class="switch-row"><span>Cutaway view<small>Walls lowered to 1.20 m</small></span><input id="cutaway-switch" type="checkbox" ${state.cutaway ? "checked" : ""}/><span class="switch-track"></span></label></div>`;
-  $("#inspector-content").innerHTML = content;
-  bindInspector();
-  updateAssetStatus();
-  updateSurfaceStatus();
-}
-function safeChange(fn) {
-  const project = structuredClone(store.project);
-  try {
-    fn(project);
-    validateProject(project);
-    store.replace(project);
-  } catch (error) {
-    toast(error.message);
-    renderInspector();
+    case 'brewed':
+      startStir(); // only the brewer gets this message
+      notebook.brewed(msg.id, msg.recipe);
+      renderBelt();
+      break;
+    case 'brewing':
+      audio.blip('brew');
+      vfx.cauldronBrewComplete(lab.brew.colour.value.getHex());
+      break;
+    case 'drank':
+      onDrank(msg);
+      break;
+    case 'faded': {
+      const prevFx = { ...effect.fx };
+      setEffect(NEUTRAL, 0);
+      vfx.effectFade(player.position.clone().setY(player.position.y + eye * 0.7), prevFx);
+      audio.blip('fade');
+      banner('<b>The effect wears off</b>', 2);
+      break;
+    }
+    case 'victory':
+      audio.blip('win');
+      showReveal(hud.reveal, msg, commitment, new Map(lab.ingredients.map((i) => [i.id, i])));
+      fps.unlock();
+      break;
+    case 'restart':
+      hud.reveal.classList.remove('visible');
+      player.position.fromArray(msg.spawn);
+      setEffect(NEUTRAL, 0);
+      lab.setInventory(null, []);
+      refreshHeld();
+      notebook.clear();
+      renderBelt();
+      banner('<b>New game · new grimoire</b><br>The old recipes no longer work!', 5);
+      break;
+    case 'chat':
+      pushChat(msg.name, msg.text);
+      break;
   }
 }
-function bindNumber(id, callback) {
-  const input = $(`#${id}`);
-  if (!input) return;
-  input.addEventListener("change", () => {
-    // The step controls arrow-key increments; typed dimensions may be more precise.
-    if (
-      !Number.isFinite(input.valueAsNumber) ||
-      input.valueAsNumber < Number(input.min) ||
-      input.valueAsNumber > Number(input.max)
-    ) {
-      toast("Enter a value within the indicated limits.");
-      renderInspector();
+let ingredientNames = new Map();
+
+function positionOf(id) {
+  if (id === lab.myId) return player.position.clone().setY(player.position.y + body(effect.fx).eye * 0.8);
+  const r = net?.remotes.get(id)?.root;
+  return r ? r.position.clone().setY(r.position.y + 1.2 * r.scale.y) : null;
+}
+
+function onDrank(msg) {
+  const from = positionOf(msg.by);
+  const to = positionOf(msg.target);
+  const boom = msg.effect.backfire;
+  const pal = effectPalette(msg.effect);
+  const isLocal = msg.target === lab.myId;
+  const distance = to ? player.position.distanceTo(to) : 0;
+  if (msg.by !== msg.target && from && to) {
+    lab.throwFlask(from, to, pal.primary, msg.effect, { isLocal, distance });
+  } else if (to) {
+    // Drinking locally: offset burst slightly ahead of camera so it frames POV cleanly
+    const burstAt = isLocal ? to.clone().addScaledVector(camera.getWorldDirection(new THREE.Vector3()), 0.75) : to;
+    if (boom) vfx.explosion(burstAt, { isLocal, distance });
+    else vfx.potionReaction(burstAt, msg.effect, { isLocal });
+  }
+
+  const recipe = notebook.drank(msg.potion, msg.effect);
+  const who = isLocal ? 'You' : net?.remotes.get(msg.target)?.name ?? '?';
+  const what = describeEffect(msg.effect);
+  const fromRecipe = recipe ? `<br><small>your recipe: ${recipe.map((id) => ingredientNames.get(id) ?? id).join(' + ')}</small>` : '';
+  if (isLocal) {
+    audio.blip(boom ? 'boom' : 'drink');
+    if (boom) {
+      // Blown back and up, no effect
+      const back = new THREE.Vector3();
+      camera.getWorldDirection(back).setY(0).normalize().multiplyScalar(-7);
+      velocity.copy(back);
+      verticalSpeed = 6;
+      grounded = false;
+      setEffect(NEUTRAL, 0);
+    } else setEffect(msg.effect, effectMs);
+  } else audio.blip(boom ? 'boom' : 'splash');
+  banner(`<b>${who}: ${boom ? 'the potion EXPLODES!' : what}</b>${fromRecipe}`, 4);
+}
+
+function setEffect(fx, ms) {
+  effect.fx = fx.backfire ? NEUTRAL : { scale: fx.scale, gravity: fx.gravity, speed: fx.speed };
+  effect.until = ms ? performance.now() + ms : 0;
+}
+
+// --- Input ------------------------------------------------------------------
+const keys = new Set();
+
+/** One verb per key, also callable from the dev automation hook. */
+const verbs = {
+  /** E: context action (take an ingredient / pour it / pick up a potion / drop the ingredient). */
+  use() {
+    if (lab.hand) {
+      const heldId = lab.hand;
+      const pouring = lab.nearCauldron(player.position);
+      viewmodel?.act('throw', {
+        at: () => {
+          if (pouring) {
+            const handPos = camera.position.clone().addScaledVector(camera.getWorldDirection(new THREE.Vector3()), 0.62);
+            handPos.addScaledVector(right, 0.16);
+            handPos.y -= 0.12;
+            lab.pourIngredient(handPos, heldId);
+          }
+          refreshHeld();
+        },
+      });
+      net?.send({ t: pouring ? 'pour' : 'discard' });
       return;
     }
-    callback(input.valueAsNumber);
-  });
-}
-function bindInspector() {
-  const cameraChange = (fn) => safeChange((project) => fn(project.renderCamera));
-  bindNumber("camera-x", (value) => cameraChange((camera) => { camera.position.x = value; }));
-  bindNumber("camera-y", (value) => cameraChange((camera) => { camera.position.y = value; }));
-  bindNumber("camera-height", (value) => cameraChange((camera) => { camera.height = value; }));
-  bindNumber("camera-target-height", (value) => cameraChange((camera) => { camera.targetHeight = value; }));
-  bindNumber("camera-fov", (value) => cameraChange((camera) => { camera.fov = value; }));
-  $("#camera-frame")?.addEventListener("change", (event) => cameraChange((camera) => { camera.frame = event.target.value; }));
-  $("#camera-ceiling")?.addEventListener("change", (event) => cameraChange((camera) => { camera.ceiling = event.target.checked; }));
-  $("#reposition-camera")?.addEventListener("click", () => setTool("camera"));
-  $("#render-camera-image")?.addEventListener("click", () => $("#render-test").click());
-  const wallChange = (fn) =>
-    safeChange((p) => fn(p.walls.find((w) => w.id === state.selected.id)));
-  bindNumber("wall-length", (value) =>
-    safeChange((project) => {
-      const wall = project.walls.find((w) => w.id === state.selected.id);
-      const previous = { ...wall.b },
-        length = distance(wall.a, wall.b);
-      const next = {
-        x: wall.a.x + ((wall.b.x - wall.a.x) / length) * value,
-        y: wall.a.y + ((wall.b.y - wall.a.y) / length) * value,
-      };
-      project.walls.forEach((w) =>
-        ["a", "b"].forEach((end) => {
-          if (distance(w[end], previous) < 0.001) w[end] = { ...next };
-        }),
-      );
-    }),
-  );
-  bindNumber("wall-thickness", (value) =>
-    wallChange((w) => {
-      w.thickness = value / 100;
-    }),
-  );
-  bindNumber("wall-height", (value) =>
-    wallChange((w) => {
-      w.height = value;
-    }),
-  );
-  $$("[data-surface]").forEach(
-    (button) =>
-      (button.onclick = () =>
-        changeFinish({ material: button.dataset.surface })),
-  );
-  bindNumber("surface-scale", (value) => changeFinish({ scale: value }));
-  bindNumber("surface-rotation", (value) => changeFinish({ rotation: value }));
-  $("#apply-surface-all")?.addEventListener("click", () =>
-    changeFinish({}, true),
-  );
-  $$("[data-add-opening]").forEach(
-    (button) =>
-      (button.onclick = () => {
-        setTool(button.dataset.addOpening);
-        toast("Click the wall where you want the opening.");
-      }),
-  );
-  bindNumber("opening-width", (value) =>
-    safeChange((p) => {
-      p.walls
-        .find((w) => w.id === state.selected.wallId)
-        .openings.find((o) => o.id === state.selected.id).width = value;
-    }),
-  );
-  bindNumber("opening-position", (value) =>
-    safeChange((p) => {
-      const wall = p.walls.find((w) => w.id === state.selected.wallId);
-      wall.openings.find((o) => o.id === state.selected.id).at =
-        value / distance(wall.a, wall.b);
-    }),
-  );
-  for (const prop of ["x", "y", "rotation", "elevation"])
-    bindNumber(`furniture-${prop}`, (value) =>
-      safeChange((p) => {
-        p.furniture.find((f) => f.id === state.selected.id)[prop] = value;
-      }),
-    );
-  bindNumber("default-thickness", (value) => {
-    state.thickness = value / 100;
-  });
-  bindNumber("default-height", (value) => {
-    state.height = value;
-  });
-  $("#delete-selection")?.addEventListener("click", deleteSelection);
-  $("#rotate-furniture")?.addEventListener("click", rotateFurniture);
-  $("#retry-asset")?.addEventListener("click", () =>
-    scene.retryFurniture(state.selected.id),
-  );
-  $("#inspector-help")?.addEventListener("click", showHelp);
-  $("#cutaway-switch").addEventListener("change", () => toggle("cutaway"));
-}
-function renderElements() {
-  $("#wall-count").textContent = store.project.walls.length;
-  $("#element-count").textContent =
-    store.project.walls.length + store.project.furniture.length + Number(!!store.project.renderCamera);
-  $("#element-list").innerHTML =
-    store.project.walls
-      .map(
-        (w, i) =>
-          `<button class="element-row ${state.selected?.id === w.id ? "selected" : ""}" data-wall-id="${escape(w.id)}">${icon("wall", 14)}<span>Wall ${String(i + 1).padStart(2, "0")}</span><small>${format(distance(w.a, w.b))} m</small></button>`,
-      )
-      .join("") ||
-    '<p class="no-elements">Draw your first wall.</p>';
-  if (store.project.renderCamera) {
-    $("#element-list").insertAdjacentHTML("beforeend", `<button class="element-row ${state.selected?.kind === "camera" ? "selected" : ""}" id="select-render-camera">${icon("camera", 14)}<span>Render camera</span><small>${store.project.renderCamera.frame}</small></button>`);
-    $("#select-render-camera").onclick = () => { setTool("select"); select({ kind: "camera", id: "render-camera" }); };
-  }
-  $$("[data-wall-id]").forEach((button) =>
-    button.addEventListener("click", () => {
-      select({ kind: "wall", id: button.dataset.wallId });
-      setTool("select");
-    }),
-  );
-}
-function refresh() {
-  if (document.activeElement !== $("#project-name"))
-    $("#project-name").value = store.project.name;
-  $("#sidebar-name").textContent = store.project.name;
-  $("#save-state").innerHTML =
-    `<span></span>${store.saveFailed ? "Not saved" : "Saved"}`;
-  $("#save-state").classList.toggle("save-failed", !!store.saveFailed);
-  $("#undo").disabled = !store.undoStack.length;
-  $("#redo").disabled = !store.redoStack.length;
-  $(".empty-plan").hidden =
-    !!store.project.walls.length || state.tool !== "select";
-  document.title = `${store.project.name} — Zbuild`;
-  renderInspector();
-  renderElements();
-  plan.render();
-  scene.rebuild();
-}
-store.subscribe(refresh);
-function toggle(key) {
-  state[key] = !state[key];
-  $$(`[data-toggle="${key}"]`).forEach((button) => {
-    button.classList.toggle("active", state[key]);
-    button.classList.toggle("muted", !state[key]);
-    button.setAttribute("aria-pressed", state[key]);
-  });
-  if (key === "cutaway") $("#cutaway-switch").checked = state.cutaway;
-  plan.render();
-  scene.rebuild();
-}
-function deleteSelection() {
-  if (!state.selected || state.selected.kind === "room") return;
-  const selection = { ...state.selected };
-  state.selected = null;
-  store.update((p) => {
-    if (selection.kind === "camera") delete p.renderCamera;
-    if (selection.kind === "wall")
-      p.walls = p.walls.filter((w) => w.id !== selection.id);
-    if (selection.kind === "furniture")
-      p.furniture = p.furniture.filter((f) => f.id !== selection.id);
-    if (selection.kind === "opening") {
-      const wall = p.walls.find((w) => w.id === selection.wallId);
-      if (wall)
-        wall.openings = wall.openings.filter((o) => o.id !== selection.id);
-    }
-  });
-}
-function rotateFurniture() {
-  if (state.selected?.kind !== "furniture") return;
-  store.update((p) => {
-    const f = p.furniture.find((f) => f.id === state.selected.id);
-    f.rotation = (f.rotation + 90) % 360;
-  });
-}
-function resetProject(project) {
-  plan.cancel();
-  state.selected = null;
-  store.replace(project);
-  setTool("select");
-  plan.fit();
-  scene.fit();
-}
-function download(data, filename, type) {
-  const url =
-    typeof data === "string" && data.startsWith("data:image/")
-      ? data
-      : URL.createObjectURL(new Blob([data], { type }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  link.click();
-  if (url.startsWith("blob:")) setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-function showDialog(content) {
-  $("#dialog-content").innerHTML =
-    `<button class="dialog-close icon-button" aria-label="Close">${icon("close")}</button>${content}`;
-  $(".dialog-close").onclick = () => $("#dialog").close();
-  $("#dialog").showModal();
-}
-function showHelp() {
-  showDialog(
-    `<span class="dialog-eyebrow">YOUR STUDIO AT YOUR FINGERTIPS</span><h2>Make your next move.</h2><p>Draw in 2D and explore in 3D. Your changes are saved in this browser.</p><div class="shortcut-grid">${[
-      ["V", "Select"],
-      ["M", "Draw walls"],
-      ["P", "Draw a room"],
-      ["D / F", "Door / window"],
-      ["C", "Place render camera"],
-      ["H / Space", "Pan the plan"],
-      ["G", "Toggle snapping"],
-      ["R", "Rotate furniture"],
-      ["Delete / ⌫", "Delete selection"],
-      ["Esc", "Finish drawing"],
-      ["⌘ / Ctrl Z", "Undo"],
-      ["⌘ / Ctrl Shift Z", "Redo"],
-      ["Scroll", "Zoom in"],
-    ]
-      .map(
-        ([key, description]) =>
-          `<div><kbd>${key}</kbd><span>${description}</span></div>`,
-      )
-      .join(
-        "",
-      )}</div><div class="dialog-note">Hold <strong>Shift</strong> while drawing to constrain a wall horizontally or vertically. Drag a selected wall’s handles to move its endpoints.<br><br>Areas are approximate, measured to wall centrelines. Export your project as JSON to keep a copy or open it in another browser.</div>`,
-  );
-}
-$$("[data-tool]").forEach(
-  (button) => (button.onclick = () => setTool(button.dataset.tool)),
-);
-$$("button[data-view]").forEach(
-  (button) => (button.onclick = () => setView(button.dataset.view)),
-);
-$$("[data-toggle]").forEach(
-  (button) => (button.onclick = () => toggle(button.dataset.toggle)),
-);
-$$("[data-sidebar]").forEach(
-  (button) =>
-    (button.onclick = () => {
-      $$("[data-sidebar]").forEach((b) =>
-        b.classList.toggle("active", b === button),
-      );
-      $("#project-panel").hidden = button.dataset.sidebar !== "project";
-      $("#library-panel").hidden = button.dataset.sidebar !== "library";
-      if (
-        button.dataset.sidebar === "library" &&
-        !$("#asset-catalog").children.length
-      )
-        renderLibrary();
-    }),
-);
-$("#asset-catalog").addEventListener("click", (event) => {
-  const button = event.target.closest("[data-furniture]");
-  if (!button) return;
-  setTool(`furniture:${button.dataset.furniture}`);
-  $("#sidebar").classList.remove("mobile-open");
-});
-$("#library-search").addEventListener("input", () => renderLibrary());
-$("#library-category").addEventListener("change", () => renderLibrary());
-$("#library-more").addEventListener("click", () => {
-  libraryLimit += 24;
-  renderLibrary(false);
-});
-$("#undo").onclick = () => {
-  plan.cancel();
-  store.undo();
-};
-$("#redo").onclick = () => {
-  plan.cancel();
-  store.redo();
-};
-$("#zoom-in").onclick = () => plan.zoom(1.2);
-$("#zoom-out").onclick = () => plan.zoom(1 / 1.2);
-$("#fit-plan").onclick = () => plan.fit();
-$("#fit-scene").onclick = () => { select(null); setTool("select"); scene.fit(); };
-$("#render-test").onclick = async () => {
-  const button = $("#render-test");
-  button.disabled = true;
-  try {
-    const { openRenderTest } = await import("./render-test.js");
-    await openRenderTest(scene);
-  } catch (error) {
-    toast(error.message);
-  } finally {
-    button.disabled = false;
-  }
-};
-$("#floor-select").onclick = () => {
-  select(null);
-  plan.fit();
-  scene.fit();
-};
-$("#start-drawing").onclick = () => setTool("wall");
-$("#help-button").onclick = showHelp;
-$(".brand").onclick = (e) => {
-  e.preventDefault();
-  select(null);
-  plan.fit();
-  scene.fit();
-};
-$("#project-name").addEventListener("change", (e) => {
-  const name = e.target.value.trim();
-  if (name)
-    store.update((p) => {
-      p.name = name;
-    });
-  else e.target.value = store.project.name;
-});
-$("#project-name").addEventListener("keydown", (e) => {
-  if (e.key === "Enter") e.target.blur();
-});
-$("#toggle-inspector").onclick = () =>
-  $("#inspector").classList.toggle("mobile-open");
-$("#close-inspector").onclick = () =>
-  $("#inspector").classList.remove("mobile-open");
-$("#toggle-project").onclick = () =>
-  $("#sidebar").classList.toggle("mobile-open");
-$("#export-menu-button").onclick = () => {
-  $("#export-menu").hidden = !$("#export-menu").hidden;
-  $("#export-menu-button").setAttribute(
-    "aria-expanded",
-    !$("#export-menu").hidden,
-  );
-};
-document.addEventListener("click", (e) => {
-  if (!e.target.closest(".export-wrap")) {
-    $("#export-menu").hidden = true;
-    $("#export-menu-button").setAttribute("aria-expanded", "false");
-  }
-});
-$$("[data-export]").forEach(
-  (button) =>
-    (button.onclick = () => {
-      const name =
-        store.project.name.replace(/[^\p{L}\p{N}\-_ ]/gu, "").trim() ||
-        "project";
-      try {
-        if (button.dataset.export === "json")
-          download(
-            JSON.stringify(projectExport(store.project), null, 2),
-            `${name}.json`,
-            "application/json",
-          );
-        if (button.dataset.export === "svg") {
-          plan.cancel();
-          download(plan.exportSVG(), `${name}.svg`, "image/svg+xml");
-        }
-        if (button.dataset.export === "png")
-          download(scene.capture(), `${name}.png`, "image/png");
-        toast("Your export is ready.");
-      } catch (error) {
-        toast(error.message);
+    const potion = lab.aimedPotion(camera, player.position);
+    if (potion !== null) {
+      if (lab.belt.length < 3) {
+        lab.deferPickup({ potion });
+        viewmodel?.act('pickup', {
+          target: lab.potions.get(potion)?.root.position,
+          at: () => {
+            lab.commitPickup();
+            refreshHeld();
+          },
+        });
       }
-      $("#export-menu").hidden = true;
-      $("#export-menu-button").setAttribute("aria-expanded", "false");
-    }),
-);
-$("#import-project").onclick = () => $("#file-input").click();
-$("#file-input").addEventListener("change", async (e) => {
-  const file = e.target.files[0];
-  if (!file) return;
+      return net?.send({ t: 'pick', id: potion });
+    }
+    const aimed = lab.aimedForage(camera, player.position);
+    if (aimed) {
+      const [x, y, z] = aimed.spot.pos;
+      const action = y < 0.32 ? 'pickup' : 'grab';
+      lab.deferPickup({ forage: aimed.index });
+      viewmodel?.act(action, {
+        target: new THREE.Vector3(x, y + 0.16, z),
+        at: () => {
+          lab.commitPickup();
+          refreshHeld();
+        },
+      });
+      net?.send({ t: 'take', i: aimed.index });
+    }
+  },
+  brew() {
+    if (!lab.nearCauldron(player.position)) return banner('<b>Get closer to the cauldron to stir</b>', 2);
+    net?.send({ t: 'brew' });
+  },
+  empty: () => net?.send({ t: 'empty' }),
+  select(slot) {
+    if (slot < lab.belt.length) lab.selected = slot;
+    if (!viewmodel?.oneShot?.at) refreshHeld();
+    renderBelt();
+  },
+  drink() {
+    if (!lab.belt.length) return;
+    viewmodel?.act('drink', { at: refreshHeld });
+    net?.send({ t: 'drink', slot: lab.selected });
+  },
+  /** Q: put the selected potion down in front of you. */
+  drop() {
+    if (!lab.belt.length) return;
+    const p = ahead(0.9);
+    viewmodel?.act('pickup', { target: new THREE.Vector3(...p), at: refreshHeld });
+    net?.send({ t: 'drop', p, slot: lab.selected });
+  },
+  /** G: throw the selected potion at the teammate under the crosshair, or lob it forward. */
+  throw() {
+    if (!lab.belt.length) return;
+    const target = aimedTeammate();
+    const lobTo = target === null ? ahead(6) : null;
+    viewmodel?.act('throw', {
+      at: () => {
+        if (lobTo) {
+          const handPos = camera.position.clone().addScaledVector(camera.getWorldDirection(new THREE.Vector3()), 0.5);
+          handPos.y -= 0.12;
+          lab.lobFlask(handPos, lobTo);
+        }
+        refreshHeld();
+      },
+    });
+    if (target !== null) net?.send({ t: 'drink', target, slot: lab.selected });
+    else net?.send({ t: 'drop', p: lobTo, slot: lab.selected });
+  },
+  /** N: take the grimoire out (open on the latest pages) or put it away. */
+  book() {
+    if (!viewmodel) return;
+    if (viewmodel.bookOpen) return viewmodel.closeBook();
+    spread = pages.spreads - 1;
+    showSpread(spread);
+    viewmodel.openBook();
+  },
+  /** Click with the grimoire open: turn the right page (back to the start after the last one). */
+  flip() {
+    if (!viewmodel?.bookOpen || viewmodel.oneShot?.name === 'bookFlip') return;
+    const next = (spread + 1) % pages.spreads;
+    // The turning page shows the current right page, its back the new left page; the new right
+    // page is already underneath. The left page changes once the turning page has landed.
+    setPage('Grimoire_PageFlip', 2 * spread + 1);
+    setPage('Grimoire_PageFlipBack', 2 * next);
+    setPage('Grimoire_PageR', 2 * next + 1);
+    viewmodel.flipPage(() => {
+      setPage('Grimoire_PageL', 2 * next);
+      spread = next;
+    });
+  },
+  /** Click with empty hands: a playful punch (no effect on the game). */
+  punch: () => viewmodel?.act('punch'),
+  home() {
+    player.position.set((SPAWN.minX + SPAWN.maxX) / 2, 0, (SPAWN.minZ + SPAWN.maxZ) / 2);
+    velocity.set(0, 0, 0);
+  },
+};
+
+/**
+ * Stirring: line the player up in front of the cauldron so the ladle's bowl, which sits at a
+ * fixed point in camera space mid-stir, lands in the brew. Movement and look ease there and are
+ * held for the length of fp_stir.
+ */
+let stirAlign = null; // { x, z, yaw, pitch }
+const STIR_RADIUS = 0.08; // body radius against the cauldron while stirring
+function startStir() {
+  if (!viewmodel) return;
+  const b = viewmodel.stirBowl; // camera space: x right, y up, -z ahead
+  const eyeY = player.position.y + body(effect.fx).eye;
+  const target = BREW_SURFACE - 0.06; // bowl centre just under the surface
+  // Pitch that brings the bowl to the surface height
+  let pitch = 0;
+  let best = Infinity;
+  for (let a = -1.3; a <= 0.4; a += 0.01) {
+    const y = b.y * Math.cos(a) - b.z * Math.sin(a); // rotation about X by the pitch
+    const err = Math.abs(eyeY + y - target);
+    if (err < best) {
+      best = err;
+      pitch = a;
+    }
+  }
+  const ahead = -(b.y * Math.sin(pitch) + b.z * Math.cos(pitch)); // horizontal reach in front of the eye
+  const [cx, , cz] = CAULDRON;
+  const yaw = Math.atan2(-(cx - player.position.x), -(cz - player.position.z)); // face the cauldron
+  const f = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+  const r = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+  // Aim the bowl at the middle, or as far in as standing outside the pot allows
+  // The pot's mouth is narrower than its belly: while stirring the player may lean in against the
+  // pot (a thinner body radius, see updatePlayer), and the bowl stays within the mouth
+  const minStand = 0.88 + STIR_RADIUS + 0.02;
+  const inset = Math.max(0, Math.min(BREW_RADIUS * 0.6, minStand - ahead));
+  const x = cx - f.x * (ahead + inset) - r.x * b.x;
+  const z = cz - f.z * (ahead + inset) - r.z * b.x;
+  stirAlign = { x, z, yaw, pitch };
+  viewmodel.act('stir');
+}
+
+function updateStir(dt) {
+  if (stirAlign && viewmodel?.oneShot?.name !== 'stir') stirAlign = null;
+  lab.stirPoint = stirAlign ? viewmodel.ladleBowl.getWorldPosition(new THREE.Vector3()) : null;
+  if (!stirAlign) return false;
+  const k = 1 - Math.exp(-10 * dt);
+  player.position.x += (stirAlign.x - player.position.x) * k;
+  player.position.z += (stirAlign.z - player.position.z) * k;
+  velocity.set(0, 0, 0);
+  let dy = stirAlign.yaw - camera.rotation.y;
+  dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+  camera.rotation.y += dy * k;
+  camera.rotation.x += (stirAlign.pitch - camera.rotation.x) * k;
+  return true;
+}
+
+/** Point on the floor `d` meters ahead (kept at the player's floor height). */
+function ahead(d) {
+  const f = new THREE.Vector3();
+  camera.getWorldDirection(f).setY(0).normalize();
+  const p = player.position.clone().addScaledVector(f, d);
+  return [p.x, player.position.y, p.z].map((v) => Math.round(v * 100) / 100);
+}
+
+/** Remote player under the crosshair within throwing range, or null. */
+function aimedTeammate() {
+  const ray = new THREE.Ray();
+  camera.getWorldPosition(ray.origin);
+  camera.getWorldDirection(ray.direction);
+  const box = new THREE.Box3();
+  const hit = new THREE.Vector3();
+  let best = null;
+  let bestD = 13;
+  for (const remote of net?.remotes.values() ?? []) {
+    const s = remote.root.scale.y;
+    box.setFromCenterAndSize(remote.root.position.clone().setY(remote.root.position.y + 0.85 * s), new THREE.Vector3(0.9 * s, 1.8 * s, 0.9 * s));
+    if (ray.intersectBox(box, hit) && hit.distanceTo(ray.origin) < bestD) {
+      bestD = hit.distanceTo(ray.origin);
+      best = remote.id;
+    }
+  }
+  return best;
+}
+
+window.addEventListener('keydown', (e) => {
+  keys.add(e.code);
+  if (e.repeat || !active()) return;
+  if (e.code === 'KeyN') verbs.book();
+  if (viewmodel?.bookOpen) return; // hands busy with the grimoire
+  if (e.code === 'KeyE') verbs.use();
+  if (e.code === 'KeyR') verbs.brew();
+  if (e.code === 'KeyX') verbs.empty();
+  if (e.code === 'KeyG') verbs.throw();
+  if (e.code === 'KeyQ') verbs.drop();
+  if (/^Digit[1-3]$/.test(e.code)) verbs.select(Number(e.code.at(-1)) - 1);
+  if (e.code === 'KeyK') verbs.home();
+});
+window.addEventListener('keyup', (e) => keys.delete(e.code));
+renderer.domElement.addEventListener('mousedown', (e) => {
+  if (!fps.isLocked || e.button !== 0) return;
+  if (viewmodel?.bookOpen) return verbs.flip();
+  if (lab.belt.length && !lab.hand) verbs.drink();
+  else if (!lab.hand) verbs.punch();
+});
+window.addEventListener('blur', () => keys.clear());
+
+const velocity = new THREE.Vector3();
+const forward = new THREE.Vector3();
+const right = new THREE.Vector3();
+const wish = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0);
+let verticalSpeed = 0;
+let grounded = true;
+let wasGrounded = true;
+let camFov = 75;
+let camLandDip = 0;
+let camLandVel = 0;
+let shakeRoll = 0;
+
+function updatePlayer(dt) {
+  if (effect.until && performance.now() > effect.until + 1500) setEffect(NEUTRAL, 0); // server's 'faded' was lost
+  const b = body(effect.fx);
+  camera.getWorldDirection(forward);
+  forward.y = 0;
+  forward.normalize();
+  right.crossVectors(forward, UP);
+  player.rotation.y = Math.atan2(forward.x, forward.z);
+
+  let f = 0;
+  let r = 0;
+  const stirring = updateStir(dt);
+  if (active() && !stirring) {
+    if (keys.has('KeyW') || keys.has('ArrowUp')) f += 1;
+    if (keys.has('KeyS') || keys.has('ArrowDown')) f -= 1;
+    if (keys.has('KeyD') || keys.has('ArrowRight')) r += 1;
+    if (keys.has('KeyA') || keys.has('ArrowLeft')) r -= 1;
+  }
+  const running = keys.has('ShiftLeft') || keys.has('ShiftRight');
+
+  let clipName = 'idle';
+  if (f !== 0 && Math.abs(f) >= Math.abs(r)) clipName = running ? 'run' : 'walk';
+  else if (r > 0) clipName = running ? 'strafeRight' : 'strafeRightWalk';
+  else if (r < 0) clipName = running ? 'strafeLeft' : 'strafeLeftWalk';
+  const clipSpeed = MOVE_SPEED[clipName] ?? 0;
+
+  // Steer on the ground, keep momentum in the air (so a running jump carries)
+  wish.set(0, 0, 0).addScaledVector(forward, f).addScaledVector(right, r);
+  if (wish.lengthSq() > 0) wish.normalize().multiplyScalar(clipSpeed * b.moveFactor);
+  if (grounded) velocity.lerp(wish, 1 - Math.exp(-10 * dt));
+  player.position.addScaledVector(velocity, dt);
+
+  if (grounded && active() && keys.has('Space')) {
+    verticalSpeed = b.jumpSpeed;
+    grounded = false;
+    vfx.jumpBoost(player.position, effect.fx);
+  }
+  const preImpactVy = verticalSpeed;
+  verticalSpeed -= b.gravity * dt;
+  player.position.y += verticalSpeed * dt;
+  const ground = collide(player.position, stirring ? STIR_RADIUS : b.radius, b.height, b.step);
+  if (player.position.y <= ground) {
+    if (!wasGrounded && preImpactVy < -2.2) {
+      const impact = THREE.MathUtils.clamp(-preImpactVy / 8, 0.25, 1.35);
+      vfx.landingDust(player.position, effect.fx.scale, impact);
+      camLandVel -= 0.7 * impact * Math.min(effect.fx.scale, 1.6);
+      if (effect.fx.scale > 1.35) vfx.addTrauma(0.18 * impact);
+    }
+    player.position.y = ground;
+    verticalSpeed = 0;
+    grounded = true;
+  } else if (verticalSpeed <= 0 && player.position.y - ground > 0.05) {
+    grounded = false; // walked off an edge
+  }
+  wasGrounded = grounded;
+
+  const speed = Math.hypot(velocity.x, velocity.z);
+  airTime = grounded ? 0 : airTime + dt;
+  localAnim.name = airTime > 0.12 ? 'jump' : clipName; // ignore stepping off a stair
+  localAnim.back = f < 0 && (clipName === 'walk' || clipName === 'run');
+  localAnim.running = running;
+  localBody?.update(localAnim.name, speed, localAnim.back, effect.fx.scale, dt);
+  player.scale.setScalar(effect.fx.scale);
+
+  // Smooth dynamic FOV & eye height for giant, tiny, low-gravity, speed, and sprinting feel
+  eye = THREE.MathUtils.lerp(eye, b.eye, 1 - Math.exp(-5.5 * dt));
+  let targetFov = 75;
+  if (effect.fx.scale > 1.05) targetFov += Math.min(6, (effect.fx.scale - 1) * 5);
+  else if (effect.fx.scale < 0.95) targetFov -= Math.min(4, (1 - effect.fx.scale) * 7);
+  if (effect.fx.gravity < 0.95 && !grounded) targetFov += 4.5;
+  if (effect.fx.speed > 1.05 && speed > 0.6) targetFov += Math.min(8, (effect.fx.speed - 1) * 7);
+  else if (running && speed > 1.8) targetFov += 2.8;
+  camFov = THREE.MathUtils.lerp(camFov, targetFov, 1 - Math.exp(-6 * dt));
+  if (Math.abs(camera.fov - camFov) > 0.02) {
+    camera.fov = camFov;
+    camera.updateProjectionMatrix();
+  }
+
+  // Spring-damped camera landing dip + smooth trauma shake
+  camLandVel += (-140 * camLandDip - 16 * camLandVel) * dt;
+  camLandDip = THREE.MathUtils.clamp(camLandDip + camLandVel * dt, -0.14, 0.06);
+  const sh = vfx.sampleShake(dt);
+  shakeRoll = sh.roll;
+  camera.position.set(
+    player.position.x + sh.x,
+    player.position.y + eye + camLandDip + sh.y,
+    player.position.z + sh.z
+  );
+}
+let eye = body().eye;
+let airTime = 0;
+
+// --- Name & chat ---------------------------------------------------------------
+const nameInput = document.getElementById('name-input');
+try {
+  nameInput.value = localStorage.getItem('zfusion-name') ?? '';
+} catch {}
+function playerName() {
+  const name = nameInput.value.trim().slice(0, 20);
   try {
-    if (file.size > 2_000_000)
-      throw new Error("The project exceeds the 2 MB limit.");
-    const project = validateProject(JSON.parse(await file.text()));
-    resetProject(project);
-    toast("Project opened. You can continue drawing.");
-  } catch (error) {
-    toast(
-      error instanceof SyntaxError
-        ? "This file does not contain a valid JSON project."
-        : error.message,
-    );
-  }
-  e.target.value = "";
+    localStorage.setItem('zfusion-name', name);
+  } catch {}
+  return name;
+}
+nameInput.addEventListener('click', (e) => e.stopPropagation()); // typing a name doesn't start the game
+nameInput.addEventListener('keydown', (e) => e.stopPropagation());
+
+const chatLog = document.getElementById('chat-log');
+const chatInput = document.getElementById('chat-input');
+function pushChat(name, text) {
+  const line = document.createElement('div');
+  line.textContent = `${name}: ${text}`;
+  chatLog.append(line);
+  while (chatLog.children.length > 7) chatLog.firstChild.remove();
+  setTimeout(() => line.classList.add('old'), 12000);
+}
+window.addEventListener('keydown', (e) => {
+  if (e.code !== 'Enter' || !fps.isLocked) return;
+  e.preventDefault();
+  keys.clear();
+  chatInput.classList.add('open');
+  chatting = true;
+  fps.unlock(); // free the keyboard while typing
+  chatInput.focus();
 });
-$("#new-project").onclick = () => {
-  showDialog(
-    `<span class="dialog-eyebrow">A FRESH START</span><h2>Make room for your ideas.</h2><p>A blank plan, ready for your ideas.</p><form id="new-project-form"><label class="dialog-label" for="new-project-name">Project name</label><input id="new-project-name" class="dialog-input" placeholder="Tomorrow’s home" required maxlength="100" value="My new project"/><p class="dialog-note">The new plan will replace the local project. Export your current project first to keep a copy.</p><button type="submit" class="primary-button">Create my plan ${icon("arrow", 16)}</button></form>`,
-  );
-  $("#new-project-name").select();
-  $("#new-project-form").onsubmit = (e) => {
-    e.preventDefault();
-    const name = $("#new-project-name").value.trim();
-    if (!name) return;
-    resetProject({ ...emptyProject(), name });
-    $("#dialog").close();
-    toast("Your studio is ready.");
-  };
+chatInput.addEventListener('keydown', (e) => {
+  e.stopPropagation();
+  if (e.code === 'Enter' || e.code === 'Escape') {
+    const text = chatInput.value.trim();
+    if (e.code === 'Enter' && text) net?.send({ t: 'chat', text });
+    chatInput.value = '';
+    chatInput.classList.remove('open');
+    chatInput.blur();
+    chatting = false;
+    fps.lock();
+  }
+});
+
+// --- HUD ----------------------------------------------------------------------
+const hud = {
+  hint: document.getElementById('hud-hint'),
+  banner: document.getElementById('hud-banner'),
+  effect: document.getElementById('hud-effect'),
+  seal: document.getElementById('hud-seal'),
+  reveal: document.getElementById('reveal'),
+  belt: document.getElementById('belt'),
+  crosshair: document.getElementById('crosshair'),
+  vignette: document.getElementById('fx-vignette'),
 };
-$("#load-demo").onclick = () => {
-  showDialog(
-    `<span class="dialog-eyebrow">A STARTING POINT</span><h2>Pine House.</h2><p>Explore an 80 m² sample with rooms, openings and furniture.</p><p class="dialog-note">This sample will replace the local project. Export your current project to keep a copy, or use Undo after opening it.</p><button id="confirm-demo" class="primary-button">Open sample ${icon("arrow", 16)}</button>`,
-  );
-  $("#confirm-demo").onclick = () => {
-    resetProject(demoProject());
-    $("#dialog").close();
+let bannerTimer = null;
+function banner(html, seconds = 5) {
+  hud.banner.innerHTML = html;
+  hud.banner.classList.add('visible');
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(() => hud.banner.classList.remove('visible'), seconds * 1000);
+}
+
+function updateHud() {
+  const paused = !overlay.classList.contains('hidden');
+  const hand = lab.hand;
+  const parts = [];
+  if (!paused) {
+    if (viewmodel?.bookOpen) parts.push('[click] turn the page · [N] close the grimoire');
+    else {
+      if (hand) {
+        parts.push(lab.nearCauldron(player.position) ? `[E] pour ${ingredientNames.get(hand)} into the cauldron` : `[E] drop ${ingredientNames.get(hand)}`);
+      } else {
+        if (lab.aimedPotion(camera, player.position) !== null) parts.push(lab.belt.length < 3 ? '[E] pick up the potion' : 'satchel full');
+        else {
+          const aimed = lab.aimedForage(camera, player.position);
+          if (aimed) parts.push(`[E] take ${aimed.ing.name}`);
+        }
+        if (lab.belt.length) parts.push(aimedTeammate() !== null ? '[click] drink · [G] throw at this teammate' : '[click] drink · [G] throw · [Q] put down');
+      }
+      if (lab.nearCauldron(player.position) && lab.cauldron?.length) {
+        const inside = lab.cauldron.map((id) => ingredientNames.get(id) ?? id).join(' + ');
+        parts.push(`Cauldron: ${inside}${lab.cauldron.length >= 2 ? ' · [R] brew' : ''} · [X] empty`);
+      }
+    }
+  }
+  const text = parts.join('   ');
+  if (hud.hint.textContent !== text) hud.hint.textContent = text;
+  hud.hint.classList.toggle('low', !!viewmodel?.bookOpen); // under the open grimoire
+
+  const left = effect.until ? Math.max(0, Math.ceil((effect.until - performance.now()) / 1000)) : 0;
+  const fxText = left ? `EFFECT · ${describeEffect({ ...effect.fx, backfire: false })} · ${left} s` : '';
+  if (hud.effect.textContent !== fxText) hud.effect.textContent = fxText;
+}
+
+/** Satchel slots: the potion's recipe when this player brewed it, otherwise a mystery. */
+function renderBelt() {
+  hud.belt.innerHTML = lab.belt
+    .map((id, i) => {
+      const key = notebook.mine.get(id);
+      const label = key ? key.split('+').map((k) => ingredientNames.get(k) ?? k).join(' + ') : 'unknown potion';
+      return `<div class="slot${i === lab.selected ? ' sel' : ''}"><b>${i + 1}</b> ${label}</div>`;
+    })
+    .join('');
+}
+
+// --- Loop -------------------------------------------------------------------
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+const stats = new Stats(); // FPS counter, top-left
+document.body.appendChild(stats.dom);
+
+const timer = new THREE.Timer();
+let devTimeScale = 1; // test hook: 0 freezes the game (not the rendering) for captures
+renderer.setAnimationLoop((t) => {
+  timer.update(t);
+  const dt = Math.min(timer.getDelta(), 0.05) * devTimeScale;
+  const speed = Math.hypot(velocity.x, velocity.z);
+  updatePlayer(dt);
+  lab.update(dt);
+  demoBots?.update(dt);
+  // 3D VFX: local + remote player effect auras, target highlight, and subtle vignette feedback
+  vfx.updatePlayerEffect('local', player.position, effect.fx, speed, grounded, true, dt);
+  for (const r of net?.remotes.values() ?? []) {
+    vfx.updatePlayerEffect(r.id, r.root.position, r.fx, r.speed, r.anim !== 'jump', false, dt);
+  }
+  const aimedId = !viewmodel?.bookOpen && lab.belt.length && !lab.hand ? aimedTeammate() : null;
+  const target = viewmodel?.bookOpen ? null : lab.focusedTarget(camera, player.position, aimedId !== null ? net?.remotes.get(aimedId)?.root : null);
+  const aimedForage = !viewmodel?.bookOpen && !lab.hand && !target ? lab.aimedForage(camera, player.position) : null;
+  vfx.setHighlight(target, dt);
+  vfx.update(dt);
+
+  // Crosshair & subtle effect/flash vignette feedback
+  hud.crosshair.classList.toggle('active', !!target || !!aimedForage);
+  if (target) hud.crosshair.style.setProperty('--aim-color', new THREE.Color(target.color).getStyle());
+  else if (aimedForage) hud.crosshair.style.setProperty('--aim-color', aimedForage.ing.color ?? '#ffffff');
+  const pal = effectPalette(effect.fx);
+  if (vfx.flash.alpha > 0.01) {
+    hud.vignette.style.setProperty('--fx-color', vfx.flash.color);
+    hud.vignette.style.opacity = String(Math.min(0.45, vfx.flash.alpha));
+  } else if (pal.active) {
+    hud.vignette.style.setProperty('--fx-color', `#${new THREE.Color(pal.primary).getHexString()}36`);
+    hud.vignette.style.opacity = '0.85';
+  } else {
+    hud.vignette.style.opacity = '0';
+  }
+
+  updateHud();
+  net?.update(dt, () => ({
+    p: [player.position.x, player.position.y, player.position.z].map((v) => Math.round(v * 100) / 100),
+    yaw: player.rotation.y,
+    pitch: camera.rotation.x,
+    anim: localAnim.name,
+    back: localAnim.back,
+    act: localAct.name,
+    actSeq: localAct.seq,
+    book: !!viewmodel?.bookOpen,
+  }));
+  atmosphere.update(timer.getElapsed(), player.position, lab);
+  // Ground pick-up tilts the view down for the length of the reach (not kept by the mouse look)
+  const tilt = viewmodel?.cameraPitch ?? 0;
+  camera.rotation.x -= tilt;
+  camera.rotation.z += shakeRoll;
+  viewmodel?.update(camera, dt, Math.hypot(velocity.x, velocity.z), grounded, localAnim.running);
+
+  pipeline.render();
+  camera.rotation.x += tilt;
+  camera.rotation.z -= shakeRoll;
+  stats.update();
+});
+
+// Test hook (dev server only): lets a script play without pointer lock
+if (import.meta.env.DEV) {
+  window.__zf = {
+    renderer,
+    scene,
+    player,
+    camera,
+    keys,
+    verbs,
+    lab,
+    vfx,
+    notebook,
+    effect,
+    net: () => net,
+    viewmodel: () => viewmodel,
+    set timeScale(v) {
+      devTimeScale = v;
+    },
+    set scripted(v) {
+      scripted = v;
+    },
+    teleport(x, y, z) {
+      player.position.set(x, y, z);
+      velocity.set(0, 0, 0);
+      verticalSpeed = 0;
+    },
+    look(yaw, pitch = 0) {
+      camera.rotation.set(pitch, yaw, 0);
+    },
   };
-};
-$("#dialog").addEventListener("click", (e) => {
-  if (e.target === $("#dialog")) {
-    const r = $("#dialog").getBoundingClientRect();
-    if (
-      e.clientX < r.left ||
-      e.clientX > r.right ||
-      e.clientY < r.top ||
-      e.clientY > r.bottom
-    )
-      $("#dialog").close();
-  }
-});
-document.addEventListener("keydown", (e) => {
-  if (
-    document.querySelector("dialog[open]") ||
-    e.target.closest("input, textarea, select, [contenteditable]")
-  )
-    return;
-  const key = e.key.toLowerCase();
-  if ((e.metaKey || e.ctrlKey) && key === "z") {
-    e.preventDefault();
-    plan.cancel();
-    e.shiftKey ? store.redo() : store.undo();
-    return;
-  }
-  if ((e.metaKey || e.ctrlKey) && key === "s") {
-    e.preventDefault();
-    store.persist();
-    toast(
-      store.saveFailed
-        ? "Unable to save. Export your project as JSON."
-        : "Project saved in this browser.",
-    );
-    return;
-  }
-  if (e.metaKey || e.ctrlKey || e.altKey) return;
-  if (key === "escape") {
-    plan.cancel();
-    setTool("select");
-    select(null);
-    $("#export-menu").hidden = true;
-  }
-  if (key === "delete" || key === "backspace") {
-    e.preventDefault();
-    deleteSelection();
-  }
-  if (key === "g") toggle("snap");
-  if (key === "r") rotateFurniture();
-  if (key === " ") {
-    e.preventDefault();
-    state.space = true;
-    plan.render();
-  }
-  const shortcut = {
-    v: "select",
-    m: "wall",
-    p: "room",
-    d: "door",
-    f: "window",
-    h: "hand",
-    c: "camera",
-  }[key];
-  if (shortcut) setTool(shortcut);
-  if (key === "?") showHelp();
-});
-document.addEventListener("keyup", (e) => {
-  if (e.key === " ") {
-    state.space = false;
-    plan.render();
-  }
-});
-window.addEventListener("blur", () => {
-  state.space = false;
-});
-refresh();
-if (window.innerWidth < 900) setView("plan");
-if (store.loadFailed)
-  toast("The local project could not be read. The sample has been opened.");
+}

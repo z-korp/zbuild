@@ -1,0 +1,250 @@
+// Game relay: rooms in memory, clients send their own movement, the server owns
+// the game (server/lab.js) and the secret grimoire (server/grimoire.js), and broadcasts
+// snapshots at a fixed rate. Clients never receive an ingredient's properties or a potion's
+// contents: only potion objects, and an effect once a potion is drunk.
+import { WebSocketServer } from 'ws';
+import { Lab } from './lab.js';
+import { INGREDIENTS, EFFECT_MS } from './grimoire.js';
+import { SPAWN } from '../shared/level.js';
+import { GAME_NAME } from '../shared/game.js';
+
+const PORT = Number(process.env.PORT ?? 8790);
+const HOST = process.env.HOST ?? '127.0.0.1';
+const TICK_HZ = 20;
+const MAX_PLAYERS_PER_ROOM = 8;
+const MAX_MESSAGE_BYTES = 1024;
+const MAX_MESSAGES_PER_SECOND = 60;
+const RESTART_MS = 25_000;
+/** Upper-body actions a player shows others (one-shots, numbered so a repeat replays). */
+const ACTS = new Set(['grab', 'pickup', 'throw', 'drink', 'stir', 'punch', 'punchLeft', 'bookOpen', 'bookFlip', 'bookClose']);
+const ANIMS = new Set(['idle', 'walk', 'run', 'strafeLeftWalk', 'strafeRightWalk', 'strafeLeft', 'strafeRight', 'jump']);
+
+/** @type {Map<string, { players: Map<number, Player>, lab: Lab }>} */
+const rooms = new Map();
+let nextId = 1;
+
+/**
+ * @typedef {import('./lab.js').LabPlayer & { ws: import('ws').WebSocket, hue: number, yaw: number, pitch: number,
+ *   anim: string, act: string | null, actSeq: number, book: boolean, back: boolean, budget: number }} Player
+ */
+
+const finite = (v, lim = 1e4) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= lim;
+const vec3 = (v) => (Array.isArray(v) && v.length === 3 && v.every((x) => finite(x)) ? v : null);
+
+const publicState = (pl) => ({
+  id: pl.id,
+  name: pl.name,
+  hue: pl.hue,
+  p: pl.p,
+  yaw: pl.yaw,
+  pitch: pl.pitch,
+  anim: pl.anim,
+  back: pl.back,
+  act: pl.act,
+  actSeq: pl.actSeq,
+  book: pl.book,
+  hand: pl.hand,
+  potions: pl.belt.length,
+  fx: pl.fx ? { scale: pl.fx.scale, gravity: pl.fx.gravity, speed: pl.fx.speed } : null,
+});
+
+function roomName(url) {
+  const m = /^\/room\/([A-Za-z0-9_-]{1,32})$/.exec(new URL(url, 'http://x').pathname);
+  return m ? m[1] : 'lobby';
+}
+
+function send(ws, msg) {
+  if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
+}
+
+function broadcast(room, msg, exceptId) {
+  const data = JSON.stringify(msg);
+  for (const pl of room.players.values()) if (pl.id !== exceptId && pl.ws.readyState === pl.ws.OPEN) pl.ws.send(data);
+}
+
+const labMessage = (room) => ({ t: 'lab', ...room.lab.public() });
+
+const spawnPoint = () => [
+  +(SPAWN.minX + Math.random() * (SPAWN.maxX - SPAWN.minX)).toFixed(2),
+  0,
+  +(SPAWN.minZ + Math.random() * (SPAWN.maxZ - SPAWN.minZ)).toFixed(2),
+];
+
+function restart(room) {
+  room.lab.reset();
+  for (const pl of room.players.values()) {
+    pl.hand = null;
+    pl.belt = [];
+    pl.fx = null;
+    pl.p = spawnPoint();
+    send(pl.ws, { t: 'restart', spawn: pl.p, commitment: room.lab.grimoire.commitment });
+  }
+  broadcast(room, labMessage(room));
+}
+
+const wss = new WebSocketServer({ host: HOST, port: PORT, maxPayload: MAX_MESSAGE_BYTES });
+
+wss.on('connection', (ws, req) => {
+  const name = roomName(req.url ?? '/');
+  if (!rooms.has(name)) rooms.set(name, { players: new Map(), lab: new Lab() });
+  const room = rooms.get(name);
+  if (room.players.size >= MAX_PLAYERS_PER_ROOM) {
+    send(ws, { t: 'full' });
+    ws.close(1013, 'room full');
+    return;
+  }
+
+  /** @type {Player} */
+  const pl = {
+    id: nextId++,
+    ws,
+    name: `Alchemist-${String(nextId).padStart(3, '0')}`,
+    hue: Math.random() * Math.PI * 2,
+    p: spawnPoint(),
+    yaw: 0,
+    pitch: 0,
+    anim: 'idle',
+    back: false,
+    act: null,
+    actSeq: 0,
+    book: false,
+    hand: null,
+    belt: [],
+    fx: null,
+    budget: MAX_MESSAGES_PER_SECOND,
+  };
+  room.players.set(pl.id, pl);
+  send(ws, {
+    t: 'welcome',
+    id: pl.id,
+    room: name,
+    spawn: pl.p,
+    ingredients: INGREDIENTS,
+    effectMs: EFFECT_MS,
+    players: [...room.players.values()].filter((o) => o !== pl).map(publicState),
+  });
+  send(ws, labMessage(room));
+  broadcast(room, { t: 'join', player: publicState(pl) }, pl.id);
+
+  const changed = () => broadcast(room, labMessage(room));
+  const inventory = () => send(ws, { t: 'inventory', hand: pl.hand, belt: pl.belt });
+  const slot = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
+
+  ws.on('message', (raw) => {
+    if (--pl.budget < 0) return; // flood: drop until the budget refills
+    let msg;
+    try {
+      msg = JSON.parse(raw.toString());
+    } catch {
+      return;
+    }
+    const lab = room.lab;
+    switch (msg?.t) {
+      case 'state': {
+        const p = vec3(msg.p);
+        if (p) pl.p = p;
+        if (finite(msg.yaw, 100)) pl.yaw = msg.yaw;
+        if (finite(msg.pitch, 10)) pl.pitch = msg.pitch;
+        if (ANIMS.has(msg.anim)) pl.anim = msg.anim;
+        if (typeof msg.back === 'boolean') pl.back = msg.back;
+        if (ACTS.has(msg.act) && Number.isInteger(msg.actSeq) && msg.actSeq >= 0) {
+          pl.act = msg.act;
+          pl.actSeq = msg.actSeq;
+        }
+        if (typeof msg.book === 'boolean') pl.book = msg.book;
+        break;
+      }
+      case 'take':
+        if (Number.isInteger(msg.i) && lab.take(pl, msg.i)) {
+          inventory();
+          changed();
+        }
+        break;
+      case 'pour':
+        if (lab.pour(pl)) {
+          inventory();
+          changed();
+        }
+        break;
+      case 'empty':
+        if (lab.empty(pl)) changed();
+        break;
+      case 'brew': {
+        const brewed = lab.brew(pl);
+        if (brewed) {
+          // Only the brewer learns which potion came from which recipe: their private notebook
+          send(ws, { t: 'brewed', ...brewed });
+          broadcast(room, { t: 'brewing', by: pl.name });
+          changed();
+        }
+        break;
+      }
+      case 'pick':
+        if (Number.isInteger(msg.id) && lab.pick(pl, msg.id)) {
+          inventory();
+          changed();
+        }
+        break;
+      case 'discard':
+        if (lab.discard(pl)) inventory();
+        break;
+      case 'drop':
+        if (lab.drop(pl, vec3(msg.p) ?? pl.p, slot(msg.slot))) {
+          inventory();
+          changed();
+        }
+        break;
+      case 'drink': {
+        // Drink it yourself, or throw it at a teammate (target id) who drinks it on impact
+        const target = msg.target === undefined ? pl : room.players.get(msg.target);
+        const result = target && lab.drink(pl, target, slot(msg.slot));
+        if (result) {
+          inventory();
+          broadcast(room, { t: 'drank', by: pl.id, target: target.id, potion: result.id, effect: result.effect });
+          changed();
+        }
+        break;
+      }
+      case 'hello':
+        if (typeof msg.name === 'string') pl.name = msg.name.replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 20) || pl.name;
+        if (finite(msg.hue, 10)) pl.hue = msg.hue;
+        if (msg.bot === true) pl.bot = true; // demo bot (?bots=N): never needed for the victory
+        broadcast(room, { t: 'join', player: publicState(pl) }, pl.id);
+        break;
+      case 'chat': {
+        const text = typeof msg.text === 'string' ? msg.text.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 140) : '';
+        if (text) broadcast(room, { t: 'chat', name: pl.name, text });
+        break;
+      }
+    }
+  });
+
+  ws.on('close', () => {
+    room.players.delete(pl.id);
+    room.lab.release(pl);
+    broadcast(room, { t: 'leave', id: pl.id });
+    changed();
+    if (room.players.size === 0) rooms.delete(name);
+  });
+});
+
+setInterval(() => {
+  const now = Date.now();
+  for (const room of rooms.values()) {
+    const players = [...room.players.values()];
+    if (room.lab.regrow(now)) broadcast(room, labMessage(room));
+    for (const pl of room.lab.expire(players, now)) send(pl.ws, { t: 'faded' });
+    const team = players.filter((pl) => !pl.bot);
+    const victory = room.lab.checkVictory(team);
+    if (victory) {
+      broadcast(room, { t: 'victory', ...victory, team: team.map((pl) => pl.name), restartIn: RESTART_MS });
+      setTimeout(() => {
+        if ([...rooms.values()].includes(room)) restart(room); // unless everyone left meanwhile
+      }, RESTART_MS);
+    }
+    broadcast(room, { t: 'snap', players: players.map(publicState) });
+    for (const pl of players) pl.budget = Math.min(pl.budget + MAX_MESSAGES_PER_SECOND / TICK_HZ, MAX_MESSAGES_PER_SECOND);
+  }
+}, 1000 / TICK_HZ);
+
+console.log(`${GAME_NAME} relay on ws://${HOST}:${PORT}`);
