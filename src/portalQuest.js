@@ -1,8 +1,9 @@
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { color, float, length, mix, positionLocal, positionWorld, sin, smoothstep, time, uniform, vec2 } from 'three/tsl';
+import { color, float, length, mix, positionLocal, sin, smoothstep, time, uniform, vec2 } from 'three/tsl';
 import { PORTAL, SOCKET_RANGE, STONE_SPOTS, STONE_RANGE, QUEST_PIECES } from '../shared/level.js';
 import { TOON_GRADIENT, createQuaterniusBarkMaterial, createQuaterniusRockMaterial, rimLightNode, toPeakToon } from './materials.js';
+import { buildAcidPool } from './acidPool.js';
 
 // The portal quest, client side: the stone portal behind the cauldron, the three challenge
 // spots (acid island, sheer ledge, narrow tunnel), the three portal stones, and the midnight
@@ -42,12 +43,13 @@ function forestMaterial(source) {
   if (forestMats.has(name)) return forestMats.get(name);
   let mat = null;
   if (source?.map) source.map.colorSpace = THREE.SRGBColorSpace;
-  if (name === 'Rocks') mat = createQuaterniusRockMaterial(source?.map ?? null, { colorHex: 0xc8d8ea, rimStrength: 0.2 });
+  // Matte boulders: a low rim and no top sheen, or their big flat faces read as glossy up close
+  if (name === 'Rocks') mat = createQuaterniusRockMaterial(source?.map ?? null, { colorHex: 0xc8d8ea, rimStrength: 0.07, sheen: 0 });
   else if (name === 'NormalTree_Bark')
     mat = createQuaterniusBarkMaterial(source?.map ?? null, { colorHex: 0xc8b8aa, liftHex: 0x2a211c, liftStrength: 0.24, rimStrength: 0.17 });
   else if (KENNEY_WOOD[name])
     mat = createQuaterniusBarkMaterial(null, { colorHex: KENNEY_WOOD[name], liftHex: 0x2b2019, liftStrength: 0.22, rimStrength: 0.16, aoMaxY: 0.9 });
-  else if (name === 'stone') mat = createQuaterniusRockMaterial(null, { colorHex: 0xc6d4e4, rimStrength: 0.19 });
+  else if (name === 'stone') mat = createQuaterniusRockMaterial(null, { colorHex: 0xa8b6c6, rimStrength: 0.07, sheen: 0 });
   forestMats.set(name, mat);
   return mat;
 }
@@ -59,6 +61,11 @@ function loadModel(file, { tint = null } = {}) {
       loader.loadAsync(`/models/portal-quest/${file}`).then((gltf) => {
         gltf.scene.traverse((o) => {
           if (!o.isMesh) return;
+          // No Kenney square logs, beams or boxy stumps (woodBark / woodInner) in the forest
+          if (/^wood/.test(o.material?.name ?? '')) {
+            o.visible = false;
+            return;
+          }
           o.material = forestMaterial(o.material) ?? toPeakToon(o.material, { rim: 0.2, tint, warmStone: false });
           o.castShadow = o.receiveShadow = true;
           if (o.isSkinnedMesh) o.frustumCulled = false; // bind-pose bounds do not follow the animation
@@ -106,15 +113,6 @@ export function stoneMesh(id) {
   return g;
 }
 
-/** Bubbling acid, patterned in world space (the surface's own UVs do not matter). */
-function acidMaterial() {
-  const m = new THREE.MeshBasicNodeMaterial();
-  const p = positionWorld.xz;
-  const bubbles = sin(p.x.mul(3.1).add(time.mul(1.7))).mul(sin(p.y.mul(2.7).sub(time.mul(1.3)))).mul(0.5).add(0.5);
-  m.colorNode = mix(color(0x1d5c1a), color(0x8fdc3a), bubbles.pow(3)).mul(0.8);
-  return m;
-}
-
 /** The open portal's veil: a slow moonlit swirl around the middle of the gate. */
 function veilMaterial(open) {
   const m = new THREE.MeshBasicNodeMaterial({ transparent: true, side: THREE.DoubleSide, depthWrite: false });
@@ -145,15 +143,14 @@ export class QuestView {
     this.light = new THREE.PointLight(0x9ff3ff, 0, 16, 1.6);
     this.light.position.set(0, 3.4, 1.4);
     this.portal.add(this.light);
+    // Acid pool: built in code (src/acidPool.js); the model only keeps its shore rocks
     const island = mount(QUEST_MODELS.island, QUEST_PIECES.island, ({ scene: model }) => {
-      model.getObjectByName('acid_island_acid_surface')?.traverse((o) => {
-        if (o.isMesh) o.material = acidMaterial();
-      });
+      for (const name of ['acid_island_basin', 'acid_island_acid_surface', 'acid_island_rock', 'acid_island_stone_spot']) {
+        const part = model.getObjectByName(name);
+        if (part) part.visible = false;
+      }
     });
-    const glow = new THREE.PointLight(0x9dff5a, 1.5, 14, 1.8);
-    glow.position.y = 1.2;
-    island.add(glow);
-    scene.add(this.portal, island, mount(QUEST_MODELS.ledge, QUEST_PIECES.ledge), mount(QUEST_MODELS.tunnel, QUEST_PIECES.tunnel));
+    scene.add(buildAcidPool(), this.portal, island, mount(QUEST_MODELS.ledge, QUEST_PIECES.ledge), mount(QUEST_MODELS.tunnel, QUEST_PIECES.tunnel));
 
     this.stones = STONE_SPOTS.map((spot, id) => {
       const root = stoneMesh(id);

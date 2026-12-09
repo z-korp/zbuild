@@ -22,15 +22,9 @@ export const FORAGE_RESPAWN_MS = 12_000;
 /** Peaceful, non-lethal shallow moonlit forest pond in the southwest marsh zone. */
 export const POND = { x: -16.2, z: 16.0, rx: 3.9, rz: 3.1 };
 
-/** Cozy fallen log seats framing the clearing edge (cleanly off all dirt trails & spawn). */
-export const CAMP_LOGS = [
-  { x: -5.4, z: 2.2, rotY: 1.12, length: 2.2, radius: 0.27 },
-  { x: 5.4, z: 2.2, rotY: -1.12, length: 2.2, radius: 0.27 },
-];
-
 /**
  * The 4 natural ecological foraging zones in the Night Forest (no HUD signs or neon beacons):
- * - undergrowth (NW): mossy stumps, fallen log & lush ferns -> Bluecap + Crimson Root
+ * - undergrowth (NW): mossy stumps & lush ferns -> Bluecap + Crimson Root
  * - marsh       (SW): tranquil moonlit pond & damp banks     -> Marsh Frog + Moonfin Fish
  * - crag        (NE): moonlit granite & basalt menhirs       -> Amethyst Shard + Skull Candle
  * - grove       (SE): ancient gnarled oak & warm boulders    -> Grove Honey + Forest Pumpkin
@@ -42,16 +36,12 @@ export const FORAGE_ZONES = [
   { id: 'grove', center: [14.2, 0, 15.0], radius: 6.6, ingredients: ['grovehoney', 'pumpkin'] },
 ];
 
-/** Organic zone landmark props (stumps, fallen logs, flat stones, ancient oak) synced with collisions. */
+/** Organic zone landmark props (stumps, flat stones, ancient oak) synced with collisions. */
 export const ZONE_PROPS = {
   stumps: [
     { x: -15.8, z: -12.4, radius: 0.52, height: 0.52, rotY: 0.4 },
     { x: -12.6, z: -14.8, radius: 0.45, height: 0.44, rotY: 1.8 },
     { x: -16.4, z: -15.4, radius: 0.48, height: 0.58, rotY: 3.1 },
-  ],
-  fallenLogs: [
-    { x: -12.6, z: -11.2, rotY: 0.52, length: 3.1, radius: 0.29 },
-    { x: 11.4, z: 14.5, rotY: 1.18, length: 2.8, radius: 0.25 },
   ],
   flatStones: [
     // Marsh wet shore stones
@@ -266,11 +256,11 @@ export const PORTAL = {
 export const SOCKET_RANGE = 3.4;
 
 /**
- * Acid pool (acid_island.glb): a walkable rim (top 0.5 m from r = 6.0 to 7.0, sloping down to
- * the ground at 8.1) around 6 m of acid; the island (radius 1.3, top 0.85) in the middle. A
- * 4.7 m jump from the rim, where an unaided running jump clears about 3 m.
+ * Acid pool: sunk in the forest floor (no rim), 6 m of acid around a low mossy island (radius
+ * 1.3, top 0.25) in the middle. A 4.7 m jump from the bank, where an unaided running jump clears
+ * about 3 m. `bank` is how far the mossy shore and its rocks reach.
  */
-export const ACID = { x: ISLAND_PIECE.x, z: ISLAND_PIECE.z, radius: 6.0, rimTop: 7.0, rimFoot: 8.1, rimHeight: 0.5, surface: 0.32 };
+export const ACID = { x: ISLAND_PIECE.x, z: ISLAND_PIECE.z, radius: 6.0, bank: 8.1 };
 
 /**
  * The three challenge spots, each holding one portal stone at `stone` (its centre).
@@ -280,7 +270,7 @@ export const ACID = { x: ISLAND_PIECE.x, z: ISLAND_PIECE.z, radius: 6.0, rimTop:
  *   apprentice is 1.6 m)
  */
 export const STONE_SPOTS = [
-  { id: 'island', x: ISLAND_PIECE.x, z: ISLAND_PIECE.z, radius: 1.3, height: 0.85, stone: placePoint(ISLAND_PIECE, [0, 1.3, 0]) },
+  { id: 'island', x: ISLAND_PIECE.x, z: ISLAND_PIECE.z, radius: 1.3, height: 0.25, stone: placePoint(ISLAND_PIECE, [0, 0.7, 0]) },
   { id: 'ledge', x: LEDGE_PIECE.x, z: LEDGE_PIECE.z, height: 1.6, stone: placePoint(LEDGE_PIECE, [0, 2.04, -0.5]) },
   {
     id: 'burrow',
@@ -312,14 +302,6 @@ const QUEST_BOXES = [
   [TUNNEL_PIECE, [-3.0, 0, -6.5], [3.0, 2.6, -5.2]],
 ];
 
-/** Ground height of the quest pieces at (x, z) (the acid pool's rim and its slope). */
-export function questGround(x, z) {
-  const d = Math.hypot(x - ACID.x, z - ACID.z);
-  if (d < ACID.radius || d > ACID.rimFoot) return 0;
-  if (d <= ACID.rimTop) return ACID.rimHeight;
-  return (ACID.rimHeight * (ACID.rimFoot - d)) / (ACID.rimFoot - ACID.rimTop);
-}
-
 /** Area kept clear of trees, rocks and undergrowth around each piece. */
 const area = (piece, x, z, r) => {
   const [wx, , wz] = placePoint(piece, [x, 0, z]);
@@ -327,16 +309,16 @@ const area = (piece, x, z, r) => {
 };
 const QUEST_AREAS = [
   area(PORTAL_PIECE, 0, 1.5, 7.4),
-  area(ISLAND_PIECE, 0, 0, ACID.rimFoot + 1.4),
+  area(ISLAND_PIECE, 0, 0, ACID.bank + 1.4),
   area(LEDGE_PIECE, 0.4, -1.4, 5.6),
   area(TUNNEL_PIECE, 0, -2.2, 7.2),
 ];
 export const inQuestArea = (x, z, pad = 0) => QUEST_AREAS.some((a) => Math.hypot(x - a.x, z - a.z) < a.r + pad);
 
-/** Feet `p` are in the acid (inside the rim, not on the island, below the acid surface + a margin). */
+/** Feet `p` are in the acid (inside the shore, not on the island, down at the surface). */
 export function inAcid(p) {
   const d = Math.hypot(p[0] - ACID.x, p[2] - ACID.z);
-  return d < ACID.radius && d > STONE_SPOTS[0].radius && p[1] < 0.4;
+  return d < ACID.radius - 0.1 && d > STONE_SPOTS[0].radius && p[1] < 0.1; // a hand's width of grace at the waterline
 }
 
 /** Feet `p` are inside the portal's gate (used once it is active). */

@@ -38,7 +38,7 @@ page) that wander, forage, brew, pick up potions and drink them.
   their recipes and the effects they saw.
 - Goal: the stone portal behind the cauldron is missing 3 stones. Each is hidden in a
   challenge spot an unaided apprentice cannot reach:
-  - **Acid island** (west): a 4.7 m jump from the pool's rim (a plain running jump clears ~3 m).
+  - **Acid island** (west): a 4.7 m jump from the bank of an acid pool sunk in the forest floor (a plain running jump clears ~3 m).
     Touching the acid sends you back to the clearing, and a carried stone floats back to the island.
   - **Sheer ledge** (east): a 1.6 m ledge (a plain jump climbs ~1.07 m).
   - **Narrow tunnel** (south): a 1.06 m high tunnel to a closed chamber (a plain apprentice is 1.6 m tall).

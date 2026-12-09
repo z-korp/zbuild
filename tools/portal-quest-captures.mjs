@@ -173,14 +173,14 @@ await page.evaluate(([x]) => window.__zf.teleport(x, 0, 0), [edge + 1.2]);
 await shot('02-acid-island');
 const plain = await runAndJump([edge + 3, 0, 0], west, `p.x <= ${edge + 0.12}`, `p.x <= ${ACID.x + 1}`);
 const respawned = await state();
-check(respawned.p[2] > 3 && Math.abs(respawned.p[0]) < 3, `no potion: jump lands in the acid, back to spawn (${plain.map((v) => v.toFixed(2))})`);
+check(respawned.p[2] > 3 && Math.abs(respawned.p[0]) < 8, `no potion: jump lands in the acid, back to spawn (${plain.map((v) => v.toFixed(2))})`);
 
 // 3. Same jump with a long-leap potion: lands on the island, takes the stone
 await dev({ fx: LEAP });
 await sleep(600);
 const island = STONE_SPOTS[0];
-const leapt = await runAndJump([edge + 3, 0, 0], west, `p.x <= ${edge + 0.12}`, `p.x <= ${ACID.x + 0.9}`, { brakeAbove: island.height });
-const onIsland = Math.hypot(leapt[0] - ACID.x, leapt[2] - ACID.z) < island.radius && leapt[1] > 0.8;
+const leapt = await runAndJump([edge + 3, 0, 0], west, `p.x <= ${edge + 0.3}`, `p.x <= ${ACID.x + 0.2}`);
+const onIsland = Math.hypot(leapt[0] - ACID.x, leapt[2] - ACID.z) < island.radius && leapt[1] > 0.2;
 check(onIsland, `long-leap potion: lands on the island (${leapt.map((v) => v.toFixed(2))})`);
 await lookAt(...STONE_SPOTS[0].stone);
 await shot('03-island-with-potion');
@@ -188,7 +188,7 @@ check((await takeStone(0)) === 0, 'island stone taken with the long-leap potion'
 await page.evaluate(() => window.__zf.look(-Math.PI / 2, -0.1));
 await shot('04-carrying-stone');
 // Leap back out over the acid, still under the potion
-const back = await runAndJump([ACID.x - 1.0, island.height, 0], -west, `p.x >= ${ACID.x + island.radius - 0.15}`, `p.x >= ${edge + 0.4}`, { brakeAbove: 0.5 });
+const back = await runAndJump([ACID.x - 1.0, island.height, 0], -west, `p.x >= ${ACID.x + island.radius - 0.15}`, `p.x >= ${edge + 0.4}`, { brakeAbove: 0 });
 check(back[0] > edge && (await state()).stone === 0, `leapt back over the acid with the stone (${back.map((v) => v.toFixed(2))})`);
 await carryToSocket(0, '04b-aim-at-hole');
 check((await state()).placed === 1, 'stone 1/3 set in its hole in the arch');

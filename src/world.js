@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { BLOCKS, CYLINDERS, FOREST_RADIUS, questGround } from '../shared/level.js';
+import { BLOCKS, CYLINDERS, FOREST_RADIUS } from '../shared/level.js';
 import { buildNightForest } from './forest.js';
 
 // The Night Forest level (shared/level.js): tree/rock/cauldron colliders, circular forest
@@ -18,7 +18,7 @@ export function buildWorld(scene) {
  * under it. Props whose top is within `step` of the feet are walkable instead of blocking.
  */
 export function collide(pos, radius, height, step) {
-  let ground = questGround(pos.x, pos.z);
+  let ground = 0;
   for (const b of colliders) {
     const overlapsVertically = pos.y < b.max.y && pos.y + height > b.min.y;
     if (pos.y >= b.max.y - step) {
