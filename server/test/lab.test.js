@@ -2,9 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Lab } from '../lab.js';
 import { createGrimoire } from '../grimoire.js';
-import { CAULDRON, FORAGE_SPOTS, FORAGE_ZONES, FORAGE_RESPAWN_MS, FOREST_RADIUS, BLOCKS } from '../../shared/level.js';
+import { CAULDRON, FORAGE_SPOTS, FORAGE_ZONES, FORAGE_RESPAWN_MS, FOREST_RADIUS, STONE_SPOTS, PORTAL, ACID } from '../../shared/level.js';
 
-const player = (id, p = [...CAULDRON]) => ({ id, name: `P${id}`, p, hand: null, belt: [], fx: null });
+const player = (id, p = [...CAULDRON]) => ({ id, name: `P${id}`, p, hand: null, belt: [], stone: null, through: false, fx: null });
 
 /** Lab whose potions are named h1, h2, ... so tests can see they never leave the server. */
 function lab() {
@@ -127,9 +127,8 @@ test('dropping a potion leaves it on the floor; leaving drops it too', () => {
   assert.equal(l.potions.get(id).holder, null);
 });
 
-test('Night Forest is an open foraging level with 4 natural ecological zones and 32 concentrated spots', () => {
+test('Night Forest is a foraging level with 4 natural ecological zones and 32 concentrated spots', () => {
   const l = lab();
-  assert.equal(BLOCKS.length, 0);
   assert.equal(FORAGE_ZONES.length, 4);
   assert.equal(FORAGE_SPOTS.length, 32);
   for (const spot of FORAGE_SPOTS) {
@@ -140,15 +139,135 @@ test('Night Forest is an open foraging level with 4 natural ecological zones and
   assert.equal(l.checkVictory([a]), null, 'no exit triggers victory in the open forest');
 });
 
-test('victory reveals the grimoire once when the whole team meets an exit predicate', () => {
+// --- Portal quest ---------------------------------------------------------------
+
+const LEAP = { scale: 1, gravity: 1, speed: 2.2, until: Infinity }; // long leap only
+const GIANT = { scale: 1.6, gravity: 1, speed: 1, until: Infinity }; // high reach only
+const TINY = { scale: 0.5, gravity: 1, speed: 1, until: Infinity }; // tiny form
+const spot = (id) => STONE_SPOTS.find((s) => s.id === id);
+const at = (id) => [...spot(id).stone];
+const atPortal = () => [PORTAL.x, 0, PORTAL.z + 1.2];
+
+/** Carry every stone to the portal with the right potion; returns the lab. */
+function rebuildPortal(l, pl) {
+  for (const [id, fx] of [['island', LEAP], ['ledge', GIANT], ['burrow', TINY]]) {
+    pl.fx = fx;
+    pl.p = at(id);
+    assert.equal(l.takeStone(pl, STONE_SPOTS.indexOf(spot(id))), true, id);
+    pl.p = atPortal();
+    assert.ok(l.placeStone(pl), `${id} placed`);
+  }
+}
+
+test('each stone only comes off its challenge spot for the potion the grimoire keeps secret', () => {
   const l = lab();
-  const exitZone = (p) => p[2] <= -18;
-  const a = player(1, [0, 0, -20]);
+  const pl = player(1);
+  const cases = [
+    ['island', LEAP, [GIANT, TINY, null]],
+    ['ledge', GIANT, [LEAP, TINY, null]],
+    ['burrow', TINY, [LEAP, GIANT, null]],
+  ];
+  for (const [id, right, wrong] of cases) {
+    const index = STONE_SPOTS.indexOf(spot(id));
+    pl.p = at(id);
+    for (const fx of wrong) {
+      pl.fx = fx;
+      assert.equal(l.takeStone(pl, index), 'locked', `${id} stays locked without the right potion`);
+    }
+    pl.fx = right;
+    assert.equal(l.takeStone(pl, index), true, `${id} opens with its potion`);
+    assert.equal(pl.stone, index);
+    assert.ok(l.dropStone(pl, at(id)));
+    pl.fx = null;
+    assert.equal(l.takeStone(pl, index), true, 'once off its spot, anyone can carry it');
+    assert.ok(l.fall(pl));
+    assert.equal(l.stones[index].at, 'home', 'falling in the acid sends it home');
+  }
+});
+
+test('the lock table stays out of public state; the reveal discloses it', () => {
+  const l = lab();
+  const pub = JSON.stringify(l.public());
+  assert.ok(!/leap|giant|tiny/.test(pub), 'which potion opens which stone never leaks');
+  assert.deepEqual(
+    l.grimoire.reveal().locks.map((x) => x.spot),
+    STONE_SPOTS.map((s) => s.id)
+  );
+});
+
+test('stones must be near: no taking from afar, no placing away from the portal', () => {
+  const l = lab();
+  const pl = player(1, [0, 0, 0]);
+  pl.fx = LEAP;
+  assert.equal(l.takeStone(pl, 0), false, 'too far from the island');
+  pl.p = at('island');
+  assert.equal(l.takeStone(pl, 0), true);
+  pl.p = [0, 0, 6];
+  assert.ok(!l.placeStone(pl), 'too far from the portal');
+  pl.hand = null;
+  assert.equal(l.take(pl, 0, 1000), false, 'hands full with a stone');
+  assert.ok(!l.dropStone(pl, [10, 0, 10]), 'out of reach');
+  pl.p = at('island');
+  assert.ok(l.dropStone(pl, [ACID.x + 2.5, 0, ACID.z]), 'tossed into the acid');
+  assert.equal(l.stones[0].at, 'home', 'a stone dropped in the acid floats back to the island');
+});
+
+test('3 stones open the portal; walking through it with the whole team wins', () => {
+  const l = lab();
+  const a = player(1);
   const b = player(2);
-  assert.equal(l.checkVictory([a, b], Date.now(), exitZone), null);
-  b.p = [0, 0, -20];
-  const v = l.checkVictory([a, b], Date.now(), exitZone);
+  rebuildPortal(l, a);
+  assert.ok(l.portalOpen);
+  assert.deepEqual(l.public().sockets, [0, 1, 2]);
+  const gate = [PORTAL.x, 0, PORTAL.z];
+  a.p = gate;
+  assert.equal(l.checkVictory([a, b]), null, 'waiting for the teammate');
+  a.p = atPortal(); // came back out: still counted as through
+  b.p = gate;
+  const v = l.checkVictory([a, b]);
   assert.equal(v.reveal.table.length, 8);
+  assert.equal(v.stones, 3);
   assert.equal(v.commitment, l.grimoire.commitment);
-  assert.equal(l.checkVictory([a, b], Date.now(), exitZone), null, 'only once');
+  assert.equal(l.checkVictory([a, b]), null, 'only once');
+});
+
+test('the portal stays shut until all 3 stones are set', () => {
+  const l = lab();
+  const a = player(1, [PORTAL.x, 0, PORTAL.z]);
+  assert.equal(l.checkVictory([a]), null);
+  assert.equal(a.through, false);
+});
+
+test('midnight ends the game when the portal is not rebuilt', () => {
+  let n = 0;
+  const l = new Lab(() => createGrimoire({ newHandle: () => `h${++n}` }), { nightMs: 60_000, now: 0 });
+  assert.equal(l.nightLeft(30_000), 30_000);
+  assert.equal(l.checkMidnight(59_999), null);
+  const end = l.checkMidnight(60_000);
+  assert.equal(end.stones, 0);
+  assert.ok(end.reveal.locks.length === 3);
+  assert.equal(l.checkMidnight(70_000), null, 'only once');
+  const pl = player(1, at('island'));
+  pl.fx = LEAP;
+  assert.equal(l.takeStone(pl, 0), false, 'nothing moves after the end');
+  l.reset(100_000);
+  assert.equal(l.nightLeft(100_000), 60_000, 'a new night after the restart');
+  assert.ok(l.stones.every((s) => s.at === 'home'));
+});
+
+test('challenge geometry: impossible for a plain apprentice, open to the matching potion goal', async () => {
+  const { reach } = await import('../../shared/physics.js');
+  const { POTION_GOALS } = await import('../../shared/level.js');
+  const plain = reach();
+  const [island, ledge, burrow] = STONE_SPOTS;
+  const gap = ACID.radius - island.radius;
+  assert.ok(plain.leap < gap - 1.5, `plain leap ${plain.leap.toFixed(2)} m vs ${gap} m of acid`);
+  assert.ok(plain.climb < ledge.height - 0.3, `plain climb ${plain.climb.toFixed(2)} m vs ${ledge.height} m ledge`);
+  assert.ok(plain.height > burrow.tunnel.ceiling, 'a plain apprentice does not fit in the burrow');
+  // Thresholds of the goals (passes() at its boundary) clear each obstacle
+  const goal = (id) => POTION_GOALS.find((g) => g.id === id);
+  assert.ok(goal('leap').passes({ leap: 6.25 }) && 6.25 > gap);
+  assert.ok(goal('giant').passes({ climb: 1.7 }) && 1.7 > ledge.height);
+  assert.ok(goal('tiny').passes({ height: 0.95 }) && 0.95 < burrow.tunnel.ceiling);
+  assert.ok(burrow.mound.height > 2.8, 'the mound is too tall to climb over');
 });

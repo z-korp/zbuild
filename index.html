@@ -66,6 +66,14 @@
         background: rgba(18, 10, 30, 0.9); color: #f3e9ff; font: 14px/1.6 system-ui, sans-serif; overflow: auto; }
       #reveal.visible { display: grid; }
       #reveal h2 { margin: 0; font: 800 40px ui-serif, Georgia, serif; color: #ffd54f; }
+      #reveal h2.lost { color: #ff6b6b; }
+      #reveal .locks { list-style: none; padding: 0; margin: 0 auto; font-size: 13px; }
+      #hud-clock { right: 12px; top: 78px; background: rgba(20, 10, 30, 0.72); padding: 6px 10px; font-size: 13px; text-align: right; }
+      #hud-clock b { font-size: 18px; color: #ffe9a8; }
+      #hud-clock.late b { color: #ff7a7a; }
+      #hud-clock .stones { display: block; font-size: 12px; opacity: 0.9; }
+      #fx-midnight { position: fixed; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(circle, rgba(60, 0, 0, 0.2), rgba(20, 0, 0, 0.95)); transition: opacity 1.2s; z-index: 25; }
+      #fx-midnight.on { opacity: 1; }
       #reveal h3 { margin: 14px 0 6px; color: #d1b3ff; }
       #reveal table { margin: 0 auto; border-collapse: collapse; font: 14px ui-monospace, Menlo, monospace; }
       #reveal th, #reveal td { padding: 4px 12px; }
@@ -88,13 +96,15 @@
     <div id="hud-banner" class="hud"></div>
     <div id="hud-effect" class="hud"></div>
     <div id="belt" class="hud"></div>
+    <div id="hud-clock" class="hud"></div>
+    <div id="fx-midnight"></div>
     <div id="reveal"></div>
     <div id="overlay">
       <div>
         <h1 id="game-name">Blind Brew</h1>
-        <div class="pitch">Explore the moonlit forest, forage hidden ingredients, and bring them back to the cauldron to brew secret potions.</div>
+        <div class="pitch">The stone portal by the cauldron is missing 3 stones. Each one is hidden where only the right potion can reach it. Forage, brew, find the stones and rebuild the portal before midnight, or the monster comes.</div>
         <b>Click to play</b><br /><input id="name-input" maxlength="20" placeholder="Your name" />
-        <div class="keys">WASD move · Shift run · Space jump · E gather / pour / pick up<br />
+        <div class="keys">WASD move · Shift run · Space jump · E gather / pour / pick up / carry a stone / set it in the portal<br />
           R brew · X empty the cauldron · 1-3 pick a potion · click drink · G throw at a teammate · Q put down · N grimoire · K back to the clearing · Enter chat</div>
       </div>
     </div>

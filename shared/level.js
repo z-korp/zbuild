@@ -170,6 +170,10 @@ export const TRAILS = [
   quadBezier([3.4, 3.2], [9.4, 7.4], [11.6, 12.2]),
   // Subtle northern woodland footpath linking NW & NE woods
   quadBezier([-11.5, -15.5], [0.5, -20.5], [12.5, -14.8], 14),
+  // Portal quest: a footpath to each stone challenge (west acid pool, east pillar, south burrow)
+  quadBezier([-8.6, 0.4], [-10.4, -0.6], [-12.2, 0]),
+  quadBezier([8.6, 0.4], [12.0, -0.8], [15.6, 0]),
+  quadBezier([0.4, 8.6], [-0.8, 11.2], [0, 13.8]),
 ];
 
 /** Shortest distance from point (x, z) to any trail segment. */
@@ -209,6 +213,80 @@ function nearAnyForageSpot(x, z, minDist) {
   }
   return false;
 }
+
+// --- Portal quest ---------------------------------------------------------------
+// A broken stone portal stands behind the cauldron, facing the spawn. Three portal stones are
+// hidden in three challenge spots that a plain apprentice cannot reach. Which potion goal
+// unlocks which stone is NOT here: it lives in the secret grimoire (server/grimoire.js), which
+// checks it when a stone is taken from its spot. The geometry below is only the obstacle course.
+
+/** The portal: centre of its gate, facing +Z (the spawn). Sockets are on its arch, in world space. */
+export const PORTAL = {
+  x: 0,
+  z: -6.4,
+  /** Clear walk-through gate between the two pillars (metres). */
+  gateWidth: 2.6,
+  height: 3.28,
+  pillarRadius: 0.62,
+  /** Socket positions (world), left to right on the arch face. */
+  /** Spring line of the arch (top of the pillars) and its radius: the arch peaks at 5.2 m. */
+  springY: 3.28,
+  archRadius: 1.92,
+  sockets: [
+    [-1.66, 4.24, -5.9],
+    [0, 5.2, -5.9],
+    [1.66, 4.24, -5.9],
+  ],
+};
+/** How close (horizontal) a player must stand to the portal to set a stone in it. */
+export const PORTAL_RANGE = 3.2;
+
+/**
+ * Acid pool around the island (west): touching the acid sends you back to the spawn. Island
+ * radius 1.6 in a pool of radius 6.8: a 5.2 m jump over acid, where an unaided running jump
+ * clears about 3 m (shared/physics.js reach().leap).
+ */
+export const ACID = { x: -19.5, z: 0, radius: 6.8 };
+
+/**
+ * The three challenge spots, each holding one portal stone (`stone` = where it rests).
+ * - island: a mossy rock in the acid pool (needs a long leap)
+ * - ledge:  a sheer 1.6 m stone pillar (needs a high reach; plain climb is ~1.07 m)
+ * - burrow: a stone mound with a 0.96 m high tunnel (needs a tiny form; a plain apprentice is 1.6 m)
+ */
+export const STONE_SPOTS = [
+  { id: 'island', x: ACID.x, z: ACID.z, radius: 1.6, height: 0.3, stone: [ACID.x, 0.3, ACID.z] },
+  { id: 'ledge', x: 19.6, z: 0, radius: 1.35, height: 1.6, stone: [19.6, 1.6, 0] },
+  {
+    id: 'burrow',
+    x: 0,
+    z: 19.6,
+    /** Tunnel along -Z: its mouth at z = 17.0 faces the clearing, the stone rests at the back. */
+    tunnel: { halfWidth: 0.55, ceiling: 0.96, mouthZ: 17.0, backZ: 21.4 },
+    mound: { halfWidth: 2.3, height: 3.0, minZ: 17.0, maxZ: 22.4 },
+    stone: [0, 0, 20.9],
+  },
+];
+/** How close (horizontal) a player must stand to a stone to pick it up. */
+export const STONE_RANGE = 1.5;
+
+/** Area kept clear of trees, rocks and undergrowth around each challenge (and the portal). */
+const QUEST_AREAS = [
+  { x: PORTAL.x, z: PORTAL.z, r: 3.2 },
+  { x: ACID.x, z: ACID.z, r: ACID.radius + 1.6 },
+  { x: STONE_SPOTS[1].x, z: STONE_SPOTS[1].z, r: 5.2 },
+  { x: STONE_SPOTS[2].x, z: STONE_SPOTS[2].z, r: 4.6 },
+];
+export const inQuestArea = (x, z, pad = 0) => QUEST_AREAS.some((a) => Math.hypot(x - a.x, z - a.z) < a.r + pad);
+
+/** Feet `p` are in the acid (not on the island, and low enough to touch the surface). */
+export function inAcid(p) {
+  const d = Math.hypot(p[0] - ACID.x, p[2] - ACID.z);
+  return d < ACID.radius && d > STONE_SPOTS[0].radius && p[1] < 0.04;
+}
+
+/** Feet `p` are inside the portal's gate (used once it is active). */
+export const inPortalGate = (p) => Math.abs(p[0] - PORTAL.x) < PORTAL.gateWidth / 2 && Math.abs(p[2] - PORTAL.z) < 0.45 && p[1] < 2;
 
 // --- Procedural deterministic forest layout -----------------------------------
 
@@ -405,12 +483,24 @@ function generateForestLayout() {
 }
 
 const layout = generateForestLayout();
-export const TREES = layout.trees;
-export const ROCKS = layout.rocks;
-export const STUMPS = [...ZONE_PROPS.stumps, ...layout.stumps];
+const clearOfQuest = (o) => o.perimeter || !inQuestArea(o.x, o.z, o.radius ?? o.trunkRadius ?? 0);
+export const TREES = layout.trees.filter(clearOfQuest);
+export const ROCKS = layout.rocks.filter(clearOfQuest);
+export const STUMPS = [...ZONE_PROPS.stumps, ...layout.stumps.filter(clearOfQuest)];
 
-/** No box walls, ledges, or tunnels in the open Night Forest. */
-export const BLOCKS = [];
+/** Axis-aligned boxes ({ min, max }) the player collides with: the burrow mound around its tunnel. */
+export const BLOCKS = (() => {
+  const { tunnel: t, mound: m, x } = STONE_SPOTS[2];
+  return [
+    // Left and right halves of the mound, either side of the tunnel
+    { min: [x - m.halfWidth, 0, m.minZ], max: [x - t.halfWidth, m.height, m.maxZ] },
+    { min: [x + t.halfWidth, 0, m.minZ], max: [x + m.halfWidth, m.height, m.maxZ] },
+    // Roof over the tunnel: only someone shorter than the ceiling walks under it
+    { min: [x - t.halfWidth, t.ceiling, m.minZ], max: [x + t.halfWidth, m.height, m.maxZ] },
+    // Back wall behind the stone
+    { min: [x - t.halfWidth, 0, t.backZ], max: [x + t.halfWidth, m.height, m.maxZ] },
+  ];
+})();
 
 /**
  * Solid round colliders (feet at y = 0):
@@ -423,6 +513,14 @@ export const CYLINDERS = [
   ...ZONE_PROPS.cragOutcrops.map((r) => ({ x: r.x, z: r.z, radius: +(r.radius * 0.78).toFixed(2), height: r.height })),
   ...ZONE_PROPS.groveStones.map((r) => ({ x: r.x, z: r.z, radius: +(r.radius * 0.75).toFixed(2), height: r.height })),
   ...STUMPS.map((s) => ({ x: s.x, z: s.z, radius: +(s.radius * 0.88).toFixed(2), height: s.height })),
+  // Portal pillars (too tall to stand on), the island and the ledge pillar
+  ...[-1, 1].map((side) => ({
+    x: PORTAL.x + side * (PORTAL.gateWidth / 2 + PORTAL.pillarRadius),
+    z: PORTAL.z,
+    radius: PORTAL.pillarRadius,
+    height: PORTAL.height,
+  })),
+  ...STONE_SPOTS.slice(0, 2).map((s) => ({ x: s.x, z: s.z, radius: s.radius, height: s.height })),
 ];
 
 /**
@@ -436,5 +534,4 @@ export const POTION_GOALS = [
   { id: 'tiny', label: 'Tiny form', passes: (r) => r.height <= 0.95 },
 ];
 
-export const inExit = () => false;
 export const near = (a, b, range) => Math.hypot(a[0] - b[0], a[2] - b[2]) <= range;
