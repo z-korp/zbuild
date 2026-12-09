@@ -6,7 +6,6 @@
 //   npm run smoke:sepolia
 import fs from "node:fs";
 import path from "node:path";
-import { createInstance, SepoliaConfig } from "@zama-fhe/relayer-sdk/node";
 import hre, { ethers } from "hardhat";
 
 import { BlindBrewGrimoire } from "../types";
@@ -31,7 +30,10 @@ async function main() {
   const { address } = JSON.parse(fs.readFileSync(path.join(deploymentsDir, "sepolia.json"), "utf8"));
   const [host] = await ethers.getSigners();
   const grimoire = (await ethers.getContractAt("BlindBrewGrimoire", address, host)) as unknown as BlindBrewGrimoire;
-  const relayer = await createInstance({ ...SepoliaConfig, network: (hre.network.config as { url: string }).url });
+  // The FHEVM Hardhat plugin talks to the Zama Sepolia relayer itself (same path as z-korp/Perudo):
+  // initialise it once, then use the same createEncryptedInput / publicDecrypt API as the mock tests.
+  await hre.fhevm.initializeCLIApi();
+  const relayer = hre.fhevm;
   const txs: Record<string, string> = {};
   const send = async (label: string, p: Promise<{ hash: string; wait(): Promise<unknown> }>) => {
     const tx = await p;
@@ -45,8 +47,7 @@ async function main() {
   const input = relayer.createEncryptedInput(address, host.address);
   for (const l of lockValues({ island: "leap", ledge: "giant", burrow: "tiny" })) input.add8(l);
   const enc = await input.encrypt();
-  const lockHandles = enc.handles.map((h) => ethers.hexlify(h)) as [string, string, string];
-  await send("createRoom", grimoire.createRoom(lockHandles, ethers.hexlify(enc.inputProof)));
+  await send("createRoom", grimoire.createRoom([enc.handles[0], enc.handles[1], enc.handles[2]], enc.inputProof));
   const roomId = await grimoire.roomCount();
 
   const recipe = [0, 1];

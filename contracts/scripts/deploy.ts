@@ -33,6 +33,7 @@ async function main() {
     blockNumber: receipt.blockNumber,
     transactionHash: tx.hash,
     deployer: deployer.address,
+    timestamp: new Date().toISOString(),
   };
   const dir = path.join(__dirname, "..", "deployments");
   fs.mkdirSync(dir, { recursive: true });
@@ -46,7 +47,13 @@ async function main() {
   }
 
   if (process.env.ETHERSCAN_API_KEY) {
-    await hre.run("verify:verify", { address, constructorArguments: [] });
+    // Tolerate re-runs against an already verified address (as z-korp/Perudo's deploy task does).
+    try {
+      await hre.run("verify:verify", { address, constructorArguments: [] });
+    } catch (e) {
+      if (!/already verified/i.test((e as Error).message)) throw e;
+      console.log("already verified");
+    }
   } else {
     console.warn(
       "ETHERSCAN_API_KEY unset: skipped verification (npx hardhat verify --network sepolia " + address + ")",

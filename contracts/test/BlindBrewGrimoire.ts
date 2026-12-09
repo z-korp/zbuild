@@ -149,6 +149,8 @@ describe("BlindBrewGrimoire", function () {
       const handles = await grimoire.revealHandles(roomId);
       expect(new Set(handles).size).to.eq(11);
       for (const h of handles) expect(h).to.not.eq(ethers.ZeroHash);
+      // One publicDecrypt request may carry at most 2048 bits: 8 x euint32 + 3 x euint8 = 280.
+      expect(8 * 32 + 3 * 8).to.be.at.most(2048);
       const info = await grimoire.roomInfo(roomId);
       expect(info.host).to.eq(host.address);
       expect(info.state).to.eq(ROOM.Active);
