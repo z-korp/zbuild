@@ -10,7 +10,8 @@
     "test": "node --test tools/*.test.mjs && npm --prefix server test"
   },
   "dependencies": {
-    "three": "^0.187.0"
+    "three": "^0.187.0",
+    "viem": "2.58.6"
   },
   "devDependencies": {
     "playwright": "^1.65.2",

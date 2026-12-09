@@ -29,7 +29,8 @@
       #overlay.hidden { display: none; }
       body:has(#overlay:not(.hidden)) #hud-hint,
       body:has(#overlay:not(.hidden)) #crosshair,
-      body:has(#overlay:not(.hidden)) #hud-banner { display: none; }
+      body:has(#overlay:not(.hidden)) #hud-banner,
+      body:has(#overlay:not(.hidden)) #fhe-status { display: none; }
       #overlay h1 { margin: 0 0 4px; font: 800 44px ui-serif, Georgia, serif; color: #d1b3ff; letter-spacing: 1px; }
       #overlay .pitch { max-width: 620px; margin: 0 auto 10px; opacity: 0.9; }
       #overlay .keys { font: 13px/1.8 ui-monospace, Menlo, monospace; opacity: 0.8; }
@@ -54,7 +55,6 @@
         white-space: nowrap; max-width: calc(100vw - 24px); overflow: hidden; text-overflow: ellipsis;
         background: rgba(124, 77, 255, 0.85); color: #fff; border-radius: 4px; }
       #hud-effect:empty { display: none; }
-      #hud-seal { left: 50%; top: 10px; transform: translateX(-50%); background: rgba(20, 10, 30, 0.72); padding: 5px 12px; font-size: 12px; }
       #net-status { right: 12px; top: 10px; background: rgba(20, 10, 30, 0.72); padding: 6px 9px; font-size: 12px; }
       #book-hint { right: 12px; top: 44px; background: rgba(20, 10, 30, 0.72); padding: 5px 10px; font-size: 12px; }
       .chip { display: inline-block; margin: 1px 3px 1px 0; padding: 0 6px; border-radius: 9px; font-size: 11px;
@@ -81,14 +81,124 @@
       #reveal .v0 { color: #90caf9; } #reveal .v1 { color: #9e9e9e; } #reveal .v2 { color: #ffab91; }
       #reveal .rule { max-width: 720px; margin: 10px auto; opacity: 0.75; font-size: 12px; }
       #reveal .seal { font-size: 12px; } #reveal code { font-size: 11px; word-break: break-all; }
+      /* Pause card */
+      #overlay .card { max-width: 680px; padding: 24px 32px 18px; border-radius: 22px; background: rgba(28, 16, 44, 0.82);
+        border: 2px solid rgba(209, 179, 255, 0.35); box-shadow: 0 18px 60px rgba(0, 0, 0, 0.5); }
+      #resume { margin: 8px 0; font-size: 18px; }
+      /* Party lobby: over the 3D lineup */
+      #party { display: none; position: fixed; inset: 0; z-index: 15; pointer-events: none; color: #f3e9ff; }
+      body.in-lobby #party { display: block; }
+      body.in-lobby .hud, body.in-lobby #crosshair, body.in-lobby #chat-log { display: none !important; }
+      body.in-lobby #stats { display: none; }
+      #party .brand { position: absolute; left: 28px; top: 18px; max-width: 420px; text-shadow: 0 3px 0 rgba(0, 0, 0, 0.35); }
+      #party .brand h1 { margin: 0; font: 900 54px/1 ui-serif, Georgia, serif; color: #ffd76a; letter-spacing: 1px;
+        -webkit-text-stroke: 2px #3a1d00; paint-order: stroke fill; transform: rotate(-2deg); }
+      #party .brand p { margin: 8px 0 0; font: 600 14px/1.45 system-ui, sans-serif; opacity: 0.9; }
+      #party .panel { position: absolute; left: 28px; top: 150px; width: 330px; max-height: calc(100vh - 170px); overflow: auto;
+        pointer-events: auto; padding: 18px; border-radius: 22px; background: rgba(28, 16, 44, 0.86);
+        border: 2px solid rgba(255, 215, 106, 0.35); box-shadow: 0 10px 0 rgba(0, 0, 0, 0.25), 0 20px 50px rgba(0, 0, 0, 0.45);
+        font: 14px/1.5 system-ui, sans-serif; }
+      #party .field { display: block; font-size: 12px; font-weight: 700; opacity: 0.85; margin-bottom: 12px; }
+      #party input { box-sizing: border-box; width: 100%; margin-top: 4px; padding: 10px 12px; border-radius: 12px;
+        font: 700 16px ui-monospace, Menlo, monospace; background: rgba(10, 4, 18, 0.7); color: #ffe9a8;
+        border: 2px solid rgba(209, 179, 255, 0.4); outline: none; }
+      #party input:focus { border-color: #ffd76a; }
+      #party .or { text-align: center; font-size: 12px; opacity: 0.6; margin: 10px 0 6px; }
+      #party .join { display: flex; gap: 8px; }
+      #party .join input { margin: 0; text-transform: uppercase; letter-spacing: 4px; text-align: center; }
+      .btn { font: 800 16px system-ui, sans-serif; padding: 10px 18px; border-radius: 999px; cursor: pointer;
+        border: 2px solid #d1b3ff; background: rgba(20, 10, 30, 0.6); color: #f3e9ff; box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35);
+        transition: transform 0.08s ease, background-color 0.15s ease; }
+      .btn:hover:not(:disabled) { transform: translateY(-1px); background: rgba(124, 77, 255, 0.35); }
+      .btn:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35); }
+      .btn.primary { background: linear-gradient(#ffcf5a, #ff9f2e); border-color: #fff0c2; color: #3a1d00; }
+      .btn.primary:hover:not(:disabled) { background: linear-gradient(#ffd977, #ffab45); }
+      .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+      .btn.big { display: block; width: 100%; padding: 13px; font-size: 19px; margin-top: 8px; }
+      .btn.small { font-size: 12px; padding: 5px 12px; box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35); }
+      .btn[hidden], #party [hidden] { display: none; }
+      #party .code-label { font-size: 12px; font-weight: 700; opacity: 0.7; }
+      #party .code-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+      #party-code-big { font: 900 38px ui-monospace, Menlo, monospace; letter-spacing: 6px; color: #ffd76a; text-shadow: 0 3px 0 #3a1d00; }
+      #party-members { list-style: none; margin: 0 0 6px; padding: 0; }
+      #party-members li { display: flex; align-items: center; gap: 6px; padding: 6px 10px; margin: 4px 0; border-radius: 12px;
+        background: rgba(255, 255, 255, 0.06); font-size: 14px; }
+      #party-members .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c); }
+      #party-members code { font-size: 10px; opacity: 0.65; }
+      #party-members i { opacity: 0.6; font-size: 12px; }
+      #party-members .state { margin-left: auto; font-size: 11px; font-weight: 800; text-transform: uppercase; color: #9e8cb8; }
+      #party-members li.ready .state { color: #69f0ae; }
+      #party-wait { text-align: center; font-size: 12px; opacity: 0.75; margin-top: 8px; }
+      #party-error { min-height: 18px; margin-top: 8px; color: #ff8a80; font-size: 13px; text-align: center; }
+      #party .wallet { margin-top: 10px; padding-top: 10px; border-top: 1px dashed rgba(209, 179, 255, 0.3); font-size: 12px; }
+      #party-session { font: 11px ui-monospace, Menlo, monospace; opacity: 0.85; margin-bottom: 6px; }
+      #party-session code { color: #ffe9a8; }
+      #party .fine { font-size: 11px; opacity: 0.55; margin-top: 4px; }
+      @media (max-width: 720px) {
+        #party .brand { left: 16px; right: 16px; } #party .brand h1 { font-size: 38px; }
+        #party .panel { left: 16px; right: 16px; width: auto; top: auto; bottom: 16px; max-height: 60vh; }
+      }
+      /* FHE HUD */
+      body.in-lobby #fhe-drawer { display: none; }
+      .lock { display: inline-block; width: 10px; height: 8px; margin: 0 7px 0 1px; border-radius: 2px; background: #ffd54f;
+        position: relative; top: 1px; }
+      .lock::before { content: ''; position: absolute; left: 2px; top: -5px; width: 4px; height: 5px; border: 1.5px solid #ffd54f;
+        border-bottom: none; border-radius: 4px 4px 0 0; }
+      #fhe-pill { left: 50%; top: 10px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; white-space: nowrap;
+        padding: 5px 8px 5px 12px; font-size: 12px; border-radius: 999px; background: rgba(20, 10, 30, 0.78);
+        border: 1px solid rgba(255, 213, 79, 0.45); }
+      #fhe-pill .mode { padding: 1px 8px; border-radius: 999px; font-size: 11px; background: rgba(124, 77, 255, 0.45); }
+      #fhe-pill .mode-fhevm { background: rgba(255, 213, 79, 0.85); color: #2b1a00; }
+      #fhe-pill .mode-mock { background: rgba(120, 120, 140, 0.55); }
+      #fhe-pill .busy { color: #ffe082; }
+      #fhe-pill .busy::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%;
+        background: #ffd54f; animation: fhe-blink 0.9s ease-in-out infinite; }
+      .key { display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 4px;
+        font-size: 10px; color: #1b0f2a; background: #e1c6ff; }
+      #fhe-drawer { position: fixed; right: 12px; top: 112px; bottom: 12px; width: min(360px, calc(100vw - 24px)); z-index: 40;
+        overflow: auto; padding: 12px 14px; border-radius: 16px; background: rgba(20, 10, 30, 0.92); color: #f3e9ff;
+        border: 1px solid rgba(255, 213, 79, 0.4); font: 12px/1.5 ui-monospace, Menlo, monospace;
+        transform: translateX(calc(100% + 24px)); transition: transform 0.22s ease; }
+      #fhe-drawer.open { transform: none; }
+      #fhe-drawer header { display: flex; align-items: center; gap: 4px; font-size: 14px; }
+      #fhe-drawer header .hint { margin-left: auto; font-size: 10px; opacity: 0.6; }
+      #fhe-drawer h4 { margin: 12px 0 4px; font: 800 13px system-ui, sans-serif; color: #ffd54f; letter-spacing: 0.3px; }
+      #fhe-drawer .kv { display: flex; justify-content: space-between; gap: 10px; }
+      #fhe-drawer .kv > span:first-child { opacity: 0.6; }
+      #fhe-drawer code { color: #b9f6ca; }
+      #fhe-drawer a { color: #82b1ff; }
+      #fhe-drawer .note, #fhe-drawer .secret { margin: 6px 0; font-size: 11px; opacity: 0.75; font-family: system-ui, sans-serif; }
+      #fhe-drawer .secret { opacity: 0.9; color: #ffe9a8; }
+      #fhe-drawer .ok { color: #69f0ae; } #fhe-drawer .bad { color: #ff5252; }
+      #fhe-drawer .ops { list-style: none; padding: 0; margin: 0; }
+      #fhe-drawer .op { margin: 6px 0; padding: 6px 8px; border-radius: 8px; background: rgba(255, 255, 255, 0.05); border-left: 3px solid #7c4dff; }
+      #fhe-drawer .op .op-head { display: flex; gap: 6px; align-items: baseline; }
+      #fhe-drawer .op .by { opacity: 0.7; }
+      #fhe-drawer .op .stage { margin-left: auto; font-size: 11px; }
+      #fhe-drawer .st-pending, #fhe-drawer .st-decrypting { border-left-color: #ffd54f; }
+      #fhe-drawer .st-pending .stage, #fhe-drawer .st-decrypting .stage { color: #ffd54f; }
+      #fhe-drawer .st-sealed, #fhe-drawer .st-verified { border-left-color: #69f0ae; }
+      #fhe-drawer .st-sealed .stage, #fhe-drawer .st-verified .stage { color: #69f0ae; }
+      #fhe-drawer .st-failed { border-left-color: #ff5252; }
+      #fhe-status { left: 0; top: 0; display: none; align-items: center; gap: 8px; white-space: nowrap; padding: 6px 14px;
+        border-radius: 999px; font-size: 13px; color: #fff8e1; background: rgba(40, 20, 60, 0.82);
+        border: 1px solid rgba(255, 213, 79, 0.6); box-shadow: 0 0 18px rgba(255, 193, 7, 0.25); }
+      #fhe-status.on { display: flex; }
+      #fhe-status[data-anchor="bottom"], #fhe-status.docked { left: 50%; top: auto; bottom: 56px; transform: translateX(-50%) !important; }
+      .spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid rgba(255, 213, 79, 0.3); border-top-color: #ffd54f;
+        animation: fhe-spin 0.8s linear infinite; }
+      @keyframes fhe-spin { to { transform: rotate(360deg); } }
+      @keyframes fhe-blink { 50% { opacity: 0.25; } }
       #reveal .ok { color: #69f0ae; font-weight: 700; } #reveal .bad { color: #ff5252; font-weight: 700; } #reveal .warn { color: #ffd740; }
     </style>
   </head>
-  <body>
+  <body class="in-lobby">
     <div id="fx-vignette"></div>
     <div id="crosshair"></div>
     <div id="net-status" class="hud">offline</div>
-    <div id="hud-seal" class="hud"></div>
+    <div id="fhe-pill" class="hud"></div>
+    <div id="fhe-status" class="hud"></div>
+    <aside id="fhe-drawer" aria-label="Encrypted state inspector"></aside>
     <div id="book-hint" class="hud">[N] Grimoire</div>
     <div id="chat-log"></div>
     <input id="chat-input" maxlength="140" placeholder="Message to the team… (Enter)" />
@@ -99,13 +209,41 @@
     <div id="hud-clock" class="hud"></div>
     <div id="fx-midnight"></div>
     <div id="reveal"></div>
+    <div id="party">
+      <header class="brand">
+        <h1>Blind Brew</h1>
+        <p>A secret grimoire, sealed with FHE. Brew blind, find the 3 portal stones, get out before midnight.</p>
+      </header>
+      <section class="panel">
+        <label class="field">Your name<input id="name-input" maxlength="20" placeholder="Apprentice" /></label>
+        <div id="party-start">
+          <button id="party-create" class="btn primary big">Create party</button>
+          <div class="or">or join friends</div>
+          <div class="join"><input id="party-code" maxlength="6" placeholder="CODE" autocomplete="off" spellcheck="false" /><button id="party-join" class="btn">Join</button></div>
+        </div>
+        <div id="party-room" hidden>
+          <div class="code-label">Party code</div>
+          <div class="code-row"><span id="party-code-big"></span><button id="party-invite" class="btn small">Copy invite link</button></div>
+          <ul id="party-members"></ul>
+          <button id="party-ready" class="btn big">Ready!</button>
+          <button id="party-launch" class="btn primary big">Launch game</button>
+          <div id="party-wait"></div>
+        </div>
+        <div id="party-error"></div>
+        <footer class="wallet">
+          <div id="party-session"></div>
+          <button id="party-connect" class="btn small">Connect wallet</button>
+          <div class="fine">Optional: sign once here, never during play.</div>
+        </footer>
+      </section>
+    </div>
     <div id="overlay">
-      <div>
+      <div class="card">
         <h1 id="game-name">Blind Brew</h1>
         <div class="pitch">The stone portal by the cauldron is missing 3 stones. Each one is hidden where only the right potion can reach it. Forage, brew, find the stones and rebuild the portal before midnight, or the monster comes.</div>
-        <b>Click to play</b><br /><input id="name-input" maxlength="20" placeholder="Your name" />
+        <div id="resume"><b>Click to play</b></div>
         <div class="keys">WASD move · Shift run · Space jump · E gather / pour / pick up / carry a stone / set it in the portal<br />
-          R brew · X empty the cauldron · 1-3 pick a potion · click drink · G throw at a teammate · Q put down · N grimoire · K back to the clearing · Enter chat</div>
+          R brew · X empty the cauldron · 1-3 pick a potion · click drink · G throw at a teammate · Q put down · N grimoire · I encrypted state · K back to the clearing · Enter chat</div>
       </div>
     </div>
     <script type="module" src="/src/main.js"></script>

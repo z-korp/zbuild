@@ -11,13 +11,43 @@ secret isolated in a single server module so it can move to FHEVM later.
 ```sh
 npm install && (cd server && npm install)
 (cd server && npm start)          # WebSocket relay, ws://127.0.0.1:8790
-npm run dev                        # http://localhost:5173/?room=<room>
+npm run dev                        # http://localhost:5173/
 ```
 
-Every player opens the same URL with the same `?room=`. Keys: WASD, Shift, Space,
+The page opens on the **party lobby**: your apprentice stands in the clearing. **Create party**
+gives a 5-character code (and an invite link `?party=<code>`); friends type it under **Join**,
+their apprentices line up next to yours, they click **Ready!**, and the host clicks **Launch
+game**: everyone lands in the same fresh room. A code keeps working for 2 hours after the launch,
+so a late friend still gets in. `?room=<name>` skips the lobby (dev and test tools). Keys: WASD, Shift, Space,
 E take / pour / pick up / carry a portal stone / set it in the portal, R brew, X empty the cauldron, 1-3 pick a potion, click drink,
-G throw at a teammate, Q put down, N grimoire (click turns the page), K back to the clearing,
-Enter chat.
+G throw at a teammate, Q put down, N grimoire (click turns the page), I encrypted-state
+inspector, K back to the clearing, Enter chat.
+
+## Wallet without pop-ups
+
+Every tab makes an ephemeral **session key** (viem, kept in `sessionStorage`, no funds: the room
+relayer pays the gas) and signs the lobby and the game room with it, silently. **Connect wallet**
+in the lobby is optional: the wallet signs one EIP-712 `SessionGrant` that vouches for the session
+key for 12 hours. Nothing after the lobby ever asks the wallet anything: the inspector counts
+wallet prompts during play, and the capture tests check it stays at 0 over 5 brews and drinks.
+The relay checks both signatures (`server/session.js`) before showing a member's address.
+
+## FHE HUD
+
+- Top pill: the grimoire is sealed, the chain mode (`FHEVM · Sepolia`, `Sealed in relay`, or
+  `Simulated chain`), and how many encrypted operations are waiting on the chain.
+- Over the cauldron while a brew is sealed: *Sealing encrypted brew on FHEVM…* (the cauldron keeps
+  pulsing meanwhile); at the bottom while a decryption runs: *Decrypting effect via Zama KMS…*.
+- `I`: the inspector, with the contract, the room's ciphertext handle and `createRoom` tx, the
+  session wallet, and every brew, drink, stone lock and reveal with its ciphertext handle, tx and
+  KMS proof (Sepolia Etherscan links once the room is on chain).
+
+The relay sends this telemetry as `{ t: 'fhe' }` messages, specified in `shared/fheTelemetry.js`
+(the interface the Sepolia adapter of issue #4 emits). Until the relay sends any, the client runs
+`src/web3/mockChain.js`, which derives the same events from the game messages with fake handles
+and chain-like delays, and the HUD says "Simulated chain" with no explorer links. The HUD only
+renders the fields `normalize()` lets through: never a recipe, an ingredient's properties or a
+stone's lock.
 
 Add `&bots=2` to the URL to fill the forest with two demo Mushies (two at most; bots driven by your
 page) that wander, forage, brew, pick up potions and drink them.
@@ -60,12 +90,20 @@ page) that wander, forage, brew, pick up potions and drink them.
 | `server/grimoire.js` | All hidden state: draw, `mix(ingredients) -> handle`, `drink(handle) -> effect`, `unlocks(spot, fx) -> yes/no`, `reveal()`, seal. Pure, randomness injected. |
 | `server/lab.js` | A room's game (hands, foraging, cauldron, potions, effects, portal stones and sockets, night clock, end of game). No secret: goes through the grimoire. |
 | `src/portalQuest.js` | Portal, challenge spots, stones and the midnight monster. `QUEST_MODELS` is the one swap point for final GLBs in `public/models/portal-quest/`. |
-| `server/index.js` | WebSocket relay and messages. |
+| `server/index.js` | WebSocket relay and messages: game rooms on `/room/<name>`, party lobby on `/party`. |
+| `server/party.js`, `shared/party.js` | Parties: codes, join, ready, host launch. Pure. |
+| `server/session.js`, `shared/session.js` | Session key handshake and wallet grant, signed by the client, checked by the relay. |
+| `shared/fheTelemetry.js` | FHE telemetry protocol (`{ t: 'fhe' }`), its field filter and reducer. |
+| `src/lobby/` | Party lobby: the lineup in the clearing (`partyScene.js`) and its relay connection. |
+| `src/web3/` | Session wallet, FHE HUD and inspector, mock chain. |
 | `shared/physics.js`, `shared/level.js` | Effect on the body, forest layout and colliders, potion goals for the fair draw. |
-| `server/test/*.test.js` | `node --test` (grimoire and lab). |
+| `server/test/*.test.js` | `node --test` (grimoire, lab, party, session). |
 
 Test automation: `ZF_DEV=1` on the relay accepts `dev` messages (set a potion effect, shorten
 the night) for `tools/portal-quest-captures.mjs`. Never set it in production.
+`tools/party-lobby-captures.mjs` (two browsers joining by code) and `tools/fhe-hud-captures.mjs`
+(5 brews and drinks, no wallet prompt) need `--headed` on macOS: headless Chromium loses its
+WebGPU device there.
 
 Planned FHEVM port: the table as encrypted `euint8`, `mix` = `FHE.add` stored as a ciphertext
 handle, `drink` = decrypting the effect alone, `unlocks` = an encrypted goal index per stone
