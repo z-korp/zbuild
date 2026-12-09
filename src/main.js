@@ -155,7 +155,7 @@ let commitment = null;
 
 const charLoader = new GLTFLoader();
 const mushyPromise = charLoader.loadAsync(MUSHY_GLB_URL);
-const bookPromise = charLoader.loadAsync('/models/apprenti_fp.glb?v=10f2fae');
+const bookPromise = charLoader.loadAsync('/models/apprenti_fp.glb?v=grimoire2');
 
 const localNetState = () => ({
   p: [player.position.x, player.position.y, player.position.z].map((v) => Math.round(v * 100) / 100),
