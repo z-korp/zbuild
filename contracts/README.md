@@ -61,3 +61,13 @@ Gas and HCU (FHEVM mock, `npm test`):
 | finalizeReveal       |   193 324 |                     0 |
 
 Per-transaction limits are 20 000 000 HCU global and 5 000 000 depth.
+
+## Deploy to Sepolia (issue #3)
+
+```sh
+cp .env.example .env     # SEPOLIA_RPC_URL, DEPLOYER_PRIVATE_KEY (funded), ETHERSCAN_API_KEY
+npm run deploy:sepolia   # deploy, wait 5 blocks, verify, write deployments/sepolia.json and ../shared/contract.js
+npm run smoke:sepolia    # live round through the Zama relayer, writes deployments/sepolia-smoke.json
+```
+
+The deployer wallet is also the room host the smoke test uses. The game server's adapter needs its own funded host key.

@@ -61,7 +61,10 @@
     "build:ts": "tsc --project tsconfig.json",
     "typechain": "cross-env TS_NODE_TRANSPILE_ONLY=true hardhat typechain",
     "export-abi": "hardhat run scripts/export-abi.ts",
-    "gen-profiles": "node scripts/gen-profiles.mjs"
+    "gen-profiles": "node scripts/gen-profiles.mjs",
+    "deploy:sepolia": "hardhat run --network sepolia scripts/deploy.ts",
+    "smoke:sepolia": "hardhat run --network sepolia scripts/smoke-sepolia.ts",
+    "verify:sepolia": "hardhat verify --network sepolia"
   },
   "overrides": {
     "ws@>=7.0.0 <7.5.10": ">=7.5.10",
