@@ -20,7 +20,7 @@ import { GameAudio } from './audio.js';
 import { QuestView, Monster } from './portalQuest.js';
 import { GAME_NAME } from '../shared/game.js';
 import { BASE, body, createJumpState, NEUTRAL, stepHorizontalVelocity, stepJump } from '../shared/physics.js';
-import { SPAWN, CAULDRON, inAcid } from '../shared/level.js';
+import { SPAWN, CAULDRON, STONE_SPOTS, inAcid } from '../shared/level.js';
 
 // The game: a co-op alchemy party game in a moonlit Night Forest. A secret grimoire, drawn by
 // the server, gives every ingredient hidden properties; forage ingredients in the woods, bring
@@ -86,9 +86,10 @@ furnishLevel(scene, { grid, floor });
 
 const vfx = new VfxSystem(scene);
 const lab = new LabView(scene, vfx);
-const pages = new GrimoirePages(); // the notebook, handwritten in the POV grimoire
+const pages = new GrimoirePages(); // the illustrated POV grimoire
 const notebook = new Notebook(pages);
 let spread = 0; // open pages: (2 * spread, 2 * spread + 1)
+let jumpToNotes = false; // jumps to freshly inked notes next time the grimoire opens
 const audio = new GameAudio(camera);
 const quest = new QuestView(scene); // the broken portal, the 3 stone challenges, the stones
 const monster = new Monster(scene); // comes at midnight
@@ -211,11 +212,9 @@ mushyPromise.then((gltf) => {
   scheduleCompile();
 });
 
-/** Put pages (2s, 2s + 1) on the open grimoire. */
+/** Put pages (2s, 2s + 1) on the open grimoire (color + emissive arcane glow maps). */
 function setPage(mesh, i) {
-  const m = viewmodel.pageMaterials[mesh];
-  m.map = pages.texture(i);
-  m.needsUpdate = true;
+  viewmodel?.setPageTexture(mesh, pages.texture(i), pages.glowTexture(i));
 }
 function showSpread(s) {
   setPage('Grimoire_PageL', 2 * s);
@@ -236,7 +235,7 @@ function receive(msg) {
       lab.myId = msg.id;
       effectMs = msg.effectMs;
       lab.setIngredients(msg.ingredients);
-      pages.title = net?.name ? `${net.name}'s grimoire` : 'My grimoire';
+      pages.title = net?.name ? `${net.name}'s Grimoire` : "Mushy's Grimoire";
       notebook.setIngredients(msg.ingredients);
       ingredientNames = new Map(msg.ingredients.map((i) => [i.id, i.name]));
       player.position.fromArray(msg.spawn);
@@ -244,9 +243,11 @@ function receive(msg) {
     case 'lab':
       lab.sync(msg);
       quest.sync(msg);
+      pages.setQuestState({ stones: msg.stones, sockets: msg.sockets, portalOpen: msg.portalOpen });
       setNight(msg.nightLeft, msg.nightMs);
       if (msg.commitment !== commitment) {
         commitment = msg.commitment;
+        pages.setCommitment(commitment);
         hud.seal.textContent = `Grimoire sealed · ${commitment.slice(0, 16)}…`;
       }
       break;
@@ -264,6 +265,7 @@ function receive(msg) {
     case 'brewed':
       startStir(); // only the brewer gets this message
       notebook.brewed(msg.id, msg.recipe);
+      jumpToNotes = true;
       renderBelt();
       break;
     case 'brewing':
@@ -281,10 +283,21 @@ function receive(msg) {
       banner('<b>The effect wears off</b>', 2);
       break;
     }
-    case 'locked':
+    case 'locked': {
       audio.blip('locked');
+      let nearestSpot = null;
+      let bestDist = Infinity;
+      for (const spot of STONE_SPOTS) {
+        const d = Math.hypot(player.position.x - spot.stone[0], player.position.z - spot.stone[2]);
+        if (d < bestDist) {
+          bestDist = d;
+          nearestSpot = spot.id;
+        }
+      }
+      if (nearestSpot) pages.noteLockedAttempt(nearestSpot);
       banner('<b>The stone will not budge.</b><br>This spot calls for a different potion.', 3);
       break;
+    }
     case 'socketed':
       audio.blip(msg.open ? 'portal' : 'socket');
       banner(msg.open ? '<b>The portal awakens!</b><br>Walk through it, all of you, before midnight.' : `<b>${esc(msg.by)} set a portal stone</b><br>${msg.count}/3`, 4);
@@ -309,6 +322,9 @@ function receive(msg) {
       lab.setInventory(null, [], null);
       refreshHeld();
       notebook.clear();
+      pages.setQuestState({ resetLocks: true });
+      spread = 0;
+      jumpToNotes = false;
       renderBelt();
       banner('<b>New game · new grimoire</b><br>The old recipes no longer work!', 5);
       break;
@@ -410,6 +426,7 @@ function onDrank(msg) {
   }
 
   const recipe = notebook.drank(msg.potion, msg.effect);
+  if (recipe) jumpToNotes = true;
   const who = isLocal ? 'You' : net?.remotes.get(msg.target)?.name ?? '?';
   const what = describeEffect(msg.effect);
   const fromRecipe = recipe ? `<br><small>your recipe: ${recipe.map((id) => ingredientNames.get(id) ?? id).join(' + ')}</small>` : '';
@@ -543,27 +560,61 @@ const verbs = {
     if (target !== null) net?.send({ t: 'drink', target, slot: lab.selected });
     else net?.send({ t: 'drop', p: lobTo, slot: lab.selected });
   },
-  /** N: take the grimoire out (open on the latest pages) or put it away. */
+  /** N: take the grimoire out (opening on Quest or freshly inked Notes) or put it away. */
   book() {
     if (!viewmodel) return;
-    if (viewmodel.bookOpen) return viewmodel.closeBook();
-    spread = pages.spreads - 1;
+    if (viewmodel.bookOpen) {
+      audio.blip('bookClose');
+      return viewmodel.closeBook();
+    }
+    if (jumpToNotes && pages.entries.length > 0) {
+      spread = pages.spreadForSection('notes');
+      jumpToNotes = false;
+    } else {
+      spread = Math.min(spread, pages.spreads - 1);
+    }
     showSpread(spread);
+    audio.blip('bookOpen');
     viewmodel.openBook();
   },
-  /** Click with the grimoire open: turn the right page (back to the start after the last one). */
-  flip() {
+  /** Turn the page forward (+1) or backward (-1), wrapping cleanly around all spreads. */
+  flip(dir = 1) {
     if (!viewmodel?.bookOpen || viewmodel.oneShot?.name === 'bookFlip') return;
-    const next = (spread + 1) % pages.spreads;
-    // The turning page shows the current right page, its back the new left page; the new right
-    // page is already underneath. The left page changes once the turning page has landed.
-    setPage('Grimoire_PageFlip', 2 * spread + 1);
-    setPage('Grimoire_PageFlipBack', 2 * next);
-    setPage('Grimoire_PageR', 2 * next + 1);
-    viewmodel.flipPage(() => {
+    const total = pages.spreads;
+    const next = (spread + (dir < 0 ? -1 : 1) + total) % total;
+    verbs.flipTo(next, dir < 0);
+  },
+  /** Smoothly animate a page turn to a target spread (forward or backward). */
+  flipTo(target, reverse = target < spread) {
+    if (!viewmodel?.bookOpen || viewmodel.oneShot?.name === 'bookFlip') return;
+    const next = Math.max(0, Math.min(target, pages.spreads - 1));
+    if (next === spread) return;
+    audio.blip('pageFlip');
+    if (reverse) {
+      // Page lifts from the left (current left page) and lands on the right (new right page)
+      setPage('Grimoire_PageFlipBack', 2 * spread);
+      setPage('Grimoire_PageFlip', 2 * next + 1);
       setPage('Grimoire_PageL', 2 * next);
-      spread = next;
-    });
+      viewmodel.flipPage(
+        () => {
+          setPage('Grimoire_PageR', 2 * next + 1);
+          spread = next;
+        },
+        { reverse: true }
+      );
+    } else {
+      // Page lifts from the right (current right page) and lands on the left (new left page)
+      setPage('Grimoire_PageFlip', 2 * spread + 1);
+      setPage('Grimoire_PageFlipBack', 2 * next);
+      setPage('Grimoire_PageR', 2 * next + 1);
+      viewmodel.flipPage(
+        () => {
+          setPage('Grimoire_PageL', 2 * next);
+          spread = next;
+        },
+        { reverse: false }
+      );
+    }
   },
   /** Click with empty hands: a playful punch (no effect on the game). */
   punch: () => viewmodel?.act('punch'),
@@ -659,7 +710,15 @@ window.addEventListener('keydown', (e) => {
   keys.add(e.code);
   if (e.repeat || !active()) return;
   if (e.code === 'KeyN') verbs.book();
-  if (viewmodel?.bookOpen) return; // hands busy with the grimoire
+  if (viewmodel?.bookOpen) {
+    // Simple grimoire navigation while open: arrows/wheel/click turn pages, 1-3 jump chapters
+    if (e.code === 'ArrowRight') verbs.flip(1);
+    else if (e.code === 'ArrowLeft') verbs.flip(-1);
+    else if (e.code === 'Digit1') verbs.flipTo(pages.spreadForSection('quest'));
+    else if (e.code === 'Digit2') verbs.flipTo(pages.spreadForSection('herbarium'));
+    else if (e.code === 'Digit3') verbs.flipTo(pages.spreadForSection('notes'));
+    return; // hands busy with the grimoire
+  }
   if (e.code === 'KeyE') verbs.use();
   if (e.code === 'KeyR') verbs.brew();
   if (e.code === 'KeyX') verbs.empty();
@@ -670,11 +729,27 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
 renderer.domElement.addEventListener('mousedown', (e) => {
-  if (!fps.isLocked || e.button !== 0) return;
-  if (viewmodel?.bookOpen) return verbs.flip();
+  if (!fps.isLocked) return;
+  if (viewmodel?.bookOpen) {
+    if (e.button === 0) verbs.flip(1);
+    else if (e.button === 2) verbs.flip(-1);
+    return;
+  }
+  if (e.button !== 0) return;
   if (lab.belt.length && !lab.hand) verbs.drink();
   else if (!lab.hand) verbs.punch();
 });
+renderer.domElement.addEventListener('contextmenu', (e) => {
+  if (fps.isLocked || viewmodel?.bookOpen) e.preventDefault();
+});
+window.addEventListener(
+  'wheel',
+  (e) => {
+    if (!active() || !viewmodel?.bookOpen) return;
+    if (Math.abs(e.deltaY) > 10) verbs.flip(e.deltaY > 0 ? 1 : -1);
+  },
+  { passive: true }
+);
 window.addEventListener('blur', () => keys.clear());
 
 const velocity = new THREE.Vector3();
@@ -869,7 +944,7 @@ function updateHud() {
   const hand = lab.hand;
   const parts = [];
   if (!paused) {
-    if (viewmodel?.bookOpen) parts.push('[click] turn the page · [N] close the grimoire');
+    if (viewmodel?.bookOpen) parts.push('[LMB / →] next page · [RMB / ←] prev · [1–3] chapters · [N] close');
     else if (lab.stone !== null) {
       parts.push(quest.nearSocket(player.position, lab.stone) ? '[E] set the stone in its socket' : '[E] put the stone down · carry it to the portal stone with its rune');
     } else {
@@ -952,7 +1027,8 @@ renderer.setAnimationLoop((t) => {
   vfx.setHighlight(target, dt);
   vfx.update(dt);
 
-  // Crosshair & subtle effect/flash vignette feedback
+  // Crosshair & subtle effect/flash vignette feedback (hide crosshair dot while reading Grimoire)
+  hud.crosshair.style.opacity = viewmodel?.bookOpen ? '0' : '';
   hud.crosshair.classList.toggle('active', !!target || !!aimedForage);
   if (target) hud.crosshair.style.setProperty('--aim-color', new THREE.Color(target.color).getStyle());
   else if (aimedForage) hud.crosshair.style.setProperty('--aim-color', aimedForage.ing.color ?? '#ffffff');
@@ -996,6 +1072,11 @@ if (import.meta.env.DEV) {
     monster,
     vfx,
     notebook,
+    pages,
+    setSpread(s) {
+      spread = Math.max(0, Math.min(s, pages.spreads - 1));
+      showSpread(spread);
+    },
     effect,
     net: () => net,
     viewmodel: () => viewmodel,

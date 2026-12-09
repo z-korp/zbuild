@@ -1,0 +1,162 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { GrimoirePages } from '../src/grimoirePages.js';
+import { Notebook } from '../src/notebook.js';
+import { Viewmodel } from '../src/viewmodel.js';
+
+function loadGlb(path) {
+  const buf = fs.readFileSync(path);
+  const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+  const loader = new GLTFLoader();
+  loader.register(() => ({
+    name: 'NODE_TEXTURE_STUB',
+    loadTexture() {
+      const tex = new THREE.Texture();
+      tex.flipY = false;
+      return Promise.resolve(tex);
+    },
+  }));
+  return new Promise((res, rej) => loader.parse(ab, '', res, rej));
+}
+
+test('GrimoirePages manages 3 base spreads (Quest, Herbarium, Notes) and expands dynamically with recipes', () => {
+  const pages = new GrimoirePages();
+  const nb = new Notebook(pages);
+
+  // Empty grimoire: 6 pages / 3 spreads (Frontispiece+Portal, Herbarium West+East, Notes+Blank)
+  assert.equal(pages.count, 6);
+  assert.equal(pages.spreads, 3);
+  assert.equal(pages.spreadForSection('quest'), 0);
+  assert.equal(pages.spreadForSection('herbarium'), 1);
+  assert.equal(pages.spreadForSection('notes'), 2);
+
+  // Add 7 distinct brewed recipes -> 3 notes pages (4 + 3 = 7 pages -> 4 spreads)
+  const recipes = [
+    ['amethyst', 'bluecap'],
+    ['crimsonroot', 'skullcandle'],
+    ['marshfrog', 'moonfin'],
+    ['grovehoney', 'pumpkin'],
+    ['amethyst', 'pumpkin'],
+    ['bluecap', 'moonfin'],
+    ['crimsonroot', 'grovehoney'],
+  ];
+  recipes.forEach((r, idx) => nb.brewed(idx + 1, r));
+  assert.equal(pages.count, 7);
+  assert.equal(pages.spreads, 4);
+  assert.equal(pages.spreadForSection('notes'), 3);
+
+  // Headless texture & glowTexture accessors return valid THREE.Texture instances
+  assert.ok(pages.texture(0)?.isTexture);
+  assert.ok(pages.glowTexture(0)?.isTexture);
+});
+
+test('GrimoirePages deduces player-observed ingredient notes strictly from own drunk potions (never leaking secrets)', () => {
+  const pages = new GrimoirePages();
+  const nb = new Notebook(pages);
+
+  // Untested reagent
+  assert.deepEqual(pages.deduceIngredientNotes('bluecap'), { brews: 0, exploded: 0, pending: 0, tags: [] });
+
+  // Brewed but not drunk yet -> pending only, zero observed tags
+  nb.brewed(10, ['amethyst', 'bluecap']);
+  assert.deepEqual(pages.deduceIngredientNotes('bluecap'), { brews: 1, exploded: 0, pending: 1, tags: [] });
+
+  // Drunk with giant + low-gravity effect -> tags observed
+  nb.drank(10, { scale: 1.59, gravity: 0.6, speed: 1, backfire: false });
+  const obs1 = pages.deduceIngredientNotes('bluecap');
+  assert.equal(obs1.brews, 1);
+  assert.equal(obs1.pending, 0);
+  assert.ok(obs1.tags.includes('giant'));
+  assert.ok(obs1.tags.includes('low-grav'));
+
+  // Brewed & exploded -> volatility recorded
+  nb.brewed(11, ['bluecap', 'crimsonroot']);
+  nb.drank(11, { scale: 1, gravity: 1, speed: 1, backfire: true });
+  const obs2 = pages.deduceIngredientNotes('bluecap');
+  assert.equal(obs2.brews, 2);
+  assert.equal(obs2.exploded, 1);
+});
+
+test('GrimoirePages tracks cryptographic commitment seal and public portal quest state', () => {
+  const pages = new GrimoirePages();
+  pages.setCommitment('abcdef1234567890abcdef');
+  assert.equal(pages.commitment, 'abcdef1234567890abcdef');
+
+  pages.setQuestState({
+    stones: [
+      { id: 0, at: 'socket', holder: null },
+      { id: 1, at: 'held', holder: 2 },
+      { id: 2, at: 'home', holder: null },
+    ],
+    sockets: [0, null, null],
+    portalOpen: false,
+  });
+  assert.equal(pages.quest.sockets[0], 0);
+  assert.equal(pages.quest.portalOpen, false);
+
+  pages.noteLockedAttempt('burrow');
+  assert.equal(pages.quest.lockedAttempts.burrow, 1);
+  pages.setQuestState({ resetLocks: true });
+  assert.deepEqual(pages.quest.lockedAttempts, {});
+});
+
+test('Viewmodel equips TSL page shaders, candlelight, arcane motes, and forward + reverse page flips', async () => {
+  const [mushy, book] = await Promise.all([
+    loadGlb('public/models/mushy_33anims.glb'),
+    loadGlb('public/models/apprenti_fp.glb'),
+  ]);
+  const vm = new Viewmodel(mushy, book);
+  const cam = new THREE.PerspectiveCamera(75, 16 / 9, 0.01, 10);
+
+  for (const name of ['Grimoire_PageL', 'Grimoire_PageR', 'Grimoire_PageFlip', 'Grimoire_PageFlipBack']) {
+    assert.ok(vm.pageShaders[name], `missing page shader slot for ${name}`);
+    assert.ok(vm.pageMaterials[name]?.emissiveNode, `${name} should have TSL emissiveNode`);
+  }
+
+  // Assigning custom color & glow textures updates the TSL texture nodes cleanly
+  const cTex = new THREE.Texture();
+  const gTex = new THREE.Texture();
+  vm.setPageTexture('Grimoire_PageL', cTex, gTex);
+  assert.equal(vm.pageShaders.Grimoire_PageL.pageTex.value, cTex);
+  assert.equal(vm.pageShaders.Grimoire_PageL.glowTex.value, gTex);
+
+  // Open book lights candlelight & shows arcane motes
+  vm.openBook();
+  for (let i = 0; i < 60; i++) vm.update(cam, 1 / 60, 0, true, false);
+  assert.ok(vm.bookLight.intensity > 0.15, `expected warm candlelight > 0.15, got ${vm.bookLight.intensity}`);
+  assert.equal(vm.bookFx.visible, true);
+
+  // Forward flip invokes landed callback and animates flip sheen
+  let fwdLanded = false;
+  let maxSheen = 0;
+  vm.flipPage(() => {
+    fwdLanded = true;
+  });
+  for (let i = 0; i < 70; i++) {
+    vm.update(cam, 1 / 60, 0, true, false);
+    maxSheen = Math.max(maxSheen, vm.uFlipSheen.value);
+  }
+  assert.equal(fwdLanded, true, 'forward flipPage did not invoke landed callback');
+  assert.ok(maxSheen > 0.7, `expected flip sheen peak > 0.7, got ${maxSheen}`);
+
+  // Reverse flip invokes landed callback and restores timeScale = 1
+  let revLanded = false;
+  vm.flipPage(
+    () => {
+      revLanded = true;
+    },
+    { reverse: true }
+  );
+  for (let i = 0; i < 70; i++) vm.update(cam, 1 / 60, 0, true, false);
+  assert.equal(revLanded, true, 'reverse flipPage did not invoke landed callback');
+  assert.equal(vm.actions.fp_book_flip.timeScale, 1, 'reverse flip must restore timeScale = 1');
+
+  // Closing book extinguishes candlelight & hides motes
+  vm.closeBook();
+  for (let i = 0; i < 120; i++) vm.update(cam, 1 / 60, 0, true, false);
+  assert.ok(vm.bookLight.intensity < 0.05, `bookLight should fade out on close, got ${vm.bookLight.intensity}`);
+  assert.equal(vm.bookFx.visible, false);
+});

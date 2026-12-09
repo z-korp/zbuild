@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { abs, float, length, mix, sin, smoothstep, texture, time, uniform, uv, vec2, vec3 } from 'three/tsl';
 import { dress } from './assets.js';
 import {
   MUSHY_ARMATURE_SCALE,
@@ -424,23 +425,37 @@ export class Viewmodel {
     this.socket.name = 'hand_R_socket_carrier';
     this.rightHandSocket.add(this.socket);
 
-    // --- Grimoire rig from apprenti_fp.glb (only book + pages, old hands permanently hidden) ---
-    const steps = new Uint8Array([140, 200, 255]);
-    const gradientMap = new THREE.DataTexture(steps, steps.length, 1, THREE.RedFormat);
-    gradientMap.minFilter = gradientMap.magFilter = THREE.NearestFilter;
-    gradientMap.needsUpdate = true;
+    // --- Grimoire rig from apprenti_fp.glb (upgraded parchment TSL shader + rich leather/brass materials) ---
+    this.uFlipPhase = uniform(0);
+    this.uFlipSheen = uniform(0);
+    this.pageShaders = {};
+    this._bookFallbackColor = new THREE.DataTexture(new Uint8Array([244, 230, 196, 255]), 1, 1, THREE.RGBAFormat);
+    this._bookFallbackColor.colorSpace = THREE.SRGBColorSpace;
+    this._bookFallbackColor.needsUpdate = true;
+    this._bookFallbackGlow = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, THREE.RGBAFormat);
+    this._bookFallbackGlow.colorSpace = THREE.SRGBColorSpace;
+    this._bookFallbackGlow.needsUpdate = true;
 
+    const pageSet = new Set(PAGES);
     this.bookModel = bookGltf.scene;
     this.bookModel.traverse((o) => {
       if (!o.isMesh) return;
       o.castShadow = o.receiveShadow = false;
       o.frustumCulled = false;
-      o.material = new THREE.MeshToonNodeMaterial({ color: o.material.color, gradientMap });
-      if (o.name === 'Apprenti_FP_Mains') o.visible = false;
+      if (o.name === 'Apprenti_FP_Mains') {
+        o.visible = false;
+        return;
+      }
+      if (pageSet.has(o.name)) {
+        const { material, pageTex, glowTex } = this._createGrimoirePageMaterial(o.name);
+        o.material = material;
+        this.pageShaders[o.name] = { material, pageTex, glowTex };
+      } else {
+        o.material = this._upgradeGrimoireBindingMaterial(o);
+      }
     });
-    /** Grimoire page materials by mesh name; their `map` is a page canvas (see main.js). */
-    this.pageMaterials = Object.fromEntries(PAGES.map((n) => [n, this.bookModel.getObjectByName(n).material]));
-    for (const m of Object.values(this.pageMaterials)) m.color.set(0xffffff);
+    /** Grimoire page materials by mesh name; use `setPageTexture` for color + arcane glow maps. */
+    this.pageMaterials = Object.fromEntries(PAGES.map((n) => [n, this.bookModel.getObjectByName(n)?.material]).filter(([, m]) => m));
     this.bookMeshes = ['Grimoire', ...PAGES].map((n) => this.bookModel.getObjectByName(n)).filter(Boolean);
     for (const m of this.bookMeshes) m.visible = false;
     this.bookCoverL = this.bookModel.getObjectByName('Grimoire_CoverL');
@@ -449,6 +464,15 @@ export class Viewmodel {
     this.bookFlip2 = this.bookModel.getObjectByName('Grimoire_Flip2');
     this.bookPageFlip = this.bookModel.getObjectByName('Grimoire_PageFlip');
     this.offset.add(this.bookModel);
+
+    // Warm local candlelight illuminating the open grimoire + subtle drifting golden/violet dust motes
+    this.bookLight = new THREE.PointLight(0xffcb7d, 0, 1.8, 1.0);
+    this.bookLight.position.set(0, 0.26, -0.04);
+    this.offset.add(this.bookLight);
+    this.bookFx = this._buildBookMagicFx();
+    this.offset.add(this.bookFx);
+    this.bookGlowBlend = new Spring1D(0, 9, 0.9);
+    this.bookFlipSpark = 0;
 
     this.bookOpen = false;
     this.zoom = 1; // POV camera zoom, < 1 while reading Grimoire
@@ -591,6 +615,143 @@ export class Viewmodel {
     this._solveArm(this.armR, this._targetR, 1);
     this._solveArm(this.armL, this._targetL, -1);
     this.root.updateMatrixWorld(true);
+  }
+
+  /** WebGPU TSL material for Grimoire pages: matte aged parchment, spine-crease AO, warm candlelight & shimmering arcane ink. */
+  _createGrimoirePageMaterial(meshName) {
+    const pageTex = texture(this._bookFallbackColor);
+    const glowTex = texture(this._bookFallbackGlow);
+    const isLeftSide = meshName === 'Grimoire_PageL' || meshName === 'Grimoire_PageFlipBack';
+    const isFlipMesh = meshName === 'Grimoire_PageFlip' || meshName === 'Grimoire_PageFlipBack';
+    const pageUv = uv();
+
+    const spineDist = isLeftSide ? float(1).sub(pageUv.x) : pageUv.x;
+    const spineAo = mix(float(0.62), float(1.0), smoothstep(0.0, 0.15, spineDist));
+    const candlePool = mix(float(0.86), float(1.02), smoothstep(0.92, 0.15, length(pageUv.sub(vec2(0.5, 0.42)))));
+    // Keep parchment rich and dark-inked under the bright viewmodel key/hemisphere lights (zero washout!)
+    const baseRgb = pageTex.rgb.mul(spineAo).mul(candlePool).mul(0.58);
+
+    const shimmer = float(0.75).add(sin(time.mul(2.8).add(pageUv.x.mul(9.5)).add(pageUv.y.mul(5.5))).mul(0.25));
+    const candleBreath = float(0.96).add(sin(time.mul(5.2)).mul(0.04));
+    const warmSelfLit = baseRgb.mul(vec3(0.09, 0.075, 0.055)).mul(candleBreath);
+    const arcaneGlow = glowTex.rgb.mul(shimmer).mul(0.62);
+
+    let emissive = warmSelfLit.add(arcaneGlow);
+    if (isFlipMesh) {
+      const diag = pageUv.x.add(pageUv.y.mul(0.32));
+      const ribbon = smoothstep(0.26, 0.0, abs(diag.sub(this.uFlipPhase.mul(1.32))));
+      emissive = emissive.add(vec3(1.0, 0.84, 0.52).mul(ribbon).mul(this.uFlipSheen).mul(0.28));
+    }
+
+    const material = new THREE.MeshStandardNodeMaterial({
+      color: 0xffffff,
+      roughness: 0.96,
+      metalness: 0.0,
+    });
+    material.colorNode = baseRgb;
+    material.emissiveNode = emissive;
+    return { material, pageTex, glowTex };
+  }
+
+  /** Upgrade book cover, brass clasps, and page stack edges (preserving embedded maps if the GLB has them). */
+  _upgradeGrimoireBindingMaterial(mesh) {
+    const src = mesh.material;
+    const matName = src?.name ?? '';
+    if (src?.map) {
+      return new THREE.MeshStandardNodeMaterial({
+        map: src.map,
+        color: 0xffffff,
+        roughness: src.roughness ?? 0.72,
+        metalness: src.metalness ?? 0.12,
+      });
+    }
+    if (/Cuir|Leather/i.test(matName) || mesh.name === 'Grimoire_1') {
+      return new THREE.MeshStandardNodeMaterial({
+        color: 0x4b221b,
+        roughness: 0.76,
+        metalness: 0.08,
+      });
+    }
+    if (/Laiton|Brass|Gold|Metal/i.test(matName) || mesh.name === 'Grimoire_3') {
+      return new THREE.MeshStandardNodeMaterial({
+        color: 0xd9aa4c,
+        roughness: 0.34,
+        metalness: 0.65,
+      });
+    }
+    if (/Tranche|Edge/i.test(matName) || mesh.name === 'Grimoire_2') {
+      return new THREE.MeshStandardNodeMaterial({
+        color: 0xdeca9d,
+        roughness: 0.86,
+        metalness: 0.02,
+      });
+    }
+    return new THREE.MeshStandardNodeMaterial({
+      color: src?.color ? src.color.clone() : 0x5c3626,
+      roughness: 0.8,
+      metalness: 0.05,
+    });
+  }
+
+  /** Subtle warm candlelight halo behind the open book + 10 floating golden & amethyst dust motes above the top edge. */
+  _buildBookMagicFx() {
+    const group = new THREE.Group();
+    group.name = 'pov_grimoire_fx';
+    group.visible = false;
+
+    const tex = getArcaneGlowTexture();
+    const auraMat = new THREE.SpriteNodeMaterial({
+      color: 0xc292ff,
+      map: tex,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.bookAura = new THREE.Sprite(auraMat);
+    this.bookAura.frustumCulled = false;
+    this.bookAura.position.set(0, 0.02, -0.46);
+    this.bookAura.scale.set(0.62, 0.42, 1);
+    group.add(this.bookAura);
+
+    const moteGeo = new THREE.OctahedronGeometry(0.0028, 0);
+    const palette = [0xffe49e, 0xcba6ff, 0xffd180, 0x9cf0ff, 0xe4b8ff];
+    const spreadXs = [-0.24, -0.19, -0.13, -0.07, 0.07, 0.13, 0.19, 0.24, -0.22, 0.22];
+    this.bookMotes = spreadXs.map((bx, i) => {
+      const mat = new THREE.MeshBasicNodeMaterial({
+        color: palette[i % palette.length],
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const mesh = new THREE.Mesh(moteGeo, mat);
+      mesh.frustumCulled = false;
+      group.add(mesh);
+      return {
+        mesh,
+        mat,
+        phase: i * 0.1,
+        baseX: bx,
+        speed: 0.24 + (i % 4) * 0.05,
+        sway: 0.015 + (i % 3) * 0.006,
+      };
+    });
+
+    return group;
+  }
+
+  /** Assign a page's color + emissive arcane glow CanvasTextures to one of the 4 page meshes. */
+  setPageTexture(meshName, colorTex, glowTex = null) {
+    const slot = this.pageShaders[meshName];
+    if (!slot) return;
+    if (colorTex) {
+      slot.pageTex.value = colorTex;
+      slot.material.map = colorTex;
+    }
+    if (glowTex) {
+      slot.glowTex.value = glowTex;
+    }
   }
 
   /** Lightweight WebGPU-safe palm glow + 4 drifting arcane motes (no solid rings). */
@@ -1442,9 +1603,10 @@ export class Viewmodel {
   /**
    * Play a one-shot action.
    * @param {'grab' | 'pickup' | 'throw' | 'drink' | 'stir' | 'punch' | 'bookOpen' | 'bookFlip' | 'bookClose'} name
-   * @param {{ target?: THREE.Vector3, at?: () => void }} [opts]
+   * @param {{ target?: THREE.Vector3, at?: () => void, reverse?: boolean }} [opts]
    */
-  act(name, { target = null, at = null } = {}) {
+  act(name, opts = {}) {
+    const { target = null, at = null } = opts;
     if (name === 'punch') {
       name = this.punchLeft ? 'punchLeft' : 'punch';
       this.punchLeft = !this.punchLeft;
@@ -1480,18 +1642,25 @@ export class Viewmodel {
     const action = this.actions[def.clip];
     if (!action) return;
     const prev = this.currentBook;
-    action.reset().play();
+    const dur = action.getClip().duration;
+    const reverse = name === 'bookFlip' && !!opts?.reverse;
+    action.reset();
+    action.timeScale = reverse ? -1 : 1;
+    action.time = reverse ? dur : 0;
+    action.play();
     if (prev && prev !== action) action.crossFadeFrom(prev, FADE * 0.6, false);
     this.currentBook = action;
     this.oneShot = {
       name,
       def,
       action,
-      time: 0,
-      duration: action.getClip().duration,
+      reverse,
+      time: reverse ? dur : 0,
+      duration: dur,
       aimOffset: null,
       at,
     };
+    if (name === 'bookFlip') this.bookFlipSpark = 1;
   }
 
   /** Subtle camera-space offset so pickup/grab reaches cleanly toward the targeted world item. */
@@ -1539,9 +1708,9 @@ export class Viewmodel {
     this.act('bookClose');
   }
 
-  /** Turn the right page over; `landed` runs on the frame the turning page settles. */
-  flipPage(landed) {
-    if (this.bookOpen) this.act('bookFlip', { at: landed });
+  /** Turn a page forward or backward; `landed` runs on the frame the turning page settles. */
+  flipPage(landed, { reverse = false } = {}) {
+    if (this.bookOpen) this.act('bookFlip', { at: landed, reverse });
   }
 
   /** Logical resting state name for the current movement/item state. */
@@ -1584,10 +1753,19 @@ export class Viewmodel {
         this.bookMixer.update(safeDt);
         s.time = s.action.time;
         const dur = s.action.getClip().duration;
-        if (s.at && s.time >= s.def.at) this.flush();
-        if (s.time >= dur - Math.min(FADE, dur * 0.2)) {
-          this.flush();
-          this.oneShot = null;
+        if (s.reverse) {
+          if (s.at && s.time <= Math.max(0.06, dur - s.def.at)) this.flush();
+          if (s.time <= Math.min(FADE, dur * 0.2)) {
+            this.flush();
+            s.action.timeScale = 1;
+            this.oneShot = null;
+          }
+        } else {
+          if (s.at && s.time >= s.def.at) this.flush();
+          if (s.time >= dur - Math.min(FADE, dur * 0.2)) {
+            this.flush();
+            this.oneShot = null;
+          }
         }
       } else {
         s.time += safeDt;
@@ -1621,6 +1799,43 @@ export class Viewmodel {
     for (const m of this.bookMeshes) m.visible = bookActive;
     this.model.visible = true;
     this.socket.visible = !bookActive && this.oneShot?.name !== 'stir';
+
+    // Animate gentle warm candlelight, page-flip golden sheen & floating arcane book motes behind/above the book
+    const bookGlow = THREE.MathUtils.clamp(this.bookGlowBlend.step(this.bookOpen ? 1 : 0, safeDt), 0, 1);
+    const flicker = 1 + 0.04 * Math.sin(this.clock * 7.3) + 0.025 * Math.sin(this.clock * 13.1);
+    this.bookLight.intensity = 0.26 * bookGlow * flicker;
+    this.bookFlipSpark = Math.max(0, this.bookFlipSpark - safeDt * 1.35);
+
+    if (this.oneShot?.name === 'bookFlip' && this.oneShot.action) {
+      const dur = Math.max(this.oneShot.duration, 0.1);
+      const u = THREE.MathUtils.clamp(this.oneShot.action.time / dur, 0, 1);
+      this.uFlipPhase.value = u;
+      this.uFlipSheen.value = Math.sin(u * Math.PI);
+    } else {
+      this.uFlipPhase.value = 0;
+      this.uFlipSheen.value = 0;
+    }
+
+    this.bookFx.visible = bookGlow > 0.02 && bookActive;
+    if (this.bookFx.visible) {
+      const auraPulse = 0.88 + 0.12 * Math.sin(this.clock * 2.6);
+      this.bookAura.material.opacity = (0.14 + 0.14 * this.bookFlipSpark) * bookGlow * auraPulse;
+      this.bookAura.scale.set(0.6 + 0.08 * this.bookFlipSpark, 0.4 + 0.05 * this.bookFlipSpark, 1);
+      for (let i = 0; i < this.bookMotes.length; i++) {
+        const m = this.bookMotes[i];
+        const speedBoost = 1 + this.bookFlipSpark * 1.4;
+        const u = (this.clock * m.speed * speedBoost + m.phase) % 1;
+        const env = Math.sin(u * Math.PI);
+        const mx = m.baseX + Math.sin(this.clock * 1.7 + i * 1.3) * m.sway;
+        const my = THREE.MathUtils.lerp(0.06, 0.28, u);
+        const mz = -0.45 + Math.cos(this.clock * 1.4 + i) * 0.025;
+        m.mesh.position.set(mx, my, mz);
+        m.mesh.rotation.set(this.clock * 1.8 + i, this.clock * 2.3, 0);
+        const sMote = Math.max(0.001, (0.65 + 0.5 * env + 0.35 * this.bookFlipSpark) * bookGlow);
+        m.mesh.scale.setScalar(sMote);
+        m.mat.opacity = (0.48 + 0.32 * this.bookFlipSpark) * env * bookGlow;
+      }
+    }
 
     // Always keep held object cleanly on Mushy's right palm (zero left-hand swap hacks)
     if (this.socket.parent !== this.rightHandSocket) {
