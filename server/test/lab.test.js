@@ -146,7 +146,8 @@ const GIANT = { scale: 1.6, gravity: 1, speed: 1, until: Infinity }; // high rea
 const TINY = { scale: 0.5, gravity: 1, speed: 1, until: Infinity }; // tiny form
 const spot = (id) => STONE_SPOTS.find((s) => s.id === id);
 const at = (id) => [...spot(id).stone];
-const atPortal = () => [PORTAL.x, 0, PORTAL.z + 1.2];
+/** Standing in front of socket `i` (stone i fits socket i). */
+const atSocket = (i) => [PORTAL.sockets[i][0], 0, PORTAL.sockets[i][2] + 1.4];
 
 /** Carry every stone to the portal with the right potion; returns the lab. */
 function rebuildPortal(l, pl) {
@@ -154,7 +155,7 @@ function rebuildPortal(l, pl) {
     pl.fx = fx;
     pl.p = at(id);
     assert.equal(l.takeStone(pl, STONE_SPOTS.indexOf(spot(id))), true, id);
-    pl.p = atPortal();
+    pl.p = atSocket(pl.stone);
     assert.ok(l.placeStone(pl), `${id} placed`);
   }
 }
@@ -204,6 +205,8 @@ test('stones must be near: no taking from afar, no placing away from the portal'
   assert.equal(l.takeStone(pl, 0), true);
   pl.p = [0, 0, 6];
   assert.ok(!l.placeStone(pl), 'too far from the portal');
+  pl.p = atSocket(2);
+  assert.ok(!l.placeStone(pl), 'stone 1 does not fit socket 3');
   pl.hand = null;
   assert.equal(l.take(pl, 0, 1000), false, 'hands full with a stone');
   assert.ok(!l.dropStone(pl, [10, 0, 10]), 'out of reach');
@@ -222,7 +225,7 @@ test('3 stones open the portal; walking through it with the whole team wins', ()
   const gate = [PORTAL.x, 0, PORTAL.z];
   a.p = gate;
   assert.equal(l.checkVictory([a, b]), null, 'waiting for the teammate');
-  a.p = atPortal(); // came back out: still counted as through
+  a.p = atSocket(1); // came back out: still counted as through
   b.p = gate;
   const v = l.checkVictory([a, b]);
   assert.equal(v.reveal.table.length, 8);
@@ -264,10 +267,11 @@ test('challenge geometry: impossible for a plain apprentice, open to the matchin
   assert.ok(plain.leap < gap - 1.5, `plain leap ${plain.leap.toFixed(2)} m vs ${gap} m of acid`);
   assert.ok(plain.climb < ledge.height - 0.3, `plain climb ${plain.climb.toFixed(2)} m vs ${ledge.height} m ledge`);
   assert.ok(plain.height > burrow.tunnel.ceiling, 'a plain apprentice does not fit in the burrow');
+  assert.equal(gap, 4.7, 'gap from the rim to the island, as modelled');
   // Thresholds of the goals (passes() at its boundary) clear each obstacle
   const goal = (id) => POTION_GOALS.find((g) => g.id === id);
   assert.ok(goal('leap').passes({ leap: 6.25 }) && 6.25 > gap);
   assert.ok(goal('giant').passes({ climb: 1.7 }) && 1.7 > ledge.height);
   assert.ok(goal('tiny').passes({ height: 0.95 }) && 0.95 < burrow.tunnel.ceiling);
-  assert.ok(burrow.mound.height > 2.8, 'the mound is too tall to climb over');
+  assert.ok(burrow.ridgeHeight > 2.8, 'the ridge is too tall to climb over');
 });

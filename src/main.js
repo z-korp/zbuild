@@ -254,7 +254,7 @@ function receive(msg) {
       const poured = lab.hand && !msg.hand && lab.nearCauldron(player.position);
       const stone = msg.stone ?? null;
       const gained = (msg.hand && !lab.hand) || msg.belt.length > lab.belt.length || (stone !== null && lab.stone === null);
-      if (!(lab.stone !== null && stone === null && quest.nearPortal(player.position))) audio.blip(poured ? 'pour' : gained ? 'pickup' : 'drop');
+      if (!(lab.stone !== null && stone === null && quest.nearSocket(player.position, lab.stone))) audio.blip(poured ? 'pour' : gained ? 'pickup' : 'drop');
       lab.setInventory(msg.hand, msg.belt, stone);
       // An action in progress swaps the hand's content at its key moment (release, grab)
       if (!viewmodel?.oneShot?.at) refreshHeld();
@@ -441,8 +441,8 @@ const verbs = {
   /** E: context action (take an ingredient / pour it / pick up a potion / drop the ingredient). */
   use() {
     if (lab.stone !== null) {
-      // Carrying a portal stone: set it in the portal, or put it down
-      if (quest.nearPortal(player.position)) {
+      // Carrying a portal stone: set it in its socket, or put it down
+      if (quest.nearSocket(player.position, lab.stone)) {
         viewmodel?.act('throw', { at: refreshHeld });
         net?.send({ t: 'placeStone' });
       } else {
@@ -871,7 +871,7 @@ function updateHud() {
   if (!paused) {
     if (viewmodel?.bookOpen) parts.push('[click] turn the page · [N] close the grimoire');
     else if (lab.stone !== null) {
-      parts.push(quest.nearPortal(player.position) ? '[E] set the stone in the portal' : '[E] put the stone down · carry it to the portal');
+      parts.push(quest.nearSocket(player.position, lab.stone) ? '[E] set the stone in its socket' : '[E] put the stone down · carry it to the portal stone with its rune');
     } else {
       const stoneId = hand ? null : quest.aimedStone(camera, player.position);
       if (stoneId !== null) parts.push('[E] take the portal stone');

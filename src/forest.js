@@ -15,6 +15,7 @@ import {
   ROCKS,
   STUMPS,
   distToTrails,
+  inQuestArea,
 } from '../shared/level.js';
 import {
   MOON_DIR,
@@ -818,6 +819,7 @@ async function populateCc0Forest(group) {
     if (distToTrails(x, z) < 2.15) continue;
     if (nearForage(x, z, 1.55)) continue;
     if (inPond(x, z, 0.95)) continue;
+    if (inQuestArea(x, z)) continue;
     const sc = 0.72 + rand() * 0.56;
     const file = bushCount % 4 === 0 ? 'q_bush_flowers.glb' : 'q_bush.glb';
     push(
@@ -845,6 +847,7 @@ async function populateCc0Forest(group) {
     if (distToTrails(x, z) < 1.5) continue;
     if (nearForage(x, z, 0.85)) continue;
     if (inPond(x, z, 0.45)) continue;
+    if (inQuestArea(x, z)) continue;
     const isFern = fernCount % 3 !== 0;
     push(
       isFern ? 'q_fern.glb' : 'q_grass.glb',
@@ -866,7 +869,7 @@ async function populateCc0Forest(group) {
     const d = 1.4 + rand() * 5.0;
     const x = FORAGE_ZONES[0].center[0] + Math.cos(a) * d;
     const z = FORAGE_ZONES[0].center[2] + Math.sin(a) * d;
-    if (nearForage(x, z, 0.75)) continue;
+    if (nearForage(x, z, 0.75) || inQuestArea(x, z)) continue;
     push(
       'q_fern.glb',
       {
@@ -890,6 +893,7 @@ async function populateCc0Forest(group) {
     if (distToTrails(x, z) < 1.45) continue;
     if (nearForage(x, z, 1.1)) continue;
     if (inPond(x, z, 0.8)) continue;
+    if (inQuestArea(x, z)) continue;
     push(
       'q_flower.glb',
       {

@@ -12,7 +12,7 @@ import {
   STONE_SPOTS,
   STONE_RANGE,
   PORTAL,
-  PORTAL_RANGE,
+  SOCKET_RANGE,
   near,
   inAcid,
   inPortalGate,
@@ -103,15 +103,15 @@ export class Lab {
     return true;
   }
 
-  /** Set the carried stone in the portal's next free socket. Returns true when it fits. */
+  /** Set the carried stone in its own socket (stone N fits socket N), standing by it. */
   placeStone(pl) {
     const stone = this.stones[pl.stone];
-    const free = this.sockets.indexOf(null);
-    if (this.over || !stone || free < 0 || !near(pl.p, [PORTAL.x, 0, PORTAL.z], PORTAL_RANGE)) return false;
-    this.sockets[free] = stone.id;
+    const socket = stone && PORTAL.sockets[stone.id];
+    if (this.over || !socket || this.sockets[stone.id] !== null || !near(pl.p, socket, SOCKET_RANGE)) return false;
+    this.sockets[stone.id] = stone.id;
     stone.at = 'socket';
     stone.holder = null;
-    stone.p = [...PORTAL.sockets[free]];
+    stone.p = [...socket];
     pl.stone = null;
     return true;
   }
