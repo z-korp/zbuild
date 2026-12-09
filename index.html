@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link
       rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23111d33'/%3E%3Cpath d='M7 17c0-6 4.5-10 9-10s9 4 9 10c0 1-.8 1.8-1.8 1.8H8.8C7.8 18.8 7 18 7 17z' fill='%23c43f3c' stroke='%23f5d88e' stroke-width='1.5'/%3E%3Cpath d='M12.5 18.8v4.5c0 1.4 1.6 2.5 3.5 2.5s3.5-1.1 3.5-2.5v-4.5' fill='%23f6ead0' stroke='%2325170f' stroke-width='1.4'/%3E%3Ccircle cx='12.5' cy='12.5' r='1.7' fill='%23f6ead0'/%3E%3Ccircle cx='19.5' cy='11.8' r='2' fill='%23f6ead0'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpolygon points='16,2 29,9 29,23 16,30 3,23 3,9' fill='%23161b24' stroke='%23d7a54c' stroke-width='2'/%3E%3Cpolygon points='16,7 24,21 8,21' fill='%235e1116' stroke='%23ffe6a0' stroke-width='1.4'/%3E%3C/svg%3E"
     />
     <title>Blind Brew</title>
     <link rel="stylesheet" href="/src/ui/theme.css" />
@@ -20,7 +20,7 @@
     <div id="belt" class="hud"></div>
     <div id="hud-clock" class="hud"></div>
     <div id="chat-log"></div>
-    <input id="chat-input" maxlength="140" placeholder="Whisper to the team… (Enter)" />
+    <input id="chat-input" maxlength="140" placeholder="Whisper to the party… (Enter)" />
     <div id="hud-hint" class="hud"></div>
     <div id="hud-banner" class="hud"></div>
     <div id="hud-effect" class="hud"></div>
@@ -29,85 +29,128 @@
     <div id="reveal"></div>
 
     <div id="overlay" data-mode="title">
-      <div class="grimoire-binding">
-        <div class="binding-moss" aria-hidden="true"></div>
-        <div class="binding-ribbon" aria-hidden="true"></div>
-        <div class="grimoire-page">
-          <div class="lobby-meta">
-            <span class="lobby-pill">
-              <span data-icon="lantern"></span>
-              <span class="party-status-text">Joining clearing…</span>
+      <!-- TITLE / LOBBY: Carved Stone Apprentice Arch + Ornate Title & Torn Campaign Scroll -->
+      <div class="title-sanctum">
+        <aside class="apprentice-arch" data-iron-corners>
+          <div class="d20-halo" data-icon="d20"></div>
+          <div class="sheet-title">Apprentice</div>
+          <div class="sheet-party-row">
+            <span data-icon="lantern"></span>
+            <span class="party-status-text">Joining clearing…</span>
+          </div>
+
+          <label class="sheet-label" for="name-input">Inscribe Your Name</label>
+          <div class="name-field">
+            <span data-icon="quill"></span>
+            <input id="name-input" maxlength="20" placeholder="Apprentice name" autocomplete="off" />
+          </div>
+
+          <button type="button" class="room-summons-btn" data-action="copy-room" title="Copy room summons link">
+            <span class="room-summons-left">
+              <span class="room-summons-seal" data-icon="waxSeal"></span>
+              <span>
+                <span class="room-summons-eyebrow">Room Summons Seal</span>
+                <span class="room-code">#lobby</span>
+              </span>
             </span>
-            <button type="button" class="room-tag-btn" data-action="copy-room" title="Copy room invite link">
-              <span data-icon="waxSeal"></span>
-              <span>Room <span class="room-code">#lobby</span></span>
-              <span data-icon="copy"></span>
-            </button>
+            <span class="room-summons-copy"><span data-icon="copy"></span> Copy</span>
+          </button>
+
+          <button type="button" class="btn-blade-primary" data-action="enter">
+            <span data-icon="play"></span>
+            <span>Enter the Forest</span>
+          </button>
+        </aside>
+
+        <section class="title-hero-column">
+          <div class="title-crest-bar">
+            <span class="title-torch" data-icon="torch"></span>
+            <div class="title-lockup">
+              <div data-icon="titleCrest"></div>
+              <h1 id="game-name">Blind Brew</h1>
+              <div class="title-subtitle">Night-Forest Alchemy Co-op</div>
+            </div>
+            <span class="title-torch" data-icon="torch"></span>
           </div>
 
-          <div class="title-only">
-            <div class="folio-eyebrow">Night-Forest Alchemy Co-op</div>
-            <h1 id="game-name">Blind Brew</h1>
-            <div data-icon="botanicalRule"></div>
-            <p class="pitch">
-              The stone portal by the cauldron is missing 3 rune stones. Each one lies where only the right secret potion can reach it. Forage, brew, and restore the portal before midnight — or the monster comes.
-            </p>
-            <div class="sign-row">
-              <label class="name-field" for="name-input">
-                <span data-icon="quill"></span>
-                <input id="name-input" maxlength="20" placeholder="Sign your apprentice name" autocomplete="off" />
-              </label>
-              <button type="button" class="btn-primary" data-action="enter">
-                <span data-icon="play"></span>
-                <span>Enter the Forest</span>
-              </button>
+          <div class="heraldic-stage">
+            <div class="guild-banner" aria-hidden="true">
+              <span data-icon="mushroom"></span>
+              <span>Forage</span>
             </div>
-            <div class="controls-ledger">
-              <div class="keys-grid">
-                <div class="key-item"><kbd class="keycap">WASD</kbd><kbd class="keycap">Shift</kbd><kbd class="keycap">Space</kbd><span>Move, run &amp; jump</span></div>
-                <div class="key-item"><kbd class="keycap">E</kbd><span>Gather, pour, stone &amp; socket</span></div>
-                <div class="key-item"><kbd class="keycap">R</kbd><kbd class="keycap">X</kbd><span>Stir cauldron / empty pot</span></div>
-                <div class="key-item"><kbd class="keycap">1–3</kbd><kbd class="keycap">Click</kbd><span>Select &amp; drink potion</span></div>
-                <div class="key-item"><kbd class="keycap">G</kbd><kbd class="keycap">Q</kbd><span>Throw potion / set down</span></div>
-                <div class="key-item"><kbd class="keycap">N</kbd><kbd class="keycap">K</kbd><kbd class="keycap">Enter</kbd><span>Grimoire / clearing / chat</span></div>
-              </div>
+
+            <div class="torn-campaign-scroll">
+              <span class="scroll-wax-pin left" data-icon="waxSeal"></span>
+              <span class="scroll-wax-pin right" data-icon="waxSeal"></span>
+              <p class="pitch">
+                The stone portal by the cauldron is missing 3 rune stones. Each one hides where only the right secret potion can reach it. Forage, brew, and unseal the portal before midnight — or the monster claims the clearing.
+              </p>
+            </div>
+
+            <div class="guild-banner" aria-hidden="true">
+              <span data-icon="bannerCauldron"></span>
+              <span>Alchemy</span>
             </div>
           </div>
 
-          <div class="pause-only">
-            <div class="folio-eyebrow">Field Folio</div>
-            <h1>Night Paused</h1>
-            <div data-icon="botanicalRule"></div>
-            <div class="pause-actions">
-              <button type="button" class="btn-primary" data-action="resume">
-                <span data-icon="play"></span>
-                <span>Resume Night</span>
-              </button>
-              <button type="button" class="btn-secondary" data-action="clearing">
-                <span data-icon="campfire"></span>
-                <span>Return to Clearing</span>
-                <kbd class="keycap">K</kbd>
-              </button>
-              <button type="button" class="btn-secondary" data-action="toggle-controls">
-                <span data-icon="compass"></span>
-                <span>Field Controls</span>
-              </button>
-              <button type="button" class="btn-secondary" data-action="copy-room">
-                <span data-icon="copy"></span>
-                <span>Copy Room Invite</span>
-              </button>
+          <div class="controls-slab">
+            <div class="keys-grid">
+              <div class="key-item"><kbd class="keycap">WASD</kbd><kbd class="keycap">Shift</kbd><kbd class="keycap">Space</kbd><span>Move, run &amp; jump</span></div>
+              <div class="key-item"><kbd class="keycap">E</kbd><span>Gather, pour, stone &amp; socket</span></div>
+              <div class="key-item"><kbd class="keycap">R</kbd><kbd class="keycap">X</kbd><span>Brew potion / empty cauldron</span></div>
+              <div class="key-item"><kbd class="keycap">1–3</kbd><kbd class="keycap">Click</kbd><span>Select &amp; drink potion</span></div>
+              <div class="key-item"><kbd class="keycap">G</kbd><kbd class="keycap">Q</kbd><span>Throw at ally / set down</span></div>
+              <div class="key-item"><kbd class="keycap">N</kbd><kbd class="keycap">K</kbd><kbd class="keycap">Enter</kbd><span>Grimoire / clearing / chat</span></div>
             </div>
-            <div class="pause-controls-wrap collapsed">
-              <div class="controls-ledger">
-                <div class="keys-grid">
-                  <div class="key-item"><kbd class="keycap">WASD</kbd><kbd class="keycap">Space</kbd><span>Move &amp; jump</span></div>
-                  <div class="key-item"><kbd class="keycap">E</kbd><span>Gather, pour &amp; stones</span></div>
-                  <div class="key-item"><kbd class="keycap">R</kbd><kbd class="keycap">X</kbd><span>Brew / empty cauldron</span></div>
-                  <div class="key-item"><kbd class="keycap">1–3</kbd><kbd class="keycap">Click</kbd><span>Select &amp; drink</span></div>
-                  <div class="key-item"><kbd class="keycap">G</kbd><kbd class="keycap">Q</kbd><span>Throw / set down</span></div>
-                  <div class="key-item"><kbd class="keycap">N</kbd><kbd class="keycap">Enter</kbd><span>Grimoire / chat</span></div>
-                </div>
-              </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- PAUSE: Wrought-Iron & Carved-Stone Dungeon Gate -->
+      <div class="pause-gate" data-iron-corners>
+        <div class="pause-keystone" data-icon="d20"></div>
+        <div class="pause-banner">
+          <h1>Night Paused</h1>
+          <div class="pause-meta-line"><span class="party-status-text">1 player in clearing</span> · Room <span class="room-code">#lobby</span></div>
+        </div>
+        <span class="pause-torch left" data-icon="torch"></span>
+        <span class="pause-torch right" data-icon="torch"></span>
+
+        <div class="pause-actions">
+          <button type="button" class="btn-blade-primary" data-action="resume">
+            <span data-icon="play"></span>
+            <span>Resume the Quest</span>
+          </button>
+          <button type="button" class="btn-blade-stone" data-action="clearing">
+            <span class="blade-rune">ᚠ</span>
+            <span data-icon="campfire"></span>
+            <span>Return to Clearing</span>
+            <kbd class="keycap">K</kbd>
+            <span class="blade-rune">ᚱ</span>
+          </button>
+          <button type="button" class="btn-blade-stone" data-action="toggle-controls">
+            <span class="blade-rune">ᚦ</span>
+            <span data-icon="compass"></span>
+            <span>Tome of Controls</span>
+            <span class="blade-rune">ᚨ</span>
+          </button>
+          <button type="button" class="btn-blade-stone" data-action="copy-room">
+            <span class="blade-rune">ᚷ</span>
+            <span data-icon="copy"></span>
+            <span>Copy Party Summons</span>
+            <span class="blade-rune">ᚹ</span>
+          </button>
+        </div>
+
+        <div class="pause-controls-wrap collapsed">
+          <div class="controls-slab">
+            <div class="keys-grid">
+              <div class="key-item"><kbd class="keycap">WASD</kbd><kbd class="keycap">Space</kbd><span>Move &amp; jump</span></div>
+              <div class="key-item"><kbd class="keycap">E</kbd><span>Gather, pour &amp; stones</span></div>
+              <div class="key-item"><kbd class="keycap">R</kbd><kbd class="keycap">X</kbd><span>Brew / empty pot</span></div>
+              <div class="key-item"><kbd class="keycap">1–3</kbd><kbd class="keycap">Click</kbd><span>Select &amp; drink</span></div>
+              <div class="key-item"><kbd class="keycap">G</kbd><kbd class="keycap">Q</kbd><span>Throw / set down</span></div>
+              <div class="key-item"><kbd class="keycap">N</kbd><kbd class="keycap">Enter</kbd><span>Grimoire / chat</span></div>
             </div>
           </div>
         </div>
