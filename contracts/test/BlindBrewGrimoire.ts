@@ -365,27 +365,26 @@ describe("BlindBrewGrimoire", function () {
     });
 
     it("finalizeStone rejects a flipped answer", async function () {
-      // Locks all on "tiny": with goalMask != 0 for some potion we get a pending question.
+      this.timeout(300_000);
+      // A fair table has a stable recipe for every goal, so some recipe reaches one (goalMask != 0)
+      // and asking about it leaves a pending question to finalize.
       const roomId = await createRoom([2, 2, 2]);
-      for (let a = 0; a < 8; a++)
-        for (let b = a; b < 8; b++) {
-          const potionId = await brew(roomId, [a, b]);
-          const effect = await drinkAndFinalize(roomId, potionId);
-          if ((await grimoire.goalMask(effect)) === 0n) continue;
-          await (await grimoire.askStone(roomId, potionId, 0)).wait();
-          const questionId = (await grimoire.roomInfo(roomId)).questionCount;
-          const q = await grimoire.questionInfo(roomId, questionId);
-          const dec = await fhevm.publicDecrypt([q.answerHandle]);
-          const flipped = ethers.AbiCoder.defaultAbiCoder().encode(
-            ["bool"],
-            [BigInt(dec.abiEncodedClearValues) === 0n],
-          );
-          await expect(grimoire.finalizeStone(roomId, questionId, flipped, dec.decryptionProof)).to.be.reverted;
-          await (
-            await grimoire.finalizeStone(roomId, questionId, dec.abiEncodedClearValues, dec.decryptionProof)
-          ).wait();
-          return;
-        }
+      for (const r of game.allRecipes()) {
+        const potionId = await brew(
+          roomId,
+          r.map((id) => game.INGREDIENTS.findIndex((i) => i.id === id)),
+        );
+        const effect = await drinkAndFinalize(roomId, potionId);
+        if ((await grimoire.goalMask(effect)) === 0n) continue;
+        await (await grimoire.askStone(roomId, potionId, 0)).wait();
+        const questionId = (await grimoire.roomInfo(roomId)).questionCount;
+        const q = await grimoire.questionInfo(roomId, questionId);
+        const dec = await fhevm.publicDecrypt([q.answerHandle]);
+        const flipped = ethers.AbiCoder.defaultAbiCoder().encode(["bool"], [BigInt(dec.abiEncodedClearValues) === 0n]);
+        await expect(grimoire.finalizeStone(roomId, questionId, flipped, dec.decryptionProof)).to.be.reverted;
+        await (await grimoire.finalizeStone(roomId, questionId, dec.abiEncodedClearValues, dec.decryptionProof)).wait();
+        return;
+      }
       throw new Error("no potion reached any goal");
     });
   });
@@ -438,6 +437,7 @@ describe("BlindBrewGrimoire", function () {
 
   describe("gas benchmark", function () {
     it("prints gas and HCU per call", async function () {
+      this.timeout(300_000);
       const rows: { call: string; gas: bigint; hcu: number; depth: number }[] = [];
       const record = async (call: string, tx: Promise<{ wait(): Promise<unknown> }>) => {
         const receipt = (await (await tx).wait()) as Parameters<typeof fhevm.computeTransactionHCU>[0];
@@ -453,9 +453,11 @@ describe("BlindBrewGrimoire", function () {
       await record("brew (2 ingredients)", grimoire.brew(roomId, [0, 1]));
       await record("brew (3 ingredients)", grimoire.brew(roomId, [2, 3, 4]));
 
-      // Find a drunk potion whose effect reaches a goal, so askStone does real FHE work.
+      // Find a drunk potion whose effect reaches a goal, so askStone does real FHE work. A fair
+      // table has a stable recipe for every goal (isFair), so walking all recipes terminates.
+      const recipes = game.allRecipes().map((r) => r.map((id) => game.INGREDIENTS.findIndex((i) => i.id === id)));
       let potionId = 2n;
-      for (;;) {
+      for (let next = 0; ; next++) {
         await record("drink", grimoire.drink(roomId, potionId));
         const dec = await fhevm.publicDecrypt([(await grimoire.potionInfo(roomId, potionId)).effectHandle]);
         await record(
@@ -463,11 +465,15 @@ describe("BlindBrewGrimoire", function () {
           grimoire.finalizeDrink(roomId, potionId, dec.abiEncodedClearValues, dec.decryptionProof),
         );
         const e = (await grimoire.potionInfo(roomId, potionId)).effect;
-        if (
-          (await grimoire.goalMask({ size: e.size, gravity: e.gravity, speed: e.speed, backfire: e.backfire })) !== 0n
-        )
-          break;
-        potionId = await brew(roomId, [Number(potionId) % 8, (Number(potionId) * 3) % 8]);
+        const mask = await grimoire.goalMask({
+          size: e.size,
+          gravity: e.gravity,
+          speed: e.speed,
+          backfire: e.backfire,
+        });
+        if (mask !== 0n) break;
+        expect(next, "no recipe reaches any goal").to.be.lessThan(recipes.length);
+        potionId = await brew(roomId, recipes[next]);
       }
       await record("askStone", grimoire.askStone(roomId, potionId, 0));
       const q = await grimoire.questionInfo(roomId, (await grimoire.roomInfo(roomId)).questionCount);
