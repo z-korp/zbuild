@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Lab } from '../lab.js';
 import { createGrimoire } from '../grimoire.js';
-import { CAULDRON, PEDESTALS, FORAGE_SPOTS, FORAGE_ZONES, FORAGE_RESPAWN_MS, FOREST_RADIUS, EXIT, BLOCKS } from '../../shared/level.js';
+import { CAULDRON, FORAGE_SPOTS, FORAGE_ZONES, FORAGE_RESPAWN_MS, FOREST_RADIUS, BLOCKS } from '../../shared/level.js';
 
 const player = (id, p = [...CAULDRON]) => ({ id, name: `P${id}`, p, hand: null, belt: [], fx: null });
 
@@ -14,7 +14,7 @@ function lab() {
 
 function brewOne(l, pl, now = 100_000) {
   for (const i of [0, 1]) {
-    pl.p = [...PEDESTALS[i]];
+    pl.p = [...FORAGE_SPOTS[i].pos];
     assert.ok(l.take(pl, i, now));
     pl.p = [...CAULDRON];
     assert.ok(l.pour(pl));
@@ -24,14 +24,14 @@ function brewOne(l, pl, now = 100_000) {
 
 test('ingredients come from nearby forest spots, vanish briefly, and softly regrow', () => {
   const l = lab();
-  const pl = player(1, [...PEDESTALS[3]]);
+  const pl = player(1, [...FORAGE_SPOTS[3].pos]);
   assert.ok(l.take(pl, 3, 1000));
   assert.equal(pl.hand, 'moonfin');
   assert.ok(!l.take(pl, 3, 1000), 'hands full');
   assert.deepEqual(l.public(1000).picked, [3]);
 
   // Another player cannot re-pick the exact same spot until it regrows, but can pick a neighboring copy in the same patch
-  const mate = player(2, [...PEDESTALS[3]]);
+  const mate = player(2, [...FORAGE_SPOTS[3].pos]);
   assert.ok(!l.take(mate, 3, 2000), 'spot still regrowing');
   const neighborFish = FORAGE_SPOTS.find((s) => s.id === 'moonfin' && s.index !== 3);
   mate.p = [...neighborFish.pos];
@@ -39,7 +39,7 @@ test('ingredients come from nearby forest spots, vanish briefly, and softly regr
   assert.equal(mate.hand, 'moonfin');
 
   // After FORAGE_RESPAWN_MS, spot 3 has regrown
-  const third = player(3, [...PEDESTALS[3]]);
+  const third = player(3, [...FORAGE_SPOTS[3].pos]);
   assert.ok(l.take(third, 3, 1000 + FORAGE_RESPAWN_MS));
   assert.equal(third.hand, 'moonfin');
 
@@ -129,7 +129,6 @@ test('dropping a potion leaves it on the floor; leaving drops it too', () => {
 
 test('Night Forest is an open foraging level with 4 natural ecological zones and 32 concentrated spots', () => {
   const l = lab();
-  assert.equal(EXIT, null);
   assert.equal(BLOCKS.length, 0);
   assert.equal(FORAGE_ZONES.length, 4);
   assert.equal(FORAGE_SPOTS.length, 32);
@@ -138,7 +137,7 @@ test('Night Forest is an open foraging level with 4 natural ecological zones and
     assert.ok(dist > 11 && dist < FOREST_RADIUS - 3, `${spot.id}#${spot.index} placed cleanly inside forest (${dist.toFixed(1)} m)`);
   }
   const a = player(1, [0, 0, -20]);
-  assert.equal(l.checkVictory([a]), null, 'no obstacle exit triggers victory in open forest');
+  assert.equal(l.checkVictory([a]), null, 'no exit triggers victory in the open forest');
 });
 
 test('victory reveals the grimoire once when the whole team meets an exit predicate', () => {

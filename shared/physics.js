@@ -1,5 +1,5 @@
 // How a potion effect changes the player's body, shared by the client (movement) and the
-// server (checking at grimoire draw time that every obstacle can be beaten by some recipe).
+// server (checking at grimoire draw time that every potion goal is reachable by some recipe).
 // Plain JS, no three.js.
 
 /** Unaffected player: units are meters, seconds, m/s. */

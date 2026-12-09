@@ -7,8 +7,6 @@
 // concentrations (32 forageable items total — 4 copies of each of the 8 ingredients),
 // surrounded by a dense natural perimeter of tall pines and boulders.
 
-export const LEVEL_ID = 'night-forest';
-
 /** Playable forest radius (metres); beyond this, a dense perimeter of pines & crags encloses the woods. */
 export const FOREST_RADIUS = 29.5;
 export const CLEARING_RADIUS = 8.8;
@@ -18,7 +16,7 @@ export const SPAWN = { minX: -2.2, maxX: 2.2, minZ: 4.4, maxZ: 6.0 };
 
 export const CAULDRON = [0, 0, 0];
 export const CAULDRON_RANGE = 2.4;
-export const PEDESTAL_RANGE = 2.5;
+export const FORAGE_RANGE = 2.5;
 export const FORAGE_RESPAWN_MS = 12_000;
 
 /** Peaceful, non-lethal shallow moonlit forest pond in the southwest marsh zone. */
@@ -131,9 +129,6 @@ export const FORAGE_SPOTS = [
   { index: 30, id: 'pumpkin', ingredientIndex: 7, zone: 'grove', pos: [13.1, 0.0, 16.5], rotY: 4.9 },
   { index: 31, id: 'pumpkin', ingredientIndex: 7, zone: 'grove', pos: [15.9, 0.0, 17.4], rotY: 5.4 },
 ];
-
-/** Positions of all forageable spots (indices 0..7 align with INGREDIENTS; 8..31 are extra patch copies). */
-export const PEDESTALS = FORAGE_SPOTS.map((s) => s.pos);
 
 // --- Deterministic PRNG & organic forest trails -------------------------------
 
@@ -435,14 +430,11 @@ export const CYLINDERS = [
  * guarantees every Night Forest game contains discoverable recipes for Long Leap,
  * Giant Reach, and Tiny Form without any single recipe doing everything.
  */
-export const OBSTACLES = [
+export const POTION_GOALS = [
   { id: 'leap', label: 'Long leap', passes: (r) => r.leap >= 6.25 },
   { id: 'giant', label: 'High reach', passes: (r) => r.climb >= 1.7 },
   { id: 'tiny', label: 'Tiny form', passes: (r) => r.height <= 0.95 },
 ];
-
-/** Open foraging level: no obstacle exit portal. */
-export const EXIT = null;
 
 export const inExit = () => false;
 export const near = (a, b, range) => Math.hypot(a[0] - b[0], a[2] - b[2]) <= range;

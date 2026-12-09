@@ -3,7 +3,7 @@
 //   node tools/mushy-captures.mjs docs/captures-mushy http://localhost:5177
 import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
-import { CAULDRON, FORAGE_SPOTS } from '../shared/level.js';
+import { FORAGE_SPOTS } from '../shared/level.js';
 
 const OUT = process.argv[2] ?? 'docs/captures-mushy';
 const GAME_URL = process.argv[3] ?? 'http://localhost:5177';
