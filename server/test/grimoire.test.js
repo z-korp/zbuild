@@ -15,7 +15,7 @@ import {
   MAX_SOLUTION_SHARE,
 } from '../grimoire.js';
 import { reach } from '../../shared/physics.js';
-import { OBSTACLES } from '../../shared/level.js';
+import { POTION_GOALS } from '../../shared/level.js';
 
 /** Deterministic rng(n) for reproducible draws. */
 function seeded(seed) {
@@ -36,12 +36,12 @@ test('drawn table: every ingredient has every property in range', () => {
   }
 });
 
-test('drawn tables are fair: each obstacle has stable recipes beating it, but not too many', () => {
+test('drawn tables are fair: each potion goal has stable recipes reaching it, but not too many', () => {
   const recipes = allRecipes();
   for (let seed = 1; seed <= 25; seed++) {
     const table = drawTable(seeded(seed));
     assert.ok(isFair(table));
-    for (const o of OBSTACLES) {
+    for (const o of POTION_GOALS) {
       const winners = recipes.filter((r) => {
         const sums = { size: 0, gravity: 0, speed: 0, instability: 0 };
         for (const id of r) for (const p of PROPERTIES) sums[p] += table[id][p];
@@ -54,18 +54,18 @@ test('drawn tables are fair: each obstacle has stable recipes beating it, but no
   }
 });
 
-test('no single potion clears every obstacle: the team needs several recipes', () => {
+test('no single potion reaches every goal: the team needs several recipes', () => {
   for (const scale of [0.4, 0.5, 1, 2, 2.5])
     for (const gravity of [0.3, 0.6, 1, 2])
       for (const speed of [0.5, 1, 2.5]) {
         const r = reach({ scale, gravity, speed });
-        assert.ok(!OBSTACLES.every((o) => o.passes(r)), `${scale}/${gravity}/${speed} clears everything`);
+        assert.ok(!POTION_GOALS.every((o) => o.passes(r)), `${scale}/${gravity}/${speed} reaches every goal`);
       }
 });
 
-test('an unaffected player clears no obstacle', () => {
+test('an unaffected player reaches no potion goal', () => {
   const r = reach();
-  for (const o of OBSTACLES) assert.equal(o.passes(r), false, o.id);
+  for (const o of POTION_GOALS) assert.equal(o.passes(r), false, o.id);
 });
 
 test('effectOf: sums map to bounded factors, instability backfires', () => {

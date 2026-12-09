@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
-import { color, sin, time, uniform } from 'three/tsl';
-import { CAULDRON, FORAGE_SPOTS, PEDESTAL_RANGE, CAULDRON_RANGE } from '../shared/level.js';
+import { color, sin, time } from 'three/tsl';
+import { CAULDRON, FORAGE_SPOTS, FORAGE_RANGE, CAULDRON_RANGE } from '../shared/level.js';
 import { cauldronLiquid, cauldronSteam } from './liquids.js';
 import { BREW_RADIUS, BREW_SURFACE, dress, dressIngredient } from './assets.js';
 import { TOON_GRADIENT, rimLightNode } from './materials.js';
@@ -315,7 +315,7 @@ export class LabView {
       if (!entry || this.picked.has(entry.index)) continue;
       const [x, y, z] = entry.spot.pos;
       const flat = Math.hypot(feet.x - x, feet.z - z);
-      if (flat > PEDESTAL_RANGE) continue;
+      if (flat > FORAGE_RANGE) continue;
 
       toItem.set(x - camPos.x, y + 0.18 - camPos.y, z - camPos.z);
       const dist = toItem.length();
@@ -536,35 +536,4 @@ export class LabView {
     this.vfx?.updateCauldron(dt, this.brew.colour.value, this.brew.murk.value, this.brew.swirl.value, this.stirPoint);
     this.fx = this.fx.filter((f) => f.update(dt));
   }
-}
-
-/** Billboard text label. */
-export function textSprite(text, hex = '#fff2d2', width = 1.3) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 80;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = 'rgba(34, 24, 34, 0.82)';
-  ctx.beginPath();
-  ctx.roundRect(4, 4, 504, 72, 18);
-  ctx.fill();
-  // Ensure dark ingredient colours (e.g. Black Salt) remain crisp and legible on the badge
-  const c = new THREE.Color(hex);
-  const hsl = { h: 0, s: 0, l: 0 };
-  c.getHSL(hsl);
-  if (hsl.l < 0.58) c.setHSL(hsl.h, Math.min(hsl.s, 0.75), 0.68);
-  const readable = `#${c.getHexString()}`;
-  ctx.strokeStyle = readable;
-  ctx.lineWidth = 3;
-  ctx.stroke();
-  ctx.fillStyle = readable;
-  ctx.font = '700 38px ui-monospace, Menlo, monospace';
-  ctx.textAlign = 'center';
-  ctx.fillText(text, 256, 53);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  const sprite = new THREE.Sprite(new THREE.SpriteNodeMaterial({ map: texture, transparent: true, depthWrite: false }));
-  sprite.scale.set(width, width * (80 / 512), 1);
-  sprite.raycast = () => {};
-  return sprite;
 }

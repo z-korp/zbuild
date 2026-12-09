@@ -12,7 +12,7 @@
 
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { reach } from '../shared/physics.js';
-import { OBSTACLES } from '../shared/level.js';
+import { POTION_GOALS } from '../shared/level.js';
 
 /** Hidden properties of each ingredient, integers in [-RANGE, RANGE]. */
 export const PROPERTIES = ['size', 'gravity', 'speed', 'instability'];
@@ -83,11 +83,11 @@ export function allRecipes() {
   return out;
 }
 
-/** Share of all recipes that may beat one obstacle: above it, the puzzle solves itself. */
+/** Share of all recipes that may reach one potion goal: above it, the puzzle solves itself. */
 export const MAX_SOLUTION_SHARE = 0.25;
 
 /**
- * A table is fair when each obstacle has a stable recipe that beats it, without most recipes
+ * A table is fair when each potion goal has a stable recipe that reaches it, without most recipes
  * doing so, and blowing up is a real but not overwhelming risk.
  */
 export function isFair(table) {
@@ -95,7 +95,7 @@ export function isFair(table) {
   const effects = recipes.map((r) => effectOf(sumOf(table, r)));
   const unstable = effects.filter((e) => e.backfire).length / effects.length;
   if (unstable < 0.1 || unstable > 0.45) return false;
-  return OBSTACLES.every((o) => {
+  return POTION_GOALS.every((o) => {
     const share = effects.filter((e) => !e.backfire && o.passes(reach(e))).length / effects.length;
     return share > 0 && share <= MAX_SOLUTION_SHARE;
   });

@@ -7,7 +7,6 @@ All CC0 1.0. Normalised copies of assets-incoming/ (branch carldouch/alchimie-as
 | cauldron.glb | https://poly.pizza/m/QaWJOPa6Gt | Quaternius | CC0-1.0 |
 | ladle.glb | https://poly.pizza/m/M4oByFc7tv | MilkAndBanana | CC0-1.0 |
 | potion_flask.glb | https://poly.pizza/m/WJxYta4Z96 | Quaternius | CC0-1.0 |
-| potion_flask_alt.glb | https://kenney.nl/assets/mini-dungeon | Kenney (www.kenney.nl) | CC0-1.0 |
 | ing_bluecap.glb | https://poly.pizza/m/db1tjMhmiA | Quaternius | CC0-1.0 |
 | ing_emberroot.glb | https://kenney.nl/assets/food-kit (beet.glb — Crimson Root) | Kenney (www.kenney.nl) | CC0-1.0 |
 | ing_marsh_frog.glb | https://poly.pizza/m/yK6MyLkuob (Green Frog) | AssetQuest | CC0-1.0 |
@@ -16,27 +15,6 @@ All CC0 1.0. Normalised copies of assets-incoming/ (branch carldouch/alchimie-as
 | ing_skull_candle.glb | https://poly.pizza/m/94tuTO5eJv | Kay Lousberg | CC0-1.0 |
 | ing_grove_honey.glb | https://poly.pizza/m/p92t5dG8Zd (Kenney Food Kit) | Kenney (www.kenney.nl) | CC0-1.0 |
 | ing_forest_pumpkin.glb | https://poly.pizza/m/LkZRzB1CXf | Kay Lousberg | CC0-1.0 |
-| pedestal.glb | https://poly.pizza/m/wUeoDKnFBF | Quaternius | CC0-1.0 |
-| wall_stone.glb | https://kenney.nl/assets/modular-dungeon-kit | Kenney (www.kenney.nl) | CC0-1.0 |
-| floor_stone.glb | https://kenney.nl/assets/modular-dungeon-kit | Kenney (www.kenney.nl) | CC0-1.0 |
-| door_arch.glb | https://kenney.nl/assets/modular-dungeon-kit | Kenney (www.kenney.nl) | CC0-1.0 |
 | fire_pit.glb | https://poly.pizza/m/Azj9hJwwwG | Quaternius | CC0-1.0 |
-| sign_post.glb | https://kenney.nl/assets/nature-kit | Kenney (www.kenney.nl) | CC0-1.0 |
-| decor_bookcase.glb | https://poly.pizza/m/tACDGJ4CGW | Quaternius | CC0-1.0 |
 | decor_book.glb | https://poly.pizza/m/h3Wh4fxSQX | Quaternius | CC0-1.0 |
 | decor_grimoire_open.glb | https://poly.pizza/m/FsCIGEfTEs | Quaternius | CC0-1.0 |
-| decor_candles.glb | https://kenney.nl/assets/graveyard-kit | Kenney (www.kenney.nl) | CC0-1.0 |
-| decor_lantern.glb | https://poly.pizza/m/CtHBJ1ufeW | Kay Lousberg | CC0-1.0 |
-| decor_table.glb | https://poly.pizza/m/gQFkiM8PlM | Quaternius | CC0-1.0 |
-| decor_barrel.glb | https://kenney.nl/assets/mini-dungeon | Kenney (www.kenney.nl) | CC0-1.0 |
-| decor_chest.glb | https://kenney.nl/assets/mini-dungeon | Kenney (www.kenney.nl) | CC0-1.0 |
-| decor_crate.glb | https://kenney.nl/assets/survival-kit | Kenney (www.kenney.nl) | CC0-1.0 |
-| decor_banner.glb | https://kenney.nl/assets/mini-dungeon | Kenney (www.kenney.nl) | CC0-1.0 |
-| decor_cobweb.glb | https://poly.pizza/m/EHYNWew6JK | Quaternius | CC0-1.0 |
-| decor_skull.glb | https://poly.pizza/m/7clFQGz5jH | Kay Lousberg | CC0-1.0 |
-| decor_scroll.glb | https://poly.pizza/m/MWGB9nxMIc | Quaternius | CC0-1.0 |
-| decor_rug.glb | https://poly.pizza/m/ZYBzMHnSbM | Quaternius | CC0-1.0 |
-| obstacle_acid_pit.glb | original Blender model (assets-incoming/blender/) | modélisé pour le projet (script blender/build_props.py) | CC0-1.0 |
-| obstacle_ledge.glb | original Blender model (assets-incoming/blender/) | modélisé pour le projet (script blender/build_props.py) | CC0-1.0 |
-| obstacle_tunnel.glb | original Blender model (assets-incoming/blender/) | modélisé pour le projet (script blender/build_props.py) | CC0-1.0 |
-| exit_portal.glb | original Blender model (assets-incoming/blender/) | modélisé pour le projet (script blender/build_props.py) | CC0-1.0 |

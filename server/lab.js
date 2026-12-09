@@ -1,9 +1,9 @@
-// One room's game: hands, cauldron, potions lying around, active effects, the exit. Nothing
+// One room's game: hands, cauldron, potions lying around, active effects, end of game. Nothing
 // here is secret: every hidden value lives in the grimoire (server/grimoire.js), which this
 // module only reaches through mix() / drink() / reveal().
 
 import { createGrimoire, INGREDIENTS, MAX_INGREDIENTS, isRecipe, EFFECT_MS } from './grimoire.js';
-import { CAULDRON, CAULDRON_RANGE, FORAGE_SPOTS, PEDESTAL_RANGE, FORAGE_RESPAWN_MS, near, inExit } from '../shared/level.js';
+import { CAULDRON, CAULDRON_RANGE, FORAGE_SPOTS, FORAGE_RANGE, FORAGE_RESPAWN_MS, near, inExit } from '../shared/level.js';
 
 const PICK_RANGE = 2.6;
 const THROW_RANGE = 14;
@@ -61,7 +61,7 @@ export class Lab {
   take(pl, index, now = Date.now()) {
     this.regrow(now);
     const spot = FORAGE_SPOTS[index];
-    if (pl.hand || !spot || this.regrowing.has(index) || !near(pl.p, spot.pos, PEDESTAL_RANGE)) return false;
+    if (pl.hand || !spot || this.regrowing.has(index) || !near(pl.p, spot.pos, FORAGE_RANGE)) return false;
     pl.hand = INGREDIENTS[spot.ingredientIndex]?.id ?? spot.id;
     this.regrowing.set(index, now + FORAGE_RESPAWN_MS);
     return true;

@@ -1,10 +1,8 @@
 import * as THREE from 'three/webgpu';
-import { Fn, uv, vec2, vec3, float, sin, cos, fract, floor, dot, length, step, smoothstep, mix, time, uniform, positionLocal, modelPosition, max, min, abs, PI, texture } from 'three/tsl';
+import { Fn, uv, vec2, vec3, float, sin, cos, fract, floor, dot, length, step, smoothstep, mix, time, uniform, positionLocal, modelPosition, max, PI, texture } from 'three/tsl';
 
 // Toon liquids in TSL: the cauldron brew (colour of what's inside, simmering waves, bubbles,
-// reactive glow and a vortex that follows the ladle while stirring) and the acid pit
-// (gentle 3D wave bobbing on Acid_Surface, cel-banded toxic currents, popping bubbles, sizzling
-// shoreline foam, and soft rising vapour).
+// reactive glow and a vortex that follows the ladle while stirring).
 
 const hash2 = Fn(([c]) => fract(sin(dot(c, vec2(127.1, 311.7))).mul(43758.5453)));
 
@@ -118,122 +116,6 @@ export function cauldronLiquid(radius) {
   const dip = u.swirl.mul(smoothstep(0.72, 0, dv)).mul(0.075);
   material.positionNode = positionLocal.add(vec3(0, 0, simmer.sub(dip).div(radius)));
   return { material, uniforms: u };
-}
-
-/**
- * Acid pit surface on a `width` x `depth` horizontal mesh (metres).
- * Used on `obstacle_acid_pit.glb`'s subdivided `Acid_Surface` mesh (local Y is up).
- */
-export function acidMaterial(width, depth, { displaceY = true } = {}) {
-  const material = new THREE.MeshBasicNodeMaterial();
-  const p = uv().mul(vec2(width, depth));
-  const flow1 = noise(p.mul(1.15).add(vec2(time.mul(0.38), time.mul(0.22))));
-  const flow2 = noise(p.mul(2.6).add(vec2(time.mul(-0.28), time.mul(0.31)))).mul(0.32);
-  const ripple = sin(p.x.mul(2.6).add(time.mul(2.1))).mul(sin(p.y.mul(3.4).sub(time.mul(1.6)))).mul(0.22);
-  const level = flow1.mul(0.8).add(flow2).add(ripple);
-
-  // Rich Peak-style toxic emerald -> vivid acid green -> bright chartreuse highlight
-  const deep = vec3(0.05, 0.32, 0.11);
-  const mid = vec3(0.18, 0.68, 0.13);
-  const bright = vec3(0.54, 0.94, 0.18);
-  const hot = vec3(0.84, 1.0, 0.38);
-
-  let c = mix(deep, mid, step(0.38, level));
-  c = mix(c, bright, step(0.74, level));
-  c = mix(c, hot, step(0.95, level));
-
-  // Two layers of lively popping acid bubbles
-  const b1 = bubbles(p, float(1.7), float(0.38), float(0.68));
-  const b2 = bubbles(p.add(vec2(4.2, 2.7)), float(3.4), float(0.28), float(0.95));
-  const rim1 = bubbleRim(p, float(1.7), float(0.38), float(0.68));
-  const rim2 = bubbleRim(p.add(vec2(4.2, 2.7)), float(3.4), float(0.28), float(0.95));
-  c = mix(c, bright, max(b1, b2.mul(0.8)));
-  c = mix(c, vec3(0.96, 1.0, 0.78), max(rim1, rim2));
-
-  // Sizzling glowing shoreline band where the acid meets the stone basin walls
-  const edge = min(min(uv().x, uv().x.oneMinus()).mul(width), min(uv().y, uv().y.oneMinus()).mul(depth));
-  const fizz = noise(p.mul(6.5).add(vec2(time.mul(2.6), time.mul(-1.9))));
-  const shoreFoam = step(edge, fizz.mul(0.22).add(0.08));
-  const shoreHalo = smoothstep(0.55, 0.08, edge).mul(0.22);
-  c = c.add(vec3(0.25, 0.45, 0.08).mul(shoreHalo));
-  c = mix(c, vec3(0.9, 1.0, 0.52), shoreFoam);
-
-  const pulse = sin(time.mul(2.2)).mul(0.05).add(1.06);
-  material.colorNode = c.mul(pulse);
-
-  if (displaceY) {
-    // Gentle undulating toxic swells across the 697-vertex Acid_Surface grid
-    const wave = sin(positionLocal.x.mul(1.8).add(time.mul(2.0)))
-      .mul(0.022)
-      .add(cos(positionLocal.z.mul(2.4).sub(time.mul(1.6))).mul(0.018));
-    // Pin the very outer edge vertices gently so the acid never detaches from the stone rim
-    const edgePin = smoothstep(0.0, 0.35, edge);
-    material.positionNode = positionLocal.add(vec3(0, wave.mul(edgePin), 0));
-  }
-
-  return material;
-}
-
-/** Animated glowing toxic stream pouring out of the carved pit spouts (UV + world-Y scroll in TSL). */
-export function acidStreamMaterial() {
-  const material = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide });
-  const flow = uv().y.mul(3.5).add(time.mul(3.2));
-  const n1 = noise(vec2(uv().x.mul(4.0), flow));
-  const n2 = noise(vec2(uv().x.mul(7.0).add(1.7), flow.mul(1.45))).mul(0.35);
-  const streak = n1.mul(0.75).add(n2);
-
-  const deep = vec3(0.08, 0.44, 0.12);
-  const mid = vec3(0.24, 0.82, 0.16);
-  const bright = vec3(0.68, 1.0, 0.28);
-  const foam = vec3(0.92, 1.0, 0.62);
-
-  let c = mix(deep, mid, step(0.32, streak));
-  c = mix(c, bright, step(0.66, streak));
-  c = mix(c, foam, step(0.88, streak));
-
-  // Frothy bright splash where the stream meets the acid pool at the bottom
-  const splashBand = smoothstep(0.28, 0.0, uv().y);
-  c = mix(c, foam, splashBand.mul(0.55));
-  const pulse = sin(time.mul(3.4)).mul(0.06).add(1.14);
-  material.colorNode = c.mul(pulse);
-  return material;
-}
-
-/** Soft stylized puffs rising and fading above the recessed acid pit (single shared TSL shader). */
-export function acidSmoke(scene, area, count = 12) {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 64;
-  const ctx = canvas.getContext('2d');
-  const g = ctx.createRadialGradient(32, 32, 4, 32, 32, 30);
-  g.addColorStop(0, 'rgba(195, 255, 130, 0.85)');
-  g.addColorStop(0.55, 'rgba(130, 235, 110, 0.45)');
-  g.addColorStop(1, 'rgba(130, 235, 110, 0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 64, 64);
-  const smokeTexture = new THREE.CanvasTexture(canvas);
-  smokeTexture.colorSpace = THREE.SRGBColorSpace;
-
-  const material = new THREE.SpriteNodeMaterial({ map: smokeTexture, transparent: true, depthWrite: false });
-  const seed = modelPosition.x.mul(2.71).add(modelPosition.z.mul(4.19));
-  const speed = float(0.14).add(fract(seed.mul(0.31)).mul(0.09));
-  const phase = fract(time.mul(speed).add(seed));
-  material.positionNode = vec3(sin(time.mul(0.8).add(seed)).mul(0.28), phase.mul(2.1), cos(time.mul(0.6).add(seed)).mul(0.15));
-  // opacityNode replaces the map's alpha: multiply it back in, or the sprite draws as a square
-  material.opacityNode = texture(smokeTexture).a.mul(sin(phase.mul(PI)).mul(0.2));
-  material.scaleNode = vec2(phase.mul(0.65).add(0.32));
-
-  for (let i = 0; i < count; i++) {
-    const puff = new THREE.Sprite(material);
-    const rx = ((i * 37) % 100) / 100;
-    const rz = ((i * 61 + 17) % 100) / 100;
-    puff.position.set(
-      THREE.MathUtils.lerp(area.minX + 0.6, area.maxX - 0.6, rx),
-      -0.55,
-      THREE.MathUtils.lerp(area.minZ + 0.45, area.maxZ - 0.45, rz)
-    );
-    puff.raycast = () => {};
-    scene.add(puff);
-  }
 }
 
 /**
