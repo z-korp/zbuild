@@ -44,3 +44,18 @@ test('explorer links only for a real Sepolia room', () => {
   assert.equal(txUrl({ mode: 'mock' }, H('c')), null);
   assert.equal(txUrl({ mode: 'fhevm', chainId: 1 }, H('c')), null);
 });
+
+test('a pending FHEVM room completed by its roomId keeps the operations in flight; a new room starts over', () => {
+  const base = { kind: 'room', mode: 'fhevm', chainId: SEPOLIA.chainId, contract: `0x${'b'.repeat(40)}` };
+  let s = reduce(emptyTelemetry(), base, 0);
+  s = reduce(s, { kind: 'op', id: 'brew-1', op: 'brew', stage: 'pending' }, 1);
+  s = reduce(s, { ...base, roomId: '7', handle: H('c'), tx: H('d') }, 2);
+  assert.equal(s.room.roomId, '7');
+  assert.deepEqual(s.ops.map((o) => o.id), ['brew-1'], 'the early brew stays');
+  s = reduce(s, { kind: 'op', id: 'brew-1', op: 'brew', stage: 'sealed', handle: H('e') }, 3);
+  assert.equal(s.ops[0].started, 1, 'one entry from pending to sealed');
+  assert.deepEqual(reduce(s, base, 4).ops, [], 'restart: a new pending room starts over');
+  assert.deepEqual(reduce(s, { ...base, roomId: '8' }, 4).ops, [], 'another room starts over');
+  const local = reduce(reduce(emptyTelemetry(), { kind: 'room', mode: 'local' }, 0), { kind: 'op', id: 'b', op: 'brew', stage: 'sealed' }, 1);
+  assert.deepEqual(reduce(local, { kind: 'room', mode: 'local' }, 2).ops, [], 'a local restart starts over');
+});

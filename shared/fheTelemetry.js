@@ -72,13 +72,22 @@ export function normalize(msg) {
 export const emptyTelemetry = () => ({ room: null, ops: [] });
 
 /**
+ * Does room event `ev` complete the pending room `prev` rather than start a new one? An FHEVM
+ * room is announced before createRoom is mined (no roomId yet), then again with its roomId,
+ * handle and tx: same grimoire, so its operations already in flight stay.
+ */
+const completes = (prev, ev) =>
+  prev?.roomId === undefined && ev.roomId !== undefined && prev.mode === ev.mode && prev.chainId === ev.chainId && prev.contract === ev.contract;
+
+/**
  * Fold one normalized event into the telemetry state (a new state; the input is not changed).
- * A room event starts over (new grimoire). An op event updates its earlier stages in place, so
- * a handle or tx seen at one stage stays when a later stage omits it.
+ * A room event starts over (new grimoire), unless it only completes the pending room. An op
+ * event updates its earlier stages in place, so a handle or tx seen at one stage stays when a
+ * later stage omits it.
  */
 export function reduce(state, ev, now = Date.now()) {
   if (!ev) return state;
-  if (ev.kind === 'room') return { room: ev, ops: [] };
+  if (ev.kind === 'room') return completes(state.room, ev) ? { ...state, room: ev } : { room: ev, ops: [] };
   const prev = state.ops.find((o) => o.id === ev.id);
   const merged = { ...prev, ...ev, started: prev?.started ?? now, updated: now };
   const ops = [merged, ...state.ops.filter((o) => o.id !== ev.id)].slice(0, MAX_OPS);
