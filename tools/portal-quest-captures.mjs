@@ -133,14 +133,26 @@ async function takeStone(id) {
   return (await state()).stone;
 }
 
-/** Walk the carried stone to its own socket (stone N fits socket N) and set it. */
-async function carryToSocket(id) {
+/** Walk the carried stone to the portal, aim at its hole in the arch (stone N fits hole N), set it. */
+async function carryToSocket(id, aimShot = null) {
   const a = PORTAL.sockets[id];
-  await page.evaluate(([x, z]) => window.__zf.teleport(x, 0, z), [a[0], a[2] + 1.6]);
+  await page.evaluate(([x, z]) => window.__zf.teleport(x, 0, z), [a[0] + (id === 1 ? 0 : 0.4), a[2] + (id === 1 ? 2.6 : 2.2)]);
+  await sleep(250); // the camera follows the player on the next frame
+  // Not aimed at the hole yet: E puts the stone down instead, so aim first
   await lookAt(a[0], a[1], a[2]);
-  await sleep(400);
+  await sleep(500);
+  if (aimShot) await shot(aimShot);
   await page.evaluate(() => window.__zf.verbs.use());
   await sleep(1200);
+}
+
+/** The whole portal, from the clearing. */
+async function portalShot(name) {
+  await page.evaluate(([x, z]) => window.__zf.teleport(x + 0.4, 0, z + 9.5), [PORTAL.x, PORTAL.z]);
+  await sleep(250);
+  await lookAt(PORTAL.x, 3.8, PORTAL.z);
+  await sleep(900);
+  await shot(name);
 }
 
 // --- Room 1: the quest ------------------------------------------------------------------
@@ -149,6 +161,7 @@ await open(`quest${Date.now() % 100000}`);
 // 1. Portal, visible right away from the spawn
 await page.evaluate(() => window.__zf.look(0, 0.12));
 await shot('01-spawn-portal');
+await portalShot('01b-portal-0-stones');
 const first = await state();
 check(first.placed === 0 && !first.open, 'portal starts broken: 0/3 stones');
 
@@ -177,8 +190,9 @@ await shot('04-carrying-stone');
 // Leap back out over the acid, still under the potion
 const back = await runAndJump([ACID.x - 1.0, island.height, 0], -west, `p.x >= ${ACID.x + island.radius - 0.15}`, `p.x >= ${edge + 0.4}`, { brakeAbove: 0.5 });
 check(back[0] > edge && (await state()).stone === 0, `leapt back over the acid with the stone (${back.map((v) => v.toFixed(2))})`);
-await carryToSocket(0);
-check((await state()).placed === 1, 'stone 1/3 set in the portal');
+await carryToSocket(0, '04b-aim-at-hole');
+check((await state()).placed === 1, 'stone 1/3 set in its hole in the arch');
+await portalShot('04c-portal-1-stone');
 
 // 4. Ledge: locked to a long leap, open to a giant
 const ledge = STONE_SPOTS[1];
@@ -225,6 +239,7 @@ await lookAt(...burrow.stone);
 await shot('06-burrow-tiny');
 check((await takeStone(2)) === 2, 'burrow stone taken while tiny');
 await carryToSocket(2);
+await portalShot('06b-portal-3-stones');
 const opened = await state();
 check(opened.placed === 3 && opened.open, 'stone 3/3: the portal opens');
 await page.evaluate(([x, z]) => {

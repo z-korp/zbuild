@@ -38,7 +38,7 @@ const KENNEY_WOOD = { woodBark: 0x89644b, woodBarkDark: 0x7e5b45, woodInner: 0xb
 const forestMats = new Map();
 /** The forest's own material for a forest-kit material name, or null. */
 function forestMaterial(source) {
-  const name = (source?.name ?? '').replace(/.d+$/, '');
+  const name = (source?.name ?? '').replace(/\.\d+$/, '');
   if (forestMats.has(name)) return forestMats.get(name);
   let mat = null;
   if (source?.map) source.map.colorSpace = THREE.SRGBColorSpace;
@@ -184,10 +184,18 @@ export class QuestView {
     return this.sockets.filter((s) => s !== null).length;
   }
 
-  /** Feet `p` stand close enough to the socket that fits stone `id`. */
+  /** Feet `p` stand close enough to the hole in the arch that fits stone `id`. */
   nearSocket(p, id) {
     const a = PORTAL.sockets[id];
-    return !!a && Math.hypot(p.x - a[0], p.z - a[2]) <= SOCKET_RANGE - 0.2;
+    return !!a && this.sockets[id] === null && Math.hypot(p.x - a[0], p.z - a[2]) <= SOCKET_RANGE - 0.2;
+  }
+
+  /** Close enough, and the crosshair is on the hole that fits stone `id`. */
+  aimedSocket(camera, feet, id) {
+    if (!this.nearSocket(feet, id)) return false;
+    const eye = camera.getWorldPosition(new THREE.Vector3());
+    const dir = camera.getWorldDirection(new THREE.Vector3());
+    return new THREE.Vector3(...PORTAL.sockets[id]).sub(eye).normalize().dot(dir) > 0.94;
   }
 
   /** Free stone within reach and roughly under the crosshair, or null. */

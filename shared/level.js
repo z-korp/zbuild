@@ -262,8 +262,8 @@ export const PORTAL = {
     [2.975, 1.35, 0.185],
   ].map((p) => placePoint(PORTAL_PIECE, p)),
 };
-/** How close (horizontal) a player must stand to a socket's anchor to set its stone. */
-export const SOCKET_RANGE = 2.6;
+/** How close (horizontal) a player must stand to a hole in the arch to set its stone. */
+export const SOCKET_RANGE = 3.4;
 
 /**
  * Acid pool (acid_island.glb): a walkable rim (top 0.5 m from r = 6.0 to 7.0, sloping down to

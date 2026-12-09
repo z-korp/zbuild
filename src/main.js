@@ -441,8 +441,8 @@ const verbs = {
   /** E: context action (take an ingredient / pour it / pick up a potion / drop the ingredient). */
   use() {
     if (lab.stone !== null) {
-      // Carrying a portal stone: set it in its socket, or put it down
-      if (quest.nearSocket(player.position, lab.stone)) {
+      // Carrying a portal stone: set it in its hole in the arch (aimed at), or put it down
+      if (quest.aimedSocket(camera, player.position, lab.stone)) {
         viewmodel?.act('throw', { at: refreshHeld });
         net?.send({ t: 'placeStone' });
       } else {
@@ -871,7 +871,9 @@ function updateHud() {
   if (!paused) {
     if (viewmodel?.bookOpen) parts.push('[click] turn the page · [N] close the grimoire');
     else if (lab.stone !== null) {
-      parts.push(quest.nearSocket(player.position, lab.stone) ? '[E] set the stone in its socket' : '[E] put the stone down · carry it to the portal stone with its rune');
+      if (quest.aimedSocket(camera, player.position, lab.stone)) parts.push('[E] set the stone in its hole');
+      else if (quest.nearSocket(player.position, lab.stone)) parts.push("Aim at the hole in the arch shaped like this stone · [E] put it down");
+      else parts.push('[E] put the stone down · carry it to its hole in the portal arch');
     } else {
       const stoneId = hand ? null : quest.aimedStone(camera, player.position);
       if (stoneId !== null) parts.push('[E] take the portal stone');
