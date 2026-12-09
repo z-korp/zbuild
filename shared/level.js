@@ -247,25 +247,20 @@ function placeBox(piece, min, max) {
 export const QUEST_PIECES = { portal: PORTAL_PIECE, island: ISLAND_PIECE, ledge: LEDGE_PIECE, tunnel: TUNNEL_PIECE };
 
 /**
- * The portal (portal.glb): a 7.2 m arch with a 5.3 m wide gate, and three standing stones
- * with a socket each (left, front, right). Stone N fits socket N only; `sockets` are the
- * anchors where a set stone's centre goes.
+ * The portal (portal.glb): a 7.2 m stone arch with a 5.3 m wide gate. Its three sockets are
+ * stone-shaped holes carved in the arch itself, facing the front (+Z): left pillar, keystone,
+ * right pillar. Stone N fits socket N only; `sockets` are the anchors where a set stone's centre
+ * goes (the keystone one, 6.9 m up, is set by levitation).
  */
 export const PORTAL = {
   x: PORTAL_PIECE.x,
   z: PORTAL_PIECE.z,
   gateWidth: 5.3,
   sockets: [
-    [-5.16, 1.36, 1.68],
-    [0, 1.28, 5.7],
-    [5.16, 1.35, 1.68],
+    [-2.975, 1.35, 0.235],
+    [0, 6.862, 0.462],
+    [2.975, 1.35, 0.185],
   ].map((p) => placePoint(PORTAL_PIECE, p)),
-  /** Socket standing stones (pedestals), model frame. */
-  pedestals: [
-    [-5, 1.2],
-    [0, 5.2],
-    [5, 1.2],
-  ],
 };
 /** How close (horizontal) a player must stand to a socket's anchor to set its stone. */
 export const SOCKET_RANGE = 2.6;
@@ -561,11 +556,7 @@ export const CYLINDERS = [
   ...ZONE_PROPS.cragOutcrops.map((r) => ({ x: r.x, z: r.z, radius: +(r.radius * 0.78).toFixed(2), height: r.height })),
   ...ZONE_PROPS.groveStones.map((r) => ({ x: r.x, z: r.z, radius: +(r.radius * 0.75).toFixed(2), height: r.height })),
   ...STUMPS.map((s) => ({ x: s.x, z: s.z, radius: +(s.radius * 0.88).toFixed(2), height: s.height })),
-  // The portal's three socket standing stones (3.1 m) and the island in the acid
-  ...PORTAL.pedestals.map(([x, z]) => {
-    const [wx, , wz] = placePoint(PORTAL_PIECE, [x, 0, z]);
-    return { x: wx, z: wz, radius: 0.72, height: 3.12 };
-  }),
+  // The island in the acid
   { x: STONE_SPOTS[0].x, z: STONE_SPOTS[0].z, radius: STONE_SPOTS[0].radius, height: STONE_SPOTS[0].height },
 ];
 
