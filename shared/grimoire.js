@@ -203,10 +203,10 @@ export function drawTable(rng = defaultRng) {
 }
 
 /**
- * Secret: which potion goal opens which portal stone's challenge spot. The client never gets
- * this table; the server only answers "does this effect open that stone?" when a player tries
- * to take it. Under FHE this becomes an encrypted goal index per stone and an encrypted
- * comparison of the drinker's reach with the goal's threshold, decrypting only the boolean.
+ * Public rule: which potion goal opens which portal stone's challenge spot, matching the level
+ * geometry (the island needs a leap, the ledge a giant, the burrow a tiny drinker). It is not a
+ * secret: the secret is which ingredients brew which effect. On chain, BlindBrewGrimoire.opensStone
+ * states the same rule over the effect finalizeDrink proved.
  */
 export const STONE_LOCKS = { island: 'leap', ledge: 'giant', burrow: 'tiny' };
 const GOALS = new Map(POTION_GOALS.map((g) => [g.id, g]));

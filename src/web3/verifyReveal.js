@@ -23,7 +23,8 @@ const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
  *   2. that transaction created this room on this contract, and the room's ciphertexts are still
  *      the ones it sealed;
  *   3. the room is Revealed: finalizeReveal passed the contract's check of the Zama KMS proof;
- *   4. the table and locks shown are the ones the contract stored from that proof.
+ *   4. the table shown is the one the contract stored from that proof, and the stone locks shown
+ *      are the contract's public rule.
  * @returns {Promise<{ ok: true } | { ok: false, reason: string }>}
  */
 export async function verifyChainReveal(reveal, createTxSeen, publicClient = defaultClient()) {
@@ -40,11 +41,11 @@ export async function verifyChainReveal(reveal, createTxSeen, publicClient = def
     );
     if (receipt.status !== 'success' || !created) return fail('the transaction seen at the start did not create this room');
     const read = (functionName) => publicClient.readContract({ address, abi: GRIMOIRE_ABI, functionName, args: [roomId] });
-    const [info, handles, [table, locks]] = await Promise.all([read('roomInfo'), read('revealHandles'), read('revealedGrimoire')]);
-    const sealed = [...created.args.tableHandles, ...created.args.lockHandles];
+    const [info, handles, table] = await Promise.all([read('roomInfo'), read('revealHandles'), read('revealedGrimoire')]);
+    const sealed = created.args.tableHandles;
     if (handles.length !== sealed.length || handles.some((h, i) => !same(h, sealed[i]))) return fail('the room no longer holds the ciphertexts sealed at the start');
     if (Number(info[2]) !== REVEALED) return fail('the room is not revealed on chain');
-    const stored = revealedTable(table, locks);
+    const stored = revealedTable(table);
     if (JSON.stringify(stored.table) !== JSON.stringify(reveal.table) || JSON.stringify(stored.locks) !== JSON.stringify(reveal.locks))
       return fail('the grimoire shown differs from the one decrypted on chain');
     return { ok: true };
