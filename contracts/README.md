@@ -76,3 +76,25 @@ npm run smoke:sepolia    # live round through the Zama relayer, writes deploymen
 ```
 
 The deployer wallet is also the room host the smoke test uses. The game server's adapter needs its own funded host key.
+
+## Live on Sepolia
+
+- `BlindBrewGrimoire`:
+  [`0x994E931E592e6f0460d9e846ebB27249cE7Df74d`](https://sepolia.etherscan.io/address/0x994E931E592e6f0460d9e846ebB27249cE7Df74d#code),
+  verified, block 12309407 (`deployments/sepolia.json`, `../shared/contract.js`).
+- Live round (`deployments/sepolia-smoke.json`): createRoom with encrypted locks, brew, drink, relayer `publicDecrypt` +
+  `finalizeDrink`, `askStone` + `publicDecrypt` + `finalizeStone` (answer "yes" for the ledge), reveal +
+  `finalizeReveal`; the drunk effect matches the revealed table.
+
+| Call (Sepolia)                               |   Gas used |
+| -------------------------------------------- | ---------: |
+| deploy                                       | 22 796 139 |
+| createRoom                                   |  5 523 665 |
+| brew (2 ingredients)                         |    544 081 |
+| drink                                        |    507 096 |
+| finalizeDrink                                |    494 075 |
+| askStone (encrypted check)                   |    563 502 |
+| askStone (no goal reached, answered at once) |    151 951 |
+| finalizeStone                                |    382 686 |
+| revealGrimoire                               |  1 399 757 |
+| finalizeReveal                               |    657 225 |

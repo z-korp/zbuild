@@ -1,0 +1,136 @@
+{
+  "address": "0x994E931E592e6f0460d9e846ebB27249cE7Df74d",
+  "roomId": 4,
+  "steps": [
+    {
+      "step": "createRoom",
+      "tx": "0xcb9e5bb597d276418256fff4f54a4189bc3ecb16a39b9061731c56699e7902b8",
+      "gasUsed": 5523665
+    },
+    {
+      "step": "brew",
+      "tx": "0xc8c48c996b240db0ab4377b21c43c75d40777c72ab0c79c80825e7a6e4926161",
+      "gasUsed": 544081
+    },
+    {
+      "step": "drink",
+      "tx": "0x0608c14a5e03fcf7bcec4b95d4e65cd517d25926f70996c1c836c62f00afaa7e",
+      "gasUsed": 507096
+    },
+    {
+      "step": "finalizeDrink",
+      "tx": "0x397c274bd37561ca356e33d2cac28d6cda0249aa52f9b8b14f517281284a38ea",
+      "gasUsed": 494075
+    },
+    {
+      "step": "askStone",
+      "tx": "0x18c28c3871d8082a5ed2dccb4428c274c4a722d0991839e7b2d505f1281579c3",
+      "gasUsed": 563502
+    },
+    {
+      "step": "finalizeStone",
+      "tx": "0xef70eca904d3a7cf8aa6cafd9994a722f60aee79c4338e2997177e26c7fcd637",
+      "gasUsed": 382686
+    },
+    {
+      "step": "revealGrimoire",
+      "tx": "0x8c24ead14cbc246a6a44517522634c3644751e04899d09b0d318e97ee5a3bd36",
+      "gasUsed": 1399757
+    },
+    {
+      "step": "finalizeReveal",
+      "tx": "0xb4aa3255bf9e0861fd25033bf680f8adb7fe651710dddd6cc11292b217b79256",
+      "gasUsed": 657225
+    }
+  ],
+  "potions": [
+    {
+      "recipe": [0, 1],
+      "effect": {
+        "size": 4,
+        "gravity": 2,
+        "speed": -3,
+        "backfire": false
+      }
+    }
+  ],
+  "question": {
+    "stone": "ledge",
+    "opens": true,
+    "viaDecryption": true
+  },
+  "revealed": {
+    "table": [
+      {
+        "id": "bluecap",
+        "size": 3,
+        "gravity": -1,
+        "speed": 0,
+        "instability": -1
+      },
+      {
+        "id": "crimsonroot",
+        "size": 1,
+        "gravity": 3,
+        "speed": -3,
+        "instability": -1
+      },
+      {
+        "id": "marshfrog",
+        "size": 2,
+        "gravity": 1,
+        "speed": 3,
+        "instability": 2
+      },
+      {
+        "id": "moonfin",
+        "size": 1,
+        "gravity": 3,
+        "speed": 0,
+        "instability": 2
+      },
+      {
+        "id": "amethyst",
+        "size": -3,
+        "gravity": 2,
+        "speed": -3,
+        "instability": -1
+      },
+      {
+        "id": "skullcandle",
+        "size": 3,
+        "gravity": 3,
+        "speed": 3,
+        "instability": 1
+      },
+      {
+        "id": "grovehoney",
+        "size": 2,
+        "gravity": -1,
+        "speed": 3,
+        "instability": 3
+      },
+      {
+        "id": "pumpkin",
+        "size": -2,
+        "gravity": 2,
+        "speed": -3,
+        "instability": -2
+      }
+    ],
+    "locks": [
+      {
+        "spot": "island",
+        "goal": "leap"
+      },
+      {
+        "spot": "ledge",
+        "goal": "giant"
+      },
+      {
+        "spot": "burrow",
+        "goal": "tiny"
+      }
+    ]
+  }
+}

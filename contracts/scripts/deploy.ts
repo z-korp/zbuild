@@ -31,6 +31,8 @@ async function main() {
     chainId: Number(chainId),
     address,
     blockNumber: receipt.blockNumber,
+    // Start block for event indexers (the server adapter's log queries).
+    deploymentBlock: receipt.blockNumber,
     transactionHash: tx.hash,
     deployer: deployer.address,
     timestamp: new Date().toISOString(),
@@ -48,11 +50,21 @@ async function main() {
 
   if (process.env.ETHERSCAN_API_KEY) {
     // Tolerate re-runs against an already verified address (as z-korp/Perudo's deploy task does).
-    try {
-      await hre.run("verify:verify", { address, constructorArguments: [] });
-    } catch (e) {
-      if (!/already verified/i.test((e as Error).message)) throw e;
-      console.log("already verified");
+    // Etherscan may not have indexed the bytecode yet: retry a few times before giving up.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await hre.run("verify:verify", { address, constructorArguments: [] });
+        break;
+      } catch (e) {
+        const msg = (e as Error).message;
+        if (/already verified/i.test(msg)) {
+          console.log("already verified");
+          break;
+        }
+        if (attempt >= 6) throw e;
+        console.log(`verify attempt ${attempt} failed (${msg.slice(0, 100)}), retrying in 20 s`);
+        await new Promise((r) => setTimeout(r, 20_000));
+      }
     }
   } else {
     console.warn(
