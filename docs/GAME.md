@@ -3,8 +3,11 @@
 The game's name is provisional and lives in one constant, `GAME_NAME` in `shared/game.js`.
 
 A co-op 3D party game (2 to 8 players) for the "Confidential Gaming" bounty of the Zama
-Developer Program, season 5. Current phase: web2 only, no contract and no FHE, with the
-secret isolated in a single server module so it can move to FHEVM later.
+Developer Program, season 5. The secret grimoire runs in one of two modes, chosen by the relay's
+`GRIMOIRE_MODE`: `local` keeps it sealed in the relay (`shared/grimoire.js`, SHA-256 seal), and
+`fhevm` keeps it encrypted on Sepolia in `BlindBrewGrimoire.sol` (Zama FHEVM), where nobody, the
+relay included, can read it before the end of the round. The root `README.md` explains the FHEVM
+design for judges; `contracts/README.md` the contract.
 
 ## Play
 
@@ -80,15 +83,18 @@ page) that wander, forage, brew, pick up potions and drink them.
 - Which potion opens which stone is secret: `STONE_LOCKS` in `server/grimoire.js`. The server
   only answers "this stone will not budge" or lets it come away (`unlocks(spot, fx)`), and the
   table is part of the sealed grimoire and of the end-of-game reveal.
-- End (either way): the grimoire is revealed, and the client checks that its SHA-256 equals the
-  seal from the start.
+- End (either way): the grimoire is revealed. Local mode: the client checks that its SHA-256
+  equals the seal from the start. FHEVM mode: the browser reads Sepolia itself and checks the
+  room sealed at the start, its proven reveal and the table shown (`src/web3/verifyReveal.js`).
 
 ## Where the secret lives
 
 | File | Role |
 |---|---|
-| `server/grimoire.js` | All hidden state: draw, `mix(ingredients) -> handle`, `drink(handle) -> effect`, `unlocks(spot, fx) -> yes/no`, `reveal()`, seal. Pure, randomness injected. |
-| `server/lab.js` | A room's game (hands, foraging, cauldron, potions, effects, portal stones and sockets, night clock, end of game). No secret: goes through the grimoire. |
+| `shared/grimoire.js` | Local mode, all hidden state: draw, `mix(ingredients) -> handle`, `drink(handle) -> effect`, `unlocks(spot, fx) -> yes/no`, `reveal()`, seal. Pure, randomness injected. Shared by the relay and the offline room (`src/localRoom.js`); `server/grimoire.js` re-exports it. |
+| `server/fhevmGrimoire.js`, `server/sepoliaChain.js` | FHEVM mode: the same interface against `BlindBrewGrimoire.sol` on Sepolia (brew, drink, stone questions, reveal, each public decryption proven by the Zama KMS and checked on chain). |
+| `contracts/` | `BlindBrewGrimoire.sol`, its tests, deploy and smoke scripts; `shared/contract.js` holds the deployed address. |
+| `shared/lab.js` | A room's game (hands, foraging, cauldron, potions, effects, portal stones and sockets, night clock, end of game). No secret: goes through the grimoire. `server/lab.js` re-exports it. |
 | `src/portalQuest.js` | Portal, challenge spots, stones and the midnight monster, from the models in `public/models/portal-quest/` (`QUEST_MODELS`; credits and numbers in that folder). Colliders are in `shared/level.js`, written from the models' numbers. |
 | `server/index.js` | WebSocket relay and messages: game rooms on `/room/<name>`, party lobby on `/party`. |
 | `server/party.js`, `shared/party.js` | Parties: codes, join, ready, host launch. Pure. |
@@ -97,16 +103,10 @@ page) that wander, forage, brew, pick up potions and drink them.
 | `src/lobby/` | Party lobby: the lineup in the clearing (`partyScene.js`) and its relay connection. |
 | `src/web3/` | Session wallet, FHE HUD and inspector, mock chain. |
 | `shared/physics.js`, `shared/level.js` | Effect on the body, forest layout and colliders, potion goals for the fair draw. |
-| `server/test/*.test.js` | `node --test` (grimoire, lab, party, session). |
+| `server/test/*.test.js`, `tools/*.test.mjs` | `npm test` (grimoire, lab, party, session, FHEVM adapter with a mock chain, reveal check); CI runs them (`.github/workflows/game.yml`). |
 
 Test automation: `ZF_DEV=1` on the relay accepts `dev` messages (set a potion effect, shorten
 the night) for `tools/portal-quest-captures.mjs`. Never set it in production.
 `tools/party-lobby-captures.mjs` (two browsers joining by code) and `tools/fhe-hud-captures.mjs`
 (5 brews and drinks, no wallet prompt) need `--headed` on macOS: headless Chromium loses its
 WebGPU device there.
-
-Planned FHEVM port: the table as encrypted `euint8`, `mix` = `FHE.add` stored as a ciphertext
-handle, `drink` = decrypting the effect alone, `unlocks` = an encrypted goal index per stone
-compared with the drinker's reach, decrypting only the boolean, the seal becomes the on-chain ciphertexts. The
-"fair" draw (rejection until every potion goal has a solution, at most 25 % of recipes per
-goal) still has to be rethought on chain.
