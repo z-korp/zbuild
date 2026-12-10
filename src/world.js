@@ -9,8 +9,8 @@ import { buildNightForest } from './forest.js';
 export const colliders = BLOCKS.map(({ min, max }) => new THREE.Box3(new THREE.Vector3(...min), new THREE.Vector3(...max)));
 
 /** Build the active level world (Night Forest) into `scene`. */
-export function buildWorld(scene) {
-  buildNightForest(scene);
+export function buildWorld(scene, options) {
+  return buildNightForest(scene, options);
 }
 
 /**
@@ -47,7 +47,7 @@ export function collide(pos, radius, height, step) {
     }
   }
 
-  // Round props: cauldron, tree trunks, mossy boulders, stumps, and ingredient plinths
+  // Round props: cauldron, tree trunks, mossy boulders, and ingredient plinths
   for (const c of CYLINDERS) {
     const dx = pos.x - c.x;
     const dz = pos.z - c.z;

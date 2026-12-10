@@ -1,0 +1,199 @@
+{
+  "env": {
+    "backend": "WebGPU",
+    "gpuTimestamps": true,
+    "pixelRatio": 1.25,
+    "grass": {
+      "quality": "high",
+      "chunks": 120,
+      "totalTufts": 109889
+    }
+  },
+  "frames": 180,
+  "passes": 1,
+  "table": [
+    {
+      "spot": "spawn",
+      "grass": "off",
+      "fps": 145,
+      "medianMs": 6.9,
+      "p95Ms": 8.3,
+      "gpuMs": 0.68,
+      "drawCalls": 235,
+      "triangles": 1062601
+    },
+    {
+      "spot": "spawn",
+      "grass": "low",
+      "fps": 145,
+      "medianMs": 6.9,
+      "p95Ms": 8.4,
+      "gpuMs": 0.67,
+      "drawCalls": 263,
+      "triangles": 1106545
+    },
+    {
+      "spot": "spawn",
+      "grass": "high",
+      "fps": 119,
+      "medianMs": 8.4,
+      "p95Ms": 9.6,
+      "gpuMs": 0.78,
+      "drawCalls": 281,
+      "triangles": 1499253
+    },
+    {
+      "spot": "cauldron",
+      "grass": "off",
+      "fps": 133,
+      "medianMs": 7.5,
+      "p95Ms": 9.4,
+      "gpuMs": 0.78,
+      "drawCalls": 248,
+      "triangles": 1085090
+    },
+    {
+      "spot": "cauldron",
+      "grass": "low",
+      "fps": 130,
+      "medianMs": 7.7,
+      "p95Ms": 9.1,
+      "gpuMs": 0.77,
+      "drawCalls": 274,
+      "triangles": 1124946
+    },
+    {
+      "spot": "cauldron",
+      "grass": "high",
+      "fps": 112,
+      "medianMs": 8.9,
+      "p95Ms": 10.3,
+      "gpuMs": 0.84,
+      "drawCalls": 293,
+      "triangles": 1491186
+    },
+    {
+      "spot": "marsh-trail",
+      "grass": "off",
+      "fps": 175,
+      "medianMs": 5.7,
+      "p95Ms": 7.3,
+      "gpuMs": 1.06,
+      "drawCalls": 182,
+      "triangles": 1044656
+    },
+    {
+      "spot": "marsh-trail",
+      "grass": "low",
+      "fps": 179,
+      "medianMs": 5.6,
+      "p95Ms": 7.7,
+      "gpuMs": 0.52,
+      "drawCalls": 206,
+      "triangles": 1086024
+    },
+    {
+      "spot": "marsh-trail",
+      "grass": "high",
+      "fps": 154,
+      "medianMs": 6.5,
+      "p95Ms": 7.3,
+      "gpuMs": 0.58,
+      "drawCalls": 212,
+      "triangles": 1373616
+    }
+  ],
+  "rows": [
+    {
+      "gpuMs": 0.68,
+      "spot": "spawn",
+      "grass": "off",
+      "fps": 144.9,
+      "medianMs": 6.9,
+      "p95Ms": 8.3,
+      "drawCalls": 235,
+      "triangles": 1062601
+    },
+    {
+      "gpuMs": 0.67,
+      "spot": "spawn",
+      "grass": "low",
+      "fps": 144.9,
+      "medianMs": 6.9,
+      "p95Ms": 8.4,
+      "drawCalls": 263,
+      "triangles": 1106545
+    },
+    {
+      "gpuMs": 0.78,
+      "spot": "spawn",
+      "grass": "high",
+      "fps": 119,
+      "medianMs": 8.4,
+      "p95Ms": 9.6,
+      "drawCalls": 281,
+      "triangles": 1499253
+    },
+    {
+      "gpuMs": 0.78,
+      "spot": "cauldron",
+      "grass": "off",
+      "fps": 133.3,
+      "medianMs": 7.5,
+      "p95Ms": 9.4,
+      "drawCalls": 248,
+      "triangles": 1085090
+    },
+    {
+      "gpuMs": 0.77,
+      "spot": "cauldron",
+      "grass": "low",
+      "fps": 129.9,
+      "medianMs": 7.7,
+      "p95Ms": 9.1,
+      "drawCalls": 274,
+      "triangles": 1124946
+    },
+    {
+      "gpuMs": 0.84,
+      "spot": "cauldron",
+      "grass": "high",
+      "fps": 112.4,
+      "medianMs": 8.9,
+      "p95Ms": 10.3,
+      "drawCalls": 293,
+      "triangles": 1491186
+    },
+    {
+      "gpuMs": 1.06,
+      "spot": "marsh-trail",
+      "grass": "off",
+      "fps": 175.4,
+      "medianMs": 5.7,
+      "p95Ms": 7.3,
+      "drawCalls": 182,
+      "triangles": 1044656
+    },
+    {
+      "gpuMs": 0.52,
+      "spot": "marsh-trail",
+      "grass": "low",
+      "fps": 178.6,
+      "medianMs": 5.6,
+      "p95Ms": 7.7,
+      "drawCalls": 206,
+      "triangles": 1086024
+    },
+    {
+      "gpuMs": 0.58,
+      "spot": "marsh-trail",
+      "grass": "high",
+      "fps": 153.8,
+      "medianMs": 6.5,
+      "p95Ms": 7.3,
+      "drawCalls": 212,
+      "triangles": 1373616
+    }
+  ],
+  "errors": []
+}

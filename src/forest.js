@@ -12,7 +12,6 @@ import {
   TRAILS,
   TREES,
   ROCKS,
-  STUMPS,
   distToTrails,
   inQuestArea,
 } from '../shared/level.js';
@@ -33,6 +32,7 @@ import {
   TOON_GRADIENT,
   rimLightNode,
 } from './materials.js';
+import { createGrassField } from './grass.js';
 import { onToggle } from './beauty.js';
 import { addMoonbeamMotes } from './motes.js';
 
@@ -40,7 +40,7 @@ import { addMoonbeamMotes } from './motes.js';
 // - 17 Quaternius Ultimate Stylized Nature / Stylized Nature MegaKit CC0 GLBs (painted bark,
 //   anti-halo alpha-cutout foliage cards with GPU wind sway, mossy boulders, ferns, bushes,
 //   wildflowers, and a monumental twisted Elder Oak in the SE Grove)
-// - 9 retained Kenney Nature Kit CC0 accent models (flat foraging stumps/stones, logs, menhirs,
+// - 9 retained Kenney Nature Kit CC0 accent models (flat foraging stones, menhirs,
 //   pond lily pads, marsh reeds, woodland mushrooms), harmonized via unified TSL shaders
 // - Baked 1024x1024 contact AO + biome ground detail, moonlit TSL pond water, low drifting
 //   woodland mist, subtle diagonal volumetric moonbeams, campfire embers, and sparse fireflies.
@@ -165,7 +165,7 @@ function createTrailTexture() {
 
 /**
  * Precomputed 1024x1024 ground detail texture (zero premultiplied-alpha bugs):
- * - R: Baked contact AO shadows underneath every tree (261), boulder (84), stump (15),
+ * - R: Baked contact AO shadows underneath every tree (261), boulder (84),
  *      outcrop, and central cauldron ring (1.0 = sunlit open floor, 0.0 = deepest contact)
  * - G: Warm fallen-leaf carpet beneath the SE Ancient Elder Oak & maple/birch groves
  * - B: Cool moonlit granite gravel around the NE Rocky Crag
@@ -207,7 +207,7 @@ function createGroundDetailTexture() {
     stampAo(t.x, t.z, rootR * 0.4, rootR * 2.2, isOak ? 0.85 : 0.68);
     stampAo(t.x, t.z, rootR, crownR, isOak ? 0.5 : 0.34);
   }
-  // Every boulder, crag outcrop, grove stone, flat stone & stump gets grounded contact AO
+  // Every boulder, crag outcrop, grove stone & flat stone gets grounded contact AO
   for (const rk of ROCKS) {
     stampAo(rk.x, rk.z, rk.radius * 0.45, rk.radius * 1.65, 0.72);
   }
@@ -216,9 +216,6 @@ function createGroundDetailTexture() {
   }
   for (const st of [...ZONE_PROPS.groveStones, ...ZONE_PROPS.flatStones]) {
     stampAo(st.x, st.z, st.radius * 0.45, st.radius * 1.55, 0.56);
-  }
-  for (const st of STUMPS) {
-    stampAo(st.x, st.z, st.radius * 0.4, st.radius * 1.65, 0.68);
   }
   // Cauldron iron hearth contact ring
   stampAo(CAULDRON[0], CAULDRON[2], 0.35, 1.55, 0.58);
@@ -304,6 +301,7 @@ function buildGroundAndPond(scene) {
   pondWater.position.set(POND.x, 0.025, POND.z);
   pondWater.raycast = () => {};
   scene.add(pondWater);
+  return { trailTex, detailTex };
 }
 
 // --- Unified Quaternius + Kenney Night TSL Material Harmonizer ---------------
@@ -473,46 +471,6 @@ async function mountInstancedAsset(parent, file, items, opts = {}) {
 }
 
 /** Populate all Quaternius + Kenney CC0 forest assets via GPU InstancedMesh into `group`. */
-/** Round tree stumps (one InstancedMesh each for the bark and the cut top), sized from STUMPS. */
-function buildStumps() {
-  const g = new THREE.Group();
-  g.name = 'forest_stumps';
-  // Unit stump: radius 1 at the top, flaring roots at the foot, height 1
-  const barkGeo = new THREE.CylinderGeometry(1, 1.18, 1, 14, 3, true);
-  const pos = barkGeo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
-    const a = Math.atan2(z, x);
-    const foot = THREE.MathUtils.smoothstep(-y, 0.1, 0.5); // 1 at the foot
-    const r = 1 + 0.06 * Math.sin(a * 5) + foot * 0.22 * Math.max(0, Math.sin(a * 4 + 0.6));
-    pos.setXYZ(i, x * r, y + 0.5, z * r);
-  }
-  barkGeo.computeVertexNormals();
-  const topGeo = new THREE.CircleGeometry(1, 14);
-  topGeo.rotateX(-Math.PI / 2);
-  topGeo.translate(0, 1, 0);
-  const bark = createQuaterniusBarkMaterial(null, { colorHex: 0x6e5240, liftHex: 0x2b2019, liftStrength: 0.18, rimStrength: 0.1, aoMaxY: 0.8 });
-  const top = new THREE.MeshToonNodeMaterial({ color: 0x9c7a58, gradientMap: TOON_GRADIENT });
-  const rings = sin(length(positionLocal.xz).mul(40)).mul(0.5).add(0.5);
-  top.colorNode = mix(color(0x8a6a4c), color(0xb08c66), rings);
-  const barkMesh = new THREE.InstancedMesh(barkGeo, bark, STUMPS.length);
-  const topMesh = new THREE.InstancedMesh(topGeo, top, STUMPS.length);
-  const m = new THREE.Matrix4();
-  STUMPS.forEach((st, i) => {
-    m.compose(new THREE.Vector3(st.x, 0, st.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), st.rotY), new THREE.Vector3(st.radius, st.height, st.radius));
-    barkMesh.setMatrixAt(i, m);
-    topMesh.setMatrixAt(i, m);
-  });
-  for (const mesh of [barkMesh, topMesh]) {
-    mesh.castShadow = mesh.receiveShadow = true;
-    mesh.computeBoundingSphere();
-    g.add(mesh);
-  }
-  return g;
-}
-
 async function populateCc0Forest(group) {
   const rand = mulberry32(0x9a4b7e21);
   // Keyed by `${shadowFlag}|${file}` so perimeter trees skip shadow casting for locked 60 FPS!
@@ -680,11 +638,6 @@ async function populateCc0Forest(group) {
       true
     );
   }
-
-
-  // --- 4. Tree Stumps (NW Undergrowth & scattered forest stumps — exact top height for Bluecaps!) ---
-  // Built in code (round, flared, a cut top with rings): the Kenney stumps read as square blocks
-  group.add(buildStumps());
 
   // --- 5. Ecological Zone Landmarks (NE Menhirs/Crag, SW Pond Stones & Lilies, SE Grove Rocks) ---
   for (const st of ZONE_PROPS.flatStones) {
@@ -937,17 +890,6 @@ async function populateCc0Forest(group) {
     );
   }
 
-  // Subtle earthy woodland mushroom clusters tucked near stumps & tree roots (zero neon)
-  STUMPS.forEach((st, i) => {
-    const a = st.rotY + 0.7;
-    const d = st.radius + 0.28;
-    const x = st.x + Math.cos(a) * d;
-    const z = st.z + Math.sin(a) * d;
-    if (!nearForage(x, z, 0.6)) {
-      push('mushroom_tanGroup.glb', { x, y: 0, z, ry: i * 1.4, s: 0.75 + (i % 3) * 0.18 }, false);
-    }
-  });
-
   // Mount every bucket in parallel as GPU InstancedMeshes!
   const tasks = [];
   for (const { file, castShadow, items } of buckets.values()) {
@@ -955,8 +897,6 @@ async function populateCc0Forest(group) {
       file.startsWith('q_rock') ||
       file.startsWith('stone_') ||
       file.startsWith('statue_') ||
-      file.startsWith('stump_') ||
-      file.startsWith('log_') ||
       file.startsWith('q_pine') ||
       file.startsWith('q_common') ||
       file.startsWith('q_maple') ||
@@ -1276,8 +1216,9 @@ function addTrailPuddles(scene) {
 /**
  * Build the complete CC0 Night Forest environment into `scene`.
  */
-export function buildNightForest(scene) {
-  buildGroundAndPond(scene);
+export function buildNightForest(scene, { grassQuality = 'high', onGrassQuality } = {}) {
+  const { trailTex, detailTex } = buildGroundAndPond(scene);
+  const grass = createGrassField(scene, { trailTex, detailTex, worldSpan: WORLD_SPAN, groundElevation, quality: grassQuality, onQuality: onGrassQuality });
   const cc0Group = new THREE.Group();
   cc0Group.name = 'cc0_forest';
   cc0Group.userData.ready = false;
@@ -1290,4 +1231,5 @@ export function buildNightForest(scene) {
   addTrailPuddles(scene);
   addCampfireBeacon(scene, CAULDRON);
   buildAmbientFireflies(scene);
+  return { grass };
 }

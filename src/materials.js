@@ -27,6 +27,7 @@ import {
   positionWorld,
   cameraPosition,
   uv,
+  mx_noise_float,
   reflect,
   exp,
   modelPosition,
@@ -300,7 +301,7 @@ export function createNightSkyDome(moonDir = MOON_DIR) {
 /**
  * Hand-painted Peak/Valheim moonlit forest ground shader with baked contact AO:
  * - `trailTexture` (RGB): R = packed-earth dirt trails / clearing center, G = lush mossy glades, B = damp pond shore
- * - `detailTexture` (RGB): R = precomputed contact AO under every tree/rock/stump/cauldron (0.35..1.0),
+ * - `detailTexture` (RGB): R = precomputed contact AO under every tree/rock/cauldron (0.35..1.0),
  *   G = fallen golden-russet oak/maple leaf carpet, B = cool moonlit crag gravel
  */
 export function createForestGroundMaterial(trailTexture, detailTexture = null, worldSpan = 136) {
@@ -342,26 +343,16 @@ export function createForestGroundMaterial(trailTexture, detailTexture = null, w
   const cragMask = smoothstep(0.16, 0.74, detail.b.add(fine.sub(0.5).mul(0.16)));
   grass = mix(grass, cragSlate, cragMask.mul(0.76));
 
-  // Packed-earth dirt trail (organic painterly grain with non-grid rotated octaves, zero polka dots)
-  const g1 = sin(x.mul(1.7).add(z.mul(2.3)).add(sin(z.mul(1.1).sub(x.mul(0.9))))).mul(0.5).add(0.5);
-  const g2 = cos(x.mul(4.1).sub(z.mul(2.9)).add(cos(x.mul(2.7).add(z.mul(3.4))))).mul(0.5).add(0.5);
-  const earthGrain = g1.mul(0.6).add(g2.mul(0.4));
-  const dirtDark = color(0x554435);
-  const dirtMid = color(0x6e5a44);
-  const dirtWarm = color(0x826c52);
-  let dirt = mix(dirtDark, dirtMid, smoothstep(0.24, 0.74, patch));
-  dirt = mix(dirt, dirtWarm, smoothstep(0.48, 0.86, earthGrain).mul(0.32));
-
-  // Blend grass -> dirt along trail mask with painterly organic edge
-  const trailEdge = smoothstep(0.22, 0.68, mask.r.add(fine.sub(0.5).mul(0.12)));
-  let ground = mix(grass, dirt, trailEdge);
+  // Packed-earth trails and clearing: world-space noise, no tiling (see pathDirtNode)
+  const path = pathDirtNode(x, z, mask.r);
+  let ground = mix(grass, path.color, path.edge);
 
   // Dark damp mossy mud & pebbles around the tranquil pond bank
   const pondBank = smoothstep(0.14, 0.66, mask.b);
   const dampShore = mix(color(0x183033), color(0x28474a), smoothstep(0.45, 0.85, fine));
   ground = mix(ground, dampShore, pondBank.mul(0.78));
 
-  // Baked contact AO from all 261 trees, 84 rocks, 15 stumps, logs, outcrops & cauldron (detail.r)
+  // Baked contact AO from all 261 trees, 84 rocks, outcrops & cauldron (detail.r)
   // Soft floor at 0.50 so shadows feel richly grounded without ever turning muddy black!
   const bakedAO = mix(float(0.48), float(1.0), detail.r.clamp(0.0, 1.0));
   ground = ground.mul(bakedAO);
@@ -375,8 +366,47 @@ export function createForestGroundMaterial(trailTexture, detailTexture = null, w
   mat.colorNode = ground;
   const hearthEmissive = color(0xff7d2a).mul(smoothstep(6.2, 0.8, distCenter).mul(0.12).mul(firePulse));
   const shoreGlint = color(0x7ab4df).mul(pondBank.mul(0.04));
-  mat.emissiveNode = rimLightNode(0.038, 4.0, 0xa2c8ff, 0x26444a).add(hearthEmissive).add(shoreGlint);
+  mat.emissiveNode = rimLightNode(0.038, 4.0, 0xa2c8ff, 0x26444a)
+    .add(hearthEmissive)
+    .add(shoreGlint)
+    .add(path.moonSheen.mul(float(1).sub(pondBank)));
   return mat;
+}
+
+/**
+ * Hand-painted moonlit packed earth for the trails and the clearing (Peak-like: large soft colour
+ * patches, no high-frequency detail). World-space Perlin noise only, so it never tiles.
+ * `trail` is the painted trail mask (1 on the worn centre, fading into the grass).
+ * Returns the dirt `color`, the grass-to-dirt blend `edge` and a faint cool `moonSheen` (emissive)
+ * that keeps the packed centre readable under moonlight instead of crushing to black.
+ */
+function pathDirtNode(x, z, trail) {
+  const p = vec2(x, z);
+
+  // Two low octaves: soft patches several metres wide
+  const broad = mx_noise_float(p.mul(0.13)).mul(0.65).add(mx_noise_float(p.mul(0.31).add(vec2(9.1, 3.7))).mul(0.35));
+  const soil = broad.mul(0.5).add(0.5);
+
+  // Softly wavering edge so the dirt does not trace the painted stroke exactly
+  const edge = smoothstep(0.2, 0.62, trail.add(broad.mul(0.1)));
+  const packed = smoothstep(0.5, 0.95, trail.add(broad.mul(0.06))); // worn walking line
+
+  // Second, independent low-frequency field picks warm or cool patches
+  const tint = mx_noise_float(p.mul(0.19).add(vec2(-13.0, 29.0))).mul(0.5).add(0.5);
+
+  const earthCool = color(0x5a5266); // moonlit slate-violet
+  const earthMid = color(0x80654f);
+  const earthWarm = color(0xa8865f); // dry ochre on the worn centre
+  let dirt = mix(earthMid, earthCool, smoothstep(0.42, 0.6, tint).mul(0.85));
+  dirt = mix(dirt, earthWarm, smoothstep(0.45, 0.62, soil).mul(packed.mul(0.6).add(0.25)));
+  dirt = dirt.mul(mix(float(0.9), float(1.05), soil));
+
+  // Gentle darkening and a hint of moss where the path meets the grass
+  const border = float(1).sub(smoothstep(0.3, 0.85, edge));
+  dirt = mix(dirt, dirt.mul(color(0x8fa595)), border.mul(0.55));
+
+  const moonSheen = color(0x8a90a6).mul(packed.mul(0.07)).mul(edge);
+  return { color: dirt, edge, moonSheen };
 }
 
 /**

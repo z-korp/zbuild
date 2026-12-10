@@ -49,7 +49,8 @@ document.title = GAME_NAME;
 document.getElementById('game-name').textContent = GAME_NAME;
 
 // --- Renderer / scene -------------------------------------------------------
-const renderer = new THREE.WebGPURenderer({ antialias: true });
+// ?gputime=1 turns on WebGPU timestamp queries (tools/grass-captures.mjs reads GPU frame time).
+const renderer = new THREE.WebGPURenderer({ antialias: true, trackTimestamp: new URLSearchParams(location.search).has('gputime') });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
@@ -112,7 +113,14 @@ function scheduleCompile() {
   }, 200);
 }
 setAssetCompileHook(scheduleCompile);
-buildWorld(scene);
+// Grass field quality: ?grass=off|low|high (default high); J cycles it in game.
+const grassLabel = Object.assign(document.createElement('div'), { id: 'grass-quality' });
+grassLabel.style.cssText = 'position:fixed;top:50px;left:4px;font:11px monospace;color:#cfe;opacity:.75;pointer-events:none';
+document.body.appendChild(grassLabel);
+const { grass } = buildWorld(scene, {
+  grassQuality: new URLSearchParams(location.search).get('grass') ?? 'high',
+  onGrassQuality: (level) => (grassLabel.textContent = `grass: ${level} (J)`),
+});
 furnishLevel(scene, { grid, floor });
 
 const vfx = new VfxSystem(scene, renderer);
@@ -801,6 +809,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyQ') verbs.drop();
   if (/^Digit[1-3]$/.test(e.code)) verbs.select(Number(e.code.at(-1)) - 1);
   if (e.code === 'KeyK') verbs.home();
+  if (e.code === 'KeyJ') grass.cycle();
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
 renderer.domElement.addEventListener('mousedown', (e) => {
@@ -1257,6 +1266,7 @@ stats.dom.classList.add('fps-stats');
 stats.dom.id = 'stats';
 document.body.appendChild(stats.dom);
 
+const grassBenders = [{ id: 'local', position: player.position }];
 const timer = new THREE.Timer();
 let sealPulse = 0; // next "sealing" glow pulse over the cauldron while a brew waits for its block
 let devTimeScale = 1; // test hook: 0 freezes the game (not the rendering) for captures
@@ -1313,6 +1323,9 @@ renderer.setAnimationLoop((t) => {
   camera.rotation.z += shakeRoll;
   viewmodel?.update(camera, dt, Math.hypot(velocity.x, velocity.z), grounded, localAnim.running);
 
+  grassBenders.length = 1;
+  for (const r of net?.remotes.values() ?? []) grassBenders.push({ id: r.id, position: r.root.position });
+  grass.update(camera, grassBenders);
   pipeline.render();
   camera.rotation.x += tilt;
   camera.rotation.z -= shakeRoll;
@@ -1332,6 +1345,7 @@ if (import.meta.env.DEV) {
     quest,
     monster,
     vfx,
+    grass,
     notebook,
     pages,
     setSpread(s) {
