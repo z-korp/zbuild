@@ -54,6 +54,10 @@ test('LocalRoom plays a complete offline round from forage to victory with verif
     client.send({ t: 'drink', slot: 0 });
     const drank = client.msgs.find((m) => m.t === 'drank' && m.potion === brewed.id);
     assert.ok(drank?.effect, 'drank potion and received effect');
+    // The "taking effect" build-up (src/brewFx.js) starts on 'drinking', just before 'drank'
+    const drinking = client.msgs.findIndex((m) => m.t === 'drinking');
+    assert.ok(drinking >= 0 && drinking < client.msgs.indexOf(drank), "'drinking' comes before 'drank'");
+    assert.equal(client.msgs[drinking].target, drank.target);
 
     // Trying to take a stone without the matching effect gets 'locked'
     client.send({ t: 'dev', fx: { scale: 1, gravity: 1, speed: 1 } });

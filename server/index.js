@@ -298,6 +298,8 @@ wss.on('connection', (ws, req) => {
         const result = target && lab.drink(pl, target, slot(msg.slot));
         if (result) {
           inventory();
+          // 'drinking' starts the "taking effect" build-up on every client, 'drank' lands it
+          broadcast(room, { t: 'drinking', by: pl.id, target: target.id });
           broadcast(room, { t: 'drank', by: pl.id, target: target.id, potion: result.id, effect: result.effect });
           changed();
         }
@@ -337,8 +339,17 @@ wss.on('connection', (ws, req) => {
         const fx = msg.fx;
         if (fx && finite(fx.scale, 3) && finite(fx.gravity, 3) && finite(fx.speed, 3)) {
           const effect = { scale: fx.scale, gravity: fx.gravity, speed: fx.speed, backfire: false };
-          pl.fx = { ...effect, until: Date.now() + EFFECT_MS };
-          send(ws, { t: 'drank', by: pl.id, target: pl.id, potion: -1, effect });
+          if (finite(msg.delayMs, 60_000)) {
+            // Rehearse a slow (FHEVM-like) drink: everyone sees the build-up, then the effect lands
+            broadcast(room, { t: 'drinking', by: pl.id, target: pl.id });
+            setTimeout(() => {
+              pl.fx = { ...effect, until: Date.now() + EFFECT_MS };
+              broadcast(room, { t: 'drank', by: pl.id, target: pl.id, potion: -1, effect });
+            }, Math.max(0, msg.delayMs));
+          } else {
+            pl.fx = { ...effect, until: Date.now() + EFFECT_MS };
+            send(ws, { t: 'drank', by: pl.id, target: pl.id, potion: -1, effect });
+          }
         }
         if (finite(msg.nightLeft, 1e8)) {
           lab.midnightAt = Date.now() + msg.nightLeft;

@@ -254,6 +254,7 @@ export class LocalRoom {
         const result = target && lab.drink(pl, target, slot(msg.slot));
         if (result) {
           this._inventory(pl);
+          this._broadcast({ t: 'drinking', by: pl.id, target: target.id });
           this._broadcast({ t: 'drank', by: pl.id, target: target.id, potion: result.id, effect: result.effect });
           this._changed();
         }
@@ -292,8 +293,17 @@ export class LocalRoom {
         const fx = msg.fx;
         if (fx && finite(fx.scale, 3) && finite(fx.gravity, 3) && finite(fx.speed, 3)) {
           const effect = { scale: fx.scale, gravity: fx.gravity, speed: fx.speed, backfire: false };
-          pl.fx = { ...effect, until: Date.now() + EFFECT_MS };
-          this._send(pl, { t: 'drank', by: pl.id, target: pl.id, potion: -1, effect });
+          if (finite(msg.delayMs, 60_000)) {
+            // Rehearse a slow (FHEVM-like) drink: everyone sees the build-up, then the effect lands
+            this._broadcast({ t: 'drinking', by: pl.id, target: pl.id });
+            setTimeout(() => {
+              pl.fx = { ...effect, until: Date.now() + EFFECT_MS };
+              this._broadcast({ t: 'drank', by: pl.id, target: pl.id, potion: -1, effect });
+            }, Math.max(0, msg.delayMs));
+          } else {
+            pl.fx = { ...effect, until: Date.now() + EFFECT_MS };
+            this._send(pl, { t: 'drank', by: pl.id, target: pl.id, potion: -1, effect });
+          }
         }
         if (finite(msg.nightLeft, 1e8)) {
           lab.midnightAt = Date.now() + msg.nightLeft;

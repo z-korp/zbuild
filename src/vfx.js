@@ -310,6 +310,16 @@ export class VfxSystem {
     }
   }
 
+  /** A thrown flask breaking on a teammate before its effect is known: a small neutral splash. */
+  flaskSplash(at, hex = 0xb388ff) {
+    this._spawnRing(at, hex, 0.12, 0.7, 0.35, 0.6, true);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + Math.random() * 0.4;
+      const vel = new THREE.Vector3(Math.cos(a) * 1.1, 0.8 + Math.random() * 0.8, Math.sin(a) * 1.1);
+      this._spawnStar(at.clone(), vel, hex, 0.12, 0.4);
+    }
+  }
+
   /** Soft dissipation puff when a potion effect wears off. */
   effectFade(at, prevFx) {
     const pal = effectPalette(prevFx);
