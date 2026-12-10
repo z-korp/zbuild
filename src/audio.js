@@ -18,12 +18,31 @@ export class GameAudio {
 
   /**
    * Short synthesized cue: 'pickup' | 'drop' | 'pour' | 'brew' | 'drink' | 'boom' | 'splash' | 'fade' | 'win'
-   * | 'socket' | 'portal' | 'locked' | 'acid' | 'stomp' | 'roar' | 'grab'. `level` scales the volume.
+   * | 'socket' | 'portal' | 'locked' | 'acid' | 'stomp' | 'roar' | 'grab' | 'bookOpen' | 'bookClose' | 'pageFlip'.
    */
   blip(kind, level = 1) {
     const ctx = this.ctx;
     if (ctx.state !== 'running') return;
     const t = ctx.currentTime;
+    const rustle = (start, dur, f0, f1, vol) => {
+      const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.sin((i / len) * Math.PI);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.Q.value = 1.6;
+      filter.frequency.setValueAtTime(f0, t + start);
+      filter.frequency.exponentialRampToValueAtTime(f1, t + start + dur);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t + start);
+      g.gain.exponentialRampToValueAtTime(Math.max(vol * level, 0.0002), t + start + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + start + dur);
+      src.connect(filter).connect(g).connect(this.listener.getInput());
+      src.start(t + start);
+    };
     const tone = (type, f0, f1, start, dur, vol) => {
       const o = ctx.createOscillator();
       const g = ctx.createGain();
@@ -96,6 +115,18 @@ export class GameAudio {
         break;
       case 'win':
         [523, 659, 784, 1046].forEach((f, i) => tone('triangle', f, f, i * 0.15, 0.3, 0.12));
+        break;
+      case 'bookOpen':
+        rustle(0, 0.24, 900, 2100, 0.16);
+        tone('sine', 392, 587, 0.06, 0.26, 0.05);
+        break;
+      case 'bookClose':
+        rustle(0, 0.18, 1800, 750, 0.14);
+        tone('triangle', 160, 82, 0.05, 0.14, 0.1);
+        break;
+      case 'pageFlip':
+        rustle(0, 0.26, 1300, 2900, 0.18);
+        tone('sine', 520, 680, 0.04, 0.16, 0.025);
         break;
     }
   }
