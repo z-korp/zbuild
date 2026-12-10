@@ -35,10 +35,7 @@
   ],
   "potions": [
     {
-      "recipe": [
-        0,
-        1
-      ],
+      "recipe": [0, 1],
       "effect": {
         "size": 3,
         "gravity": -1,
@@ -49,10 +46,7 @@
   ],
   "opened": {
     "stone": "ledge",
-    "recipe": [
-      0,
-      1
-    ]
+    "recipe": [0, 1]
   },
   "revealed": {
     "table": [
