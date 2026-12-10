@@ -15,7 +15,7 @@ import {
   UNSTABLE_AT,
 } from '../grimoire.js';
 import { Lab } from '../lab.js';
-import { CAULDRON, STONE_SPOTS } from '../../shared/level.js';
+import { CAULDRON, PORTAL, STONE_SPOTS } from '../../shared/level.js';
 import { GOALS, STONES, lockValues } from '../../contracts/src/blindBrewGrimoire.ts';
 import { normalize, reduce, emptyTelemetry } from '../../shared/fheTelemetry.js';
 
@@ -37,14 +37,27 @@ const sumsOf = (ids) => Object.fromEntries(PROPERTIES.map((p) => [p, ids.reduce(
  * the table and locks "encrypted" (only handles leave it) and decrypts a handle only once the
  * contract made it publicly decryptable, as the KMS would. Finalize calls check the proof.
  */
-function mockChain(options) {
+/**
+ * `early`: like server/sepoliaChain.js, the finalize* report the proven value as 'checked' (their
+ * gas estimate passed) before they are mined; `mined` then holds their receipt until released,
+ * and `revert` makes the mined finalize fail after its check.
+ */
+function mockChain({ early = false, revert = new Set(), ...options } = {}) {
   const chain = mockContract(options);
+  const gates = [];
+  chain.mined = () => gates.splice(0).forEach((open) => open());
+  const checked = { finalizeDrink: (r) => ({ effect: r.effect }), finalizeStone: (r) => ({ opens: r.opens }) };
   // Like server/sepoliaChain.js: a transaction's `progress` hears it is out, before its receipt
   for (const name of ['createRoom', 'brew', 'drink', 'finalizeDrink', 'askStone', 'finalizeStone', 'revealGrimoire', 'finalizeReveal']) {
     const call = chain[name];
     chain[name] = async (...args) => {
       const progress = typeof args.at(-1) === 'function' ? args.pop() : undefined;
       const result = await call(...args);
+      if (early && checked[name]) {
+        progress?.({ step: 'checked', ...checked[name](result) });
+        await new Promise((open) => gates.push(open));
+        if (revert.has(name)) throw Object.assign(new Error('execution reverted'), { code: 'CALL_EXCEPTION' });
+      }
       progress?.({ tx: result.txHash });
       return result;
     };
@@ -515,4 +528,73 @@ test('telemetry: the local grimoire says it is local, and leaks nothing either',
   assert.deepEqual(events.map((e) => `${e.op}:${e.stage}`).slice(0, 2), ['brew:sealed', 'drink:verified']);
   assert.ok(events.every((e) => !e.handle && !e.tx && !e.proof), 'no fake chain data');
   assert.equal(events.at(-1).op, 'reveal');
+});
+
+test('early answers: a drink applies its proven effect before finalizeDrink is mined', async () => {
+  const chain = mockChain({ early: true });
+  const events = [];
+  const revoked = [];
+  const g = createFhevmGrimoire({ chain, onTelemetry: (e) => events.push(e), onRevoked: (ev) => revoked.push(ev), ...fast });
+  const p = g.mix(['bluecap', 'crimsonroot']);
+  const effect = await g.drink(p, 'Ada'); // resolves while the finalize is still unmined
+  assert.equal(effect.chain.finalizeTx, null, 'not mined yet');
+  assert.deepEqual(withoutChain(effect), effectOf(sumsOf([0, 1])));
+  assert.notEqual(events.filter((e) => e.op === 'drink').at(-1).stage, 'verified', 'verified only once mined');
+  chain.mined();
+  await settle();
+  assert.equal(events.filter((e) => e.op === 'drink').at(-1).stage, 'verified');
+  assert.deepEqual(revoked, [], 'the mined effect is the one applied');
+  checkEvents(events);
+});
+
+test('early answers: a finalize that reverts after its check takes the effect and the stone back', async () => {
+  const recipe = allRecipes().find((r) => {
+    const fx = effectOf(sumsOf(r.map((id) => INGREDIENTS.findIndex((i) => i.id === id))));
+    return !fx.backfire && STONES.some((spot) => opensStone(spot, fx));
+  });
+  // The drink's finalize reverts: the effect given early is revoked, the potion failed
+  const chain = mockChain({ early: true, revert: new Set(['finalizeDrink']) });
+  const revoked = [];
+  const g = createFhevmGrimoire({ chain, onRevoked: (ev) => revoked.push(ev), ...fast });
+  const p = g.mix(recipe);
+  assert.ok(await g.drink(p));
+  chain.mined();
+  await settle();
+  assert.deepEqual(revoked, [{ kind: 'drink', potion: p }]);
+  assert.equal(g.potionInfo(p).state, 'failed');
+
+  // The stone's finalize reverts after a "yes": the stone is revoked, and asked again next time
+  const chain2 = mockChain({ early: true, revert: new Set(['finalizeStone']) });
+  const revoked2 = [];
+  const g2 = createFhevmGrimoire({ chain: chain2, onRevoked: (ev) => revoked2.push(ev), ...fast });
+  const p2 = g2.mix(recipe);
+  const drinking = g2.drink(p2);
+  await settle();
+  chain2.mined(); // the drink's finalize
+  const fx = { ...withoutChain(await drinking), potion: p2 };
+  const spot = STONES.find((s) => opensStone(s, fx));
+  const unlocking = g2.unlocks(spot, fx);
+  for (let i = 0; i < 5; i++) await settle();
+  assert.equal(await unlocking, true, 'the proven yes, before the block');
+  chain2.mined();
+  await settle();
+  assert.deepEqual(revoked2, [{ kind: 'unlock', potion: p2, spot }]);
+});
+
+test('a lab takes back a revoked effect and the stone it opened, out of its socket', () => {
+  const l = new Lab(undefined, { now: 0 });
+  const pl = { id: 1, name: 'a', p: [...STONE_SPOTS[0].stone], hand: null, belt: [], stone: null, fx: { scale: 1, gravity: 1, speed: 1, until: 9e9, potion: 'p_1' } };
+  const other = { id: 2, name: 'b', p: [0, 0, 0], hand: null, belt: [], stone: null, fx: { scale: 1, gravity: 1, speed: 1, until: 9e9, potion: 'p_2' } };
+  l.grimoire.unlocks = () => true;
+  return l.takeStone(pl, 0).then((took) => {
+    assert.equal(took, true);
+    pl.p = [...PORTAL.sockets[0]];
+    assert.ok(l.placeStone(pl));
+    assert.deepEqual(l.revoke({ kind: 'drink', potion: 'p_1' }, [pl, other]), [pl]);
+    assert.equal(pl.fx, null);
+    assert.ok(other.fx, 'another potion stays');
+    assert.equal(l.sockets[0], null, 'out of its socket');
+    assert.equal(l.stones[0].at, 'home');
+    assert.ok(!JSON.stringify(l.public(0)).includes('p_1'), 'the potion handle stays on the server');
+  });
 });

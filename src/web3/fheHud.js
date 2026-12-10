@@ -25,7 +25,7 @@ const STEP_LABEL = {
   sending: 'preparing the transaction',
   mining: 'waiting for its Sepolia block',
   kms: 'Zama KMS decrypting',
-  proving: 'KMS proof checked on chain',
+  proving: 'KMS proof checked, finalizing on chain',
 };
 const MODE_LABEL = { fhevm: `FHEVM · ${SEPOLIA.name}`, local: 'Sealed in relay', mock: 'Simulated chain' };
 

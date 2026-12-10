@@ -8,7 +8,7 @@ import { GRIMOIRE_CONTRACT } from '../shared/contract.js';
  * The grimoire factory selected by the environment: GRIMOIRE_MODE=fhevm plays against the
  * Sepolia contract, anything else (the default) the local sealed grimoire.
  * @param {Record<string, string | undefined>} env
- * @returns {Promise<(options?: { onChange?: () => void, onTelemetry?: (event: object) => void }) => ReturnType<typeof createGrimoire> | ReturnType<typeof import('./fhevmGrimoire.js').createFhevmGrimoire>>}
+ * @returns {Promise<(options?: { onChange?: () => void, onTelemetry?: (event: object) => void, onRevoked?: (ev: object) => void }) => ReturnType<typeof createGrimoire> | ReturnType<typeof import('./fhevmGrimoire.js').createFhevmGrimoire>>}
  */
 export async function grimoireFactory(env = process.env) {
   const mode = env.GRIMOIRE_MODE || 'local';
@@ -25,5 +25,5 @@ export async function grimoireFactory(env = process.env) {
     address: GRIMOIRE_CONTRACT.address,
     relayerApiKey: env.RELAYER_API_KEY || undefined,
   });
-  return ({ onChange, onTelemetry } = {}) => createFhevmGrimoire({ chain, onChange, onTelemetry });
+  return ({ onChange, onTelemetry, onRevoked } = {}) => createFhevmGrimoire({ chain, onChange, onTelemetry, onRevoked });
 }

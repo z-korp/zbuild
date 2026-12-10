@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Interface } from 'ethers';
 import { ConfigurationError, RelayerRequestFailedError, RpcRateLimitError } from '@zama-fhe/sdk';
 import GRIMOIRE_ABI from '../../contracts/abi/BlindBrewGrimoire.json' with { type: 'json' };
-import { describeError, estimateGasPolicy, nonceRetryPolicy, retryPolicy } from '../sepoliaChain.js';
+import { decodeEffect, describeError, estimateGasPolicy, nonceRetryPolicy, retryPolicy } from '../sepoliaChain.js';
 
 const iface = new Interface(GRIMOIRE_ABI);
 
@@ -40,4 +40,11 @@ test('a transaction whose nonce another sender took is sent again with a fresh n
   assert.equal(nonceRetryPolicy({ code: 'REPLACEMENT_UNDERPRICED' }).retry, true);
   assert.equal(nonceRetryPolicy({ code: 'CALL_EXCEPTION' }).retry, false);
   assert.equal(nonceRetryPolicy({ code: 'INSUFFICIENT_FUNDS' }).retry, false);
+});
+
+test('decodeEffect reads the packed effect like the contract', () => {
+  const pack = (size, gravity, speed, count) => [size, gravity, speed].reduce((v, x, i) => v | ((x + 3 * count) << (5 * i)), 0);
+  assert.deepEqual(decodeEffect(pack(-1, 2, 0, 2), 2), { size: -1, gravity: 2, speed: 0, backfire: false });
+  assert.deepEqual(decodeEffect(pack(9, -9, 4, 3), 3n), { size: 9, gravity: -9, speed: 4, backfire: false });
+  assert.deepEqual(decodeEffect((1 << 15) | pack(1, 1, 1, 2), 2), { size: 0, gravity: 0, speed: 0, backfire: true });
 });

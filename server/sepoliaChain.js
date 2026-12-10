@@ -3,7 +3,7 @@
 // proof. Only loaded with GRIMOIRE_MODE=fhevm. The server wallet is every room's host: it pays the
 // gas, and its key stays in server/.env.
 
-import { Contract, JsonRpcProvider, NonceManager, Wallet } from 'ethers';
+import { AbiCoder, Contract, JsonRpcProvider, NonceManager, Wallet } from 'ethers';
 import { isRetryable, retryAfterSeconds, ZamaError, ZamaSDK } from '@zama-fhe/sdk';
 import { sepolia } from '@zama-fhe/sdk/chains';
 import { createConfig } from '@zama-fhe/sdk/ethers';
@@ -27,6 +27,14 @@ export function retryPolicy(err) {
   if (TERMINAL_ETHERS.has(err?.code) || TERMINAL_ZAMA.has(err?.code)) return { retry: false };
   const seconds = isRetryable(err) ? retryAfterSeconds(err) : undefined;
   return { retry: true, delayMs: seconds === undefined ? undefined : seconds * 1000 };
+}
+
+/** The contract's decodeEffect(packed, ingredientCount): 5 bits per field, offset by RANGE per ingredient. */
+export function decodeEffect(packed, ingredientCount) {
+  const v = Number(packed);
+  if (v & (1 << 15)) return { size: 0, gravity: 0, speed: 0, backfire: true };
+  const offset = 3 * Number(ingredientCount);
+  return { size: (v & 31) - offset, gravity: ((v >> 5) & 31) - offset, speed: ((v >> 10) & 31) - offset, backfire: false };
 }
 
 /**
@@ -90,8 +98,10 @@ export async function connectSepolia({ rpcUrl, privateKey, address, relayerApiKe
   const why = (err) => describeError(err, contract.interface);
 
   /**
-   * Send `method(...args)` and wait for its receipt. `progress({ step: 'mining', tx })` fires once
-   * the transaction is out, so the HUD can link it while the block comes.
+   * Send `method(...args)` and wait for its receipt. `progress({ step: 'checked' })` fires once its
+   * gas estimate passed, that is once the contract ran the call (for a finalize*, the KMS proof
+   * check) on the latest state without reverting; `progress({ step: 'mining', tx })` once the
+   * transaction is out, so the HUD can link it while the block comes.
    */
   async function send(method, args, progress = () => {}) {
     const started = Date.now();
@@ -103,6 +113,7 @@ export async function connectSepolia({ rpcUrl, privateKey, address, relayerApiKe
       policy: estimateGasPolicy,
       onRetry: (err, attempt, ms) => say(`${method} estimateGas failed (${why(err)}), retry ${attempt} in ${ms} ms`),
     });
+    progress({ step: 'checked' });
     const tx = await retry(() => contract[method](...args, { gasLimit }), {
       tries: 3,
       delayMs: 1000,
@@ -174,8 +185,17 @@ export async function connectSepolia({ rpcUrl, privateKey, address, relayerApiKe
       return { handle: mustEvent(receipt, 'DrinkRequested').effectHandle, txHash: receipt.hash };
     },
 
-    async finalizeDrink(roomId, potionId, decrypted, progress) {
-      const receipt = await finalize('finalizeDrink', [roomId, potionId], decrypted, progress);
+    /**
+     * `progress({ step: 'checked', effect })`: the contract accepted the KMS proof in simulation, and
+     * `effect` is what this finalize will publish, decoded from the proven clear value.
+     */
+    async finalizeDrink(roomId, potionId, decrypted, progress = () => {}) {
+      const count = contract.potionInfo(roomId, potionId).then((info) => info.ingredientCount);
+      count.catch(() => {}); // only needed once the proof is checked
+      const packed = AbiCoder.defaultAbiCoder().decode(['uint32'], decrypted.abiEncodedClearValues)[0];
+      const receipt = await finalize('finalizeDrink', [roomId, potionId], decrypted, (p) =>
+        p.step === 'checked' ? count.then((n) => progress({ ...p, effect: decodeEffect(packed, n) }), () => {}) : progress(p),
+      );
       const { size, gravity, speed, backfire } = mustEvent(receipt, 'PotionDrunk');
       return { effect: { size: Number(size), gravity: Number(gravity), speed: Number(speed), backfire }, txHash: receipt.hash };
     },
@@ -188,8 +208,10 @@ export async function connectSepolia({ rpcUrl, privateKey, address, relayerApiKe
       return { questionId, handle: answerHandle, txHash: receipt.hash };
     },
 
-    async finalizeStone(roomId, questionId, decrypted, progress) {
-      const receipt = await finalize('finalizeStone', [roomId, questionId], decrypted, progress);
+    /** `progress({ step: 'checked', opens })`: the proven answer, accepted by the contract in simulation. */
+    async finalizeStone(roomId, questionId, decrypted, progress = () => {}) {
+      const opens = AbiCoder.defaultAbiCoder().decode(['bool'], decrypted.abiEncodedClearValues)[0];
+      const receipt = await finalize('finalizeStone', [roomId, questionId], decrypted, (p) => progress(p.step === 'checked' ? { ...p, opens } : p));
       return { opens: mustEvent(receipt, 'StoneAnswered').opens, txHash: receipt.hash };
     },
 

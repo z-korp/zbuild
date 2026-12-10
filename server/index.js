@@ -208,6 +208,15 @@ wss.on('connection', (ws, req) => {
             const msg = fheMessage(event);
             if (msg) broadcast(created, msg);
           },
+          // A mined finalize contradicted an early answer: take the effect or the stone back
+          onRevoked: (ev) => {
+            const players = [...created.players.values()];
+            for (const pl of created.lab.revoke(ev, players)) {
+              if (ev.kind === 'drink') send(pl.ws, { t: 'faded' });
+              send(pl.ws, { t: 'inventory', hand: pl.hand, belt: pl.belt, stone: pl.stone });
+            }
+            broadcast(created, labMessage(created));
+          },
         }),
       { nightMs: NIGHT },
     );

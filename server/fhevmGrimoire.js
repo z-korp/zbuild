@@ -10,7 +10,10 @@
 //   reveal()              -> revealGrimoire() + public decryption + finalizeReveal(), at the end
 //
 // mix() answers at once with a local potion handle and brews in the background, so the game never
-// waits for a block; drink(), unlocks() and reveal() wait for the chain and return a Promise. All
+// waits for a block; drink(), unlocks() and reveal() wait for the chain and return a Promise.
+// drink() and unlocks() answer as soon as the KMS proof passed the contract's check in simulation
+// (the finalize's gas estimate), a block before it is mined; the mined finalize stays the truth,
+// and `onRevoked` takes back an effect or a stone it contradicts. reveal() waits for it. All
 // chain access goes through `chain` (server/sepoliaChain.js, or a mock in the tests): this module
 // is the game logic around it, with no I/O of its own. The contract's index orders and decoders
 // come from contracts/src/blindBrewGrimoire.ts, the one place that defines them.
@@ -80,10 +83,13 @@ export async function retry(fn, { tries = 5, delayMs = 2000, wait = sleep, polic
 
 /**
  * @param {{ chain: GrimoireChain, onChange?: () => void, onTelemetry?: (event: object) => void,
- *   retryOptions?: Parameters<typeof retry>[1], log?: Pick<Console, 'error'> }} options
+ *   onRevoked?: (ev: { kind: 'drink', potion: string } | { kind: 'unlock', potion: string, spot: string }) => void,
+ *   retryOptions?: Parameters<typeof retry>[1], log?: Pick<Console, 'error' | 'info'> }} options
  * `onChange` fires whenever the on-chain status changes (room created, potion sealed, decrypting...).
+ * `onRevoked` fires when a mined finalize contradicts an answer given early: the effect of potion
+ * `potion` (a local handle), or the "yes" that let a stone leave spot `spot`, no longer holds.
  */
-export function createFhevmGrimoire({ chain, onChange = () => {}, onTelemetry = () => {}, retryOptions, log = console }) {
+export function createFhevmGrimoire({ chain, onChange = () => {}, onTelemetry = () => {}, onRevoked = () => {}, retryOptions, log = console }) {
   const status = { roomId: null, handle: null, createTx: null, error: null };
   /** @type {Map<string, { state: 'brewing' | 'sealed' | 'decrypting' | 'drunk' | 'discarded' | 'failed', brewed: Promise<{ potionId: bigint }>, handle?: string, tx?: string }>} */
   const potions = new Map();
@@ -105,7 +111,7 @@ export function createFhevmGrimoire({ chain, onChange = () => {}, onTelemetry = 
   };
 
   /** A chain call's `progress`: its transaction is out, reported under `stageName` with its tx. */
-  const mining = (stage, stageName, step = 'mining') => ({ tx }) => stage(stageName, { step, tx });
+  const mining = (stage, stageName, step = 'mining') => ({ tx }) => tx && stage(stageName, { step, tx });
 
   /** One telemetry operation: `stage(name, fields)` reports each of its stages under one id. */
   function operation(op, by) {
@@ -116,22 +122,38 @@ export function createFhevmGrimoire({ chain, onChange = () => {}, onTelemetry = 
   /**
    * Public decryption with a proof (retried until the relayer has it), checked on chain by
    * `finalize(decrypted, progress)`. `stage` hears the proof's transaction on its way (the caller
-   * reported the 'kms' step with the handle).
+   * reported the 'kms' step with the handle). Returns two promises:
+   *   checked  the value the finalize will publish (its `key` field, from the chain's 'checked'
+   *            progress), as soon as the contract accepted the KMS proof in simulation, before the
+   *            block; null when the chain never said so (then only `done` counts)
+   *   done     the finalize's mined result, the source of truth
    */
-  async function decryptAndFinalize(handles, finalize, stage) {
+  async function decryptAndFinalize(handles, finalize, stage, key) {
     const decrypted = await retry(() => chain.publicDecrypt(handles), retrying);
     stage('decrypting', { step: 'proving' });
-    const done = await finalize(decrypted, mining(stage, 'decrypting', 'proving'));
-    return { ...done, proof: proofDigest(decrypted.decryptionProof) };
+    let check;
+    const checked = new Promise((resolve) => (check = resolve));
+    const done = finalize(decrypted, (p) => (p.step === 'checked' ? check(p[key] ?? null) : mining(stage, 'decrypting', 'proving')(p))).then(
+      (result) => ({ ...result, proof: proofDigest(decrypted.decryptionProof) }),
+    );
+    done.then(() => check(null), () => check(null)); // no early value once it is mined or failed
+    return { checked, done };
   }
 
-  /** Ask the contract whether the drunk potion `potion` opens stone `stone`. */
-  async function ask(potion, stone, by) {
+  const sameEffect = (a, b) => a.backfire === b.backfire && (a.backfire || (a.size === b.size && a.gravity === b.gravity && a.speed === b.speed));
+
+  /**
+   * Ask the contract whether the drunk potion `potion` opens stone `stone`. Answers once the KMS
+   * proof passed the contract's check in simulation; `revoke()` runs if the mined finalize then
+   * disagrees with a "yes" (or fails), so the lab can take the stone back.
+   */
+  async function ask(potion, stone, by, revoke) {
     const stage = operation('unlock', by);
     stage('pending', { step: 'sending' });
     try {
       const roomId = await room;
       const { potionId } = await potion.brewed;
+      await potion.verified; // askStone needs the drink finalized on chain
       const asked = await chain.askStone(roomId, potionId, stone, mining(stage, 'pending'));
       if (asked.opens !== undefined) {
         // The effect reaches no goal: the contract answered in plain, no lock was read
@@ -139,9 +161,22 @@ export function createFhevmGrimoire({ chain, onChange = () => {}, onTelemetry = 
         return asked.opens;
       }
       stage('decrypting', { handle: asked.handle, tx: asked.txHash, step: 'kms' });
-      const { opens, txHash, proof } = await decryptAndFinalize([asked.handle], (d, progress) => chain.finalizeStone(roomId, asked.questionId, d, progress), stage);
-      stage('verified', { tx: txHash, proof, result: opens ? 'yes' : 'no' });
-      return opens;
+      const { checked, done } = await decryptAndFinalize([asked.handle], (d, progress) => chain.finalizeStone(roomId, asked.questionId, d, progress), stage, 'opens');
+      const verified = done.then(({ opens, txHash, proof }) => {
+        stage('verified', { tx: txHash, proof, result: opens ? 'yes' : 'no' });
+        return opens;
+      });
+      const early = await checked;
+      if (early === null) return await verified;
+      verified.then(
+        (opens) => opens !== early && early && revoke(),
+        (err) => {
+          stage('failed');
+          fail('finalizeStone', err);
+          if (early) revoke();
+        },
+      );
+      return early;
     } catch (err) {
       stage('failed');
       throw err;
@@ -206,14 +241,33 @@ export function createFhevmGrimoire({ chain, onChange = () => {}, onTelemetry = 
         const { potionId } = await potion.brewed;
         const drunk = await chain.drink(roomId, potionId, mining(stage, 'pending'));
         stage('decrypting', { handle: drunk.handle, tx: drunk.txHash, step: 'kms' });
-        const { effect, txHash, proof } = await decryptAndFinalize([drunk.handle], (d, progress) => chain.finalizeDrink(roomId, potionId, d, progress), stage);
+        const { checked, done } = await decryptAndFinalize([drunk.handle], (d, progress) => chain.finalizeDrink(roomId, potionId, d, progress), stage, 'effect');
+        potion.verified = done.then(({ effect, txHash, proof }) => {
+          potion.state = 'drunk';
+          stage('verified', { tx: txHash, proof });
+          onChange();
+          return { effect, txHash };
+        });
+        const chainInfo = (finalizeTx) => ({ potion: potionId.toString(), drinkTx: drunk.txHash, finalizeTx });
+        const early = await checked;
+        if (early === null) {
+          const { effect, txHash } = await potion.verified;
+          return { ...effectOf(toGameSums(effect)), chain: chainInfo(txHash) };
+        }
+        // The KMS proof passed the contract's own check: the effect applies now, before the block.
+        // The mined finalize stays the truth: a different effect or a failure takes it back.
         potion.state = 'drunk';
-        stage('verified', { tx: txHash, proof });
         onChange();
-        return {
-          ...effectOf(toGameSums(effect)),
-          chain: { potion: potionId.toString(), drinkTx: drunk.txHash, finalizeTx: txHash },
-        };
+        potion.verified.then(
+          ({ effect }) => sameEffect(effect, early) || onRevoked({ kind: 'drink', potion: handle }),
+          (err) => {
+            potion.state = 'failed';
+            stage('failed');
+            fail('drink', err);
+            onRevoked({ kind: 'drink', potion: handle });
+          },
+        );
+        return { ...effectOf(toGameSums(early)), chain: chainInfo(null) };
       } catch (err) {
         potion.state = 'failed';
         stage('failed');
@@ -249,7 +303,11 @@ export function createFhevmGrimoire({ chain, onChange = () => {}, onTelemetry = 
       if (!answers.has(key)) {
         asking += 1;
         onChange();
-        const answer = ask(potion, stone, by).finally(() => {
+        const revoke = () => {
+          answers.delete(key);
+          onRevoked({ kind: 'unlock', potion: fx.potion, spot });
+        };
+        const answer = ask(potion, stone, by, revoke).finally(() => {
           asking -= 1;
           onChange();
         });
@@ -276,7 +334,9 @@ export function createFhevmGrimoire({ chain, onChange = () => {}, onTelemetry = 
           // 280 bits, well within the relayer's 2048-bit limit per public decryption
           const requested = await chain.revealGrimoire(roomId, mining(stage, 'pending'));
           stage('decrypting', { handle: requested.handles[0], tx: requested.txHash, step: 'kms' });
-          const { table, locks, txHash, proof } = await decryptAndFinalize(requested.handles, (d, progress) => chain.finalizeReveal(roomId, d, progress), stage);
+          // The reveal waits for its mined finalize: the verdict needs the proof checked on chain
+          const { done } = await decryptAndFinalize(requested.handles, (d, progress) => chain.finalizeReveal(roomId, d, progress), stage);
+          const { table, locks, txHash, proof } = await done;
           stage('verified', { tx: txHash, proof });
           return {
             ...revealedTable(table, locks),

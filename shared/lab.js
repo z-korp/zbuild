@@ -108,10 +108,41 @@ export class Lab {
       if (!(await this.grimoire.unlocks(stone.spot, pl.fx, pl.name))) return 'locked';
       if (!reachable()) return false; // the game moved on while the grimoire answered
     }
+    if (stone.at === 'home') stone.openedBy = pl.fx?.potion; // the answer that let it leave its spot
     stone.at = 'held';
     stone.holder = pl.id;
     pl.stone = id;
     return true;
+  }
+
+  /**
+   * The grimoire took back an answer it gave early (server/fhevmGrimoire.js `onRevoked`): the
+   * effect of potion `potion` is gone from whoever has it, and a stone that left spot `spot` on that
+   * potion's "yes" goes back home, out of its socket if it was set. Returns the players whose
+   * effect or carried stone changed.
+   * @param {{ kind: 'drink' | 'unlock', potion: string, spot?: string }} ev
+   * @param {LabPlayer[]} players
+   */
+  revoke(ev, players) {
+    const changed = new Set();
+    if (ev.kind === 'drink') {
+      for (const pl of players) {
+        if (pl.fx?.potion !== ev.potion) continue;
+        pl.fx = null;
+        changed.add(pl);
+      }
+    }
+    for (const stone of this.stones) {
+      if (stone.openedBy !== ev.potion || (ev.kind === 'unlock' && stone.spot !== ev.spot) || stone.at === 'home') continue;
+      const holder = players.find((pl) => pl.id === stone.holder);
+      if (holder) {
+        holder.stone = null;
+        changed.add(holder);
+      }
+      if (this.sockets[stone.id] === stone.id) this.sockets[stone.id] = null;
+      this.sendHome(stone);
+    }
+    return [...changed];
   }
 
   /** Set the carried stone in its own socket (stone N fits socket N), standing by it. */
@@ -143,6 +174,7 @@ export class Lab {
 
   sendHome(stone) {
     const spot = STONE_SPOTS.find((s) => s.id === stone.spot);
+    stone.openedBy = undefined;
     stone.at = 'home';
     stone.holder = null;
     stone.p = [...spot.stone];
