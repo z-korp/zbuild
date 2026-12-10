@@ -11,6 +11,7 @@ import { node } from '@zama-fhe/sdk/node';
 import GRIMOIRE_ABI from '../contracts/abi/BlindBrewGrimoire.json' with { type: 'json' };
 import { lockValues } from '../contracts/src/blindBrewGrimoire.ts';
 import { STONE_LOCKS } from './grimoire.js';
+import { retry } from './fhevmGrimoire.js';
 
 /** Failures that the same call cannot fix by trying again. */
 const TERMINAL_ETHERS = new Set(['CALL_EXCEPTION', 'INSUFFICIENT_FUNDS', 'INVALID_ARGUMENT', 'UNSUPPORTED_OPERATION']);
@@ -27,6 +28,14 @@ export function retryPolicy(err) {
   const seconds = isRetryable(err) ? retryAfterSeconds(err) : undefined;
   return { retry: true, delayMs: seconds === undefined ? undefined : seconds * 1000 };
 }
+
+/**
+ * Retry policy for sending one transaction: only a failed gas estimation is tried again. A
+ * load-balanced RPC can estimate from a node a block behind, which reverts on stale state (seen
+ * live on Sepolia: drink() reverting WrongPotionState(None) right after its brew). An estimation
+ * never reaches the chain, so trying again cannot send the transaction twice.
+ */
+export const estimateGasPolicy = (err) => ({ retry: err?.action === 'estimateGas' });
 
 /**
  * A readable failure for `chain.error`: the contract's custom error name (decoded with its ABI),
@@ -51,10 +60,11 @@ export function describeError(err, iface) {
 /**
  * @param {{ rpcUrl: string, privateKey: string, address: string, relayerApiKey?: string,
  *   confirmations?: number }} options
+ * `confirmations`: blocks to wait per transaction, 2 so the next call's estimate sees its state.
  * `relayerApiKey`: the Zama relayer API key, sent as its x-api-key header (server side only).
  * @returns {Promise<import('./fhevmGrimoire.js').GrimoireChain>}
  */
-export async function connectSepolia({ rpcUrl, privateKey, address, relayerApiKey, confirmations = 1 }) {
+export async function connectSepolia({ rpcUrl, privateKey, address, relayerApiKey, confirmations = 2 }) {
   const provider = new JsonRpcProvider(rpcUrl);
   const wallet = new Wallet(privateKey, provider);
   // One wallet serves every room: the nonce manager keeps their concurrent transactions in order
@@ -66,7 +76,10 @@ export async function connectSepolia({ rpcUrl, privateKey, address, relayerApiKe
 
 
   async function send(method, ...args) {
-    const tx = await contract[method](...args);
+    // Estimated apart, before the nonce manager hands out a nonce: a failed estimation inside
+    // sendTransaction would leave a nonce gap that stalls every later transaction of the wallet
+    const gasLimit = await retry(() => contract[method].estimateGas(...args), { tries: 5, delayMs: 3000, policy: estimateGasPolicy });
+    const tx = await contract[method](...args, { gasLimit });
     const receipt = await tx.wait(confirmations);
     if (receipt?.status !== 1) throw new Error(`${method} reverted (${tx.hash})`);
     return receipt;

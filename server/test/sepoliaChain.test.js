@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Interface } from 'ethers';
 import { ConfigurationError, RelayerRequestFailedError, RpcRateLimitError } from '@zama-fhe/sdk';
 import GRIMOIRE_ABI from '../../contracts/abi/BlindBrewGrimoire.json' with { type: 'json' };
-import { describeError, retryPolicy } from '../sepoliaChain.js';
+import { describeError, estimateGasPolicy, retryPolicy } from '../sepoliaChain.js';
 
 const iface = new Interface(GRIMOIRE_ABI);
 
@@ -26,4 +26,11 @@ test('describeError names the contract error a revert carries', () => {
   assert.equal(describeError({ revert: { name: 'RoomNotActive' } }, iface), 'reverted with RoomNotActive');
   assert.match(describeError(new ConfigurationError('no relayer'), iface), /^CONFIGURATION: no relayer/);
   assert.equal(describeError({ data: '0xdeadbeef', shortMessage: 'execution reverted' }, iface), 'execution reverted');
+});
+
+test('a transaction is sent again only when its gas estimation failed', () => {
+  // ethers marks a revert during estimateGas with action 'estimateGas': nothing reached the chain
+  assert.equal(estimateGasPolicy({ code: 'CALL_EXCEPTION', action: 'estimateGas' }).retry, true);
+  assert.equal(estimateGasPolicy({ code: 'CALL_EXCEPTION', action: 'sendTransaction' }).retry, false);
+  assert.equal(estimateGasPolicy(new Error('nonce too low')).retry, false);
 });
