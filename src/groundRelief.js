@@ -580,14 +580,22 @@ export function createGroundRelief(scene, { trailTex, worldSpan, groundElevation
     }
   }
 
-  // Materials: distance-independent mipmapped normal slopes + roughness variation
+  // Materials: isotropic rotated dual-octave normal slopes + roughness variation
   const { grain: detailMap, slopes: slopeMap } = groundDetail();
-  const grainA = texture(detailMap, positionWorld.xz.mul(1.55));
-  const grainB = texture(detailMap, positionWorld.xz.mul(3.9).add(vec2(0.37, 0.71)));
-  const slopeA = texture(slopeMap, positionWorld.xz.mul(1.55));
-  const slopeB = texture(slopeMap, positionWorld.xz.mul(3.9).add(vec2(0.37, 0.71)));
+  const wx = positionWorld.x;
+  const wz = positionWorld.z;
+  const sc1 = float(0.9455), ss1 = float(0.3256);   // +19°
+  const sc2 = float(0.8290), ss2 = float(-0.5592);  // -34°
+  const suvA = vec2(wx.mul(sc1).sub(wz.mul(ss1)), wx.mul(ss1).add(wz.mul(sc1))).mul(1.05);
+  const suvB = vec2(wx.mul(sc2).sub(wz.mul(ss2)), wx.mul(ss2).add(wz.mul(sc2))).mul(2.85).add(vec2(0.37, 0.71));
+  const grainA = texture(detailMap, suvA);
+  const grainB = texture(detailMap, suvB);
+  const slopeARaw = texture(slopeMap, suvA).ba.sub(0.5).mul(2.0);
+  const slopeBRaw = texture(slopeMap, suvB).ba.sub(0.5).mul(2.0);
+  const slopeA = vec2(slopeARaw.x.mul(sc1).add(slopeARaw.y.mul(ss1)), slopeARaw.y.mul(sc1).sub(slopeARaw.x.mul(ss1)));
+  const slopeB = vec2(slopeBRaw.x.mul(sc2).add(slopeBRaw.y.mul(ss2)), slopeBRaw.y.mul(sc2).sub(slopeBRaw.x.mul(ss2)));
   const stoneHeight = grainA.g.mul(0.62).add(grainB.g.mul(0.38));
-  const stoneSlope = slopeA.ba.sub(0.5).mul(2.0).mul(0.62).add(slopeB.ba.sub(0.5).mul(2.0).mul(0.38));
+  const stoneSlope = slopeA.mul(0.62).add(slopeB.mul(0.38));
   const hearthWarmth = smoothstep(8.4, 1.2, length(positionWorld.xz));
 
   const stone = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.78 });

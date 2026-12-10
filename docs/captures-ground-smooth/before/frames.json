@@ -1,0 +1,83 @@
+{
+  "baseline": true,
+  "env": {
+    "backend": "WebGPU"
+  },
+  "frames": 240,
+  "rows": [
+    {
+      "spot": "crag-close",
+      "camera": [
+        12.9,
+        1.2600000000000002,
+        -12.1
+      ],
+      "medianMs": 9.3,
+      "p95Ms": 14.8,
+      "drawCalls": 203,
+      "triangles": 1660223
+    },
+    {
+      "spot": "crag-wide",
+      "camera": [
+        12,
+        1.3046226478555414,
+        -10.4
+      ],
+      "medianMs": 10.8,
+      "p95Ms": 16.1,
+      "drawCalls": 205,
+      "triangles": 1687668
+    },
+    {
+      "spot": "grove-close",
+      "camera": [
+        12.6,
+        1.2797243764896826,
+        13
+      ],
+      "medianMs": 10.7,
+      "p95Ms": 16.4,
+      "drawCalls": 201,
+      "triangles": 1614062
+    },
+    {
+      "spot": "undergrowth-close",
+      "camera": [
+        -13.4,
+        1.276618040468709,
+        -11.5
+      ],
+      "medianMs": 10.7,
+      "p95Ms": 15.4,
+      "drawCalls": 223,
+      "triangles": 1696824
+    },
+    {
+      "spot": "trail-close",
+      "camera": [
+        -7.4,
+        1.2599999999999998,
+        6.6
+      ],
+      "medianMs": 10.3,
+      "p95Ms": 14.8,
+      "drawCalls": 236,
+      "triangles": 1628160
+    },
+    {
+      "spot": "clearing",
+      "camera": [
+        0,
+        1.2600000000000002,
+        5.2
+      ],
+      "medianMs": 14.1,
+      "p95Ms": 18.6,
+      "drawCalls": 297,
+      "triangles": 1745641
+    }
+  ],
+  "errors": [],
+  "networkErrors": []
+}
