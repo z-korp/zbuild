@@ -23,8 +23,10 @@ const config: HardhatUserConfig = {
   etherscan: {
     apiKey: process.env.ETHERSCAN_API_KEY || "",
   },
+  // A second, independent proof of the source next to Etherscan's (bytecodeHash "none" below makes
+  // it a partial match: same bytecode, metadata hash left out)
   sourcify: {
-    enabled: false,
+    enabled: true,
   },
   gasReporter: {
     currency: "USD",
