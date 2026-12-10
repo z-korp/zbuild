@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { BLOCKS, CYLINDERS, FOREST_RADIUS } from '../shared/level.js';
-import { buildNightForest } from './forest.js';
+import { buildNightForest, walkableGroundHeight } from './forest.js';
 
 // The Night Forest level (shared/level.js): tree/rock/cauldron colliders, circular forest
 // boundary containment, and CC0 InstancedMesh woodland environment (src/forest.js).
@@ -73,5 +73,5 @@ export function collide(pos, radius, height, step) {
     pos.z *= scale;
   }
 
-  return ground;
+  return Math.max(ground, walkableGroundHeight(pos.x, pos.z));
 }

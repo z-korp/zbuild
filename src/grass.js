@@ -181,7 +181,7 @@ export function buildExclusions() {
 }
 
 /** Lay out every tuft once, bucketed by chunk and shuffled so a prefix is a uniform thinning. */
-function placeTufts({ trailTex, detailTex, worldSpan, groundElevation }) {
+function placeTufts({ trailTex, detailTex, worldSpan, groundElevation, onSlab }) {
   const trail = canvasSampler(trailTex, worldSpan);
   const detail = canvasSampler(detailTex, worldSpan);
   const excluded = buildExclusions();
@@ -204,7 +204,7 @@ function placeTufts({ trailTex, detailTex, worldSpan, groundElevation }) {
       let density = (1 - dirt) * (1 - 0.55 * shore) * (1 - 0.5 * leaves) * (1 - 0.8 * gravel);
       density *= 0.5 + 0.5 * ao; // sparser in deep canopy shade
       if (r > FOREST_RADIUS + 2) density *= 1 - smooth(FOREST_RADIUS + 2, FIELD_RADIUS, r) * 0.6;
-      if (keep >= density || excluded(x, z)) continue;
+      if (keep >= density || excluded(x, z) || onSlab?.(x, z)) continue;
       const scale = (0.62 + 0.38 * density) * (0.8 + rand() * 0.45) * (1 + 0.2 * lush);
       const key = `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`;
       if (!chunks.has(key)) chunks.set(key, []);
@@ -299,7 +299,7 @@ function createGrassMaterial({ trailTex, detailTex, worldSpan, uniforms }) {
  * Build the grass field. Returns a controller: `update(camera, playerPos)` each frame (per-chunk
  * work only), `setQuality('off' | 'low' | 'high')`, `cycle()`, and `stats()`.
  */
-export function createGrassField(scene, { trailTex, detailTex, worldSpan, groundElevation, quality = 'high', onQuality }) {
+export function createGrassField(scene, { trailTex, detailTex, worldSpan, groundElevation, onSlab, quality = 'high', onQuality }) {
   const group = new THREE.Group();
   group.name = 'grass_field';
   scene.add(group);
@@ -320,7 +320,7 @@ export function createGrassField(scene, { trailTex, detailTex, worldSpan, ground
 
   const chunks = [];
   let totalTufts = 0;
-  for (const list of placeTufts({ trailTex, detailTex, worldSpan, groundElevation }).values()) {
+  for (const list of placeTufts({ trailTex, detailTex, worldSpan, groundElevation, onSlab }).values()) {
     const n = list.length;
     const blade = new Float32Array(n * 4);
     const meta = new Float32Array(n * 2);

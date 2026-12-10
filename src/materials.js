@@ -26,16 +26,17 @@ import {
   positionLocal,
   positionWorld,
   cameraPosition,
+  cameraViewMatrix,
+  vec4,
   uv,
   mx_noise_float,
   reflect,
   exp,
   modelPosition,
-  select,
   fwidth,
-  min,
 } from 'three/tsl';
 import { fx, hearthFlicker } from './beauty.js';
+import { groundDetail } from './groundDetail.js';
 
 // Shared Peak-style stylized toon material system and procedural TSL shaders.
 // Bright, luminous shadow floor (no muddy dark purple), warm sunlit plaster & flagstones,
@@ -307,8 +308,8 @@ export function createNightSkyDome(moonDir = MOON_DIR) {
  * - `detailTexture` (RGB): R = precomputed contact AO under every tree/rock/cauldron (0.35..1.0),
  *   G = fallen golden-russet oak/maple leaf carpet, B = cool moonlit crag gravel
  */
-export function createForestGroundMaterial(trailTexture, detailTexture = null, worldSpan = 136) {
-  const mat = new THREE.MeshToonNodeMaterial({ gradientMap: TOON_GRADIENT });
+export function createForestGroundMaterial(trailTexture, detailTexture = null, worldSpan = 136, relief = null) {
+  const mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.95 });
   const x = positionWorld.x;
   const z = positionWorld.z;
   const mapUV = vec2(x.div(float(worldSpan)).add(0.5), z.div(float(worldSpan)).add(0.5));
@@ -346,11 +347,10 @@ export function createForestGroundMaterial(trailTexture, detailTexture = null, w
   const cragMask = smoothstep(0.16, 0.74, detail.b.add(fine.sub(0.5).mul(0.16)));
   grass = mix(grass, cragSlate, cragMask.mul(0.76));
 
-  // Packed-earth trails and clearing: world-space noise, no tiling (see pathDirtNode)
-  // Packed-earth trails and clearing. `fx.slabs` picks the folio-style stone slabs, otherwise the
-  // soft painted dirt (both are built, the uniform only blends them, so toggling never recompiles).
+  // The slabs are actual instanced meshes. This shader only supplies the soil below them;
+  // retaining the crisp trail border and the painted-ground comparison toggle.
   const painted = pathDirtNode(x, z, mask.r);
-  const slabs = pathSlabsNode(x, z, mask.r, trailTexture, worldSpan);
+  const slabs = pathSoilNode(x, z, mask.r);
   const path = {
     color: mix(painted.color, slabs.color, fx.slabs),
     edge: mix(painted.edge, slabs.edge, fx.slabs),
@@ -365,19 +365,39 @@ export function createForestGroundMaterial(trailTexture, detailTexture = null, w
 
   // Baked contact AO from all 261 trees, 84 rocks, outcrops & cauldron (detail.r)
   // Soft floor at 0.50 so shadows feel richly grounded without ever turning muddy black!
-  const bakedAO = mix(float(0.48), float(1.0), detail.r.clamp(0.0, 1.0));
+  const bakedAO = mix(float(0.52), float(1.0), detail.r.clamp(0.0, 1.0));
   ground = ground.mul(bakedAO);
+  if (relief) {
+    const contact = texture(relief.contactTexture, vec2(x, z).div(relief.contactSpan).add(0.5)).r;
+    ground = ground.mul(mix(float(1), contact, fx.slabs));
+  }
+
+  // Dual-octave seamless soil clods & grit with distance-independent mipmapped normal slopes
+  const { grain: detailMap, slopes: slopeMap } = groundDetail();
+  const grainBroad = texture(detailMap, vec2(x, z).mul(0.78));
+  const grainFine = texture(detailMap, vec2(x, z).mul(3.1).add(vec2(0.19, 0.63)));
+  const slopeBroad = texture(slopeMap, vec2(x, z).mul(0.78));
+  const slopeFine = texture(slopeMap, vec2(x, z).mul(3.1).add(vec2(0.19, 0.63)));
+  const soilHeight = grainBroad.r.mul(0.58).add(grainFine.r.mul(0.42));
+  const soilSlope = slopeBroad.rg.sub(0.5).mul(2.0).mul(0.58).add(slopeFine.rg.sub(0.5).mul(2.0).mul(0.42));
+  ground = ground.mul(mix(float(0.90), float(1.10), soilHeight));
 
   // Warm flickering campfire hearth glow spilling onto the clearing earth
   const distCenter = length(vec2(x, z));
   const hearthWarmth = smoothstep(8.2, 1.1, distCenter);
   const firePulse = sin(time.mul(6.4)).mul(0.04).add(sin(time.mul(11.1)).mul(0.025)).add(1.0);
-  ground = mix(ground, ground.mul(vec3(1.22, 1.05, 0.86)), hearthWarmth.mul(0.72));
+  ground = mix(ground, ground.mul(vec3(1.24, 1.06, 0.87)), hearthWarmth.mul(0.75));
+  // Compensate PBR Lambertian N·L (0.42 under the low moon) to preserve the luminous night palette
+  ground = ground.mul(1.28);
 
   mat.colorNode = ground;
+  const soilPertView = cameraViewMatrix.mul(vec4(soilSlope.x.mul(0.62), float(0), soilSlope.y.mul(0.62), float(0))).xyz;
+  mat.normalNode = normalView.add(soilPertView).normalize();
+  const soilRough = mix(float(0.56), float(0.95), grainBroad.b.mul(0.65).add(grainFine.r.mul(0.35)));
+  mat.roughnessNode = soilRough.mul(mix(float(1.0), float(0.72), pondBank));
   const hearthEmissive = color(0xff7d2a).mul(smoothstep(6.2, 0.8, distCenter).mul(0.12).mul(firePulse));
   const shoreGlint = color(0x7ab4df).mul(pondBank.mul(0.04));
-  mat.emissiveNode = rimLightNode(0.038, 4.0, 0xa2c8ff, 0x26444a)
+  mat.emissiveNode = rimLightNode(0.042, 3.8, 0xa2c8ff, 0x26444a)
     .add(hearthEmissive)
     .add(shoreGlint)
     .add(path.moonSheen.mul(float(1).sub(pondBank)));
@@ -405,9 +425,9 @@ function pathDirtNode(x, z, trail) {
   // Second, independent low-frequency field picks warm or cool patches
   const tint = mx_noise_float(p.mul(0.19).add(vec2(-13.0, 29.0))).mul(0.5).add(0.5);
 
-  const earthCool = color(0x5a5266); // moonlit slate-violet
-  const earthMid = color(0x80654f);
-  const earthWarm = color(0xa8865f); // dry ochre on the worn centre
+  const earthCool = color(0x696078); // moonlit slate-violet
+  const earthMid = color(0x90725a);
+  const earthWarm = color(0xb8946b); // dry ochre on the worn centre
   let dirt = mix(earthMid, earthCool, smoothstep(0.42, 0.6, tint).mul(0.85));
   dirt = mix(dirt, earthWarm, smoothstep(0.45, 0.62, soil).mul(packed.mul(0.6).add(0.25)));
   dirt = dirt.mul(mix(float(0.9), float(1.05), soil));
@@ -416,46 +436,12 @@ function pathDirtNode(x, z, trail) {
   const border = float(1).sub(smoothstep(0.3, 0.85, edge));
   dirt = mix(dirt, dirt.mul(color(0x8fa595)), border.mul(0.55));
 
-  const moonSheen = color(0x8a90a6).mul(packed.mul(0.07)).mul(edge);
+  const moonSheen = color(0x8a90a6).mul(packed.mul(0.085)).mul(edge);
   return { color: dirt, edge, moonSheen };
 }
 
-const hash21 = (c, k = vec2(127.1, 311.7)) => fract(sin(dot(c, k)).mul(43758.5453));
-
-/**
- * 2D world-XZ Voronoi (3x3 neighbourhood, unrolled at build time). Returns the nearest and
- * second-nearest site distances, the nearest site position and its integer cell id.
- */
-function voronoi2(p) {
-  const base = floor(p);
-  let f1 = float(8);
-  let f2 = float(8);
-  let site = vec2(0);
-  let id = vec2(0);
-  for (let i = -1; i <= 1; i++) {
-    for (let j = -1; j <= 1; j++) {
-      const c = base.add(vec2(i, j));
-      const s = c.add(vec2(hash21(c), hash21(c, vec2(269.5, 183.3))).mul(0.7).add(0.15));
-      const d = length(p.sub(s));
-      const closer = d.lessThan(f1);
-      f2 = select(closer, f1, min(f2, d));
-      f1 = min(f1, d);
-      site = select(closer, s, site);
-      id = select(closer, c, id);
-    }
-  }
-  return { f1, f2, site, id };
-}
-
-/**
- * Folio-2025 style path ground (Bruno Simon, MIT; simplified): the painted trail mask is the
- * world-space splat, and a noise-gated Voronoi slab pattern lays flat stepping stones on the
- * worn centre of the trails and a ring of flagstones round the cauldron. Each stone is gated
- * by the mask sampled at its own site, so stones are whole or absent, never cut in half.
- * Flat two-tone toon look (lit top, darker bevel on the side away from the moon), a crisp
- * grass border and no fine grain.
- */
-function pathSlabsNode(x, z, trail, trailTexture, worldSpan) {
+/** Packed soil with the original crisp folio grass border; stone volume lives in groundRelief.js. */
+function pathSoilNode(x, z, trail) {
   const p = vec2(x, z);
   const broad = mx_noise_float(p.mul(0.13)).mul(0.65).add(mx_noise_float(p.mul(0.31).add(vec2(9.1, 3.7))).mul(0.35));
   const tint = mx_noise_float(p.mul(0.19).add(vec2(-13.0, 29.0))).mul(0.5).add(0.5);
@@ -466,51 +452,15 @@ function pathSlabsNode(x, z, trail, trailTexture, worldSpan) {
   const edge = smoothstep(float(0.3).sub(edgeAA), float(0.3).add(edgeAA), edgeField);
   const packed = smoothstep(0.5, 0.9, trail);
 
-  // Packed earth between the stones: two broad tones, nothing finer
-  let dirt = mix(color(0x7a604c), color(0x5b5064), smoothstep(0.4, 0.62, tint).mul(0.8));
-  dirt = mix(dirt, color(0x947556), smoothstep(0.1, 0.5, broad).mul(packed).mul(0.45));
+  // Packed earth between the stones: warm & cool soil tones calibrated for PBR moonlight
+  let dirt = mix(color(0x8c7059), color(0x6b6077), smoothstep(0.4, 0.62, tint).mul(0.8));
+  dirt = mix(dirt, color(0xa88664), smoothstep(0.1, 0.5, broad).mul(packed).mul(0.48));
   // Thin darker band along the grass line, like a worn lip under the blades
   const lip = float(1).sub(smoothstep(0.3, 0.42, edgeField));
   dirt = mix(dirt, dirt.mul(color(0x6f7f78)), lip.mul(0.6));
 
-  // Slabs: ~0.85 m cells
-  const cellSize = 0.85;
-  const v = voronoi2(p.div(cellSize));
-  const siteW = v.site.mul(cellSize);
-  const siteTrail = texture(trailTexture, siteW.div(worldSpan).add(0.5)).r;
-  const roll = hash21(v.id, vec2(41.7, 289.3));
-  const sizeRoll = hash21(v.id, vec2(12.9, 78.2));
-  const dCauldron = length(siteW);
-  const hearthRing = smoothstep(1.55, 1.9, dCauldron).mul(smoothstep(4.6, 3.6, dCauldron));
-  // Trail stones are sparse stepping stones; the hearth ring is a denser flagstone apron
-  const trailDensity = smoothstep(0.5, 0.8, siteTrail).mul(0.68);
-  const density = max(trailDensity, hearthRing.mul(0.88)).mul(smoothstep(1.5, 1.7, dCauldron));
-  const present = step(roll, density);
-
-  // Rounded flagstone: inside the Voronoi cell with a gap, and inside a radius so corners round off
-  const radius = mix(float(0.36), float(0.46), sizeRoll).add(hearthRing.mul(0.08));
-  const gapField = v.f2.sub(v.f1).sub(0.16);
-  const roundField = radius.sub(v.f1);
-  const shape = min(gapField, roundField);
-  const aa = fwidth(shape).max(0.003);
-  const stone = smoothstep(aa.negate(), aa, shape).mul(present);
-  // Darker crevice shadow hugging each stone
-  const crevice = smoothstep(0.12, 0.0, shape.negate()).mul(present).mul(float(1).sub(stone));
-
-  // Two-tone toon stone: lit top, bevel band on the side facing away from the moon
-  const toSite = p.div(cellSize).sub(v.site);
-  const away = dot(toSite, vec2(0.6, 0.8)).mul(2.2).clamp(0.0, 1.0);
-  const bevel = smoothstep(0.13, 0.1, shape).mul(away);
-  const stoneTint = hash21(v.id, vec2(7.3, 157.1));
-  let stoneCol = mix(color(0x6f6d7a), color(0x7d746c), stoneTint);
-  stoneCol = mix(stoneCol, color(0x8a8fa0), smoothstep(0.7, 1.0, stoneTint).mul(0.45));
-  stoneCol = mix(stoneCol, stoneCol.mul(0.68), bevel);
-
-  let col = mix(dirt, dirt.mul(0.62), crevice.mul(0.8));
-  col = mix(col, stoneCol, stone);
-
-  const moonSheen = color(0x8a90a6).mul(packed.mul(0.05).add(stone.mul(float(1).sub(bevel)).mul(0.06))).mul(edge);
-  return { color: col, edge, moonSheen };
+  const moonSheen = color(0x8e96ae).mul(packed.mul(0.062).add(0.018)).mul(edge);
+  return { color: dirt, edge, moonSheen };
 }
 
 /**
