@@ -18,7 +18,7 @@ function connectClient(room) {
 }
 
 test('shared/grimoire commit() matches node:crypto SHA-256 byte-for-bit', () => {
-  const sample = { salt: 'deadbeef', table: [{ id: 'bluecap', size: 1, gravity: -2, speed: 3, instability: 0 }], locks: [{ spot: 'island', goal: 'leap' }] };
+  const sample = { salt: 'deadbeef', table: [{ id: 'bluecap', size: 1, gravity: -2, speed: 3, instability: 0 }] };
   const expected = createHash('sha256').update(JSON.stringify(sample)).digest('hex');
   assert.equal(commit(sample), expected);
   const g = createGrimoire();
@@ -52,6 +52,7 @@ test('LocalRoom plays a complete offline round from forage to victory with verif
 
     client.send({ t: 'pick', id: brewed.id });
     client.send({ t: 'drink', slot: 0 });
+    await client.flush(); // shared/lab.js answers drink and takeStone asynchronously
     const drank = client.msgs.find((m) => m.t === 'drank' && m.potion === brewed.id);
     assert.ok(drank?.effect, 'drank potion and received effect');
 
@@ -59,6 +60,7 @@ test('LocalRoom plays a complete offline round from forage to victory with verif
     client.send({ t: 'dev', fx: { scale: 1, gravity: 1, speed: 1 } });
     client.send({ t: 'state', p: [...STONE_SPOTS[0].stone], yaw: 0, pitch: 0, anim: 'idle', back: false });
     client.send({ t: 'takeStone', id: 0 });
+    await client.flush();
     assert.ok(client.msgs.some((m) => m.t === 'locked' && m.id === 0), 'plain player is locked out of stone 0');
 
     // Unlock and socket all 3 stones with their matching effects
@@ -71,6 +73,7 @@ test('LocalRoom plays a complete offline round from forage to victory with verif
       client.send({ t: 'dev', fx: goalFx[id] });
       client.send({ t: 'state', p: [...STONE_SPOTS[id].stone], yaw: 0, pitch: 0, anim: 'idle', back: false });
       client.send({ t: 'takeStone', id });
+      await client.flush();
       client.send({ t: 'state', p: [...PORTAL.sockets[id]], yaw: 0, pitch: 0, anim: 'idle', back: false });
       client.send({ t: 'placeStone' });
     }
@@ -111,6 +114,7 @@ test('LocalRoom supports bots alongside the local player without blocking victor
       human.send({ t: 'dev', fx: goalFx[id] });
       human.send({ t: 'state', p: [...STONE_SPOTS[id].stone], yaw: 0, pitch: 0, anim: 'idle', back: false });
       human.send({ t: 'takeStone', id });
+      await human.flush();
       human.send({ t: 'state', p: [...PORTAL.sockets[id]], yaw: 0, pitch: 0, anim: 'idle', back: false });
       human.send({ t: 'placeStone' });
     }

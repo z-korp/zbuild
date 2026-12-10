@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test tools/*.test.mjs && npm --prefix server test"
+    "test": "node --experimental-strip-types --no-warnings=ExperimentalWarning --test tools/*.test.mjs && npm --prefix server test"
   },
   "dependencies": {
     "three": "^0.187.0",

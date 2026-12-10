@@ -42,9 +42,6 @@ export class MockChain {
       case 'drank':
         this.op('drink', this.nameOf(msg.target), [['decrypting', 0], ['verified', this.delays.kms]], { proof: true });
         break;
-      case 'locked':
-        this.op('unlock', undefined, [['decrypting', 0], ['verified', this.delays.kms]], { result: 'no' });
-        break;
       case 'victory':
       case 'midnight':
         this.op('reveal', undefined, [['pending', 0], ['decrypting', this.delays.block], ['verified', this.delays.block + this.delays.kms]], { proof: true });
