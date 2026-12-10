@@ -27,7 +27,11 @@ import {
   positionWorld,
   cameraPosition,
   uv,
+  reflect,
+  exp,
+  modelPosition,
 } from 'three/tsl';
+import { fx, hearthFlicker } from './beauty.js';
 
 // Shared Peak-style stylized toon material system and procedural TSL shaders.
 // Bright, luminous shadow floor (no muddy dark purple), warm sunlit plaster & flagstones,
@@ -54,13 +58,28 @@ export const TOON_GRADIENT = createToonGradientMap();
  * Subtle stylized Fresnel rim node tinted warm sunlit cream on sky-facing edges and soft
  * airy sky-blue on lower grazing angles.
  */
-export function rimLightNode(strength = 0.14, power = 3.0, warmTint = 0xfff0cc, coolTint = 0xb8d6ff) {
+export function rimLightNode(strength = 0.14, power = 3.0, warmTint = 0xfff0cc, coolTint = 0xb8d6ff, moonRim = 0) {
   const ndotv = dot(normalView, positionViewDirection).clamp(0, 1);
   const fresnel = pow(ndotv.oneMinus(), float(power));
   const skyFactor = smoothstep(-0.2, 0.75, normalWorld.y);
   const tint = mix(color(coolTint), color(warmTint), skyFactor);
   const stepped = smoothstep(0.2, 0.68, fresnel);
-  return tint.mul(stepped).mul(float(strength));
+  const rim = tint.mul(stepped).mul(float(strength));
+  return moonRim > 0 ? rim.add(moonRimNode(moonRim)) : rim;
+}
+
+/**
+ * Moonlight rim (beauty `rim` toggle): a thin silver edge on the side of a silhouette that faces
+ * the moon, strongest when the moon is behind the object (back-lit trees against the sky).
+ */
+export function moonRimNode(strength = 1) {
+  const viewDirW = normalize(cameraPosition.sub(positionWorld));
+  const ndotv = dot(normalWorld, viewDirW).abs().clamp(0, 1);
+  const edge = smoothstep(0.72, 0.98, ndotv.oneMinus());
+  const mDir = vec3(MOON_DIR.x, MOON_DIR.y, MOON_DIR.z);
+  const side = dot(normalWorld, mDir).mul(0.5).add(0.5).clamp(0, 1);
+  const backlit = dot(viewDirW.negate(), mDir).add(0.2).clamp(0, 1);
+  return color(0xb9d2ff).mul(edge.mul(side.mul(side)).mul(backlit).mul(float(0.22 * strength)).mul(fx.rim));
 }
 
 // Harmonize cool slate/purple stone in CC0 and Blender assets toward bright sunlit limestone
@@ -83,6 +102,7 @@ export function toPeakToon(
     emissive = null,
     emissiveIntensity = 0,
     liftDark = 0,
+    moonRim = 1,
   } = {}
 ) {
   const baseColor = source?.color ? source.color.clone() : new THREE.Color(0xffffff);
@@ -113,7 +133,7 @@ export function toPeakToon(
   });
   mat.name = matName;
 
-  const rimNode = rim > 0 ? rimLightNode(rim, 3.0, rimWarm, rimCool) : null;
+  const rimNode = rim > 0 ? rimLightNode(rim, 3.0, rimWarm, rimCool, moonRim) : null;
   const srcEmissive = source?.emissive;
   const hasSrcEmissive = srcEmissive && srcEmissive.r + srcEmissive.g + srcEmissive.b > 1e-4;
   if (emissive && emissiveIntensity > 0) {
@@ -137,7 +157,7 @@ export function createCauldronIronMaterial(hex = 0x1b1d28) {
     gradientMap: TOON_GRADIENT,
   });
   const underBounce = smoothstep(0.22, -0.78, normalWorld.y).mul(smoothstep(1.12, 0.04, positionWorld.y));
-  const flicker = sin(time.mul(6.2)).mul(0.08).add(sin(time.mul(10.7)).mul(0.05)).add(0.95);
+  const flicker = hearthFlicker(sin(time.mul(6.2)).mul(0.08).add(sin(time.mul(10.7)).mul(0.05)).add(0.95));
   const emberGlow = color(0xff7422).mul(underBounce).mul(flicker).mul(0.42);
   // Firelight licking up the belly from the hearth (src/hearthFire.js): a hard toon band up to the
   // flickering flame height, then a soft warm fade above it
@@ -145,7 +165,7 @@ export function createCauldronIronMaterial(hex = 0x1b1d28) {
   const sideFacing = smoothstep(0.6, -0.1, normalWorld.y);
   const lickBand = step(positionWorld.y, fireTop).mul(0.32).add(smoothstep(fireTop.add(0.3), fireTop, positionWorld.y).mul(0.14));
   const fireLick = color(0xff6a1c).mul(lickBand).mul(sideFacing).mul(flicker);
-  mat.emissiveNode = rimLightNode(0.18, 3.1, 0xb8d8ff, 0x3b4860).add(emberGlow).add(fireLick);
+  mat.emissiveNode = rimLightNode(0.18, 3.1, 0xb8d8ff, 0x3b4860, 1).add(emberGlow).add(fireLick);
   return mat;
 }
 
@@ -379,6 +399,7 @@ export function createQuaterniusFoliageMaterial(
     moonSheen = 0.085,
     windSpeed = 1.35,
     alphaTest = 0.45,
+    beauty = true,
   } = {}
 ) {
   const mat = new THREE.MeshToonNodeMaterial({
@@ -410,10 +431,11 @@ export function createQuaterniusFoliageMaterial(
   const moonTop = smoothstep(0.15, 0.9, normalWorld.y).mul(crownHeight.mul(0.7).add(0.3)).mul(float(moonSheen));
   const distFire = length(positionWorld.xz);
   const fireReach = smoothstep(10.5, 4.0, distFire);
-  const fireFlicker = sin(time.mul(6.6)).mul(0.08).add(sin(time.mul(11.9)).mul(0.05)).add(0.98);
+  const legacyFlicker = sin(time.mul(6.6)).mul(0.08).add(sin(time.mul(11.9)).mul(0.05)).add(0.98);
+  const fireFlicker = beauty ? hearthFlicker(legacyFlicker) : legacyFlicker;
   const warmBounce = color(0xff7422).mul(fireReach).mul(fireFlicker).mul(0.085);
 
-  mat.emissiveNode = rimLightNode(rimStrength, 2.9, 0x8cc8ff, 0x1d4048)
+  mat.emissiveNode = rimLightNode(rimStrength, 2.9, 0x8cc8ff, 0x1d4048, beauty ? 1 : 0)
     .add(color(0x5b98cf).mul(moonTop))
     .add(warmBounce);
   return mat;
@@ -438,10 +460,10 @@ export function createQuaterniusBarkMaterial(
 
   const distFire = length(positionWorld.xz);
   const fireReach = smoothstep(14.5, 3.4, distFire);
-  const fireFlicker = sin(time.mul(6.5)).mul(0.08).add(sin(time.mul(11.4)).mul(0.05)).add(0.98);
+  const fireFlicker = hearthFlicker(sin(time.mul(6.5)).mul(0.08).add(sin(time.mul(11.4)).mul(0.05)).add(0.98));
   const warmBounce = color(0xff802c).mul(fireReach).mul(fireFlicker).mul(0.24);
 
-  mat.emissiveNode = rimLightNode(rimStrength, 2.8, 0xb8daff, 0x4c3d32)
+  mat.emissiveNode = rimLightNode(rimStrength, 2.8, 0xb8daff, 0x4c3d32, 1)
     .add(color(liftHex).mul(float(liftStrength)))
     .add(warmBounce);
   return mat;
@@ -468,10 +490,10 @@ export function createQuaterniusRockMaterial(
   const topSheen = smoothstep(0.45, 0.92, normalWorld.y).mul(sheen);
   const distFire = length(positionWorld.xz);
   const fireReach = smoothstep(12.5, 3.0, distFire);
-  const fireFlicker = sin(time.mul(6.5)).mul(0.08).add(sin(time.mul(11.4)).mul(0.05)).add(0.98);
+  const fireFlicker = hearthFlicker(sin(time.mul(6.5)).mul(0.08).add(sin(time.mul(11.4)).mul(0.05)).add(0.98));
   const warmBounce = color(0xff8230).mul(fireReach).mul(fireFlicker).mul(0.22);
 
-  mat.emissiveNode = rimLightNode(rimStrength, 2.7, 0xbedeff, 0x324a64)
+  mat.emissiveNode = rimLightNode(rimStrength, 2.7, 0xbedeff, 0x324a64, 1)
     .add(color(0x88b8e8).mul(topSheen))
     .add(color(0x1f2d3e).mul(0.18))
     .add(warmBounce);
@@ -502,7 +524,8 @@ export function createNightMistMaterial() {
 
   const mistCol = mix(color(0x284775), color(0x6c9bd0), wisp.mul(0.55).add(uv().y.mul(0.25)));
   mat.colorNode = mistCol;
-  mat.opacityNode = radial.mul(vFade).mul(wisp.mul(0.45).add(0.55)).mul(0.145);
+  // The beauty height fog already pools mist near the ground: thin the cards so it never doubles up
+  mat.opacityNode = radial.mul(vFade).mul(wisp.mul(0.45).add(0.55)).mul(0.145).mul(mix(float(1), float(0.6), fx.fog));
   return mat;
 }
 
@@ -512,6 +535,7 @@ export function createNightMistMaterial() {
  */
 export function createVolumetricMoonbeamMaterial(opacity = 0.125) {
   const mat = new THREE.MeshBasicNodeMaterial({
+    fog: false, // additive: fog would add the haze colour over the whole shaft
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
@@ -578,8 +602,12 @@ export function createNightPondWaterMaterial(pond = { x: -16.2, z: 16.0, rx: 3.9
   // Organic broken moonlight reflection across ripples (soft smoothstep falloff, no square glint)
   const moonSpecWide = pow(ndoth, float(14.0)).mul(smoothstep(0.95, 0.2, r));
   const moonSpecSparkle = pow(ndoth, float(48.0)).mul(smoothstep(0.35, 0.85, rippleVal)).mul(smoothstep(0.92, 0.15, r));
-  water = water.add(color(0x8ec4f4).mul(moonSpecWide).mul(0.34));
-  water = water.add(color(0xd8eeff).mul(moonSpecSparkle).mul(0.58));
+  // Beauty `reflect`: the analytic sky/moon reflection replaces most of the fake moon specular
+  const fakeSpec = float(1).sub(fx.reflect.mul(0.75));
+  water = water.add(color(0x8ec4f4).mul(moonSpecWide).mul(0.34).mul(fakeSpec));
+  water = water.add(color(0xd8eeff).mul(moonSpecSparkle).mul(0.58).mul(fakeSpec));
+  const fineN = normalize(waterN.add(vec3(sin(wx.mul(23.0).add(wz.mul(7.0)).add(time.mul(1.9))).mul(0.07), 0, cos(wz.mul(19.0).sub(wx.mul(5.0)).sub(time.mul(1.6))).mul(0.07))));
+  water = water.add(waterReflection(fineN, viewDir, 0.9).mul(smoothstep(1.0, 0.7, r)).mul(fx.reflect));
 
   // Subtle silvery-foam shore caress along the pond rim
   const shoreBand = smoothstep(0.76, 0.94, r).mul(smoothstep(1.06, 0.95, r));
@@ -593,9 +621,86 @@ export function createNightPondWaterMaterial(pond = { x: -16.2, z: 16.0, rx: 3.9
   return mat;
 }
 
+/**
+ * Night sky radiance seen in a reflection: horizon-to-zenith gradient, the moon disc and its
+ * halo (the sky is at infinity, so a reflected direction lookup is an exact planar reflection).
+ */
+function moonSkyRadiance(dir) {
+  const y = dir.y.clamp(0, 1);
+  const sky = mix(color(0x2b4a74), color(0x0c1a38), smoothstep(0.0, 0.55, y));
+  const mDot = dot(dir, vec3(MOON_DIR.x, MOON_DIR.y, MOON_DIR.z)).clamp(0, 1);
+  const disc = smoothstep(0.9945, 0.9968, mDot);
+  const halo = pow(mDot, float(64.0)).mul(0.4).add(pow(mDot, float(12.0)).mul(0.14));
+  return sky.add(color(0xfff1d8).mul(disc).mul(2.2)).add(color(0x9cc6ff).mul(halo));
+}
+
+/** Fresnel-weighted reflection of the moonlit sky for a water surface normal. */
+export function waterReflection(waterN, viewDir, strength = 1) {
+  const ndotv = dot(waterN, viewDir).clamp(0.0, 1.0);
+  const fresnel = pow(ndotv.oneMinus(), float(5.0)).mul(0.96).add(0.04);
+  const reflected = reflect(viewDir.negate(), waterN);
+  return moonSkyRadiance(reflected).mul(fresnel).mul(float(strength));
+}
+
+/**
+ * Rain puddle on the trails (beauty `reflect`): irregular wet edge, near-mirror surface with a
+ * faint slow ripple, reflecting the moon and the sky gradient. Uses a unit circle mesh.
+ */
+export function createPuddleMaterial() {
+  const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
+  const seed = modelPosition.x.mul(1.37).add(modelPosition.z.mul(2.11));
+  const p = positionLocal.xy;
+  const ang = p.y.atan(p.x);
+  const wobble = sin(ang.mul(3.0).add(seed)).mul(0.1).add(sin(ang.mul(7.0).sub(seed.mul(1.7))).mul(0.05));
+  const r = length(p).add(wobble);
+  const wx = positionWorld.x;
+  const wz = positionWorld.z;
+  const nx = sin(wx.mul(9.0).add(time.mul(0.9)).add(seed)).mul(0.012);
+  const nz = cos(wz.mul(8.0).sub(time.mul(0.7))).mul(0.012);
+  const waterN = normalize(vec3(nx, float(1.0), nz));
+  const viewDir = normalize(cameraPosition.sub(positionWorld));
+  const base = color(0x0a121d);
+  mat.colorNode = base.add(waterReflection(waterN, viewDir, 1.1));
+  const wetRim = smoothstep(0.98, 0.78, r);
+  mat.opacityNode = wetRim.mul(0.9);
+  return mat;
+}
+
+/**
+ * Bioluminescent mushroom cap (beauty `glow`): soft cyan glow from the top of the cap, slow
+ * per-cluster breathing; above the bloom threshold only at the crest of the pulse.
+ */
+export function createGlowMushroomMaterial(part = 'cap') {
+  const isCap = part === 'cap';
+  const mat = new THREE.MeshToonNodeMaterial({ color: isCap ? 0x1f4d52 : 0x8fa9a6, gradientMap: TOON_GRADIENT });
+  const phase = float(instanceIndex).mul(2.39);
+  const breathe = sin(time.mul(0.55).add(phase)).mul(0.5).add(0.5).mul(0.7).add(0.45);
+  const viewDirW = normalize(cameraPosition.sub(positionWorld));
+  const fres = pow(dot(normalWorld, viewDirW).abs().oneMinus(), float(2.0));
+  // Gills (cap underside) and the cap rim carry the light; the cap top stays dark and matte
+  const gills = smoothstep(0.1, -0.7, normalWorld.y);
+  const glowCol = color(0x4fe3cf);
+  mat.emissiveNode = isCap
+    ? glowCol.mul(gills.mul(1.15).add(fres.mul(0.55)).add(0.06)).mul(breathe)
+    : glowCol.mul(smoothstep(0.05, 0.22, positionLocal.y).mul(0.32).add(0.04)).mul(breathe);
+  return mat;
+}
+
+/** Soft additive light pool on the ground under a glowing mushroom cluster (fake bounce). */
+export function createGlowPoolMaterial() {
+  const mat = new THREE.MeshBasicNodeMaterial({ fog: false, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+  const phase = float(instanceIndex).mul(2.39);
+  const breathe = sin(time.mul(0.55).add(phase)).mul(0.5).add(0.5);
+  const d = length(uv().sub(0.5)).mul(2.0);
+  const falloff = exp(d.mul(d).mul(-4.0)).mul(smoothstep(1.0, 0.7, d));
+  mat.colorNode = color(0x37c9b8).mul(falloff).mul(breathe.mul(0.35).add(0.3)).mul(0.5);
+  return mat;
+}
+
 /** GPU-animated glowing forest firefly material (used by InstancedMesh with per-instance colors). */
 export function createFireflyMaterial() {
   const mat = new THREE.MeshBasicNodeMaterial({
+    fog: false,
     color: 0xffffff,
     transparent: true,
     depthWrite: false,

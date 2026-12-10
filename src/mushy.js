@@ -175,6 +175,7 @@ export function createMushyMaterial(source, { hue = null, pov = false } = {}) {
     rimCool,
     warmStone: false,
     tint,
+    moonRim: pov ? 0 : 1.4,
   });
 
   if (map) {
