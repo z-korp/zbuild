@@ -6,7 +6,8 @@
 //   npm run smoke:sepolia
 import fs from "node:fs";
 import path from "node:path";
-import { ZamaSDK, sepolia } from "@zama-fhe/sdk";
+import { ZamaSDK } from "@zama-fhe/sdk";
+import { sepolia } from "@zama-fhe/sdk/chains";
 import { createConfig } from "@zama-fhe/sdk/ethers";
 import { node } from "@zama-fhe/sdk/node";
 import { JsonRpcProvider, Wallet } from "ethers";

@@ -3,10 +3,12 @@
 `BlindBrewGrimoire.sol` is the sealed grimoire of Blind Brew, on Zama FHEVM. It replaces the game server's secret
 (`server/grimoire.js`) with ciphertexts that nobody can read during a round, the game server included.
 
-Built from Zama's [fhevm-hardhat-template](https://github.com/zama-ai/fhevm-hardhat-template), on the latest Zama
-packages: `@fhevm/solidity` 0.13.4 (`ZamaEthereumConfig`), `@fhevm/hardhat-plugin` 0.13.0-1 with `@fhevm/sdk` 0.13.9 for
-the mock (the only plugin release that accepts `@fhevm/solidity` 0.13; 0.4.2 rejects it), and `@zama-fhe/sdk` 3.9.2
-(`node()` relayer) for the live Sepolia scripts. No `@zama-fhe/relayer-sdk` (deprecated).
+Built from Zama's [fhevm-hardhat-template](https://github.com/zama-ai/fhevm-hardhat-template), on the FHEVM v0.14 stack
+that Sepolia runs: `@fhevm/solidity` 0.14.9 (`ZamaEthereumConfig`) and `@zama-fhe/sdk` 4.0.0-alpha.15 (`node()` relayer)
+for the live Sepolia scripts, as Zama's changelog recommends for v0.14 testnet work. No Hardhat plugin release supports
+v0.14 yet: the mock runs `@fhevm/hardhat-plugin` 0.13.0-1 (newest release) with its host contracts overridden to
+`@fhevm/host-contracts-cleartext` 0.14.0 and `@fhevm/sdk` 0.14.9 (`overrides` in `package.json`). Sepolia stays the
+source of truth. No `@zama-fhe/relayer-sdk` (deprecated).
 
 ## What stays secret, what is released
 
@@ -54,8 +56,8 @@ call in `deployments/sepolia-smoke.json`.
 | Call                 |   Mock gas |    HCU global / depth |
 | -------------------- | ---------: | --------------------: |
 | createRoom           | 10 750 077 | 8 610 024 / 1 813 000 |
-| brew (2 ingredients) |    256 444 |     125 000 / 125 000 |
-| brew (3 ingredients) |    314 521 |     250 000 / 250 000 |
+| brew (2 ingredients) |    259 026 |     125 000 / 125 000 |
+| brew (3 ingredients) |    317 598 |     250 000 / 250 000 |
 | drink                |    473 293 |     203 032 / 171 000 |
 | finalizeDrink        |    272 822 |                     0 |
 | askStone             |    245 885 |       55 000 / 55 000 |
