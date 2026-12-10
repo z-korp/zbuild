@@ -6,12 +6,17 @@
 //   npm run smoke:sepolia
 import fs from "node:fs";
 import path from "node:path";
-import hre, { ethers } from "hardhat";
+import { ZamaSDK, sepolia } from "@zama-fhe/sdk";
+import { createConfig } from "@zama-fhe/sdk/ethers";
+import { node } from "@zama-fhe/sdk/node";
+import { JsonRpcProvider, Wallet } from "ethers";
+import hre from "hardhat";
 
-import { BlindBrewGrimoire } from "../types";
+import { BlindBrewGrimoire__factory } from "../types";
 import { lockValues, revealedTable, STONES } from "../src/blindBrewGrimoire";
 
 const deploymentsDir = path.join(__dirname, "..", "deployments");
+type Hex = `0x${string}`;
 
 async function retry<T>(label: string, fn: () => Promise<T>, attempts = 20, delayMs = 6000): Promise<T> {
   for (let i = 1; ; i++) {
@@ -27,27 +32,49 @@ async function retry<T>(label: string, fn: () => Promise<T>, attempts = 20, dela
 
 async function main() {
   if (hre.network.name !== "sepolia") throw new Error("run with --network sepolia");
+  const rpcUrl = (hre.network.config as { url: string }).url;
+  const privateKey = process.env.DEPLOYER_PRIVATE_KEY;
+  if (!privateKey) throw new Error("set DEPLOYER_PRIVATE_KEY in contracts/.env");
   const { address } = JSON.parse(fs.readFileSync(path.join(deploymentsDir, "sepolia.json"), "utf8"));
-  const [host] = await ethers.getSigners();
-  const grimoire = (await ethers.getContractAt("BlindBrewGrimoire", address, host)) as unknown as BlindBrewGrimoire;
-  // The FHEVM Hardhat plugin talks to the Zama Sepolia relayer itself (same path as z-korp/Perudo):
-  // initialise it once, then use the same createEncryptedInput / publicDecrypt API as the mock tests.
-  await hre.fhevm.initializeCLIApi();
-  const relayer = hre.fhevm;
-  const txs: Record<string, string> = {};
-  const send = async (label: string, p: Promise<{ hash: string; wait(): Promise<unknown> }>) => {
-    const tx = await p;
-    console.log(`${label.padEnd(16)} ${tx.hash}`);
-    await tx.wait();
-    txs[label] = tx.hash;
+
+  // Same client setup as the game server (server/sepoliaChain.js): ethers wallet + @zama-fhe/sdk
+  // with its Node relayer, optional relayer API key sent as x-api-key.
+  const provider = new JsonRpcProvider(rpcUrl);
+  const host = new Wallet(privateKey, provider);
+  const grimoire = BlindBrewGrimoire__factory.connect(address, host);
+  const apiKey = process.env.RELAYER_API_KEY;
+  const chain = {
+    ...sepolia,
+    network: rpcUrl,
+    ...(apiKey && { auth: { __type: "ApiKeyHeader" as const, value: apiKey } }),
   };
-  const publicDecrypt = (label: string, handles: string[]) => retry(label, () => relayer.publicDecrypt(handles));
+  const zama = new ZamaSDK(createConfig({ chains: [chain], signer: host, relayers: { [sepolia.id]: node() } }));
+  const txs: Record<string, string> = {};
+  // Real Sepolia gas per call: the mock's figures include its on-chain cleartext executors.
+  const gas: Record<string, string> = {};
+  const send = async (label: string, p: Promise<{ hash: string; wait(): Promise<{ gasUsed: bigint } | null> }>) => {
+    const tx = await p;
+    const receipt = await tx.wait();
+    console.log(`${label.padEnd(16)} ${tx.hash}  gas ${receipt?.gasUsed}`);
+    txs[label] = tx.hash;
+    gas[label] = String(receipt?.gasUsed);
+  };
+  const publicDecrypt = (label: string, handles: string[]) =>
+    retry(label, () => zama.decryption.decryptPublicValues(handles as Hex[]));
 
   // The level's lock map: island <- leap, ledge <- giant, burrow <- tiny.
-  const input = relayer.createEncryptedInput(address, host.address);
-  for (const l of lockValues({ island: "leap", ledge: "giant", burrow: "tiny" })) input.add8(l);
-  const enc = await input.encrypt();
-  await send("createRoom", grimoire.createRoom([enc.handles[0], enc.handles[1], enc.handles[2]], enc.inputProof));
+  const { encryptedValues, inputProof } = await zama.encrypt({
+    values: lockValues({ island: "leap", ledge: "giant", burrow: "tiny" }).map((v) => ({
+      type: "euint8",
+      value: BigInt(v),
+    })),
+    contractAddress: address,
+    userAddress: host.address as Hex,
+  });
+  await send(
+    "createRoom",
+    grimoire.createRoom([encryptedValues[0], encryptedValues[1], encryptedValues[2]], inputProof),
+  );
   const roomId = await grimoire.roomCount();
 
   const recipe = [0, 1];

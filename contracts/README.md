@@ -3,9 +3,10 @@
 `BlindBrewGrimoire.sol` is the sealed grimoire of Blind Brew, on Zama FHEVM. It replaces the game server's secret
 (`server/grimoire.js`) with ciphertexts that nobody can read during a round, the game server included.
 
-Built from Zama's [fhevm-hardhat-template](https://github.com/zama-ai/fhevm-hardhat-template): Hardhat 2,
-`@fhevm/hardhat-plugin` 0.4.2, `@fhevm/solidity` 0.11.1 (the plugin's peer range; its Sepolia host addresses are the
-same as in 0.13.x), `ZamaEthereumConfig`.
+Built from Zama's [fhevm-hardhat-template](https://github.com/zama-ai/fhevm-hardhat-template), on the latest Zama
+packages: `@fhevm/solidity` 0.13.4 (`ZamaEthereumConfig`), `@fhevm/hardhat-plugin` 0.13.0-1 with `@fhevm/sdk` 0.13.9 for
+the mock (the only plugin release that accepts `@fhevm/solidity` 0.13; 0.4.2 rejects it), and `@zama-fhe/sdk` 3.9.2
+(`node()` relayer) for the live Sepolia scripts. No `@zama-fhe/relayer-sdk` (deprecated).
 
 ## What stays secret, what is released
 
@@ -46,26 +47,28 @@ npm test               # FHEVM mock: unit, confidentiality, cross-check with the
 npm run lint
 ```
 
-Gas and HCU (FHEVM mock, `npm test`):
+Gas and HCU (FHEVM mock, `npm test`). HCU is what the coprocessor charges and matches Sepolia. Mock gas includes the
+cleartext mock's on-chain FHE executors, so it overstates Sepolia gas; `npm run smoke:sepolia` records the real gas per
+call in `deployments/sepolia-smoke.json`.
 
-| Call                 |       Gas |    HCU global / depth |
-| -------------------- | --------: | --------------------: |
-| createRoom           | 2 457 856 | 8 610 024 / 1 813 000 |
-| brew (2 ingredients) |   157 673 |     125 000 / 125 000 |
-| brew (3 ingredients) |   157 218 |     250 000 / 250 000 |
-| drink                |   176 974 |     203 032 / 171 000 |
-| finalizeDrink        |   118 330 |                     0 |
-| askStone             |   189 260 |      134 000 / 79 000 |
-| finalizeStone        |   117 033 |                     0 |
-| revealGrimoire       |   390 091 |                     0 |
-| finalizeReveal       |   193 324 |                     0 |
+| Call                 |   Mock gas |    HCU global / depth |
+| -------------------- | ---------: | --------------------: |
+| createRoom           | 10 750 077 | 8 610 024 / 1 813 000 |
+| brew (2 ingredients) |    256 444 |     125 000 / 125 000 |
+| brew (3 ingredients) |    314 521 |     250 000 / 250 000 |
+| drink                |    473 293 |     203 032 / 171 000 |
+| finalizeDrink        |    272 822 |                     0 |
+| askStone             |    245 885 |       55 000 / 55 000 |
+| finalizeStone        |    249 441 |                     0 |
+| revealGrimoire       |    424 942 |                     0 |
+| finalizeReveal       |    347 898 |                     0 |
 
 Per-transaction limits are 20 000 000 HCU global and 5 000 000 depth.
 
 ## Deploy to Sepolia (issue #3)
 
 ```sh
-cp .env.example .env     # SEPOLIA_RPC_URL, DEPLOYER_PRIVATE_KEY (funded), ETHERSCAN_API_KEY
+cp .env.example .env     # SEPOLIA_RPC_URL, DEPLOYER_PRIVATE_KEY (funded), ETHERSCAN_API_KEY, RELAYER_API_KEY (optional)
 npm run deploy:sepolia   # deploy, wait 5 blocks, verify, write deployments/sepolia.json and ../shared/contract.js
 npm run smoke:sepolia    # live round through the Zama relayer, writes deployments/sepolia-smoke.json
 ```
