@@ -100,6 +100,12 @@ export class Parties {
     return party;
   }
 
+  /** Whether a party launched room `name` (only those may play on chain). */
+  launched(name) {
+    for (const p of this.byCode.values()) if (p.room === name) return true;
+    return false;
+  }
+
   /** Forget launched parties nobody can still be joining. */
   sweep(now = Date.now()) {
     for (const [code, p] of this.byCode) if (p.room && !p.members.length && now - p.startedAt > STARTED_TTL_MS) this.byCode.delete(code);

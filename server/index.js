@@ -9,6 +9,7 @@ import { grimoireFactory } from './grimoireMode.js';
 import { SPAWN, inAcid } from '../shared/level.js';
 import { GAME_NAME } from '../shared/game.js';
 import { Parties } from './party.js';
+import { ChainBudget } from './chainBudget.js';
 import { verifySession } from './session.js';
 import { normalizeCode, isCode } from '../shared/party.js';
 import { normalize } from '../shared/fheTelemetry.js';
@@ -26,6 +27,11 @@ const NIGHT = Number(process.env.NIGHT_MS) > 0 ? Number(process.env.NIGHT_MS) : 
 const DEV = process.env.ZF_DEV === '1';
 /** GRIMOIRE_MODE=fhevm: the grimoire is BlindBrewGrimoire.sol on Sepolia; default: local sealed grimoire. */
 const makeGrimoire = await grimoireFactory(process.env);
+/** FHEVM mode: on-chain rooms at once, and on-chain rounds an hour (each spends the relay's wallet). */
+const chainBudget = new ChainBudget({
+  maxRooms: Number(process.env.MAX_CHAIN_ROOMS) > 0 ? Number(process.env.MAX_CHAIN_ROOMS) : 4,
+  perHour: Number(process.env.CHAIN_ROUNDS_PER_HOUR) > 0 ? Number(process.env.CHAIN_ROUNDS_PER_HOUR) : 20,
+});
 /** Upper-body actions a player shows others (one-shots, numbered so a repeat replays). */
 const ACTS = new Set(['grab', 'pickup', 'throw', 'drink', 'stir', 'punch', 'punchLeft', 'bookOpen', 'bookFlip', 'bookClose']);
 const ANIMS = new Set(['idle', 'walk', 'run', 'strafeLeftWalk', 'strafeRightWalk', 'strafeLeft', 'strafeRight', 'jump']);
@@ -198,11 +204,20 @@ wss.on('connection', (ws, req) => {
   if (new URL(req.url ?? '/', 'http://x').pathname === '/party') return partyConnection(ws);
   const name = roomName(req.url ?? '/');
   if (!rooms.has(name)) {
-    const created = { players: new Map() };
+    // Only a room a party launched may spend the wallet; a direct link plays the local grimoire
+    const created = { players: new Map(), launched: parties.launched(name) };
+    /** Whether this round plays on chain: the room's place under the cap and the hourly budget. */
+    const onChain = () => {
+      if (!makeGrimoire.onChain) return false;
+      if (created.launched && chainBudget.take(name)) return true;
+      console.log(`[grimoire] room ${name} plays the local grimoire: ${created.launched ? 'chain budget spent' : 'not launched by a party'}`);
+      return false;
+    };
     // On-chain progress (room created, potion sealed, decrypting...) reaches every client
     created.lab = new Lab(
       () =>
         makeGrimoire({
+          local: !onChain(),
           onChange: () => broadcast(created, labMessage(created)),
           onTelemetry: (event) => {
             const msg = fheMessage(event);
@@ -424,7 +439,13 @@ wss.on('connection', (ws, req) => {
     room.lab.release(pl);
     broadcast(room, { t: 'leave', id: pl.id });
     changed();
-    if (room.players.size === 0) rooms.delete(name);
+    if (room.players.size === 0) {
+      // An abandoned round is revealed all the same: dropping a room never hides its grimoire
+      // (the contract's reveal timeout is the backstop if this relay dies first)
+      Promise.resolve(room.lab.grimoire.reveal()).catch(() => {});
+      rooms.delete(name);
+      chainBudget.release(name);
+    }
   });
 });
 
@@ -448,14 +469,26 @@ setInterval(() => {
     const midnight = victory ? null : room.lab.checkMidnight(now);
     const end = victory ? { t: 'victory', ...victory } : midnight ? { t: 'midnight', ...midnight, grabbed: players.map((pl) => pl.id) } : null;
     if (end) {
-      const teamNames = team.map((pl) => pl.name);
-      // FHEVM mode: the reveal waits for its public decryption (null if the chain failed)
-      Promise.resolve(end.reveal).then((reveal) => {
-        broadcast(room, { ...end, reveal, team: teamNames, restartIn: RESTART_MS });
+      const ended = { ...end, team: team.map((pl) => pl.name) };
+      const restartLater = () =>
         setTimeout(() => {
           if ([...rooms.values()].includes(room)) restart(room); // unless everyone left meanwhile
         }, RESTART_MS);
-      });
+      if (typeof end.reveal?.then === 'function') {
+        // FHEVM mode: the end shows at once; the reveal follows once its public decryption is
+        // proven on chain (null if the chain failed), and the next night counts from there
+        broadcast(room, { ...ended, reveal: null, revealing: true, restartIn: null });
+        end.reveal.then(
+          (reveal) => reveal,
+          () => null,
+        ).then((reveal) => {
+          broadcast(room, { t: 'revealed', reveal, restartIn: RESTART_MS });
+          restartLater();
+        });
+      } else {
+        broadcast(room, { ...ended, restartIn: RESTART_MS });
+        restartLater();
+      }
     }
     broadcast(room, { t: 'snap', night: room.lab.nightLeft(now), players: players.map(publicState) });
     for (const pl of players) pl.budget = Math.min(pl.budget + MAX_MESSAGES_PER_SECOND / TICK_HZ, MAX_MESSAGES_PER_SECOND);

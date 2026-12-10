@@ -236,7 +236,8 @@ export function renderRevealLedger(el, { msg, hash, commitmentSeen, ingredients 
   const tx = (h) => `<a href="https://sepolia.etherscan.io/tx/${esc(h)}" target="_blank" rel="noopener"><code>${esc(h.slice(0, 18))}…</code></a>`;
   let verdict;
   let seal;
-  if (!msg.reveal) verdict = `<span class="bad">The grimoire could not be decrypted on chain this time</span>`;
+  if (msg.revealing) verdict = `<span class="warn">Decrypting the grimoire on Sepolia, the Zama KMS proof is checked on chain…</span>`;
+  else if (!msg.reveal) verdict = `<span class="bad">The grimoire could not be decrypted on chain this time</span>`;
   else if (chain) {
     // FHEVM mode: the table was encrypted on Sepolia from the start; finalizeReveal checked the KMS proof
     verdict =
@@ -295,7 +296,7 @@ ${seal ?? `
           </details>
         </aside>
       </div>
-      <p class="restart">Next night begins in <span id="restart-count">${Math.round(msg.restartIn / 1000)}</span> s</p>
+      <p class="restart">${msg.restartIn == null ? 'Next night begins once the grimoire is revealed' : `Next night begins in <span id="restart-count">${Math.round(msg.restartIn / 1000)}</span> s`}</p>
     </div>`;
   el.classList.add('visible');
 }

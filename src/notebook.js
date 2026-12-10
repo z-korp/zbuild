@@ -80,6 +80,7 @@ export async function showReveal(el, msg, commitmentSeen, ingredients) {
   const chain = msg.reveal?.chain;
   const hash = chain || !msg.reveal ? null : await sha256Hex(JSON.stringify(msg.reveal));
   renderRevealLedger(el, { msg, hash, commitmentSeen, ingredients });
+  if (msg.restartIn == null) return; // still revealing: the countdown starts with the reveal
   const end = performance.now() + msg.restartIn;
   const tick = setInterval(() => {
     const left = Math.max(0, Math.round((end - performance.now()) / 1000));

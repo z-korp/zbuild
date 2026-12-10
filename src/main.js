@@ -481,14 +481,23 @@ function receive(msg) {
       else banner(`<b>${esc(msg.name)} went through the portal</b>`, 3);
       break;
     case 'midnight':
+      ended = msg;
       startMidnight(msg);
       break;
     case 'victory':
+      ended = msg;
       audio.blip('win');
       showReveal(hud.reveal, msg, commitment, new Map(lab.ingredients.map((i) => [i.id, i])));
       fps.unlock();
       break;
+    case 'revealed':
+      // FHEVM mode: the grimoire, decrypted on chain after the end was shown
+      if (!ended) break;
+      Object.assign(ended, { reveal: msg.reveal, revealing: false, restartIn: msg.restartIn });
+      if (ended.t === 'victory' || midnight?.shown) showReveal(hud.reveal, ended, commitment, new Map(lab.ingredients.map((i) => [i.id, i])));
+      break;
     case 'restart':
+      ended = null;
       hud.reveal.classList.remove('visible');
       endMidnight();
       player.position.fromArray(msg.spawn);
@@ -508,6 +517,8 @@ function receive(msg) {
   }
 }
 let ingredientNames = new Map();
+/** The round's end message (victory or midnight), completed by 'revealed' in FHEVM mode. */
+let ended = null;
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** Midnight: the monster strides in, then grabs every player in turn; game over. */
