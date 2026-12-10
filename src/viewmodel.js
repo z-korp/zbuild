@@ -42,6 +42,7 @@ const POV_HELD_FIT = {
   crimsonroot: { scale: 0.32, rotY: 0.2, x: 0.0, y: 0.0, z: 0.0 },
   grovehoney: { scale: 0.27, rotY: 0.2, x: 0.0, y: 0.0, z: 0.0 },
   pumpkin: { scale: 0.25, rotY: 0.2, x: 0.0, y: 0.006, z: 0.0 },
+  stone: { scale: 0.22, rotY: 0.4, x: 0.0, y: 0.06, z: 0.0 }, // portal stone, pivot at its centre (src/portalQuest.js)
 };
 
 /** Soft radial arcane glow texture for palm levitation (null-safe in headless Node tests). */
@@ -65,6 +66,15 @@ function getArcaneGlowTexture() {
   return _arcaneGlowTex;
 }
 
+const BOOK_PARTS = [
+  'Grimoire',
+  'Grimoire_Corners',
+  'Grimoire_Emblem',
+  'Grimoire_Gem',
+  'Grimoire_Clasp',
+  'Grimoire_PageBlock',
+  'Grimoire_Ribbon',
+];
 const PAGES = ['Grimoire_PageL', 'Grimoire_PageR', 'Grimoire_PageFlip', 'Grimoire_PageFlipBack'];
 const FADE = 0.18;
 const PICKUP_PITCH = THREE.MathUtils.degToRad(5.5);
@@ -434,13 +444,20 @@ export class Viewmodel {
       if (!o.isMesh) return;
       o.castShadow = o.receiveShadow = false;
       o.frustumCulled = false;
-      o.material = new THREE.MeshToonNodeMaterial({ color: o.material.color, gradientMap });
+      // keep the glb's emissive (the gem on the front cover glows; every other part has none)
+      const src = o.material;
+      o.material = new THREE.MeshToonNodeMaterial({ color: src.color, gradientMap });
+      if (src.emissive && src.emissive.getHex() !== 0) {
+        o.material.emissive.copy(src.emissive);
+        o.material.emissiveIntensity = src.emissiveIntensity ?? 1;
+      }
       if (o.name === 'Apprenti_FP_Mains') o.visible = false;
     });
     /** Grimoire page materials by mesh name; their `map` is a page canvas (see main.js). */
     this.pageMaterials = Object.fromEntries(PAGES.map((n) => [n, this.bookModel.getObjectByName(n).material]));
     for (const m of Object.values(this.pageMaterials)) m.color.set(0xffffff);
-    this.bookMeshes = ['Grimoire', ...PAGES].map((n) => this.bookModel.getObjectByName(n)).filter(Boolean);
+    // every grimoire part (covers first), each a separate object in the glb so it can be recoloured
+    this.bookMeshes = [...BOOK_PARTS, ...PAGES].map((n) => this.bookModel.getObjectByName(n)).filter(Boolean);
     for (const m of this.bookMeshes) m.visible = false;
     this.bookCoverL = this.bookModel.getObjectByName('Grimoire_CoverL');
     this.bookCoverR = this.bookModel.getObjectByName('Grimoire_CoverR');
@@ -1290,7 +1307,7 @@ export class Viewmodel {
     const rightCradle = makeHandPose();
     coverPose(
       this.bookCoverR,
-      [0.228, -0.03, -0.07],
+      [0.228, -0.03, -0.075], // 5 mm further back: the boards are 7 mm thick now
       [-0.12, 0.93, -0.34],
       [-0.36, 0.16, 0.92], // palm faces +Z onto back of leather cover
       [0.22, 0.14, 0.16],

@@ -3,35 +3,67 @@
 // module only reaches through mix() / drink() / reveal().
 
 import { createGrimoire, INGREDIENTS, MAX_INGREDIENTS, isRecipe, EFFECT_MS } from './grimoire.js';
-import { CAULDRON, CAULDRON_RANGE, FORAGE_SPOTS, FORAGE_RANGE, FORAGE_RESPAWN_MS, near, inExit } from '../shared/level.js';
+import {
+  CAULDRON,
+  CAULDRON_RANGE,
+  FORAGE_SPOTS,
+  FORAGE_RANGE,
+  FORAGE_RESPAWN_MS,
+  STONE_SPOTS,
+  STONE_RANGE,
+  PORTAL,
+  SOCKET_RANGE,
+  near,
+  inAcid,
+  inPortalGate,
+} from '../shared/level.js';
 
 const PICK_RANGE = 2.6;
 const THROW_RANGE = 14;
+/** How far from their feet a player may set a carried stone down. */
+const STONE_DROP_RANGE = 3;
+/** Default length of the night, until midnight (ms); the relay reads NIGHT_MS to tune it. */
+export const NIGHT_MS = 11 * 60_000;
 /** Potions a player can carry in their satchel, on top of one ingredient in hand. */
 export const BELT_SIZE = 3;
 
 /**
  * @typedef {{ id: number, name: string, p: number[], hand: string | null, belt: number[],
+ *   stone?: number | null, through?: boolean,
  *   fx: null | { scale: number, gravity: number, speed: number, until: number } }} LabPlayer
- * `hand` is an ingredient id, `belt` potion ids.
+ * `hand` is an ingredient id, `belt` potion ids, `stone` the portal stone carried, `through`
+ * whether they already walked through the open portal.
  */
 
 export class Lab {
-  constructor(makeGrimoire = createGrimoire) {
+  /**
+   * @param {typeof createGrimoire} [makeGrimoire]
+   * @param {{ nightMs?: number, now?: number }} [options]
+   */
+  constructor(makeGrimoire = createGrimoire, { nightMs = NIGHT_MS, now = Date.now() } = {}) {
     this.makeGrimoire = makeGrimoire;
-    this.reset();
+    this.nightMs = nightMs;
+    this.reset(now);
   }
 
-  reset() {
+  reset(now = Date.now()) {
     this.grimoire = this.makeGrimoire();
     this.cauldron = []; // ingredient ids, public: everyone sees what goes in
     this.potions = new Map(); // id -> { id, handle, p, holder }
     this.regrowing = new Map(); // forage spot index -> timestamp (ms) when it grows back
     this.nextPotion = 1;
-    this.startedAt = Date.now();
+    this.startedAt = now;
+    this.midnightAt = now + this.nightMs;
     this.brews = 0;
     this.drinks = 0;
     this.over = false;
+    // Portal quest: each stone starts at home on its challenge spot
+    this.stones = STONE_SPOTS.map((spot, id) => ({ id, spot: spot.id, at: 'home', p: [...spot.stone], holder: null }));
+    this.sockets = PORTAL.sockets.map(() => null); // stone id set in each socket
+  }
+
+  get portalOpen() {
+    return this.sockets.every((s) => s !== null);
   }
 
   public(now = Date.now()) {
@@ -42,7 +74,76 @@ export class Lab {
       potions: [...this.potions.values()].map(({ id, p, holder }) => ({ id, p, holder })),
       picked: [...this.regrowing.keys()],
       over: this.over,
+      stones: this.stones.map(({ id, at, p, holder }) => ({ id, at, p, holder })),
+      sockets: this.sockets,
+      portalOpen: this.portalOpen,
+      nightLeft: this.nightLeft(now),
+      nightMs: this.nightMs,
     };
+  }
+
+  /** Time left until midnight (ms). */
+  nightLeft(now = Date.now()) {
+    return Math.max(0, this.midnightAt - now);
+  }
+
+  /**
+   * Take portal stone `id`. A stone still on its challenge spot only comes away for a player
+   * whose potion effect the grimoire says opens that spot: returns 'locked' otherwise.
+   * @returns {boolean | 'locked'}
+   */
+  takeStone(pl, id) {
+    const stone = this.stones[id];
+    if (this.over || !stone || pl.stone != null || pl.hand || stone.holder !== null || stone.at === 'socket') return false;
+    if (!near(pl.p, stone.p, STONE_RANGE) || Math.abs((pl.p[1] ?? 0) - stone.p[1]) > 1.2) return false;
+    if (stone.at === 'home' && !this.grimoire.unlocks(stone.spot, pl.fx)) return 'locked';
+    stone.at = 'held';
+    stone.holder = pl.id;
+    pl.stone = id;
+    return true;
+  }
+
+  /** Set the carried stone in its own socket (stone N fits socket N), standing by it. */
+  placeStone(pl) {
+    const stone = this.stones[pl.stone];
+    const socket = stone && PORTAL.sockets[stone.id];
+    if (this.over || !socket || this.sockets[stone.id] !== null || !near(pl.p, socket, SOCKET_RANGE)) return false;
+    this.sockets[stone.id] = stone.id;
+    stone.at = 'socket';
+    stone.holder = null;
+    stone.p = [...socket];
+    pl.stone = null;
+    return true;
+  }
+
+  /** Put the carried stone down at `p` (in reach); a stone dropped in the acid floats back home. */
+  dropStone(pl, p) {
+    const stone = this.stones[pl.stone];
+    if (!stone || !p || !near(pl.p, p, STONE_DROP_RANGE)) return false;
+    pl.stone = null;
+    stone.holder = null;
+    if (inAcid([p[0], 0, p[2]])) this.sendHome(stone);
+    else {
+      stone.at = 'ground';
+      stone.p = [p[0], Math.max(0, p[1]), p[2]];
+    }
+    return true;
+  }
+
+  sendHome(stone) {
+    const spot = STONE_SPOTS.find((s) => s.id === stone.spot);
+    stone.at = 'home';
+    stone.holder = null;
+    stone.p = [...spot.stone];
+  }
+
+  /** Player fell in the acid: the stone they carried goes back to its challenge spot. */
+  fall(pl) {
+    const stone = this.stones[pl.stone];
+    pl.stone = null;
+    if (!stone) return false;
+    this.sendHome(stone);
+    return true;
   }
 
   /** Clear regrowing timers that have elapsed; returns true if any spot just grew back. */
@@ -61,7 +162,7 @@ export class Lab {
   take(pl, index, now = Date.now()) {
     this.regrow(now);
     const spot = FORAGE_SPOTS[index];
-    if (pl.hand || !spot || this.regrowing.has(index) || !near(pl.p, spot.pos, FORAGE_RANGE)) return false;
+    if (pl.hand || pl.stone != null || !spot || this.regrowing.has(index) || !near(pl.p, spot.pos, FORAGE_RANGE)) return false;
     pl.hand = INGREDIENTS[spot.ingredientIndex]?.id ?? spot.id;
     this.regrowing.set(index, now + FORAGE_RESPAWN_MS);
     return true;
@@ -139,6 +240,7 @@ export class Lab {
   release(pl) {
     pl.hand = null;
     while (pl.belt.length) this.drop(pl, pl.p);
+    if (pl.stone != null) this.dropStone(pl, pl.p);
   }
 
   /** Clear expired effects; returns the players whose effect just ended. */
@@ -153,9 +255,8 @@ export class Lab {
     return ended;
   }
 
-  /** The whole team is in the exit (when a level defines one): game over, grimoire revealed. */
-  checkVictory(players, now = Date.now(), isExit = inExit) {
-    if (this.over || !players.length || !players.every((pl) => isExit(pl.p))) return null;
+  /** End of the game (either way): the grimoire is revealed. */
+  finish(now) {
     this.over = true;
     return {
       reveal: this.grimoire.reveal(),
@@ -163,6 +264,23 @@ export class Lab {
       ms: now - this.startedAt,
       brews: this.brews,
       drinks: this.drinks,
+      stones: this.sockets.filter((s) => s !== null).length,
     };
+  }
+
+  /**
+   * Players walking through the open portal are marked `through`; once the whole team has
+   * gone through, the game is won. Returns the end-of-game summary once, else null.
+   */
+  checkVictory(players, now = Date.now()) {
+    if (this.over || !this.portalOpen || !players.length) return null;
+    for (const pl of players) if (inPortalGate(pl.p)) pl.through = true;
+    return players.every((pl) => pl.through) ? this.finish(now) : null;
+  }
+
+  /** Midnight with the portal still broken: the monster comes. Returns the summary once, else null. */
+  checkMidnight(now = Date.now()) {
+    if (this.over || now < this.midnightAt) return null;
+    return this.finish(now);
   }
 }

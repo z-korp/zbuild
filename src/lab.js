@@ -1,9 +1,10 @@
 import * as THREE from 'three/webgpu';
 import { color, sin, time } from 'three/tsl';
 import { CAULDRON, FORAGE_SPOTS, FORAGE_RANGE, CAULDRON_RANGE } from '../shared/level.js';
-import { cauldronLiquid, cauldronSteam } from './liquids.js';
+import { cauldronLiquid } from './liquids.js';
 import { BREW_RADIUS, BREW_SURFACE, dress, dressIngredient } from './assets.js';
 import { TOON_GRADIENT, rimLightNode } from './materials.js';
+import { stoneMesh } from './portalQuest.js';
 
 // Client view of the lab: ingredient shelves, the cauldron and its (public) contents, potions
 // lying around, what each player holds, and the throw / splash / explosion effects. It only
@@ -89,6 +90,7 @@ export class LabView {
     this.myId = null;
     this.carrySocket = null; // right palm of the first-person arms
     this.hand = null; // ingredient id in the local player's hand
+    this.stone = null; // portal stone id carried by the local player
     this.belt = []; // potion ids in the local player's satchel
     this.selected = 0; // satchel slot used by drink / throw / drop
     this.held = null; // mesh in the local player's hands
@@ -174,7 +176,6 @@ export class LabView {
     liquid.rotation.x = -Math.PI / 2;
     liquid.position.set(x, BREW_SURFACE, z);
     this.liquid = liquid;
-    cauldronSteam(this.scene, [x, BREW_SURFACE, z], uniforms);
     this.contents = new THREE.Group(); // floating icons of what's inside
     this.contents.position.set(x, 1.6, z);
     this.scene.add(liquid, this.contents);
@@ -242,27 +243,29 @@ export class LabView {
   }
 
   /** The local player's inventory (server 'inventory' message): an ingredient, satchel potions. */
-  setInventory(hand, belt) {
+  setInventory(hand, belt, stone = null) {
     this.hand = hand;
+    this.stone = stone;
     this.belt = belt;
     this.selected = Math.min(this.selected, Math.max(0, belt.length - 1));
   }
 
-  /** What the right hand should show: 'ingredient', 'potion' or null. */
+  /** What the right hand should show: 'ingredient' (an ingredient or a portal stone), 'potion' or null. */
   heldKind() {
-    return this.hand ? 'ingredient' : this.belt.length ? 'potion' : null;
+    return this.hand || this.stone !== null ? 'ingredient' : this.belt.length ? 'potion' : null;
   }
 
-  /** Put the held ingredient, else the selected potion, in the first-person palm. */
+  /** Put the carried stone, else the held ingredient, else the selected potion, in the first-person palm. */
   showHeld() {
     this.held?.removeFromParent();
     this.held = null;
     const kind = this.heldKind();
     if (!kind || !this.carrySocket) return kind;
-    this.held = kind === 'ingredient' ? ingredientMesh(this.byId.get(this.hand)) : potionMesh();
+    const carryingStone = this.stone !== null;
+    this.held = carryingStone ? stoneMesh(this.stone) : kind === 'ingredient' ? ingredientMesh(this.byId.get(this.hand)) : potionMesh();
     // Upright on screen in the resting pose, with per-item palm alignment so every ingredient reads cleanly
     if (this.carrySocket.userData.fitHeld) {
-      this.carrySocket.userData.fitHeld(this.held, kind, this.hand);
+      this.carrySocket.userData.fitHeld(this.held, kind, carryingStone ? 'stone' : this.hand);
     } else {
       const HELD_POSE = {
         moonfin: { scale: 0.62, rotY: -0.35, rotZ: 0.08, y: -0.012 },
@@ -289,12 +292,13 @@ export class LabView {
   }
 
   /** What a remote player holds (from snapshots), in their apprentice's right hand. */
-  setRemoteHand(id, body, hand, potions) {
-    const key = hand ? `i:${hand}` : potions ? 'potion' : '';
+  setRemoteHand(id, body, hand, potions, stone = null) {
+    const carrying = stone !== null && stone !== undefined;
+    const key = carrying ? `s:${stone}` : hand ? `i:${hand}` : potions ? 'potion' : '';
     if (this.remoteHeld.get(id)?.key === key) return;
-    if (hand && !this.byId.has(hand)) return; // wait until welcome populates ingredients catalogue
-    const mesh = hand ? ingredientMesh(this.byId.get(hand)) : potions ? potionMesh() : null;
-    body.hold(mesh, hand ? 'ingredient' : 'potion');
+    if (hand && !carrying && !this.byId.has(hand)) return; // wait until welcome populates ingredients catalogue
+    const mesh = carrying ? stoneMesh(stone) : hand ? ingredientMesh(this.byId.get(hand)) : potions ? potionMesh() : null;
+    body.hold(mesh, carrying || hand ? 'ingredient' : 'potion');
     this.remoteHeld.set(id, { key, mesh });
   }
 
@@ -472,7 +476,7 @@ export class LabView {
    */
   focusedTarget(camera, feet, aimedTeammateRoot = null) {
     // Never draw floating highlight rings/circles over the cauldron (only ground potions & teammates)
-    if (this.hand) return null;
+    if (this.hand || this.stone !== null) return null;
     const potionId = this.aimedPotion(camera, feet);
     if (potionId !== null) {
       const entry = this.potions.get(potionId);

@@ -3,101 +3,91 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="icon" href="data:," />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpolygon points='16,2 29,9 29,23 16,30 3,23 3,9' fill='%23161b24' stroke='%23d7a54c' stroke-width='2'/%3E%3Cpolygon points='16,8 23,20 9,20' fill='none' stroke='%23d7a54c' stroke-width='1.6'/%3E%3C/svg%3E"
+    />
     <title>Blind Brew</title>
-    <style>
-      html, body { margin: 0; height: 100%; background: #0d1930; overflow: hidden; font-family: system-ui, sans-serif; }
-      canvas { display: block; }
-      #crosshair {
-        position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px;
-        border-radius: 50%; background: #fff; box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.55); pointer-events: none;
-        transition: transform 0.12s ease, box-shadow 0.14s ease, background-color 0.14s ease;
-      }
-      #crosshair.active {
-        transform: scale(1.45);
-        box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.55), 0 0 10px 2px var(--aim-color, #d1b3ff);
-      }
-      #fx-vignette {
-        position: fixed; inset: 0; pointer-events: none; opacity: 0;
-        transition: opacity 0.25s ease;
-        background: radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0) 56%, var(--fx-color, rgba(179, 136, 255, 0.24)) 100%);
-      }
-      #overlay {
-        position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; cursor: pointer;
-        background: rgba(18, 10, 30, 0.72); color: #f3e9ff; text-align: center; line-height: 1.6;
-      }
-      #overlay.hidden { display: none; }
-      body:has(#overlay:not(.hidden)) #hud-hint,
-      body:has(#overlay:not(.hidden)) #crosshair,
-      body:has(#overlay:not(.hidden)) #hud-banner { display: none; }
-      #overlay h1 { margin: 0 0 4px; font: 800 44px ui-serif, Georgia, serif; color: #d1b3ff; letter-spacing: 1px; }
-      #overlay .pitch { max-width: 620px; margin: 0 auto 10px; opacity: 0.9; }
-      #overlay .keys { font: 13px/1.8 ui-monospace, Menlo, monospace; opacity: 0.8; }
-      #name-input { margin: 10px 0; padding: 8px 12px; width: 240px; font: 600 15px ui-monospace, Menlo, monospace;
-        background: rgba(20, 10, 30, 0.85); color: #e1c6ff; border: 1px solid rgba(209, 179, 255, 0.6); text-align: center; }
-      #chat-log { position: fixed; left: 12px; bottom: 56px; font: 600 13px/1.5 ui-monospace, Menlo, monospace;
-        color: #f3e9ff; text-shadow: 0 1px 3px #000; pointer-events: none; max-width: 40vw; }
-      #chat-log .old { opacity: 0; transition: opacity 1.5s; }
-      #chat-input { position: fixed; left: 12px; bottom: 18px; width: 340px; padding: 6px 9px; display: none;
-        font: 600 13px ui-monospace, Menlo, monospace; background: rgba(20, 10, 30, 0.85); color: #e1c6ff;
-        border: 1px solid rgba(209, 179, 255, 0.6); }
-      #chat-input.open { display: block; }
-      .hud { position: fixed; font: 600 13px/1.5 ui-monospace, Menlo, monospace; color: #e1c6ff; pointer-events: none; }
-      #hud-hint { left: 50%; top: calc(50% + 30px); transform: translateX(-50%); white-space: nowrap;
-        background: rgba(20, 10, 30, 0.72); padding: 3px 9px; }
-      #hud-hint:empty { display: none; }
-      #hud-hint.low { top: auto; bottom: 66px; }
-      #hud-banner { left: 50%; top: 16%; transform: translateX(-50%); text-align: center; padding: 12px 18px; font-size: 15px;
-        background: rgba(20, 10, 30, 0.85); border: 1px solid rgba(209, 179, 255, 0.5); opacity: 0; transition: opacity 0.3s; }
-      #hud-banner.visible { opacity: 1; }
-      #hud-effect { left: 50%; bottom: 18px; transform: translateX(-50%); padding: 6px 14px; font-size: 14px;
-        white-space: nowrap; max-width: calc(100vw - 24px); overflow: hidden; text-overflow: ellipsis;
-        background: rgba(124, 77, 255, 0.85); color: #fff; border-radius: 4px; }
-      #hud-effect:empty { display: none; }
-      #hud-seal { left: 50%; top: 10px; transform: translateX(-50%); background: rgba(20, 10, 30, 0.72); padding: 5px 12px; font-size: 12px; }
-      #net-status { right: 12px; top: 10px; background: rgba(20, 10, 30, 0.72); padding: 6px 9px; font-size: 12px; }
-      #book-hint { right: 12px; top: 44px; background: rgba(20, 10, 30, 0.72); padding: 5px 10px; font-size: 12px; }
-      .chip { display: inline-block; margin: 1px 3px 1px 0; padding: 0 6px; border-radius: 9px; font-size: 11px;
-        background: color-mix(in srgb, var(--c) 55%, #000); color: #fff; border: 1px solid var(--c); }
-      #belt { left: 12px; top: 64px; font-size: 12px; }
-      #belt .slot { margin-bottom: 4px; padding: 4px 9px; background: rgba(20, 10, 30, 0.72); border-left: 3px solid #7c4dff; }
-      #belt .slot.sel { background: rgba(124, 77, 255, 0.8); color: #fff; }
-      #reveal { position: fixed; inset: 0; z-index: 30; display: none; place-content: center; text-align: center; padding: 20px;
-        background: rgba(18, 10, 30, 0.9); color: #f3e9ff; font: 14px/1.6 system-ui, sans-serif; overflow: auto; }
-      #reveal.visible { display: grid; }
-      #reveal h2 { margin: 0; font: 800 40px ui-serif, Georgia, serif; color: #ffd54f; }
-      #reveal h3 { margin: 14px 0 6px; color: #d1b3ff; }
-      #reveal table { margin: 0 auto; border-collapse: collapse; font: 14px ui-monospace, Menlo, monospace; }
-      #reveal th, #reveal td { padding: 4px 12px; }
-      #reveal td { text-align: center; font-weight: 700; border-radius: 3px; }
-      #reveal .v0 { color: #90caf9; } #reveal .v1 { color: #9e9e9e; } #reveal .v2 { color: #ffab91; }
-      #reveal .rule { max-width: 720px; margin: 10px auto; opacity: 0.75; font-size: 12px; }
-      #reveal .seal { font-size: 12px; } #reveal code { font-size: 11px; word-break: break-all; }
-      #reveal .ok { color: #69f0ae; font-weight: 700; } #reveal .bad { color: #ff5252; font-weight: 700; } #reveal .warn { color: #ffd740; }
-    </style>
+    <link rel="stylesheet" href="/src/ui/theme.css" />
   </head>
   <body>
     <div id="fx-vignette"></div>
     <div id="crosshair"></div>
-    <div id="net-status" class="hud">offline</div>
-    <div id="hud-seal" class="hud"></div>
-    <div id="book-hint" class="hud">[N] Grimoire</div>
+    <div id="hud-clock" class="hud"></div>
+    <div id="hud-status" class="hud">
+      <div id="net-status">offline</div>
+      <div id="book-hint"><kbd class="keycap">N</kbd> Grimoire</div>
+    </div>
+    <div id="hud-inventory" class="hud">
+      <div id="held-item"></div>
+      <div id="belt"></div>
+    </div>
     <div id="chat-log"></div>
-    <input id="chat-input" maxlength="140" placeholder="Message to the team… (Enter)" />
+    <input id="chat-input" maxlength="140" placeholder="Whisper to the party… (Enter)" />
     <div id="hud-hint" class="hud"></div>
     <div id="hud-banner" class="hud"></div>
     <div id="hud-effect" class="hud"></div>
-    <div id="belt" class="hud"></div>
+    <div id="ui-toast" aria-live="polite"></div>
+    <div id="fx-midnight"></div>
     <div id="reveal"></div>
-    <div id="overlay">
-      <div>
-        <h1 id="game-name">Blind Brew</h1>
-        <div class="pitch">Explore the moonlit forest, forage hidden ingredients, and bring them back to the cauldron to brew secret potions.</div>
-        <b>Click to play</b><br /><input id="name-input" maxlength="20" placeholder="Your name" />
-        <div class="keys">WASD move · Shift run · Space jump · E gather / pour / pick up<br />
-          R brew · X empty the cauldron · 1-3 pick a potion · click drink · G throw at a teammate · Q put down · N grimoire · K back to the clearing · Enter chat</div>
-      </div>
+
+    <div id="overlay" data-mode="title">
+      <!-- TITLE / LOBBY -->
+      <section class="menu title-menu">
+        <div class="title-lockup">
+          <h1 id="game-name">Blind Brew</h1>
+          <div class="eyebrow">Night-Forest Alchemy Co-op</div>
+        </div>
+        <p class="pitch">
+          The stone portal by the cauldron is missing 3 rune stones. Each one hides where only the right secret potion can reach it. Forage, brew, and unseal the portal before midnight — or the monster claims the clearing.
+        </p>
+        <div class="menu-card">
+          <label class="field-label" for="name-input">Your name</label>
+          <input id="name-input" maxlength="20" placeholder="Apprentice name" autocomplete="off" />
+          <button type="button" class="btn btn-primary" data-action="enter">Enter the Forest</button>
+          <div class="menu-meta">
+            <span class="party-status-text">Joining clearing…</span>
+            <span class="dot-sep">·</span>
+            <button type="button" class="btn-link" data-action="copy-room" title="Copy room invite link">Room <span class="room-code">#lobby</span> · Copy invite</button>
+          </div>
+        </div>
+        <button type="button" class="btn-link controls-toggle" data-action="toggle-controls">Controls</button>
+        <div class="controls-wrap collapsed">
+          <div class="keys-grid">
+            <div class="key-item"><span class="keys"><kbd class="keycap">WASD</kbd><kbd class="keycap">Shift</kbd><kbd class="keycap">Space</kbd></span><span>Move, run &amp; jump</span></div>
+            <div class="key-item"><span class="keys"><kbd class="keycap">E</kbd></span><span>Gather, pour, stone &amp; socket</span></div>
+            <div class="key-item"><span class="keys"><kbd class="keycap">R</kbd><kbd class="keycap">X</kbd></span><span>Brew potion / empty cauldron</span></div>
+            <div class="key-item"><span class="keys"><kbd class="keycap">1–3</kbd><kbd class="keycap">Click</kbd></span><span>Select &amp; drink potion</span></div>
+            <div class="key-item"><span class="keys"><kbd class="keycap">G</kbd><kbd class="keycap">Q</kbd></span><span>Throw at ally / set down</span></div>
+            <div class="key-item"><span class="keys"><kbd class="keycap">N</kbd><kbd class="keycap">K</kbd><kbd class="keycap">Enter</kbd></span><span>Grimoire / clearing / chat</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PAUSE -->
+      <section class="menu pause-menu">
+        <h2 class="menu-title">Night Paused</h2>
+        <div class="menu-meta"><span class="party-status-text">1 player in clearing</span> · Room <span class="room-code">#lobby</span></div>
+        <div class="pause-actions">
+          <button type="button" class="btn btn-primary" data-action="resume">Resume</button>
+          <button type="button" class="btn" data-action="clearing">Return to Clearing <kbd class="keycap">K</kbd></button>
+          <button type="button" class="btn" data-action="copy-room">Copy Invite Link</button>
+          <button type="button" class="btn-link controls-toggle" data-action="toggle-controls">Controls</button>
+        </div>
+        <div class="controls-wrap collapsed">
+          <div class="keys-grid">
+            <div class="key-item"><span class="keys"><kbd class="keycap">WASD</kbd><kbd class="keycap">Space</kbd></span><span>Move &amp; jump</span></div>
+            <div class="key-item"><span class="keys"><kbd class="keycap">E</kbd></span><span>Gather, pour &amp; stones</span></div>
+            <div class="key-item"><span class="keys"><kbd class="keycap">R</kbd><kbd class="keycap">X</kbd></span><span>Brew / empty pot</span></div>
+            <div class="key-item"><span class="keys"><kbd class="keycap">1–3</kbd><kbd class="keycap">Click</kbd></span><span>Select &amp; drink</span></div>
+            <div class="key-item"><span class="keys"><kbd class="keycap">G</kbd><kbd class="keycap">Q</kbd></span><span>Throw / set down</span></div>
+            <div class="key-item"><span class="keys"><kbd class="keycap">N</kbd><kbd class="keycap">Enter</kbd></span><span>Grimoire / chat</span></div>
+          </div>
+        </div>
+        <div id="hud-seal" class="menu-seal"></div>
+      </section>
     </div>
+
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

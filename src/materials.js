@@ -487,10 +487,12 @@ export function createQuaterniusBarkMaterial(
 /**
  * Quaternius CC0 Painted Mossy Rock TSL shader: preserves painted mossy boulder texture,
  * adds cool moonlit top specular/rim, grounded base AO, and warm campfire bounce near clearing.
+ * `sheen` scales the moonlit top sheen; big boulders seen up close want it (and the rim) low, or
+ * their large flat faces read as glossy.
  */
 export function createQuaterniusRockMaterial(
   sourceMap = null,
-  { colorHex = 0xcad8e6, rimStrength = 0.19 } = {}
+  { colorHex = 0xcad8e6, rimStrength = 0.19, sheen = 0.08 } = {}
 ) {
   const mat = new THREE.MeshToonNodeMaterial({
     color: colorHex,
@@ -500,7 +502,7 @@ export function createQuaterniusRockMaterial(
 
   mat.aoNode = mix(float(0.62), float(1.0), smoothstep(0.0, 0.85, positionLocal.y));
 
-  const topSheen = smoothstep(0.45, 0.92, normalWorld.y).mul(0.08);
+  const topSheen = smoothstep(0.45, 0.92, normalWorld.y).mul(sheen);
   const distFire = length(positionWorld.xz);
   const fireReach = smoothstep(12.5, 3.0, distFire);
   const fireFlicker = hearthFlicker(sin(time.mul(6.5)).mul(0.08).add(sin(time.mul(11.4)).mul(0.05)).add(0.98));
