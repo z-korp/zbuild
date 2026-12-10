@@ -11,6 +11,7 @@ import { setupAtmosphere } from './atmosphere.js';
 import { fx, beautyApi } from './beauty.js';
 import { updateMotes } from './motes.js';
 import { Net } from './net.js';
+import { LocalRoom } from './localRoom.js';
 import { ApprenticeKit } from './apprentice.js';
 import { MUSHY_GLB_URL } from './mushy.js';
 import { DemoBots } from './bots.js';
@@ -163,9 +164,17 @@ scene.add(player);
 const fps = new PointerLockControls(camera, renderer.domElement);
 const overlay = document.getElementById('overlay');
 const params = new URLSearchParams(location.search);
-/** ?room=<name> skips the party lobby (dev, test tools); ?party=<code> joins a party. */
+/**
+ * Default (Phase 1): web2-only local/offline mode (no wallet, no relay required).
+ * Opt-in online/web3 paths: ?web3=1 or ?lobby=1 (3D party + optional wallet lobby),
+ * ?party=<code> (join online party), ?room=<name> (direct relay room).
+ */
 const DIRECT_ROOM = params.get('room');
+const PARTY_CODE = normalizeCode(params.get('party') ?? '');
+const WANT_WEB3 = params.has('web3') || params.has('lobby') || isCode(PARTY_CODE);
 const RELAY = import.meta.env.VITE_ROOM_URL ?? `ws://${location.hostname || 'localhost'}:8790`;
+let web3Mode = !!(DIRECT_ROOM || WANT_WEB3);
+let localRoom = null;
 const enterGame = () => {
   if (!lobby.entered) return; // the lobby's buttons start the game
   fps.lock();
@@ -179,6 +188,7 @@ const overlayUI = initOverlayUI({
   overlay,
   onEnter: enterGame,
   onReturnClearing: () => verbs.home(),
+  onOpenWeb3Lobby: () => openWeb3Lobby(),
 });
 fps.addEventListener('lock', () => {
   overlayUI.markEntered();
@@ -245,21 +255,96 @@ kitPromise.then((kit) => {
   partyScene.setKit(kit);
   scheduleCompile();
   if (DIRECT_ROOM) startGame(DIRECT_ROOM);
+  else if (!web3Mode) startLocalGame();
 });
 
+function teardownGameSession() {
+  demoBots?.close();
+  demoBots = null;
+  net?.close();
+  net = null;
+  localRoom?.close();
+  localRoom = null;
+  if (localBody) {
+    localBody.model.removeFromParent();
+    localBody = null;
+  }
+  lab.remoteHeld.clear();
+  commitment = null;
+  endMidnight();
+  hud.reveal.classList.remove('visible');
+}
+
+function attachLocalBody(kit, hue) {
+  // Own body on its own layer: only the sun's shadow camera sees it
+  localBody = kit.create(hue);
+  localBody.model.position.z = -BODY_OFFSET;
+  localBody.model.traverse((o) => {
+    o.layers.set(PLAYER_BODY_LAYER);
+  });
+  player.add(localBody.model);
+}
+
 /**
- * Leave the lobby for the game room (launched party, or ?room=): the session key signs the
- * room silently, and from here on no wallet is ever asked anything.
+ * Default Phase 1 path: start immediately in an in-browser local room with no wallet and no
+ * WebSocket relay required. Supports optional ?bots=N locally as well.
+ */
+async function startLocalGame() {
+  if (localRoom && !web3Mode) return;
+  teardownGameSession();
+  web3Mode = false;
+  lobby.party?.close();
+  lobby.party = null;
+  lobby.view = null;
+  partyScene.clear();
+  lobby.entered = true;
+  document.body.classList.add('web2-local');
+  document.body.classList.remove('in-lobby');
+  if (!fps.isLocked) {
+    overlayUI.setMode('title');
+    overlay.classList.remove('hidden');
+    camera.rotation.set(0, 0, 0); // facing the cauldron from the spawn
+  }
+
+  const kit = await kitPromise;
+  if (web3Mode) return; // user opted into the web3 lobby while assets loaded
+  localRoom = new LocalRoom({ dev: import.meta.env.DEV });
+  const socketFactory = () => localRoom.connect();
+  const bots = Math.min(Math.max(Number(params.get('bots')) || 0, 0), 2);
+  if (bots) demoBots = new DemoBots('local://solo', bots, socketFactory);
+  net = new Net('local://solo', scene, (hue) => kit.create(hue), (text) => overlayUI.setPartyStatus(text), {
+    name: playerName() || 'Apprentice',
+    localMode: true,
+    socketFactory,
+    onState: (remote, state) => lab.setRemoteHand(remote.id, remote.body, state.hand, state.potions, state.stone),
+    onSnap: (msg) => setNight(msg.night),
+    onLeave: (remote) => {
+      lab.remoteHeld.delete(remote.id);
+      vfx.removePlayerEffect(remote.id);
+    },
+    onMessage: receive,
+  });
+  net.hue = lobby.hue;
+  attachLocalBody(kit, net.hue);
+  scheduleCompile();
+}
+
+/**
+ * Opt-in online/web3 path: leave the lobby for a relay game room (launched party, or ?room=).
+ * The session key signs the room silently, and from here on no wallet is ever asked anything.
  */
 async function startGame(room) {
-  if (lobby.entered) return;
+  if (lobby.entered && web3Mode && net) return;
+  teardownGameSession();
+  web3Mode = true;
   lobby.entered = true;
+  document.body.classList.remove('web2-local', 'in-lobby');
   const kit = await kitPromise;
-  lobby.handshake = await lobby.wallet.handshake(room);
+  const wallet = ensureWeb3Wallet();
+  lobby.handshake = await wallet.handshake(room);
   lobby.party?.close();
   lobby.party = null;
   partyScene.clear();
-  document.body.classList.remove('in-lobby');
   overlay.classList.remove('hidden'); // "Click to play": pointer lock needs the player's click
   camera.rotation.set(0, 0, 0); // facing the cauldron from the spawn
   fheHud.setSession(lobby.handshake);
@@ -279,13 +364,7 @@ async function startGame(room) {
   });
   net.hue = lobby.hue;
   net.session = lobby.handshake;
-  // Own body on its own layer: only the sun's shadow camera sees it
-  localBody = kit.create(net.hue);
-  localBody.model.position.z = -BODY_OFFSET;
-  localBody.model.traverse((o) => {
-    o.layers.set(PLAYER_BODY_LAYER);
-  });
-  player.add(localBody.model);
+  attachLocalBody(kit, net.hue);
   scheduleCompile();
 }
 
@@ -307,10 +386,10 @@ function refreshHeld() {
 
 /** Game messages from the server (net.js handles presence and snapshots). */
 function receive(msg) {
-  mockChain.observe(msg);
+  if (web3Mode) mockChain.observe(msg);
   switch (msg.t) {
     case 'fhe':
-      fheHud.receive(msg);
+      if (web3Mode) fheHud.receive(msg);
       break;
     case 'welcome':
       lab.myId = msg.id;
@@ -791,7 +870,7 @@ function aimedTeammate() {
 window.addEventListener('keydown', (e) => {
   keys.add(e.code);
   if (e.repeat || !active()) return;
-  if (e.code === 'KeyI') fheHud.toggle();
+  if (e.code === 'KeyI' && web3Mode) fheHud.toggle();
   if (e.code === 'KeyN') verbs.book();
   if (viewmodel?.bookOpen) {
     // Simple grimoire navigation while open: arrows/wheel/click turn pages, 1-3 jump chapters
@@ -982,16 +1061,17 @@ const mockChain = new MockChain(
 );
 const partyScene = new PartyScene(scene);
 const lobby = {
-  wallet: new SessionWallet(),
+  /** Lazily created only when the player opts into online/web3 mode. */
+  wallet: null,
   hue: Math.random() * Math.PI * 2,
   /** Signed `session` for the relay (shared/session.js). */
   handshake: null,
-  entered: false,
+  entered: !web3Mode,
   /** @type {PartyClient | null} */
   party: null,
   view: null,
   el: Object.fromEntries(
-    ['create', 'join', 'code', 'start', 'room', 'codeBig', 'members', 'ready', 'launch', 'wait', 'error', 'session', 'connect', 'invite'].map((k) => [
+    ['create', 'join', 'code', 'start', 'room', 'codeBig', 'members', 'ready', 'launch', 'wait', 'error', 'session', 'connect', 'invite', 'local'].map((k) => [
       k,
       document.getElementById(`party-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`),
     ]),
@@ -1005,8 +1085,19 @@ const PARTY_ERRORS = {
   'not-ready': 'Everyone has to be ready first.',
 };
 
+function ensureWeb3Wallet() {
+  if (!lobby.wallet) {
+    lobby.wallet = new SessionWallet();
+    if (!injectedWallet()) {
+      lobby.el.connect.disabled = true;
+      lobby.el.connect.title = 'No browser wallet found: you play with your session key';
+    }
+  }
+  return lobby.wallet;
+}
+
 function renderSession() {
-  const w = lobby.wallet;
+  const w = ensureWeb3Wallet();
   lobby.el.session.innerHTML = w.owner
     ? `Wallet <code>${esc(shortAddr(w.owner))}</code> vouches for session <code>${esc(shortAddr(w.address))}</code>`
     : `Session key <code>${esc(shortAddr(w.address))}</code> · made for you, gas paid by the room`;
@@ -1070,13 +1161,38 @@ function connectParty() {
 }
 
 async function profile() {
-  return { name: playerName(), hue: lobby.hue, session: await lobby.wallet.handshake('party') };
+  return { name: playerName(), hue: lobby.hue, session: await ensureWeb3Wallet().handshake('party') };
 }
 async function joinParty(code) {
   lobby.el.error.textContent = '';
   lobby.party.send('join', { code, ...(await profile()) });
 }
 
+/** Opt into the 3D online party / Web3 + FHEVM lobby (via button or ?web3=1 / ?lobby=1 / ?party=). */
+function openWeb3Lobby(joinCode = '') {
+  if (fps.isLocked) fps.unlock();
+  teardownGameSession();
+  web3Mode = true;
+  lobby.entered = false;
+  lobby.view = null;
+  lobby.el.start.hidden = false;
+  lobby.el.room.hidden = true;
+  lobby.el.error.textContent = '';
+  document.body.classList.remove('web2-local');
+  document.body.classList.add('in-lobby');
+  overlay.classList.add('hidden');
+  renderSession();
+  renderSolo();
+  if (!lobby.party) connectParty();
+  if (isCode(joinCode)) {
+    lobby.el.code.value = joinCode;
+    joinParty(joinCode);
+  }
+}
+
+lobby.el.local?.addEventListener('click', () => {
+  startLocalGame();
+});
 lobby.el.create.addEventListener('click', async () => {
   lobby.el.error.textContent = '';
   lobby.party.send('create', await profile());
@@ -1107,18 +1223,15 @@ lobby.el.invite.addEventListener('click', async () => {
   }
   setTimeout(() => (lobby.el.invite.textContent = 'Copy invite link'), 2500);
 });
-if (!injectedWallet()) {
-  lobby.el.connect.disabled = true;
-  lobby.el.connect.title = 'No browser wallet found: you play with your session key';
-}
 lobby.el.connect.addEventListener('click', async () => {
   lobby.el.error.textContent = '';
   lobby.el.connect.disabled = true;
   lobby.el.connect.textContent = 'Check your wallet…';
   try {
-    await lobby.wallet.connect(); // the only wallet prompts of the game, here in the lobby
+    const wallet = ensureWeb3Wallet();
+    await wallet.connect(); // the only wallet prompts of the game, here in the lobby
     renderSession();
-    if (lobby.view) lobby.party.send('profile', { session: await lobby.wallet.handshake('party') });
+    if (lobby.view) lobby.party.send('profile', { session: await wallet.handshake('party') });
   } catch (err) {
     lobby.el.error.textContent = err?.code === 4001 ? 'Signature declined. You can still play with your session key.' : `Wallet: ${err?.message ?? err}`;
   }
@@ -1127,22 +1240,10 @@ lobby.el.connect.addEventListener('click', async () => {
 });
 nameInput.addEventListener('change', () => {
   if (lobby.view) lobby.party.send('profile', { name: playerName() });
-  else renderSolo();
+  else if (!lobby.entered) renderSolo();
 });
 
-renderSession();
-if (DIRECT_ROOM) {
-  document.body.classList.remove('in-lobby');
-} else {
-  overlay.classList.add('hidden');
-  renderSolo();
-  connectParty();
-  const code = normalizeCode(params.get('party') ?? '');
-  if (isCode(code)) {
-    lobby.el.code.value = code;
-    joinParty(code);
-  }
-}
+// Startup mode runs below once `hud` is initialized.
 
 const chatLog = document.getElementById('chat-log');
 const chatInput = document.getElementById('chat-input');
@@ -1185,6 +1286,18 @@ const hud = {
   clock: document.getElementById('hud-clock'),
   midnight: document.getElementById('fx-midnight'),
 };
+
+if (DIRECT_ROOM) {
+  document.body.classList.remove('web2-local', 'in-lobby');
+  renderSession();
+} else if (WANT_WEB3) {
+  openWeb3Lobby(PARTY_CODE);
+} else {
+  // Default Phase 1 path: stay out of the wallet/party lobby and start local mode as soon as assets load.
+  document.body.classList.add('web2-local');
+  document.body.classList.remove('in-lobby');
+  overlay.classList.remove('hidden');
+}
 function banner(html, seconds = 5) {
   showBanner(hud.banner, html, seconds);
 }
@@ -1354,6 +1467,10 @@ if (import.meta.env.DEV) {
     },
     effect,
     net: () => net,
+    localRoom: () => localRoom,
+    mode: () => (web3Mode ? 'web3' : 'local'),
+    openWeb3Lobby,
+    startLocalGame,
     fheHud,
     lobby,
     viewmodel: () => viewmodel,

@@ -1,0 +1,123 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { commit, createGrimoire, INGREDIENTS } from '../shared/grimoire.js';
+import { CAULDRON, FORAGE_SPOTS, PORTAL, STONE_SPOTS } from '../shared/level.js';
+import { LocalRoom } from '../src/localRoom.js';
+
+function connectClient(room) {
+  const msgs = [];
+  const ws = room.connect();
+  ws.onmessage = (e) => msgs.push(JSON.parse(e.data));
+  return {
+    ws,
+    msgs,
+    send: (msg) => ws.send(JSON.stringify(msg)),
+    flush: () => new Promise((r) => setTimeout(r, 10)),
+  };
+}
+
+test('shared/grimoire commit() matches node:crypto SHA-256 byte-for-bit', () => {
+  const sample = { salt: 'deadbeef', table: [{ id: 'bluecap', size: 1, gravity: -2, speed: 3, instability: 0 }], locks: [{ spot: 'island', goal: 'leap' }] };
+  const expected = createHash('sha256').update(JSON.stringify(sample)).digest('hex');
+  assert.equal(commit(sample), expected);
+  const g = createGrimoire();
+  assert.equal(g.commitment, createHash('sha256').update(JSON.stringify(g.reveal())).digest('hex'));
+});
+
+test('LocalRoom plays a complete offline round from forage to victory with verified SHA-256 reveal', async () => {
+  const room = new LocalRoom({ dev: true, restartMs: 60_000 });
+  try {
+    const client = connectClient(room);
+    await client.flush();
+
+    const welcome = client.msgs.find((m) => m.t === 'welcome');
+    assert.ok(welcome, 'receives welcome without relay or wallet');
+    assert.equal(welcome.ingredients.length, INGREDIENTS.length);
+
+    const labInit = client.msgs.find((m) => m.t === 'lab');
+    assert.ok(labInit?.commitment && /^[0-9a-f]{64}$/.test(labInit.commitment), 'publishes SHA-256 commitment');
+
+    // Forage 2 ingredients, pour into cauldron, brew, pick up, drink
+    for (const idx of [0, 1]) {
+      const spot = FORAGE_SPOTS[idx];
+      client.send({ t: 'state', p: [...spot.pos], yaw: 0, pitch: 0, anim: 'idle', back: false });
+      client.send({ t: 'take', i: idx });
+      client.send({ t: 'state', p: [...CAULDRON], yaw: 0, pitch: 0, anim: 'idle', back: false });
+      client.send({ t: 'pour' });
+    }
+    client.send({ t: 'brew' });
+    const brewed = client.msgs.find((m) => m.t === 'brewed');
+    assert.ok(brewed && brewed.recipe.length === 2, 'brewed a potion locally');
+
+    client.send({ t: 'pick', id: brewed.id });
+    client.send({ t: 'drink', slot: 0 });
+    const drank = client.msgs.find((m) => m.t === 'drank' && m.potion === brewed.id);
+    assert.ok(drank?.effect, 'drank potion and received effect');
+
+    // Trying to take a stone without the matching effect gets 'locked'
+    client.send({ t: 'dev', fx: { scale: 1, gravity: 1, speed: 1 } });
+    client.send({ t: 'state', p: [...STONE_SPOTS[0].stone], yaw: 0, pitch: 0, anim: 'idle', back: false });
+    client.send({ t: 'takeStone', id: 0 });
+    assert.ok(client.msgs.some((m) => m.t === 'locked' && m.id === 0), 'plain player is locked out of stone 0');
+
+    // Unlock and socket all 3 stones with their matching effects
+    const goalFx = [
+      { scale: 1, gravity: 0.3, speed: 2.0 }, // island: leap
+      { scale: 2.4, gravity: 1, speed: 1 },   // ledge: giant
+      { scale: 0.45, gravity: 1, speed: 1 },  // burrow: tiny
+    ];
+    for (let id = 0; id < 3; id++) {
+      client.send({ t: 'dev', fx: goalFx[id] });
+      client.send({ t: 'state', p: [...STONE_SPOTS[id].stone], yaw: 0, pitch: 0, anim: 'idle', back: false });
+      client.send({ t: 'takeStone', id });
+      client.send({ t: 'state', p: [...PORTAL.sockets[id]], yaw: 0, pitch: 0, anim: 'idle', back: false });
+      client.send({ t: 'placeStone' });
+    }
+    const lastSocket = client.msgs.filter((m) => m.t === 'socketed').at(-1);
+    assert.equal(lastSocket?.count, 3);
+    assert.equal(lastSocket?.open, true);
+
+    // Walk through open portal -> victory + verified SHA-256 reveal
+    client.send({ t: 'state', p: [PORTAL.x, 0, PORTAL.z], yaw: 0, pitch: 0, anim: 'idle', back: false });
+    room.tick();
+    const victory = client.msgs.find((m) => m.t === 'victory');
+    assert.ok(victory, 'walking through open portal triggers victory');
+    assert.equal(victory.stones, 3);
+    assert.equal(commit(victory.reveal), labInit.commitment, 'revealed grimoire matches starting SHA-256 commitment');
+  } finally {
+    room.close();
+  }
+});
+
+test('LocalRoom supports bots alongside the local player without blocking victory', async () => {
+  const room = new LocalRoom({ dev: true, restartMs: 60_000 });
+  try {
+    const human = connectClient(room);
+    const bot = connectClient(room);
+    await human.flush();
+    human.send({ t: 'hello', name: 'Noe', hue: 1 });
+    bot.send({ t: 'hello', name: 'Bot Lila', hue: 2, bot: true });
+
+    assert.ok(human.msgs.some((m) => m.t === 'join' && m.player.name === 'Bot Lila'), 'human sees local bot join');
+
+    // Open portal and walk only the human through
+    const goalFx = [
+      { scale: 1, gravity: 0.3, speed: 2.0 },
+      { scale: 2.4, gravity: 1, speed: 1 },
+      { scale: 0.45, gravity: 1, speed: 1 },
+    ];
+    for (let id = 0; id < 3; id++) {
+      human.send({ t: 'dev', fx: goalFx[id] });
+      human.send({ t: 'state', p: [...STONE_SPOTS[id].stone], yaw: 0, pitch: 0, anim: 'idle', back: false });
+      human.send({ t: 'takeStone', id });
+      human.send({ t: 'state', p: [...PORTAL.sockets[id]], yaw: 0, pitch: 0, anim: 'idle', back: false });
+      human.send({ t: 'placeStone' });
+    }
+    human.send({ t: 'state', p: [PORTAL.x, 0, PORTAL.z], yaw: 0, pitch: 0, anim: 'idle', back: false });
+    room.tick();
+    assert.ok(human.msgs.some((m) => m.t === 'victory'), 'bot does not block solo victory');
+  } finally {
+    room.close();
+  }
+});
