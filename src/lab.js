@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { color, sin, time } from 'three/tsl';
 import { CAULDRON, FORAGE_SPOTS, FORAGE_RANGE, CAULDRON_RANGE } from '../shared/level.js';
-import { cauldronLiquid, cauldronSteam } from './liquids.js';
+import { cauldronLiquid } from './liquids.js';
 import { BREW_RADIUS, BREW_SURFACE, dress, dressIngredient } from './assets.js';
 import { TOON_GRADIENT, rimLightNode } from './materials.js';
 import { stoneMesh } from './portalQuest.js';
@@ -176,7 +176,6 @@ export class LabView {
     liquid.rotation.x = -Math.PI / 2;
     liquid.position.set(x, BREW_SURFACE, z);
     this.liquid = liquid;
-    cauldronSteam(this.scene, [x, BREW_SURFACE, z], uniforms);
     this.contents = new THREE.Group(); // floating icons of what's inside
     this.contents.position.set(x, 1.6, z);
     this.scene.add(liquid, this.contents);

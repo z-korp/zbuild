@@ -95,7 +95,7 @@ setAssetCompileHook(scheduleCompile);
 buildWorld(scene);
 furnishLevel(scene, { grid, floor });
 
-const vfx = new VfxSystem(scene);
+const vfx = new VfxSystem(scene, renderer);
 const lab = new LabView(scene, vfx);
 const pages = new GrimoirePages(); // the notebook, handwritten in the POV grimoire
 const notebook = new Notebook(pages);
