@@ -15,7 +15,8 @@ import { JsonRpcProvider, Log, Wallet } from "ethers";
 import hre from "hardhat";
 
 import { BlindBrewGrimoire__factory } from "../types";
-import { revealedTable, STONES } from "../src/blindBrewGrimoire";
+import { revealedTable, STONE_GOALS, STONES } from "../src/blindBrewGrimoire";
+import { loadGame } from "../test/helpers/game";
 
 const deploymentsDir = path.join(__dirname, "..", "deployments");
 type Hex = `0x${string}`;
@@ -97,14 +98,63 @@ async function main() {
   const roomId: bigint = event(created, "RoomCreated").roomId;
 
   // Brew and drink potions, opening each stone with the first potion whose proven effect opens it,
-  // until the room is won: a whole winning round, decided on chain.
-  const recipes: number[][] = [];
-  for (let i = 0; i < 8; i++) for (let j = i; j < 8; j++) recipes.push([i, j]);
+  // until the room is won: a whole winning round, decided on chain. Like a player, the script
+  // deduces from the public effects: it keeps the tables still possible and brews next the recipe
+  // most likely to open a stone not open yet.
+  const game = await loadGame();
+  const goals = STONES.map((_, s) => game.POTION_GOALS[STONE_GOALS[s]]);
+  const allRecipes = game.allRecipes().map((r) => r.map((id) => game.INGREDIENTS.findIndex((i) => i.id === id)));
+  type Row = [number, number, number, number];
+  const seenTables = new Set<string>();
+  let candidates: Row[][] = [];
+  for (const set of game.profileSets())
+    for (const perm of permutations(8)) {
+      const rows = perm.map((j) => set[j]);
+      if (seenTables.has(rows.join())) continue;
+      seenTables.add(rows.join());
+      candidates.push(rows.map((r) => [0, 1, 2, 3].map((k) => ((r >> (5 * k)) & 31) - game.RANGE) as Row));
+    }
+  const sumsOf = (t: Row[], recipe: number[]) => [0, 1, 2, 3].map((k) => recipe.reduce((a, i) => a + t[i][k], 0));
+  const opensMemo = new Map<string, boolean[]>();
+  const opensAll = (sums: number[]) => {
+    const key = sums.join();
+    if (!opensMemo.has(key)) {
+      const fx = game.effectOf({ size: sums[0], gravity: sums[1], speed: sums[2], instability: sums[3] });
+      opensMemo.set(
+        key,
+        goals.map((g) => !fx.backfire && g.passes(game.reach(fx))),
+      );
+    }
+    return opensMemo.get(key)!;
+  };
+  const nextRecipe = (used: Set<string>, needed: number[]) => {
+    const sample =
+      candidates.length > 3000
+        ? candidates.filter((_, i) => i % Math.ceil(candidates.length / 3000) === 0)
+        : candidates;
+    let best: number[] = allRecipes[0];
+    let bestScore = -1;
+    for (const recipe of allRecipes) {
+      if (used.has(recipe.join())) continue;
+      const score = sample.reduce(
+        (a, t) => a + (opensAll(sumsOf(t, recipe)).some((o, s) => o && needed.includes(s)) ? 1 : 0),
+        0,
+      );
+      if (score > bestScore) [best, bestScore] = [recipe, score];
+    }
+    return best;
+  };
   const MAX_POTIONS = 24;
   const drunk: { recipe: number[]; effect: { size: bigint; gravity: bigint; speed: bigint; backfire: boolean } }[] = [];
   const opened: { stone: string; potionId: number; recipe: number[] }[] = [];
   let won = false;
-  for (const recipe of recipes.slice(0, MAX_POTIONS)) {
+  const used = new Set<string>();
+  while (!won && drunk.length < MAX_POTIONS) {
+    const recipe = nextRecipe(
+      used,
+      [0, 1, 2].filter((s) => !opened.some((o) => o.stone === STONES[s])),
+    );
+    used.add(recipe.join());
     const potionId: bigint = event(await send("brew", () => grimoire.brew(roomId, recipe)), "PotionBrewed").potionId;
     const effectHandle: string = event(
       await send("drink", () => grimoire.drink(roomId, potionId)),
@@ -119,8 +169,16 @@ async function main() {
     drunk.push({ recipe, effect });
     // Views read at the finalize's own block, which a node one block behind still has
     const at = { blockTag: finalized[0].blockNumber };
+    candidates = candidates.filter((t) => {
+      const sums = sumsOf(t, recipe);
+      const backfire = sums[3] >= game.UNSTABLE_AT;
+      return backfire
+        ? effect.backfire
+        : !effect.backfire &&
+            sums.slice(0, 3).join() === [effect.size, effect.gravity, effect.speed].map(Number).join();
+    });
     console.log(
-      `potion ${recipe}: size ${effect.size}, gravity ${effect.gravity}, speed ${effect.speed}, backfire ${effect.backfire}`,
+      `potion ${recipe}: size ${effect.size}, gravity ${effect.gravity}, speed ${effect.speed}, backfire ${effect.backfire}; ${candidates.length} tables still possible`,
     );
 
     for (let stone = 0; stone < STONES.length; stone++) {
@@ -132,7 +190,6 @@ async function main() {
       console.log(`potion ${recipe} opens the ${STONES[stone]}`);
       if (logs.some((l) => grimoire.interface.parseLog(l)?.name === "RoomWon")) won = true;
     }
-    if (won) break;
   }
   console.log(won ? "room won on chain" : `room not won after ${drunk.length} potions`);
 
@@ -166,6 +223,22 @@ async function main() {
     path.join(deploymentsDir, "sepolia-smoke.json"),
     JSON.stringify(out, (_k, v) => (typeof v === "bigint" ? Number(v) : v), 2) + "\n",
   );
+}
+
+/** Every ordering of 0..n-1. */
+function permutations(n: number): number[][] {
+  const out: number[][] = [];
+  const a = Array.from({ length: n }, (_, i) => i);
+  const go = (k: number) => {
+    if (k === n) return void out.push([...a]);
+    for (let i = k; i < n; i++) {
+      [a[k], a[i]] = [a[i], a[k]];
+      go(k + 1);
+      [a[k], a[i]] = [a[i], a[k]];
+    }
+  };
+  go(0);
+  return out;
 }
 
 // Exit explicitly: the SDK's relayer worker keeps the event loop alive after the round.
