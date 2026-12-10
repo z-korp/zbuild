@@ -5,7 +5,7 @@ import { buildNightForest } from './forest.js';
 // The Night Forest level (shared/level.js): tree/rock/cauldron colliders, circular forest
 // boundary containment, and CC0 InstancedMesh woodland environment (src/forest.js).
 
-/** Axis-aligned boxes the player collides with and can stand on (empty in Night Forest). */
+/** Axis-aligned boxes the player collides with and can stand on (the portal quest pieces). */
 export const colliders = BLOCKS.map(({ min, max }) => new THREE.Box3(new THREE.Vector3(...min), new THREE.Vector3(...max)));
 
 /** Build the active level world (Night Forest) into `scene`. */

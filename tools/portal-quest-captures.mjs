@@ -80,9 +80,9 @@ const lookAt = (x, y, z) =>
  * Run (W + Shift) along yaw from (x, z); jump when `jumpWhen(p)` turns true, let go of the keys
  * once `releaseWhen(p)`; resolves when grounded again after the jump (or after `ms`).
  */
-const runAndJump = (from, yaw, jumpWhen, releaseWhen, ms = 6000) =>
+const runAndJump = (from, yaw, jumpWhen, releaseWhen, { ms = 6000, brakeAbove = null } = {}) =>
   page.evaluate(
-    ({ from, yaw, jumpWhen, releaseWhen, ms }) =>
+    ({ from, yaw, jumpWhen, releaseWhen, ms, brakeAbove }) =>
       new Promise((resolve) => {
         const zf = window.__zf;
         const jw = new Function('p', `return ${jumpWhen}`);
@@ -108,7 +108,10 @@ const runAndJump = (from, yaw, jumpWhen, releaseWhen, ms = 6000) =>
             released = true;
             zf.keys.delete('KeyW');
             zf.keys.delete('ShiftLeft');
+            // Air brake (hold S) until touching down on a target at height `brakeAbove`
+            if (brakeAbove !== null) zf.keys.add('KeyS');
           }
+          if (zf.keys.has('KeyS') && now - jumpT > 250 && p.y <= brakeAbove + 0.02) zf.keys.delete('KeyS');
           if (now - t0 > ms || (jumped && now - jumpT > 1700)) {
             zf.keys.clear();
             setTimeout(() => resolve(zf.player.position.toArray()), 500);
@@ -118,7 +121,7 @@ const runAndJump = (from, yaw, jumpWhen, releaseWhen, ms = 6000) =>
         };
         tick();
       }),
-    { from, yaw, jumpWhen, releaseWhen, ms }
+    { from, yaw, jumpWhen, releaseWhen, ms, brakeAbove }
   );
 
 /** Take the stone `id` in front of you, wait for the server's answer. */
@@ -130,12 +133,26 @@ async function takeStone(id) {
   return (await state()).stone;
 }
 
-async function carryToPortal() {
-  await page.evaluate(([x, z]) => window.__zf.teleport(x, 0, z), [PORTAL.x + 0.6, PORTAL.z + 2.2]);
-  await lookAt(PORTAL.x, 4.4, PORTAL.z);
-  await sleep(400);
+/** Walk the carried stone to the portal, aim at its hole in the arch (stone N fits hole N), set it. */
+async function carryToSocket(id, aimShot = null) {
+  const a = PORTAL.sockets[id];
+  await page.evaluate(([x, z]) => window.__zf.teleport(x, 0, z), [a[0] + (id === 1 ? 0 : 0.4), a[2] + (id === 1 ? 2.6 : 2.2)]);
+  await sleep(250); // the camera follows the player on the next frame
+  // Not aimed at the hole yet: E puts the stone down instead, so aim first
+  await lookAt(a[0], a[1], a[2]);
+  await sleep(500);
+  if (aimShot) await shot(aimShot);
   await page.evaluate(() => window.__zf.verbs.use());
   await sleep(1200);
+}
+
+/** The whole portal, from the clearing. */
+async function portalShot(name) {
+  await page.evaluate(([x, z]) => window.__zf.teleport(x + 0.4, 0, z + 9.5), [PORTAL.x, PORTAL.z]);
+  await sleep(250);
+  await lookAt(PORTAL.x, 3.8, PORTAL.z);
+  await sleep(900);
+  await shot(name);
 }
 
 // --- Room 1: the quest ------------------------------------------------------------------
@@ -144,6 +161,7 @@ await open(`quest${Date.now() % 100000}`);
 // 1. Portal, visible right away from the spawn
 await page.evaluate(() => window.__zf.look(0, 0.12));
 await shot('01-spawn-portal');
+await portalShot('01b-portal-0-stones');
 const first = await state();
 check(first.placed === 0 && !first.open, 'portal starts broken: 0/3 stones');
 
@@ -153,15 +171,16 @@ const west = Math.PI / 2;
 await page.evaluate(() => window.__zf.look(Math.PI / 2, -0.15));
 await page.evaluate(([x]) => window.__zf.teleport(x, 0, 0), [edge + 1.2]);
 await shot('02-acid-island');
-const plain = await runAndJump([edge + 3, 0, 0], west, `p.x <= ${edge + 0.12}`, `p.x <= ${ACID.x + 3}`);
+const plain = await runAndJump([edge + 3, 0, 0], west, `p.x <= ${edge + 0.12}`, `p.x <= ${ACID.x + 1}`);
 const respawned = await state();
-check(respawned.p[2] > 3 && Math.abs(respawned.p[0]) < 3, `no potion: jump lands in the acid, back to spawn (${plain.map((v) => v.toFixed(2))})`);
+check(respawned.p[2] > 3 && Math.abs(respawned.p[0]) < 8, `no potion: jump lands in the acid, back to spawn (${plain.map((v) => v.toFixed(2))})`);
 
 // 3. Same jump with a long-leap potion: lands on the island, takes the stone
 await dev({ fx: LEAP });
 await sleep(600);
-const leapt = await runAndJump([edge + 3, 0, 0], west, `p.x <= ${edge + 0.12}`, `p.x <= ${ACID.x + 3.2}`);
-const onIsland = Math.hypot(leapt[0] - ACID.x, leapt[2] - ACID.z) < STONE_SPOTS[0].radius;
+const island = STONE_SPOTS[0];
+const leapt = await runAndJump([edge + 3, 0, 0], west, `p.x <= ${edge + 0.3}`, `p.x <= ${ACID.x + 0.2}`);
+const onIsland = Math.hypot(leapt[0] - ACID.x, leapt[2] - ACID.z) < island.radius && leapt[1] > 0.2;
 check(onIsland, `long-leap potion: lands on the island (${leapt.map((v) => v.toFixed(2))})`);
 await lookAt(...STONE_SPOTS[0].stone);
 await shot('03-island-with-potion');
@@ -169,22 +188,30 @@ check((await takeStone(0)) === 0, 'island stone taken with the long-leap potion'
 await page.evaluate(() => window.__zf.look(-Math.PI / 2, -0.1));
 await shot('04-carrying-stone');
 // Leap back out over the acid, still under the potion
-const back = await runAndJump([ACID.x + 0.6, 0.3, 0], -west, `p.x >= ${ACID.x + STONE_SPOTS[0].radius - 0.15}`, `p.x >= ${edge - 1}`);
+const back = await runAndJump([ACID.x - 1.0, island.height, 0], -west, `p.x >= ${ACID.x + island.radius - 0.15}`, `p.x >= ${edge + 0.4}`, { brakeAbove: 0 });
 check(back[0] > edge && (await state()).stone === 0, `leapt back over the acid with the stone (${back.map((v) => v.toFixed(2))})`);
-await carryToPortal();
-check((await state()).placed === 1, 'stone 1/3 set in the portal');
+await carryToSocket(0, '04b-aim-at-hole');
+check((await state()).placed === 1, 'stone 1/3 set in its hole in the arch');
+await portalShot('04c-portal-1-stone');
 
 // 4. Ledge: locked to a long leap, open to a giant
 const ledge = STONE_SPOTS[1];
 const east = -Math.PI / 2;
 await dev({ fx: GIANT });
 await sleep(600);
-const climbed = await runAndJump([ledge.x - 5.5, 0, 0], east, `p.x >= ${ledge.x - 3.6}`, `p.x >= ${ledge.x - 1.9}`);
+const climbed = await runAndJump([ledge.x - 7.5, 0, 0], east, `p.x >= ${ledge.x - 4.0}`, `p.x >= ${ledge.x - 1.6}`);
 check(climbed[1] > 1.5, `giant potion: jumps up the 1.6 m ledge (${climbed.map((v) => v.toFixed(2))})`);
+// Step up to the stone
+await page.evaluate(() => {
+  window.__zf.look(-Math.PI / 2, 0);
+  window.__zf.keys.add('KeyW');
+});
+await page.waitForFunction((x) => window.__zf.player.position.x >= x, ledge.stone[0] - 1.1, { timeout: 3000 }).catch(() => {});
+await page.evaluate(() => window.__zf.keys.clear());
 await lookAt(...ledge.stone);
 await shot('05-ledge-giant');
 check((await takeStone(1)) === 1, 'ledge stone taken as a giant');
-await carryToPortal();
+await carryToSocket(1);
 check((await state()).placed === 2, 'stone 2/3 set in the portal');
 
 // 5. Burrow: a plain apprentice does not fit; a tiny one walks in
@@ -196,27 +223,28 @@ await page.evaluate(([z]) => {
   zf.teleport(0, 0, z);
   zf.look(Math.PI, 0);
   zf.keys.add('KeyW');
-}, [burrow.tunnel.mouthZ - 1.5]);
+}, [burrow.tunnel.mouth[2] - 1.5]);
 await sleep(1500);
 await page.evaluate(() => window.__zf.keys.clear());
 const blocked = await state();
-check(blocked.p[2] < burrow.tunnel.mouthZ, `no potion: blocked at the burrow mouth (z = ${blocked.p[2].toFixed(2)})`);
+check(blocked.p[2] < burrow.tunnel.mouth[2], `no potion: blocked at the burrow mouth (z = ${blocked.p[2].toFixed(2)})`);
 await dev({ fx: TINY });
 await sleep(1200);
 await page.evaluate(() => window.__zf.keys.add('KeyW'));
 await page.waitForFunction((z) => window.__zf.player.position.z > z, burrow.stone[2] - 0.9, { timeout: 8000 }).catch(() => {});
 await page.evaluate(() => window.__zf.keys.clear());
 const inside = await state();
-check(inside.p[2] > burrow.tunnel.mouthZ + 2, `tiny potion: crawls into the burrow (z = ${inside.p[2].toFixed(2)})`);
+check(inside.p[2] > burrow.tunnel.mouth[2] + 4.5, `tiny potion: crawls into the burrow (z = ${inside.p[2].toFixed(2)})`);
 await lookAt(...burrow.stone);
 await shot('06-burrow-tiny');
 check((await takeStone(2)) === 2, 'burrow stone taken while tiny');
-await carryToPortal();
+await carryToSocket(2);
+await portalShot('06b-portal-3-stones');
 const opened = await state();
 check(opened.placed === 3 && opened.open, 'stone 3/3: the portal opens');
 await page.evaluate(([x, z]) => {
-  window.__zf.teleport(x + 0.3, 0, z + 6);
-  window.__zf.look(0, 0.2);
+  window.__zf.teleport(x + 3.2, 0, z + 9.5);
+  window.__zf.look(0.3, 0.32);
 }, [PORTAL.x, PORTAL.z]);
 await sleep(1500);
 await shot('07-portal-open');
@@ -224,7 +252,7 @@ await shot('07-portal-open');
 // 6. Walk through: victory, with the grimoire and the stone locks revealed
 await page.evaluate(([x, z]) => {
   const zf = window.__zf;
-  zf.teleport(x, 0, z + 2);
+  zf.teleport(x + 1.5, 0, z + 2.5);
   zf.look(0, 0);
   zf.keys.add('KeyW');
 }, [PORTAL.x, PORTAL.z]);

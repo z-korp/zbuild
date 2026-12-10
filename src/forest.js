@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { float, fract, sin, cos, time, vec2, vec3, PI, texture, modelPosition } from 'three/tsl';
+import { float, fract, sin, cos, time, vec2, vec3, PI, texture, modelPosition, length, positionLocal, mix, color } from 'three/tsl';
 import {
   CAULDRON,
   CLEARING_RADIUS,
@@ -9,12 +9,12 @@ import {
   FORAGE_SPOTS,
   ZONE_PROPS,
   POND,
-  CAMP_LOGS,
   TRAILS,
   TREES,
   ROCKS,
   STUMPS,
   distToTrails,
+  inQuestArea,
 } from '../shared/level.js';
 import {
   MOON_DIR,
@@ -161,7 +161,7 @@ function createTrailTexture() {
 /**
  * Precomputed 1024x1024 ground detail texture (zero premultiplied-alpha bugs):
  * - R: Baked contact AO shadows underneath every tree (261), boulder (84), stump (15),
- *      outcrop, fallen log, and central cauldron ring (1.0 = sunlit open floor, 0.0 = deepest contact)
+ *      outcrop, and central cauldron ring (1.0 = sunlit open floor, 0.0 = deepest contact)
  * - G: Warm fallen-leaf carpet beneath the SE Ancient Elder Oak & maple/birch groves
  * - B: Cool moonlit granite gravel around the NE Rocky Crag
  */
@@ -214,13 +214,6 @@ function createGroundDetailTexture() {
   }
   for (const st of STUMPS) {
     stampAo(st.x, st.z, st.radius * 0.4, st.radius * 1.65, 0.68);
-  }
-  for (const log of [...CAMP_LOGS, ...ZONE_PROPS.fallenLogs]) {
-    const dx = Math.cos(log.rotY) * (log.length * 0.32);
-    const dz = Math.sin(log.rotY) * (log.length * 0.32);
-    stampAo(log.x, log.z, 0.2, 0.95, 0.55);
-    stampAo(log.x + dx, log.z + dz, 0.15, 0.85, 0.48);
-    stampAo(log.x - dx, log.z - dz, 0.15, 0.85, 0.48);
   }
   // Cauldron iron hearth contact ring
   stampAo(CAULDRON[0], CAULDRON[2], 0.35, 1.55, 0.58);
@@ -475,6 +468,46 @@ async function mountInstancedAsset(parent, file, items, opts = {}) {
 }
 
 /** Populate all Quaternius + Kenney CC0 forest assets via GPU InstancedMesh into `group`. */
+/** Round tree stumps (one InstancedMesh each for the bark and the cut top), sized from STUMPS. */
+function buildStumps() {
+  const g = new THREE.Group();
+  g.name = 'forest_stumps';
+  // Unit stump: radius 1 at the top, flaring roots at the foot, height 1
+  const barkGeo = new THREE.CylinderGeometry(1, 1.18, 1, 14, 3, true);
+  const pos = barkGeo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const a = Math.atan2(z, x);
+    const foot = THREE.MathUtils.smoothstep(-y, 0.1, 0.5); // 1 at the foot
+    const r = 1 + 0.06 * Math.sin(a * 5) + foot * 0.22 * Math.max(0, Math.sin(a * 4 + 0.6));
+    pos.setXYZ(i, x * r, y + 0.5, z * r);
+  }
+  barkGeo.computeVertexNormals();
+  const topGeo = new THREE.CircleGeometry(1, 14);
+  topGeo.rotateX(-Math.PI / 2);
+  topGeo.translate(0, 1, 0);
+  const bark = createQuaterniusBarkMaterial(null, { colorHex: 0x6e5240, liftHex: 0x2b2019, liftStrength: 0.18, rimStrength: 0.1, aoMaxY: 0.8 });
+  const top = new THREE.MeshToonNodeMaterial({ color: 0x9c7a58, gradientMap: TOON_GRADIENT });
+  const rings = sin(length(positionLocal.xz).mul(40)).mul(0.5).add(0.5);
+  top.colorNode = mix(color(0x8a6a4c), color(0xb08c66), rings);
+  const barkMesh = new THREE.InstancedMesh(barkGeo, bark, STUMPS.length);
+  const topMesh = new THREE.InstancedMesh(topGeo, top, STUMPS.length);
+  const m = new THREE.Matrix4();
+  STUMPS.forEach((st, i) => {
+    m.compose(new THREE.Vector3(st.x, 0, st.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), st.rotY), new THREE.Vector3(st.radius, st.height, st.radius));
+    barkMesh.setMatrixAt(i, m);
+    topMesh.setMatrixAt(i, m);
+  });
+  for (const mesh of [barkMesh, topMesh]) {
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.computeBoundingSphere();
+    g.add(mesh);
+  }
+  return g;
+}
+
 async function populateCc0Forest(group) {
   const rand = mulberry32(0x9a4b7e21);
   // Keyed by `${shadowFlag}|${file}` so perimeter trees skip shadow casting for locked 60 FPS!
@@ -619,7 +652,7 @@ async function populateCc0Forest(group) {
     );
   });
 
-  // --- 3. Central Clearing Stone Ring & Camp Logs ---
+  // --- 3. Central Clearing Stone Ring ---
   for (let i = 0; i < 16; i++) {
     const ang = (i / 16) * Math.PI * 2 + 0.18;
     const x = Math.cos(ang) * 4.05;
@@ -643,42 +676,10 @@ async function populateCc0Forest(group) {
     );
   }
 
-  for (const log of [...CAMP_LOGS, ...ZONE_PROPS.fallenLogs]) {
-    push(
-      'log_large.glb',
-      {
-        x: log.x,
-        y: -0.03,
-        z: log.z,
-        ry: log.rotY,
-        sx: log.length / 2.6,
-        sy: 0.52,
-        sz: 0.52,
-      },
-      true
-    );
-  }
 
   // --- 4. Tree Stumps (NW Undergrowth & scattered forest stumps — exact top height for Bluecaps!) ---
-  STUMPS.forEach((st, i) => {
-    const isZoneStump = i < ZONE_PROPS.stumps.length;
-    const file = isZoneStump || i % 3 !== 0 ? 'stump_roundDetailed.glb' : 'stump_oldTall.glb';
-    const nativeH = file === 'stump_roundDetailed.glb' ? 0.65 : 0.95;
-    const nativeR = file === 'stump_roundDetailed.glb' ? 0.57 : 0.26;
-    push(
-      file,
-      {
-        x: st.x,
-        y: 0,
-        z: st.z,
-        ry: st.rotY,
-        sx: st.radius / nativeR,
-        sy: st.height / nativeH,
-        sz: st.radius / nativeR,
-      },
-      true
-    );
-  });
+  // Built in code (round, flared, a cut top with rings): the Kenney stumps read as square blocks
+  group.add(buildStumps());
 
   // --- 5. Ecological Zone Landmarks (NE Menhirs/Crag, SW Pond Stones & Lilies, SE Grove Rocks) ---
   for (const st of ZONE_PROPS.flatStones) {
@@ -818,6 +819,7 @@ async function populateCc0Forest(group) {
     if (distToTrails(x, z) < 2.15) continue;
     if (nearForage(x, z, 1.55)) continue;
     if (inPond(x, z, 0.95)) continue;
+    if (inQuestArea(x, z)) continue;
     const sc = 0.72 + rand() * 0.56;
     const file = bushCount % 4 === 0 ? 'q_bush_flowers.glb' : 'q_bush.glb';
     push(
@@ -845,6 +847,7 @@ async function populateCc0Forest(group) {
     if (distToTrails(x, z) < 1.5) continue;
     if (nearForage(x, z, 0.85)) continue;
     if (inPond(x, z, 0.45)) continue;
+    if (inQuestArea(x, z)) continue;
     const isFern = fernCount % 3 !== 0;
     push(
       isFern ? 'q_fern.glb' : 'q_grass.glb',
@@ -866,7 +869,7 @@ async function populateCc0Forest(group) {
     const d = 1.4 + rand() * 5.0;
     const x = FORAGE_ZONES[0].center[0] + Math.cos(a) * d;
     const z = FORAGE_ZONES[0].center[2] + Math.sin(a) * d;
-    if (nearForage(x, z, 0.75)) continue;
+    if (nearForage(x, z, 0.75) || inQuestArea(x, z)) continue;
     push(
       'q_fern.glb',
       {
@@ -890,6 +893,7 @@ async function populateCc0Forest(group) {
     if (distToTrails(x, z) < 1.45) continue;
     if (nearForage(x, z, 1.1)) continue;
     if (inPond(x, z, 0.8)) continue;
+    if (inQuestArea(x, z)) continue;
     push(
       'q_flower.glb',
       {

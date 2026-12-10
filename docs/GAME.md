@@ -68,11 +68,11 @@ page) that wander, forage, brew, pick up potions and drink them.
   their recipes and the effects they saw.
 - Goal: the stone portal behind the cauldron is missing 3 stones. Each is hidden in a
   challenge spot an unaided apprentice cannot reach:
-  - **Acid island** (west): a 5.2 m jump over acid (a plain running jump clears ~3 m). Touching
-    the acid sends you back to the clearing, and a carried stone floats back to the island.
-  - **Sheer ledge** (east): a 1.6 m stone pillar (a plain jump climbs ~1.07 m).
-  - **Narrow burrow** (south): a 0.96 m high tunnel (a plain apprentice is 1.6 m tall).
-  Carry a stone (E) to the portal and set it in a socket (E). 3/3 opens the portal; once the
+  - **Acid island** (west): a 4.7 m jump from the bank of an acid pool sunk in the forest floor (a plain running jump clears ~3 m).
+    Touching the acid sends you back to the clearing, and a carried stone floats back to the island.
+  - **Sheer ledge** (east): a 1.6 m ledge (a plain jump climbs ~1.07 m).
+  - **Narrow tunnel** (south): a 1.06 m high tunnel to a closed chamber (a plain apprentice is 1.6 m tall).
+  Carry a stone (E) to the portal and, aiming at the hole in the arch shaped like it, set it there (E). 3/3 opens the portal; once the
   whole team has walked through, the game is won.
 - Night clock: the night runs from 22:00 to midnight in 11 minutes (`NIGHT_MS` on the relay).
   In the last minute the ground shakes as something huge walks in from the north. At midnight,
@@ -89,7 +89,7 @@ page) that wander, forage, brew, pick up potions and drink them.
 |---|---|
 | `server/grimoire.js` | All hidden state: draw, `mix(ingredients) -> handle`, `drink(handle) -> effect`, `unlocks(spot, fx) -> yes/no`, `reveal()`, seal. Pure, randomness injected. |
 | `server/lab.js` | A room's game (hands, foraging, cauldron, potions, effects, portal stones and sockets, night clock, end of game). No secret: goes through the grimoire. |
-| `src/portalQuest.js` | Portal, challenge spots, stones and the midnight monster. `QUEST_MODELS` is the one swap point for final GLBs in `public/models/portal-quest/`. |
+| `src/portalQuest.js` | Portal, challenge spots, stones and the midnight monster, from the models in `public/models/portal-quest/` (`QUEST_MODELS`; credits and numbers in that folder). Colliders are in `shared/level.js`, written from the models' numbers. |
 | `server/index.js` | WebSocket relay and messages: game rooms on `/room/<name>`, party lobby on `/party`. |
 | `server/party.js`, `shared/party.js` | Parties: codes, join, ready, host launch. Pure. |
 | `server/session.js`, `shared/session.js` | Session key handshake and wallet grant, signed by the client, checked by the relay. |
