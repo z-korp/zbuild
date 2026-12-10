@@ -265,21 +265,25 @@ export class Lab {
 
   /**
    * The potion in satchel slot `slot` is drunk by `target` (the holder, or a teammate it was
-   * thrown at). Resolves to { id, effect }, or null when there is nothing to drink or the
-   * grimoire could not decrypt it (the potion is gone either way).
+   * thrown at). Resolves to { id, effect }, or null when there is nothing to drink, the
+   * grimoire could not decrypt it or the round ended first (the potion is gone either way).
+   * `now` (tests): when the effect lands; by default, once the grimoire has answered.
    */
-  async drink(pl, target, slot = 0, now = Date.now()) {
+  async drink(pl, target, slot = 0, now) {
     const id = pl.belt[slot];
     if (id === undefined || !near(pl.p, target.p, THROW_RANGE)) return null;
     const potion = this.potions.get(id);
     this.potions.delete(id);
     pl.belt.splice(slot, 1);
     const effect = await this.grimoire.drink(potion.handle, pl.name);
-    if (!effect) return null;
+    // The FHEVM grimoire answers seconds later: the round may have ended meanwhile
+    if (!effect || this.over) return null;
     this.drinks += 1;
+    // The effect lasts EFFECT_MS from when it lands, not from the click
+    const landed = now ?? Date.now();
     target.fx = effect.backfire
       ? null
-      : { scale: effect.scale, gravity: effect.gravity, speed: effect.speed, until: now + EFFECT_MS, potion: potion.handle };
+      : { scale: effect.scale, gravity: effect.gravity, speed: effect.speed, until: landed + EFFECT_MS, potion: potion.handle };
     return { id: potion.id, effect };
   }
 

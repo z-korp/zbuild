@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Lab } from '../lab.js';
-import { createGrimoire } from '../grimoire.js';
+import { createGrimoire, EFFECT_MS } from '../grimoire.js';
 import { CAULDRON, FORAGE_SPOTS, FORAGE_ZONES, FORAGE_RESPAWN_MS, FOREST_RADIUS, STONE_SPOTS, PORTAL, ACID } from '../../shared/level.js';
 
 const player = (id, p = [...CAULDRON]) => ({ id, name: `P${id}`, p, hand: null, belt: [], stone: null, through: false, fx: null });
@@ -274,4 +274,29 @@ test('challenge geometry: impossible for a plain apprentice, open to the matchin
   assert.ok(goal('giant').passes({ climb: 1.7 }) && 1.7 > ledge.height);
   assert.ok(goal('tiny').passes({ height: 0.95 }) && 0.95 < burrow.tunnel.ceiling);
   assert.ok(burrow.ridgeHeight > 2.8, 'the ridge is too tall to climb over');
+});
+
+test('an effect lasts EFFECT_MS from when the grimoire answers, and not at all after the end', async () => {
+  const slow = (ms) => () => {
+    const g = createGrimoire();
+    const drink = g.drink;
+    g.drink = (handle, by) => new Promise((resolve) => setTimeout(() => resolve(drink(handle, by)), ms));
+    return g;
+  };
+  const l = new Lab(slow(60), { now: 0 });
+  const pl = player(1);
+  const { id } = brewOne(l, pl);
+  l.pick(pl, id);
+  const clicked = Date.now();
+  const result = await l.drink(pl, pl);
+  assert.ok(result);
+  if (!result.effect.backfire) assert.ok(pl.fx.until - EFFECT_MS >= clicked + 50, 'counted from the answer, not the click');
+
+  const l2 = new Lab(slow(20), { now: 0 });
+  const p2 = player(2);
+  l2.pick(p2, brewOne(l2, p2).id);
+  const drinking = l2.drink(p2, p2);
+  l2.finish(Date.now());
+  assert.equal(await drinking, null, 'the round ended while the grimoire answered');
+  assert.equal(p2.fx, null);
 });
