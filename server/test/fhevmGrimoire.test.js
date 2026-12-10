@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createFhevmGrimoire, retry } from '../fhevmGrimoire.js';
+import { createFhevmGrimoire } from '../fhevmGrimoire.js';
+import { retry } from '../retry.js';
 import { grimoireFactory } from '../grimoireMode.js';
 import {
   allRecipes,

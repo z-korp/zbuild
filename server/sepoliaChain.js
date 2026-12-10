@@ -11,7 +11,7 @@ import { node } from '@zama-fhe/sdk/node';
 import GRIMOIRE_ABI from '../contracts/abi/BlindBrewGrimoire.json' with { type: 'json' };
 import { lockValues } from '../contracts/src/blindBrewGrimoire.ts';
 import { STONE_LOCKS } from './grimoire.js';
-import { retry } from './fhevmGrimoire.js';
+import { retry } from './retry.js';
 
 /** Failures that the same call cannot fix by trying again. */
 const TERMINAL_ETHERS = new Set(['CALL_EXCEPTION', 'INSUFFICIENT_FUNDS', 'INVALID_ARGUMENT', 'UNSUPPORTED_OPERATION']);
