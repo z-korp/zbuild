@@ -19,7 +19,7 @@ export const EFFECTS = {
 const DEFAULT_ON = Object.keys(EFFECTS);
 
 function parseUrl() {
-  const raw = new URLSearchParams(location.search).get('fx');
+  const raw = new URLSearchParams(globalThis.location?.search ?? '').get('fx');
   if (raw === null || raw === '' || raw === 'all') return new Set(DEFAULT_ON);
   if (raw === 'none') return new Set();
   const parts = raw.split(',').map((s) => s.trim()).filter(Boolean);
