@@ -11,7 +11,7 @@ import {
 
 // Standalone CC0 sanctuary models (cauldron.glb in dark forged iron, fire_pit.glb) + interactive
 // item GLBs (8 ingredients, mystery potion flask, ladle, books) harmonized under our Peak-style
-// toon & TSL shader system. All forest vegetation/rocks/stumps are mounted via InstancedMesh in
+// toon & TSL shader system. All forest vegetation/rocks are mounted via InstancedMesh in
 // src/forest.js from public/models/forest/ (Kenney CC0).
 
 /**

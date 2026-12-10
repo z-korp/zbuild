@@ -9,11 +9,9 @@ import {
   FORAGE_SPOTS,
   ZONE_PROPS,
   POND,
-  CAMP_LOGS,
   TRAILS,
   TREES,
   ROCKS,
-  STUMPS,
   distToTrails,
 } from '../shared/level.js';
 import {
@@ -36,7 +34,7 @@ import { createGrassField } from './grass.js';
 // - 17 Quaternius Ultimate Stylized Nature / Stylized Nature MegaKit CC0 GLBs (painted bark,
 //   anti-halo alpha-cutout foliage cards with GPU wind sway, mossy boulders, ferns, bushes,
 //   wildflowers, and a monumental twisted Elder Oak in the SE Grove)
-// - 9 retained Kenney Nature Kit CC0 accent models (flat foraging stumps/stones, logs, menhirs,
+// - 9 retained Kenney Nature Kit CC0 accent models (flat foraging stones, menhirs,
 //   pond lily pads, marsh reeds, woodland mushrooms), harmonized via unified TSL shaders
 // - Baked 1024x1024 contact AO + biome ground detail, moonlit TSL pond water, low drifting
 //   woodland mist, subtle diagonal volumetric moonbeams, campfire embers, and sparse fireflies.
@@ -161,8 +159,8 @@ function createTrailTexture() {
 
 /**
  * Precomputed 1024x1024 ground detail texture (zero premultiplied-alpha bugs):
- * - R: Baked contact AO shadows underneath every tree (261), boulder (84), stump (15),
- *      outcrop, fallen log, and central cauldron ring (1.0 = sunlit open floor, 0.0 = deepest contact)
+ * - R: Baked contact AO shadows underneath every tree (261), boulder (84),
+ *      outcrop, and central cauldron ring (1.0 = sunlit open floor, 0.0 = deepest contact)
  * - G: Warm fallen-leaf carpet beneath the SE Ancient Elder Oak & maple/birch groves
  * - B: Cool moonlit granite gravel around the NE Rocky Crag
  */
@@ -203,7 +201,7 @@ function createGroundDetailTexture() {
     stampAo(t.x, t.z, rootR * 0.4, rootR * 2.2, isOak ? 0.85 : 0.68);
     stampAo(t.x, t.z, rootR, crownR, isOak ? 0.5 : 0.34);
   }
-  // Every boulder, crag outcrop, grove stone, flat stone & stump gets grounded contact AO
+  // Every boulder, crag outcrop, grove stone & flat stone gets grounded contact AO
   for (const rk of ROCKS) {
     stampAo(rk.x, rk.z, rk.radius * 0.45, rk.radius * 1.65, 0.72);
   }
@@ -212,16 +210,6 @@ function createGroundDetailTexture() {
   }
   for (const st of [...ZONE_PROPS.groveStones, ...ZONE_PROPS.flatStones]) {
     stampAo(st.x, st.z, st.radius * 0.45, st.radius * 1.55, 0.56);
-  }
-  for (const st of STUMPS) {
-    stampAo(st.x, st.z, st.radius * 0.4, st.radius * 1.65, 0.68);
-  }
-  for (const log of [...CAMP_LOGS, ...ZONE_PROPS.fallenLogs]) {
-    const dx = Math.cos(log.rotY) * (log.length * 0.32);
-    const dz = Math.sin(log.rotY) * (log.length * 0.32);
-    stampAo(log.x, log.z, 0.2, 0.95, 0.55);
-    stampAo(log.x + dx, log.z + dz, 0.15, 0.85, 0.48);
-    stampAo(log.x - dx, log.z - dz, 0.15, 0.85, 0.48);
   }
   // Cauldron iron hearth contact ring
   stampAo(CAULDRON[0], CAULDRON[2], 0.35, 1.55, 0.58);
@@ -621,7 +609,7 @@ async function populateCc0Forest(group) {
     );
   });
 
-  // --- 3. Central Clearing Stone Ring & Camp Logs ---
+  // --- 3. Central Clearing Stone Ring ---
   for (let i = 0; i < 16; i++) {
     const ang = (i / 16) * Math.PI * 2 + 0.18;
     const x = Math.cos(ang) * 4.05;
@@ -644,43 +632,6 @@ async function populateCc0Forest(group) {
       true
     );
   }
-
-  for (const log of [...CAMP_LOGS, ...ZONE_PROPS.fallenLogs]) {
-    push(
-      'log_large.glb',
-      {
-        x: log.x,
-        y: -0.03,
-        z: log.z,
-        ry: log.rotY,
-        sx: log.length / 2.6,
-        sy: 0.52,
-        sz: 0.52,
-      },
-      true
-    );
-  }
-
-  // --- 4. Tree Stumps (NW Undergrowth & scattered forest stumps — exact top height for Bluecaps!) ---
-  STUMPS.forEach((st, i) => {
-    const isZoneStump = i < ZONE_PROPS.stumps.length;
-    const file = isZoneStump || i % 3 !== 0 ? 'stump_roundDetailed.glb' : 'stump_oldTall.glb';
-    const nativeH = file === 'stump_roundDetailed.glb' ? 0.65 : 0.95;
-    const nativeR = file === 'stump_roundDetailed.glb' ? 0.57 : 0.26;
-    push(
-      file,
-      {
-        x: st.x,
-        y: 0,
-        z: st.z,
-        ry: st.rotY,
-        sx: st.radius / nativeR,
-        sy: st.height / nativeH,
-        sz: st.radius / nativeR,
-      },
-      true
-    );
-  });
 
   // --- 5. Ecological Zone Landmarks (NE Menhirs/Crag, SW Pond Stones & Lilies, SE Grove Rocks) ---
   for (const st of ZONE_PROPS.flatStones) {
@@ -930,17 +881,6 @@ async function populateCc0Forest(group) {
     );
   }
 
-  // Subtle earthy woodland mushroom clusters tucked near stumps & tree roots (zero neon)
-  STUMPS.forEach((st, i) => {
-    const a = st.rotY + 0.7;
-    const d = st.radius + 0.28;
-    const x = st.x + Math.cos(a) * d;
-    const z = st.z + Math.sin(a) * d;
-    if (!nearForage(x, z, 0.6)) {
-      push('mushroom_tanGroup.glb', { x, y: 0, z, ry: i * 1.4, s: 0.75 + (i % 3) * 0.18 }, false);
-    }
-  });
-
   // Mount every bucket in parallel as GPU InstancedMeshes!
   const tasks = [];
   for (const { file, castShadow, items } of buckets.values()) {
@@ -948,8 +888,6 @@ async function populateCc0Forest(group) {
       file.startsWith('q_rock') ||
       file.startsWith('stone_') ||
       file.startsWith('statue_') ||
-      file.startsWith('stump_') ||
-      file.startsWith('log_') ||
       file.startsWith('q_pine') ||
       file.startsWith('q_common') ||
       file.startsWith('q_maple') ||

@@ -24,7 +24,6 @@ import {
 } from 'three/tsl';
 import {
   CAULDRON,
-  CAMP_LOGS,
   CYLINDERS,
   FOREST_RADIUS,
   FORAGE_SPOTS,
@@ -40,7 +39,7 @@ import { TOON_GRADIENT } from './materials.js';
 // - Placement: a deterministic jittered grid over the whole map (r <= FIELD_RADIUS). The density
 //   of each cell comes from the same painted masks the ground shader uses (trail/clearing dirt,
 //   pond bank, crag gravel, leaf carpet, baked tree AO), plus hard exclusions for every collider,
-//   the pond, logs and the forageable ingredients so grass never hides a pickup.
+//   the pond and the forageable ingredients so grass never hides a pickup.
 // - Chunks: tufts are bucketed into CHUNK x CHUNK metre chunks. Each chunk is one draw call with
 //   an exact bounding sphere, so three.js frustum-culls whole chunks for free.
 // - LOD: inside a chunk, tufts are shuffled and carry a rank in [0, 1). The CPU only sets each
@@ -141,14 +140,7 @@ function canvasSampler(tex, worldSpan) {
   };
 }
 
-function distToSegment(x, z, ax, az, bx, bz) {
-  const dx = bx - ax;
-  const dz = bz - az;
-  const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
-  return Math.hypot(x - (ax + dx * t), z - (az + dz * t));
-}
-
-/** Hard no-grass discs and capsules: colliders, perimeter trunks, logs, stones, pickups. */
+/** Hard no-grass discs: colliders, perimeter trunks, stones, pickups. */
 function buildExclusions() {
   const discs = [
     ...CYLINDERS.map((c) => ({ x: c.x, z: c.z, r: c.radius + 0.12 })),
@@ -157,11 +149,6 @@ function buildExclusions() {
     ...FORAGE_SPOTS.map((s) => ({ x: s.pos[0], z: s.pos[2], r: 0.55 })),
     { x: CAULDRON[0], z: CAULDRON[2], r: 1.6 },
   ];
-  const capsules = [...CAMP_LOGS, ...ZONE_PROPS.fallenLogs].map((l) => {
-    const hx = Math.cos(l.rotY) * l.length * 0.5;
-    const hz = Math.sin(l.rotY) * l.length * 0.5;
-    return { ax: l.x - hx, az: l.z - hz, bx: l.x + hx, bz: l.z + hz, r: l.radius + 0.15 };
-  });
   // Spatial hash so the ~100k candidate cells test only nearby discs.
   const cell = 4;
   const grid = new Map();
@@ -180,7 +167,6 @@ function buildExclusions() {
   return (x, z) => {
     const list = grid.get(`${Math.floor(x / cell)},${Math.floor(z / cell)}`);
     if (list) for (const d of list) if ((x - d.x) ** 2 + (z - d.z) ** 2 < d.r * d.r) return true;
-    for (const c of capsules) if (distToSegment(x, z, c.ax, c.az, c.bx, c.bz) < c.r) return true;
     const nx = (x - POND.x) / (POND.rx + 0.15);
     const nz = (z - POND.z) / (POND.rz + 0.15);
     return nx * nx + nz * nz < 1;

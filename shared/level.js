@@ -22,15 +22,9 @@ export const FORAGE_RESPAWN_MS = 12_000;
 /** Peaceful, non-lethal shallow moonlit forest pond in the southwest marsh zone. */
 export const POND = { x: -16.2, z: 16.0, rx: 3.9, rz: 3.1 };
 
-/** Cozy fallen log seats framing the clearing edge (cleanly off all dirt trails & spawn). */
-export const CAMP_LOGS = [
-  { x: -5.4, z: 2.2, rotY: 1.12, length: 2.2, radius: 0.27 },
-  { x: 5.4, z: 2.2, rotY: -1.12, length: 2.2, radius: 0.27 },
-];
-
 /**
  * The 4 natural ecological foraging zones in the Night Forest (no HUD signs or neon beacons):
- * - undergrowth (NW): mossy stumps, fallen log & lush ferns -> Bluecap + Crimson Root
+ * - undergrowth (NW): mossy boulders & lush ferns -> Bluecap + Crimson Root
  * - marsh       (SW): tranquil moonlit pond & damp banks     -> Marsh Frog + Moonfin Fish
  * - crag        (NE): moonlit granite & basalt menhirs       -> Amethyst Shard + Skull Candle
  * - grove       (SE): ancient gnarled oak & warm boulders    -> Grove Honey + Forest Pumpkin
@@ -42,17 +36,8 @@ export const FORAGE_ZONES = [
   { id: 'grove', center: [14.2, 0, 15.0], radius: 6.6, ingredients: ['grovehoney', 'pumpkin'] },
 ];
 
-/** Organic zone landmark props (stumps, fallen logs, flat stones, ancient oak) synced with collisions. */
+/** Organic zone landmark props (flat stones, ancient oak) synced with collisions. */
 export const ZONE_PROPS = {
-  stumps: [
-    { x: -15.8, z: -12.4, radius: 0.52, height: 0.52, rotY: 0.4 },
-    { x: -12.6, z: -14.8, radius: 0.45, height: 0.44, rotY: 1.8 },
-    { x: -16.4, z: -15.4, radius: 0.48, height: 0.58, rotY: 3.1 },
-  ],
-  fallenLogs: [
-    { x: -12.6, z: -11.2, rotY: 0.52, length: 3.1, radius: 0.29 },
-    { x: 11.4, z: 14.5, rotY: 1.18, length: 2.8, radius: 0.25 },
-  ],
   flatStones: [
     // Marsh wet shore stones
     { x: -13.2, z: 14.2, radius: 0.62, height: 0.24, rotY: 0.3, kind: 'mossy' },
@@ -88,7 +73,7 @@ export const ZONE_PROPS = {
  */
 export const FORAGE_SPOTS = [
   // Primary 0..7 (exact index alignment with INGREDIENTS in server/grimoire.js)
-  { index: 0, id: 'bluecap', ingredientIndex: 0, zone: 'undergrowth', pos: [-15.8, 0.52, -12.4], rotY: 2.1 },
+  { index: 0, id: 'bluecap', ingredientIndex: 0, zone: 'undergrowth', pos: [-15.8, 0.0, -12.4], rotY: 2.1 },
   { index: 1, id: 'crimsonroot', ingredientIndex: 1, zone: 'undergrowth', pos: [-13.5, 0.0, -12.2], rotY: 0.4 },
   { index: 2, id: 'marshfrog', ingredientIndex: 2, zone: 'marsh', pos: [-12.2, 0.0, 13.8], rotY: 2.2 },
   { index: 3, id: 'moonfin', ingredientIndex: 3, zone: 'marsh', pos: [-13.2, 0.24, 14.2], rotY: 2.05 },
@@ -99,7 +84,7 @@ export const FORAGE_SPOTS = [
 
   // Additional natural patch concentration in Zone 1: Mossy Undergrowth (3× bluecap, 3× crimsonroot)
   { index: 8, id: 'bluecap', ingredientIndex: 0, zone: 'undergrowth', pos: [-14.9, 0.0, -12.9], rotY: 0.7 },
-  { index: 9, id: 'bluecap', ingredientIndex: 0, zone: 'undergrowth', pos: [-12.6, 0.44, -14.8], rotY: 4.1 },
+  { index: 9, id: 'bluecap', ingredientIndex: 0, zone: 'undergrowth', pos: [-12.6, 0.0, -14.8], rotY: 4.1 },
   { index: 10, id: 'bluecap', ingredientIndex: 0, zone: 'undergrowth', pos: [-15.8, 0.0, -14.6], rotY: 5.2 },
   { index: 11, id: 'crimsonroot', ingredientIndex: 1, zone: 'undergrowth', pos: [-11.9, 0.0, -12.1], rotY: 2.4 },
   { index: 12, id: 'crimsonroot', ingredientIndex: 1, zone: 'undergrowth', pos: [-14.6, 0.0, -14.5], rotY: 1.3 },
@@ -216,7 +201,6 @@ function generateForestLayout() {
   const rand = mulberry32(0x4e16f0a3);
   const trees = [];
   const rocks = [];
-  const stumps = [];
 
   // Signature Ancient Oak in the SE grove zone
   const oak = ZONE_PROPS.ancientOak;
@@ -359,62 +343,19 @@ function generateForestLayout() {
     });
   }
 
-  // 4. Scattered hollow stumps outside zone hearts (zone-specific stumps live in ZONE_PROPS.stumps)
-  for (let attempt = 0; attempt < 400 && stumps.length < 12; attempt++) {
-    const angle = rand() * Math.PI * 2;
-    const r = 9.4 + rand() * (FOREST_RADIUS - 11.2);
-    const x = Math.cos(angle) * r;
-    const z = Math.sin(angle) * r;
-    if (distToTrails(x, z) < 1.9) continue;
-    if (inAnyZoneHeart(x, z, 0.85)) continue;
-    if (nearAnyForageSpot(x, z, 2.0)) continue;
-    if (inPond(x, z, 1.0)) continue;
-
-    let blocked = false;
-    for (const t of trees) {
-      if (!t.perimeter && Math.hypot(x - t.x, z - t.z) < 2.2) {
-        blocked = true;
-        break;
-      }
-    }
-    for (const rk of rocks) {
-      if (Math.hypot(x - rk.x, z - rk.z) < 1.9) {
-        blocked = true;
-        break;
-      }
-    }
-    for (const st of stumps) {
-      if (Math.hypot(x - st.x, z - st.z) < 4.5) {
-        blocked = true;
-        break;
-      }
-    }
-    if (blocked) continue;
-
-    const rad = 0.38 + rand() * 0.24;
-    stumps.push({
-      x: +x.toFixed(2),
-      z: +z.toFixed(2),
-      radius: +rad.toFixed(2),
-      height: +(0.45 + rand() * 0.35).toFixed(2),
-      rotY: +(rand() * Math.PI * 2).toFixed(2),
-    });
-  }
-
-  return { trees, rocks, stumps };
+  return { trees, rocks };
 }
 
 const layout = generateForestLayout();
 export const TREES = layout.trees;
 export const ROCKS = layout.rocks;
-export const STUMPS = [...ZONE_PROPS.stumps, ...layout.stumps];
 
 /** No box walls, ledges, or tunnels in the open Night Forest. */
 export const BLOCKS = [];
 
 /**
  * Solid round colliders (feet at y = 0):
- * cauldron, interior tree trunks, solid boulders, crag outcrops, grove stones, and stumps.
+ * cauldron, interior tree trunks, solid boulders, crag outcrops, and grove stones.
  */
 export const CYLINDERS = [
   { x: CAULDRON[0], z: CAULDRON[2], radius: 0.88, height: 1.08 },
@@ -422,7 +363,6 @@ export const CYLINDERS = [
   ...ROCKS.filter((r) => r.solid).map((r) => ({ x: r.x, z: r.z, radius: +(r.radius * 0.78).toFixed(2), height: r.height })),
   ...ZONE_PROPS.cragOutcrops.map((r) => ({ x: r.x, z: r.z, radius: +(r.radius * 0.78).toFixed(2), height: r.height })),
   ...ZONE_PROPS.groveStones.map((r) => ({ x: r.x, z: r.z, radius: +(r.radius * 0.75).toFixed(2), height: r.height })),
-  ...STUMPS.map((s) => ({ x: s.x, z: s.z, radius: +(s.radius * 0.88).toFixed(2), height: s.height })),
 ];
 
 /**

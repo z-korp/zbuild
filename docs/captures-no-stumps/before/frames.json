@@ -1,0 +1,17 @@
+{
+  "rows": [
+    {
+      "spot": "logs-clearing",
+      "medianMs": 8.2
+    },
+    {
+      "spot": "undergrowth-stumps",
+      "medianMs": 7
+    },
+    {
+      "spot": "grove-log",
+      "medianMs": 5.5
+    }
+  ],
+  "errors": []
+}

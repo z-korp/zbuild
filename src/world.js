@@ -47,7 +47,7 @@ export function collide(pos, radius, height, step) {
     }
   }
 
-  // Round props: cauldron, tree trunks, mossy boulders, stumps, and ingredient plinths
+  // Round props: cauldron, tree trunks, mossy boulders, and ingredient plinths
   for (const c of CYLINDERS) {
     const dx = pos.x - c.x;
     const dz = pos.z - c.z;
