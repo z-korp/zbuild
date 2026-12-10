@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { float, fract, sin, cos, time, vec2, vec3, PI, texture, modelPosition } from 'three/tsl';
+import { float, fract, sin, cos, time, vec2, vec3, PI, texture, modelPosition, length, positionLocal, mix, color } from 'three/tsl';
 import {
   CAULDRON,
   CLEARING_RADIUS,
@@ -13,6 +13,7 @@ import {
   TREES,
   ROCKS,
   distToTrails,
+  inQuestArea,
 } from '../shared/level.js';
 import {
   MOON_DIR,
@@ -24,11 +25,16 @@ import {
   createQuaterniusRockMaterial,
   createNightMistMaterial,
   createVolumetricMoonbeamMaterial,
+  createPuddleMaterial,
+  createGlowMushroomMaterial,
+  createGlowPoolMaterial,
   toPeakToon,
   TOON_GRADIENT,
   rimLightNode,
 } from './materials.js';
 import { createGrassField } from './grass.js';
+import { onToggle } from './beauty.js';
+import { addMoonbeamMotes } from './motes.js';
 
 // CC0 Night Forest environment builder:
 // - 17 Quaternius Ultimate Stylized Nature / Stylized Nature MegaKit CC0 GLBs (painted bark,
@@ -309,7 +315,7 @@ const QUATERNIUS_FOLIAGE_SPECS = {
   Bush_Leaves: { tintable: true, swayAmp: 0.032, swayMinY: 0.12, aoMinY: 0.0, aoMaxY: 1.15, aoFloor: 0.6, rimStrength: 0.09, moonSheen: 0.04 },
   Fern_Leaves: { tintable: false, colorHex: 0x9ec6b4, swayAmp: 0.048, swayMinY: 0.04, aoMinY: 0.0, aoMaxY: 0.45, aoFloor: 0.68, rimStrength: 0.1, moonSheen: 0.04 },
   Flowers: { tintable: false, colorHex: 0xdce6f2, swayAmp: 0.04, swayMinY: 0.08, aoMinY: 0.0, aoMaxY: 0.8, aoFloor: 0.72, rimStrength: 0.14, moonSheen: 0.06 },
-  Grass: { tintable: false, colorHex: 0x68a88c, swayAmp: 0.068, swayMinY: 0.04, aoMinY: 0.0, aoMaxY: 0.55, aoFloor: 0.66, rimStrength: 0.09, moonSheen: 0.04, alphaTest: 0 },
+  Grass: { tintable: false, colorHex: 0x68a88c, swayAmp: 0.068, swayMinY: 0.04, aoMinY: 0.0, aoMaxY: 0.55, aoFloor: 0.66, rimStrength: 0.09, moonSheen: 0.04, alphaTest: 0, beauty: false },
 };
 
 const QUATERNIUS_BARK_SPECS = {
@@ -386,7 +392,7 @@ function harmonizeNightMaterial(source, fileHint = '') {
         gradientMap: TOON_GRADIENT,
         side: source?.side ?? THREE.FrontSide,
       });
-      mat.emissiveNode = rimLightNode(spec.rim ?? 0.14, 2.8, spec.rimWarm ?? 0xb0d4ff, spec.rimCool ?? 0x284c52);
+      mat.emissiveNode = rimLightNode(spec.rim ?? 0.14, 2.8, spec.rimWarm ?? 0xb0d4ff, spec.rimCool ?? 0x284c52, 1);
       mat.userData.tintable = !!spec.tintable;
       mat.userData.isFoliage = norm === 'leafsDark' || norm === 'leafsGreen' || norm === 'grass';
     }
@@ -771,6 +777,7 @@ async function populateCc0Forest(group) {
     if (distToTrails(x, z) < 2.15) continue;
     if (nearForage(x, z, 1.55)) continue;
     if (inPond(x, z, 0.95)) continue;
+    if (inQuestArea(x, z)) continue;
     const sc = 0.72 + rand() * 0.56;
     const file = bushCount % 4 === 0 ? 'q_bush_flowers.glb' : 'q_bush.glb';
     push(
@@ -798,6 +805,7 @@ async function populateCc0Forest(group) {
     if (distToTrails(x, z) < 1.5) continue;
     if (nearForage(x, z, 0.85)) continue;
     if (inPond(x, z, 0.45)) continue;
+    if (inQuestArea(x, z)) continue;
     const isFern = fernCount % 3 !== 0;
     push(
       isFern ? 'q_fern.glb' : 'q_grass.glb',
@@ -819,7 +827,7 @@ async function populateCc0Forest(group) {
     const d = 1.4 + rand() * 5.0;
     const x = FORAGE_ZONES[0].center[0] + Math.cos(a) * d;
     const z = FORAGE_ZONES[0].center[2] + Math.sin(a) * d;
-    if (nearForage(x, z, 0.75)) continue;
+    if (nearForage(x, z, 0.75) || inQuestArea(x, z)) continue;
     push(
       'q_fern.glb',
       {
@@ -843,6 +851,7 @@ async function populateCc0Forest(group) {
     if (distToTrails(x, z) < 1.45) continue;
     if (nearForage(x, z, 1.1)) continue;
     if (inPond(x, z, 0.8)) continue;
+    if (inQuestArea(x, z)) continue;
     push(
       'q_flower.glb',
       {
@@ -1000,6 +1009,7 @@ function addVolumetricMoonbeams(scene) {
     mesh.raycast = () => {};
     scene.add(mesh);
   }
+  return shafts;
 }
 
 /** Soft rising embers + subtle hearth smoke above the cauldron to help orient from afar. */
@@ -1110,6 +1120,99 @@ function buildAmbientFireflies(scene) {
   scene.add(inst);
 }
 
+/** Points beside the trails, alternating sides, every `every` polyline points from `start`. */
+function trailSidePoints(offset, start, every) {
+  const out = [];
+  TRAILS.forEach((poly, ti) => {
+    for (let i = start + (ti % 2); i < poly.length - 1; i += every) {
+      const [ax, az] = poly[i];
+      const [bx, bz] = poly[i + 1];
+      const len = Math.hypot(bx - ax, bz - az) || 1;
+      const side = (i + ti) % 2 ? 1 : -1;
+      out.push({ x: ax + (-(bz - az) / len) * offset * side, z: az + ((bx - ax) / len) * offset * side, ti, i });
+    }
+  });
+  return out;
+}
+
+/**
+ * Beauty `glow`: sparse bioluminescent mushroom clusters along the trail edges (Kenney CC0
+ * mushroom group, instanced) with a soft additive light pool on the ground, guiding the player
+ * from the clearing towards each biotope. Three draw calls in total.
+ */
+async function addGlowMushrooms(scene) {
+  const group = new THREE.Group();
+  group.name = 'beauty_glow_mushrooms';
+  onToggle('glow', (on) => (group.visible = on));
+  scene.add(group);
+  const spots = trailSidePoints(1.7, 3, 3).filter(
+    (p) => Math.hypot(p.x, p.z) > CLEARING_RADIUS - 2 && !FORAGE_SPOTS.some((s) => Math.hypot(p.x - s.pos[0], p.z - s.pos[2]) < 1.4)
+  );
+  const { scene: root } = await loadForestGlb('mushroom_tanGroup.glb');
+  root.updateMatrixWorld(true);
+  const dummy = new THREE.Object3D();
+  const m4 = new THREE.Matrix4();
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    const isCap = /tan/i.test(o.material?.name ?? '');
+    const inst = new THREE.InstancedMesh(o.geometry, createGlowMushroomMaterial(isCap ? 'cap' : 'stem'), spots.length);
+    inst.name = `beauty_glow_mushroom_${isCap ? 'cap' : 'stem'}`;
+    inst.castShadow = false;
+    inst.raycast = () => {};
+    spots.forEach((p, i) => {
+      dummy.position.set(p.x, groundElevation(p.x, p.z), p.z);
+      dummy.rotation.set(0, i * 2.3, 0);
+      dummy.scale.setScalar(0.85 + (i % 3) * 0.15);
+      dummy.updateMatrix();
+      inst.setMatrixAt(i, m4.multiplyMatrices(dummy.matrix, o.matrixWorld));
+    });
+    inst.instanceMatrix.needsUpdate = true;
+    group.add(inst);
+  });
+  const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), createGlowPoolMaterial(), spots.length);
+  pools.name = 'beauty_glow_pools';
+  pools.renderOrder = 1;
+  pools.raycast = () => {};
+  spots.forEach((p, i) => {
+    dummy.position.set(p.x, groundElevation(p.x, p.z) + 0.015, p.z);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.setScalar(1.6);
+    dummy.updateMatrix();
+    pools.setMatrixAt(i, dummy.matrix);
+  });
+  pools.instanceMatrix.needsUpdate = true;
+  group.add(pools);
+}
+
+/** Beauty `reflect`: a few shallow rain puddles on the trails, mirroring the moon and sky. */
+function addTrailPuddles(scene) {
+  const group = new THREE.Group();
+  group.name = 'beauty_puddles';
+  onToggle('reflect', (on) => (group.visible = on));
+  const mat = createPuddleMaterial();
+  const geo = new THREE.CircleGeometry(1, 40);
+  const spots = [
+    [0, 6, 0.95, 0.55],
+    [1, 8, 0.8, 0.5],
+    [2, 5, 1.05, 0.62],
+    [3, 9, 0.75, 0.48],
+    [4, 7, 0.9, 0.5],
+  ];
+  for (const [ti, i, sx, sz] of spots) {
+    const [ax, az] = TRAILS[ti][i];
+    const [bx, bz] = TRAILS[ti][i + 1];
+    const m = new THREE.Mesh(geo, mat);
+    m.name = `beauty_puddle_${ti}`;
+    m.rotation.set(-Math.PI / 2, 0, Math.atan2(bz - az, bx - ax));
+    m.scale.set(sx, sz, 1);
+    m.position.set(ax, groundElevation(ax, az) + 0.012, az);
+    m.renderOrder = 1;
+    m.raycast = () => {};
+    group.add(m);
+  }
+  scene.add(group);
+}
+
 /**
  * Build the complete CC0 Night Forest environment into `scene`.
  */
@@ -1122,7 +1225,10 @@ export function buildNightForest(scene, { grassQuality = 'high', onGrassQuality 
   scene.add(cc0Group);
   populateCc0Forest(cc0Group).catch((err) => console.error('cc0 forest:', err));
   addWoodlandMist(scene);
-  addVolumetricMoonbeams(scene);
+  const beams = addVolumetricMoonbeams(scene);
+  addMoonbeamMotes(scene, beams);
+  addGlowMushrooms(scene).catch((err) => console.error('glow mushrooms:', err));
+  addTrailPuddles(scene);
   addCampfireBeacon(scene, CAULDRON);
   buildAmbientFireflies(scene);
   return { grass };

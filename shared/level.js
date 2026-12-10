@@ -155,6 +155,10 @@ export const TRAILS = [
   quadBezier([3.4, 3.2], [9.4, 7.4], [11.6, 12.2]),
   // Subtle northern woodland footpath linking NW & NE woods
   quadBezier([-11.5, -15.5], [0.5, -20.5], [12.5, -14.8], 14),
+  // Portal quest: a footpath to each stone challenge (west acid pool, east pillar, south burrow)
+  quadBezier([-8.6, 0.4], [-9.6, -0.6], [-10.4, 0]),
+  quadBezier([8.6, 0.4], [12.4, -0.8], [16.8, 0]),
+  quadBezier([0.4, 8.6], [-0.8, 12.0], [0, 15.2]),
 ];
 
 /** Shortest distance from point (x, z) to any trail segment. */
@@ -194,6 +198,126 @@ function nearAnyForageSpot(x, z, minDist) {
   }
   return false;
 }
+
+// --- Portal quest ---------------------------------------------------------------
+// A broken stone portal stands behind the cauldron, facing the spawn. Three portal stones are
+// hidden in three challenge spots that a plain apprentice cannot reach. Which potion goal
+// unlocks which stone is NOT here: it lives in the secret grimoire (server/grimoire.js), which
+// checks it when a stone is taken from its spot. The geometry below is only the obstacle course.
+//
+// Every piece is a model in public/models/portal-quest/ (README.md there gives its numbers),
+// placed at (x, z) and turned by rotY about Y like a three.js Object3D. Colliders are written
+// in each model's own frame (metres, front = +Z) and turned into world space here.
+
+const PORTAL_PIECE = { x: 0, z: -10, rotY: 0 };
+const ISLAND_PIECE = { x: -19, z: 0, rotY: Math.PI / 2 }; // shore rocks to the west
+const LEDGE_PIECE = { x: 20, z: 0, rotY: -Math.PI / 2 }; // ledge front faces the clearing
+const TUNNEL_PIECE = { x: 0, z: 18.5, rotY: Math.PI }; // tunnel mouth faces the clearing
+
+/** Model-frame point [x, y, z] of `piece` in world space. */
+function placePoint(piece, [x, y, z]) {
+  const c = Math.cos(piece.rotY);
+  const s = Math.sin(piece.rotY);
+  const r = (v) => Math.round(v * 1000) / 1000;
+  return [r(piece.x + x * c + z * s), y, r(piece.z - x * s + z * c)];
+}
+/** Model-frame box of `piece` as a world axis-aligned box (exact for quarter turns). */
+function placeBox(piece, min, max) {
+  const a = placePoint(piece, min);
+  const b = placePoint(piece, max);
+  return { min: [Math.min(a[0], b[0]), min[1], Math.min(a[2], b[2])], max: [Math.max(a[0], b[0]), max[1], Math.max(a[2], b[2])] };
+}
+
+/** Where each piece is drawn (src/portalQuest.js mounts the models here). */
+export const QUEST_PIECES = { portal: PORTAL_PIECE, island: ISLAND_PIECE, ledge: LEDGE_PIECE, tunnel: TUNNEL_PIECE };
+
+/**
+ * The portal (portal.glb): a 7.2 m stone arch with a 5.3 m wide gate. Its three sockets are
+ * stone-shaped holes carved in the arch itself, facing the front (+Z): left pillar, keystone,
+ * right pillar. Stone N fits socket N only; `sockets` are the anchors where a set stone's centre
+ * goes (the keystone one, 6.9 m up, is set by levitation).
+ */
+export const PORTAL = {
+  x: PORTAL_PIECE.x,
+  z: PORTAL_PIECE.z,
+  gateWidth: 5.3,
+  sockets: [
+    [-2.975, 1.35, 0.235],
+    [0, 6.862, 0.462],
+    [2.975, 1.35, 0.185],
+  ].map((p) => placePoint(PORTAL_PIECE, p)),
+};
+/** How close (horizontal) a player must stand to a hole in the arch to set its stone. */
+export const SOCKET_RANGE = 3.4;
+
+/**
+ * Acid pool: sunk in the forest floor (no rim), 6 m of acid around a low mossy island (radius
+ * 1.3, top 0.25) in the middle. A 4.7 m jump from the bank, where an unaided running jump clears
+ * about 3 m. `bank` is how far the mossy shore and its rocks reach.
+ */
+export const ACID = { x: ISLAND_PIECE.x, z: ISLAND_PIECE.z, radius: 6.0, bank: 8.1 };
+
+/**
+ * The three challenge spots, each holding one portal stone at `stone` (its centre).
+ * - island: the rock in the acid pool (needs a long leap)
+ * - ledge:  a sheer 1.6 m ledge (needs a high reach; plain climb is ~1.07 m)
+ * - burrow: a ridge with a 1.06 m high tunnel to a closed chamber (needs a tiny form; a plain
+ *   apprentice is 1.6 m)
+ */
+export const STONE_SPOTS = [
+  { id: 'island', x: ISLAND_PIECE.x, z: ISLAND_PIECE.z, radius: 1.3, height: 0.25, stone: placePoint(ISLAND_PIECE, [0, 0.7, 0]) },
+  { id: 'ledge', x: LEDGE_PIECE.x, z: LEDGE_PIECE.z, height: 1.6, stone: placePoint(LEDGE_PIECE, [0, 2.04, -0.5]) },
+  {
+    id: 'burrow',
+    x: TUNNEL_PIECE.x,
+    z: TUNNEL_PIECE.z,
+    tunnel: { halfWidth: 0.575, ceiling: 1.06, mouth: placePoint(TUNNEL_PIECE, [0, 0, 2.82]) },
+    ridgeHeight: 3.4,
+    stone: placePoint(TUNNEL_PIECE, [0, 0.45, -3.7]),
+  },
+];
+/** How close (horizontal) a player must stand to a stone to pick it up. */
+export const STONE_RANGE = 1.5;
+
+/** Model-frame box colliders of each piece (see the models' README for the numbers). */
+const QUEST_BOXES = [
+  // Portal: the two pillars of the arch, either side of the 5.3 m gate
+  [PORTAL_PIECE, [-3.6, 0, -0.65], [-2.65, 7.5, 0.65]],
+  [PORTAL_PIECE, [2.65, 0, -0.65], [3.6, 7.5, 0.65]],
+  // Ledge: the 1.6 m block, and the tall crags behind it (nothing to climb up from)
+  [LEDGE_PIECE, [-2.1, 0, -1.0], [2.1, 1.6, 1.5]],
+  [LEDGE_PIECE, [-2.3, 0, -3.3], [2.6, 4.16, -1.0]],
+  // Tunnel ridge: walls either side of the bore, its roof at 1.06 m
+  [TUNNEL_PIECE, [-3.5, 0, -2.1], [-0.575, 3.4, 2.82]],
+  [TUNNEL_PIECE, [0.575, 0, -2.1], [3.5, 3.4, 2.82]],
+  [TUNNEL_PIECE, [-0.575, 1.06, -2.1], [0.575, 3.4, 2.82]],
+  // The closed chamber behind it, where the stone rests
+  [TUNNEL_PIECE, [-3.0, 0, -5.2], [-1.0, 2.6, -2.1]],
+  [TUNNEL_PIECE, [1.0, 0, -5.2], [3.0, 2.6, -2.1]],
+  [TUNNEL_PIECE, [-3.0, 0, -6.5], [3.0, 2.6, -5.2]],
+];
+
+/** Area kept clear of trees, rocks and undergrowth around each piece. */
+const area = (piece, x, z, r) => {
+  const [wx, , wz] = placePoint(piece, [x, 0, z]);
+  return { x: wx, z: wz, r };
+};
+const QUEST_AREAS = [
+  area(PORTAL_PIECE, 0, 1.5, 7.4),
+  area(ISLAND_PIECE, 0, 0, ACID.bank + 1.4),
+  area(LEDGE_PIECE, 0.4, -1.4, 5.6),
+  area(TUNNEL_PIECE, 0, -2.2, 7.2),
+];
+export const inQuestArea = (x, z, pad = 0) => QUEST_AREAS.some((a) => Math.hypot(x - a.x, z - a.z) < a.r + pad);
+
+/** Feet `p` are in the acid (inside the shore, not on the island, down at the surface). */
+export function inAcid(p) {
+  const d = Math.hypot(p[0] - ACID.x, p[2] - ACID.z);
+  return d < ACID.radius - 0.1 && d > STONE_SPOTS[0].radius && p[1] < 0.1; // a hand's width of grace at the waterline
+}
+
+/** Feet `p` are inside the portal's gate (used once it is active). */
+export const inPortalGate = (p) => Math.abs(p[0] - PORTAL.x) < PORTAL.gateWidth / 2 && Math.abs(p[2] - PORTAL.z) < 0.65 && p[1] < 3;
 
 // --- Procedural deterministic forest layout -----------------------------------
 
@@ -347,11 +471,12 @@ function generateForestLayout() {
 }
 
 const layout = generateForestLayout();
-export const TREES = layout.trees;
-export const ROCKS = layout.rocks;
+const clearOfQuest = (o) => o.perimeter || !inQuestArea(o.x, o.z, o.radius ?? o.trunkRadius ?? 0);
+export const TREES = layout.trees.filter(clearOfQuest);
+export const ROCKS = layout.rocks.filter(clearOfQuest);
 
-/** No box walls, ledges, or tunnels in the open Night Forest. */
-export const BLOCKS = [];
+/** Axis-aligned boxes ({ min, max }) the player collides with: the quest pieces' walls and ledges. */
+export const BLOCKS = QUEST_BOXES.map(([piece, min, max]) => placeBox(piece, min, max));
 
 /**
  * Solid round colliders (feet at y = 0):
@@ -363,6 +488,8 @@ export const CYLINDERS = [
   ...ROCKS.filter((r) => r.solid).map((r) => ({ x: r.x, z: r.z, radius: +(r.radius * 0.78).toFixed(2), height: r.height })),
   ...ZONE_PROPS.cragOutcrops.map((r) => ({ x: r.x, z: r.z, radius: +(r.radius * 0.78).toFixed(2), height: r.height })),
   ...ZONE_PROPS.groveStones.map((r) => ({ x: r.x, z: r.z, radius: +(r.radius * 0.75).toFixed(2), height: r.height })),
+  // The island in the acid
+  { x: STONE_SPOTS[0].x, z: STONE_SPOTS[0].z, radius: STONE_SPOTS[0].radius, height: STONE_SPOTS[0].height },
 ];
 
 /**
@@ -376,5 +503,4 @@ export const POTION_GOALS = [
   { id: 'tiny', label: 'Tiny form', passes: (r) => r.height <= 0.95 },
 ];
 
-export const inExit = () => false;
 export const near = (a, b, range) => Math.hypot(a[0] - b[0], a[2] - b[2]) <= range;

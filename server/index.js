@@ -3,10 +3,13 @@
 // snapshots at a fixed rate. Clients never receive an ingredient's properties or a potion's
 // contents: only potion objects, and an effect once a potion is drunk.
 import { WebSocketServer } from 'ws';
-import { Lab } from './lab.js';
+import { Lab, NIGHT_MS } from './lab.js';
 import { INGREDIENTS, EFFECT_MS } from './grimoire.js';
-import { SPAWN } from '../shared/level.js';
+import { SPAWN, inAcid } from '../shared/level.js';
 import { GAME_NAME } from '../shared/game.js';
+import { Parties } from './party.js';
+import { verifySession } from './session.js';
+import { normalizeCode, isCode } from '../shared/party.js';
 
 const PORT = Number(process.env.PORT ?? 8790);
 const HOST = process.env.HOST ?? '127.0.0.1';
@@ -15,6 +18,10 @@ const MAX_PLAYERS_PER_ROOM = 8;
 const MAX_MESSAGE_BYTES = 1024;
 const MAX_MESSAGES_PER_SECOND = 60;
 const RESTART_MS = 25_000;
+/** Length of the night until midnight (ms); NIGHT_MS=60000 for a one-minute test night. */
+const NIGHT = Number(process.env.NIGHT_MS) > 0 ? Number(process.env.NIGHT_MS) : NIGHT_MS;
+/** Test automation only (tools/portal-quest-captures.mjs): ZF_DEV=1 accepts 'dev' messages. Never in production. */
+const DEV = process.env.ZF_DEV === '1';
 /** Upper-body actions a player shows others (one-shots, numbered so a repeat replays). */
 const ACTS = new Set(['grab', 'pickup', 'throw', 'drink', 'stir', 'punch', 'punchLeft', 'bookOpen', 'bookFlip', 'bookClose']);
 const ANIMS = new Set(['idle', 'walk', 'run', 'strafeLeftWalk', 'strafeRightWalk', 'strafeLeft', 'strafeRight', 'jump']);
@@ -25,7 +32,8 @@ let nextId = 1;
 
 /**
  * @typedef {import('./lab.js').LabPlayer & { ws: import('ws').WebSocket, hue: number, yaw: number, pitch: number,
- *   anim: string, act: string | null, actSeq: number, book: boolean, back: boolean, budget: number }} Player
+ *   anim: string, act: string | null, actSeq: number, book: boolean, back: boolean, budget: number,
+ *   sessionChecked?: boolean, wallet?: string | null }} Player
  */
 
 const finite = (v, lim = 1e4) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= lim;
@@ -44,6 +52,8 @@ const publicState = (pl) => ({
   actSeq: pl.actSeq,
   book: pl.book,
   hand: pl.hand,
+  stone: pl.stone,
+  through: pl.through,
   potions: pl.belt.length,
   fx: pl.fx ? { scale: pl.fx.scale, gravity: pl.fx.gravity, speed: pl.fx.speed } : null,
 });
@@ -75,6 +85,8 @@ function restart(room) {
   for (const pl of room.players.values()) {
     pl.hand = null;
     pl.belt = [];
+    pl.stone = null;
+    pl.through = false;
     pl.fx = null;
     pl.p = spawnPoint();
     send(pl.ws, { t: 'restart', spawn: pl.p, commitment: room.lab.grimoire.commitment });
@@ -82,11 +94,95 @@ function restart(room) {
   broadcast(room, labMessage(room));
 }
 
+const cleanName = (v) => (typeof v === 'string' ? v.replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 20) : '');
+
+// --- Party lobby (/party): create, join by code, ready, host launch (server/party.js) ---------
+const parties = new Parties();
+/** @type {Map<number, import('ws').WebSocket>} */
+const partySockets = new Map();
+
+function sendParty(party) {
+  if (!party) return;
+  for (const m of party.members) {
+    const ws = partySockets.get(m.id);
+    if (ws) send(ws, Parties.view(party, m.id));
+  }
+}
+
+function partyConnection(ws) {
+  const id = nextId++;
+  partySockets.set(id, ws);
+  let budget = 20;
+  const refill = setInterval(() => (budget = 20), 1000);
+  /** The profile a member shows; the wallet only once its session signature checks out. */
+  const profile = async (msg, fallback) => {
+    const out = {};
+    const name = cleanName(msg.name);
+    if (name || fallback) out.name = name || `Alchemist-${String(id).padStart(3, '0')}`;
+    if (finite(msg.hue, 10)) out.hue = msg.hue;
+    else if (fallback) out.hue = Math.random() * Math.PI * 2;
+    if (msg.session !== undefined) {
+      const s = await verifySession(msg.session, 'party');
+      out.wallet = s ? s.owner ?? s.address : null;
+    } else if (fallback) out.wallet = null;
+    return out;
+  };
+
+  ws.on('message', async (raw) => {
+    if (--budget < 0) return;
+    let msg;
+    try {
+      msg = JSON.parse(raw.toString());
+    } catch {
+      return;
+    }
+    if (msg?.t !== 'party') return;
+    switch (msg.op) {
+      case 'create': {
+        const before = parties.of(id);
+        const party = parties.create({ id, ...(await profile(msg, true)) });
+        if (before && before !== party) sendParty(before);
+        sendParty(party);
+        break;
+      }
+      case 'join': {
+        const code = normalizeCode(msg.code);
+        const before = parties.of(id);
+        const party = isCode(code) ? parties.join(code, { id, ...(await profile(msg, true)) }) : 'unknown';
+        if (typeof party === 'string') send(ws, { t: 'partyError', reason: party });
+        else {
+          if (before && before !== party) sendParty(before);
+          sendParty(party);
+        }
+        break;
+      }
+      case 'ready':
+        sendParty(parties.setReady(id, msg.ready === true));
+        break;
+      case 'profile':
+        sendParty(parties.update(id, await profile(msg, false)));
+        break;
+      case 'start': {
+        const party = parties.start(id);
+        if (typeof party === 'string') send(ws, { t: 'partyError', reason: party });
+        else sendParty(party);
+        break;
+      }
+    }
+  });
+  ws.on('close', () => {
+    clearInterval(refill);
+    partySockets.delete(id);
+    sendParty(parties.leave(id));
+  });
+}
+
 const wss = new WebSocketServer({ host: HOST, port: PORT, maxPayload: MAX_MESSAGE_BYTES });
 
 wss.on('connection', (ws, req) => {
+  if (new URL(req.url ?? '/', 'http://x').pathname === '/party') return partyConnection(ws);
   const name = roomName(req.url ?? '/');
-  if (!rooms.has(name)) rooms.set(name, { players: new Map(), lab: new Lab() });
+  if (!rooms.has(name)) rooms.set(name, { players: new Map(), lab: new Lab(undefined, { nightMs: NIGHT }) });
   const room = rooms.get(name);
   if (room.players.size >= MAX_PLAYERS_PER_ROOM) {
     send(ws, { t: 'full' });
@@ -110,6 +206,8 @@ wss.on('connection', (ws, req) => {
     book: false,
     hand: null,
     belt: [],
+    stone: null,
+    through: false,
     fx: null,
     budget: MAX_MESSAGES_PER_SECOND,
   };
@@ -127,7 +225,7 @@ wss.on('connection', (ws, req) => {
   broadcast(room, { t: 'join', player: publicState(pl) }, pl.id);
 
   const changed = () => broadcast(room, labMessage(room));
-  const inventory = () => send(ws, { t: 'inventory', hand: pl.hand, belt: pl.belt });
+  const inventory = () => send(ws, { t: 'inventory', hand: pl.hand, belt: pl.belt, stone: pl.stone });
   const slot = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
 
   ws.on('message', (raw) => {
@@ -205,8 +303,58 @@ wss.on('connection', (ws, req) => {
         }
         break;
       }
+      case 'takeStone': {
+        const took = Number.isInteger(msg.id) && lab.takeStone(pl, msg.id);
+        if (took === 'locked') send(ws, { t: 'locked', id: msg.id });
+        else if (took) {
+          inventory();
+          changed();
+        }
+        break;
+      }
+      case 'placeStone':
+        if (lab.placeStone(pl)) {
+          inventory();
+          changed();
+          broadcast(room, { t: 'socketed', by: pl.name, count: lab.sockets.filter((s) => s !== null).length, open: lab.portalOpen });
+        }
+        break;
+      case 'dropStone':
+        if (lab.dropStone(pl, vec3(msg.p))) {
+          inventory();
+          changed();
+        }
+        break;
+      case 'fell':
+        // The client saw its player land in the acid and sent them back to the spawn
+        if (lab.fall(pl)) {
+          inventory();
+          changed();
+        }
+        break;
+      case 'dev': {
+        if (!DEV) break;
+        const fx = msg.fx;
+        if (fx && finite(fx.scale, 3) && finite(fx.gravity, 3) && finite(fx.speed, 3)) {
+          const effect = { scale: fx.scale, gravity: fx.gravity, speed: fx.speed, backfire: false };
+          pl.fx = { ...effect, until: Date.now() + EFFECT_MS };
+          send(ws, { t: 'drank', by: pl.id, target: pl.id, potion: -1, effect });
+        }
+        if (finite(msg.nightLeft, 1e8)) {
+          lab.midnightAt = Date.now() + msg.nightLeft;
+          changed();
+        }
+        break;
+      }
       case 'hello':
-        if (typeof msg.name === 'string') pl.name = msg.name.replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 20) || pl.name;
+        if (typeof msg.name === 'string') pl.name = cleanName(msg.name) || pl.name;
+        // Session wallet (shared/session.js): checked here; the FHEVM relayer (issue #4) acts for it
+        if (msg.session !== undefined && !pl.sessionChecked) {
+          pl.sessionChecked = true;
+          verifySession(msg.session, name).then((s) => {
+            pl.wallet = s ? s.owner ?? s.address : null;
+          });
+        }
         if (finite(msg.hue, 10)) pl.hue = msg.hue;
         if (msg.bot === true) pl.bot = true; // demo bot (?bots=N): never needed for the victory
         broadcast(room, { t: 'join', player: publicState(pl) }, pl.id);
@@ -234,17 +382,28 @@ setInterval(() => {
     const players = [...room.players.values()];
     if (room.lab.regrow(now)) broadcast(room, labMessage(room));
     for (const pl of room.lab.expire(players, now)) send(pl.ws, { t: 'faded' });
+    for (const pl of players) {
+      // Missed 'fell' (or a cheat): a stone never crosses the acid in a player's hands
+      if (pl.stone != null && inAcid(pl.p) && room.lab.fall(pl)) {
+        send(pl.ws, { t: 'inventory', hand: pl.hand, belt: pl.belt, stone: pl.stone });
+        broadcast(room, labMessage(room));
+      }
+    }
     const team = players.filter((pl) => !pl.bot);
-    const victory = room.lab.checkVictory(team);
-    if (victory) {
-      broadcast(room, { t: 'victory', ...victory, team: team.map((pl) => pl.name), restartIn: RESTART_MS });
+    const wasThrough = new Set(team.filter((pl) => pl.through).map((pl) => pl.id));
+    const victory = room.lab.checkVictory(team, now);
+    for (const pl of team) if (pl.through && !wasThrough.has(pl.id)) broadcast(room, { t: 'through', id: pl.id, name: pl.name });
+    const midnight = victory ? null : room.lab.checkMidnight(now);
+    const end = victory ? { t: 'victory', ...victory } : midnight ? { t: 'midnight', ...midnight, grabbed: players.map((pl) => pl.id) } : null;
+    if (end) {
+      broadcast(room, { ...end, team: team.map((pl) => pl.name), restartIn: RESTART_MS });
       setTimeout(() => {
         if ([...rooms.values()].includes(room)) restart(room); // unless everyone left meanwhile
       }, RESTART_MS);
     }
-    broadcast(room, { t: 'snap', players: players.map(publicState) });
+    broadcast(room, { t: 'snap', night: room.lab.nightLeft(now), players: players.map(publicState) });
     for (const pl of players) pl.budget = Math.min(pl.budget + MAX_MESSAGES_PER_SECOND / TICK_HZ, MAX_MESSAGES_PER_SECOND);
   }
 }, 1000 / TICK_HZ);
 
-console.log(`${GAME_NAME} relay on ws://${HOST}:${PORT}`);
+console.log(`${GAME_NAME} relay on ws://${HOST}:${PORT}${DEV ? ' (ZF_DEV test hooks on)' : ''}`);

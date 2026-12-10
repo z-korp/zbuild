@@ -3,101 +3,230 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="icon" href="data:," />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpolygon points='16,2 29,9 29,23 16,30 3,23 3,9' fill='%23161b24' stroke='%23d7a54c' stroke-width='2'/%3E%3Cpolygon points='16,8 23,20 9,20' fill='none' stroke='%23d7a54c' stroke-width='1.6'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="/fonts/grimoire-fonts.css" />
     <title>Blind Brew</title>
+    <link rel="stylesheet" href="/src/ui/theme.css" />
     <style>
-      html, body { margin: 0; height: 100%; background: #0d1930; overflow: hidden; font-family: system-ui, sans-serif; }
-      canvas { display: block; }
-      #crosshair {
-        position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px;
-        border-radius: 50%; background: #fff; box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.55); pointer-events: none;
-        transition: transform 0.12s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+      /* Party lobby: over the 3D lineup */
+      #party { display: none; position: fixed; inset: 0; z-index: 15; pointer-events: none; color: #f3e9ff; }
+      body.in-lobby #party { display: block; }
+      body.in-lobby .hud, body.in-lobby #crosshair, body.in-lobby #chat-log { display: none !important; }
+      #party .brand { position: absolute; left: 28px; top: 18px; max-width: 420px; text-shadow: 0 3px 0 rgba(0, 0, 0, 0.35); }
+      #party .brand h1 { margin: 0; font: 900 54px/1 ui-serif, Georgia, serif; color: #ffd76a; letter-spacing: 1px;
+        -webkit-text-stroke: 2px #3a1d00; paint-order: stroke fill; transform: rotate(-2deg); }
+      #party .brand p { margin: 8px 0 0; font: 600 14px/1.45 system-ui, sans-serif; opacity: 0.9; }
+      #party .panel { position: absolute; left: 28px; top: 150px; width: 330px; max-height: calc(100vh - 170px); overflow: auto;
+        pointer-events: auto; padding: 18px; border-radius: 22px; background: rgba(28, 16, 44, 0.86);
+        border: 2px solid rgba(255, 215, 106, 0.35); box-shadow: 0 10px 0 rgba(0, 0, 0, 0.25), 0 20px 50px rgba(0, 0, 0, 0.45);
+        font: 14px/1.5 system-ui, sans-serif; }
+      #party .field { display: block; font-size: 12px; font-weight: 700; opacity: 0.85; margin-bottom: 12px; }
+      #party input { box-sizing: border-box; width: 100%; margin-top: 4px; padding: 10px 12px; border-radius: 12px;
+        font: 700 16px ui-monospace, Menlo, monospace; background: rgba(10, 4, 18, 0.7); color: #ffe9a8;
+        border: 2px solid rgba(209, 179, 255, 0.4); outline: none; }
+      #party input:focus { border-color: #ffd76a; }
+      #party .or { text-align: center; font-size: 12px; opacity: 0.6; margin: 10px 0 6px; }
+      #party .join { display: flex; gap: 8px; }
+      #party .join input { margin: 0; text-transform: uppercase; letter-spacing: 4px; text-align: center; }
+      #party .btn { font: 800 16px system-ui, sans-serif; padding: 10px 18px; border-radius: 999px; cursor: pointer;
+        border: 2px solid #d1b3ff; background: rgba(20, 10, 30, 0.6); color: #f3e9ff; box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35);
+        transition: transform 0.08s ease, background-color 0.15s ease; }
+      #party .btn:hover:not(:disabled) { transform: translateY(-1px); background: rgba(124, 77, 255, 0.35); }
+      #party .btn:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35); }
+      #party .btn.primary { background: linear-gradient(#ffcf5a, #ff9f2e); border-color: #fff0c2; color: #3a1d00; }
+      #party .btn.primary:hover:not(:disabled) { background: linear-gradient(#ffd977, #ffab45); }
+      #party .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+      #party .btn.big { display: block; width: 100%; padding: 13px; font-size: 19px; margin-top: 8px; }
+      #party .btn.small { font-size: 12px; padding: 5px 12px; box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35); }
+      #party .btn[hidden], #party [hidden] { display: none; }
+      #party .code-label { font-size: 12px; font-weight: 700; opacity: 0.7; }
+      #party .code-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+      #party-code-big { font: 900 38px ui-monospace, Menlo, monospace; letter-spacing: 6px; color: #ffd76a; text-shadow: 0 3px 0 #3a1d00; }
+      #party-members { list-style: none; margin: 0 0 6px; padding: 0; }
+      #party-members li { display: flex; align-items: center; gap: 6px; padding: 6px 10px; margin: 4px 0; border-radius: 12px;
+        background: rgba(255, 255, 255, 0.06); font-size: 14px; }
+      #party-members .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c); }
+      #party-members code { font-size: 10px; opacity: 0.65; }
+      #party-members i { opacity: 0.6; font-size: 12px; }
+      #party-members .state { margin-left: auto; font-size: 11px; font-weight: 800; text-transform: uppercase; color: #9e8cb8; }
+      #party-members li.ready .state { color: #69f0ae; }
+      #party-wait { text-align: center; font-size: 12px; opacity: 0.75; margin-top: 8px; }
+      #party-error { min-height: 18px; margin-top: 8px; color: #ff8a80; font-size: 13px; text-align: center; }
+      #party .wallet { margin-top: 10px; padding-top: 10px; border-top: 1px dashed rgba(209, 179, 255, 0.3); font-size: 12px; }
+      #party-session { font: 11px ui-monospace, Menlo, monospace; opacity: 0.85; margin-bottom: 6px; }
+      #party-session code { color: #ffe9a8; }
+      #party .fine { font-size: 11px; opacity: 0.55; margin-top: 4px; }
+      @media (max-width: 720px) {
+        #party .brand { left: 16px; right: 16px; } #party .brand h1 { font-size: 38px; }
+        #party .panel { left: 16px; right: 16px; width: auto; top: auto; bottom: 16px; max-height: 60vh; }
       }
-      #crosshair.active {
-        transform: scale(1.45);
-        box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.55), 0 0 10px 2px var(--aim-color, #d1b3ff);
-      }
-      #fx-vignette {
-        position: fixed; inset: 0; pointer-events: none; opacity: 0;
-        transition: opacity 0.25s ease;
-        background: radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0) 56%, var(--fx-color, rgba(179, 136, 255, 0.24)) 100%);
-      }
-      #overlay {
-        position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; cursor: pointer;
-        background: rgba(18, 10, 30, 0.72); color: #f3e9ff; text-align: center; line-height: 1.6;
-      }
-      #overlay.hidden { display: none; }
-      body:has(#overlay:not(.hidden)) #hud-hint,
-      body:has(#overlay:not(.hidden)) #crosshair,
-      body:has(#overlay:not(.hidden)) #hud-banner { display: none; }
-      #overlay h1 { margin: 0 0 4px; font: 800 44px ui-serif, Georgia, serif; color: #d1b3ff; letter-spacing: 1px; }
-      #overlay .pitch { max-width: 620px; margin: 0 auto 10px; opacity: 0.9; }
-      #overlay .keys { font: 13px/1.8 ui-monospace, Menlo, monospace; opacity: 0.8; }
-      #name-input { margin: 10px 0; padding: 8px 12px; width: 240px; font: 600 15px ui-monospace, Menlo, monospace;
-        background: rgba(20, 10, 30, 0.85); color: #e1c6ff; border: 1px solid rgba(209, 179, 255, 0.6); text-align: center; }
-      #chat-log { position: fixed; left: 12px; bottom: 56px; font: 600 13px/1.5 ui-monospace, Menlo, monospace;
-        color: #f3e9ff; text-shadow: 0 1px 3px #000; pointer-events: none; max-width: 40vw; }
-      #chat-log .old { opacity: 0; transition: opacity 1.5s; }
-      #chat-input { position: fixed; left: 12px; bottom: 18px; width: 340px; padding: 6px 9px; display: none;
-        font: 600 13px ui-monospace, Menlo, monospace; background: rgba(20, 10, 30, 0.85); color: #e1c6ff;
-        border: 1px solid rgba(209, 179, 255, 0.6); }
-      #chat-input.open { display: block; }
-      .hud { position: fixed; font: 600 13px/1.5 ui-monospace, Menlo, monospace; color: #e1c6ff; pointer-events: none; }
-      #hud-hint { left: 50%; top: calc(50% + 30px); transform: translateX(-50%); white-space: nowrap;
-        background: rgba(20, 10, 30, 0.72); padding: 3px 9px; }
-      #hud-hint:empty { display: none; }
-      #hud-hint.low { top: auto; bottom: 66px; }
-      #hud-banner { left: 50%; top: 16%; transform: translateX(-50%); text-align: center; padding: 12px 18px; font-size: 15px;
-        background: rgba(20, 10, 30, 0.85); border: 1px solid rgba(209, 179, 255, 0.5); opacity: 0; transition: opacity 0.3s; }
-      #hud-banner.visible { opacity: 1; }
-      #hud-effect { left: 50%; bottom: 18px; transform: translateX(-50%); padding: 6px 14px; font-size: 14px;
-        white-space: nowrap; max-width: calc(100vw - 24px); overflow: hidden; text-overflow: ellipsis;
-        background: rgba(124, 77, 255, 0.85); color: #fff; border-radius: 4px; }
-      #hud-effect:empty { display: none; }
-      #hud-seal { left: 50%; top: 10px; transform: translateX(-50%); background: rgba(20, 10, 30, 0.72); padding: 5px 12px; font-size: 12px; }
-      #net-status { right: 12px; top: 10px; background: rgba(20, 10, 30, 0.72); padding: 6px 9px; font-size: 12px; }
-      #book-hint { right: 12px; top: 44px; background: rgba(20, 10, 30, 0.72); padding: 5px 10px; font-size: 12px; }
-      .chip { display: inline-block; margin: 1px 3px 1px 0; padding: 0 6px; border-radius: 9px; font-size: 11px;
-        background: color-mix(in srgb, var(--c) 55%, #000); color: #fff; border: 1px solid var(--c); }
-      #belt { left: 12px; top: 64px; font-size: 12px; }
-      #belt .slot { margin-bottom: 4px; padding: 4px 9px; background: rgba(20, 10, 30, 0.72); border-left: 3px solid #7c4dff; }
-      #belt .slot.sel { background: rgba(124, 77, 255, 0.8); color: #fff; }
-      #reveal { position: fixed; inset: 0; z-index: 30; display: none; place-content: center; text-align: center; padding: 20px;
-        background: rgba(18, 10, 30, 0.9); color: #f3e9ff; font: 14px/1.6 system-ui, sans-serif; overflow: auto; }
-      #reveal.visible { display: grid; }
-      #reveal h2 { margin: 0; font: 800 40px ui-serif, Georgia, serif; color: #ffd54f; }
-      #reveal h3 { margin: 14px 0 6px; color: #d1b3ff; }
-      #reveal table { margin: 0 auto; border-collapse: collapse; font: 14px ui-monospace, Menlo, monospace; }
-      #reveal th, #reveal td { padding: 4px 12px; }
-      #reveal td { text-align: center; font-weight: 700; border-radius: 3px; }
-      #reveal .v0 { color: #90caf9; } #reveal .v1 { color: #9e9e9e; } #reveal .v2 { color: #ffab91; }
-      #reveal .rule { max-width: 720px; margin: 10px auto; opacity: 0.75; font-size: 12px; }
-      #reveal .seal { font-size: 12px; } #reveal code { font-size: 11px; word-break: break-all; }
+      /* FHE HUD */
+      body.in-lobby #fhe-drawer { display: none; }
+      .lock { display: inline-block; width: 10px; height: 8px; margin: 0 7px 0 1px; border-radius: 2px; background: #ffd54f;
+        position: relative; top: 1px; }
+      .lock::before { content: ''; position: absolute; left: 2px; top: -5px; width: 4px; height: 5px; border: 1.5px solid #ffd54f;
+        border-bottom: none; border-radius: 4px 4px 0 0; }
+      #fhe-pill { left: 50%; top: 10px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; white-space: nowrap;
+        padding: 5px 8px 5px 12px; font-size: 12px; border-radius: 999px; background: rgba(20, 10, 30, 0.78);
+        border: 1px solid rgba(255, 213, 79, 0.45); }
+      #fhe-pill .mode { padding: 1px 8px; border-radius: 999px; font-size: 11px; background: rgba(124, 77, 255, 0.45); }
+      #fhe-pill .mode-fhevm { background: rgba(255, 213, 79, 0.85); color: #2b1a00; }
+      #fhe-pill .mode-mock { background: rgba(120, 120, 140, 0.55); }
+      #fhe-pill .busy { color: #ffe082; }
+      #fhe-pill .busy::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%;
+        background: #ffd54f; animation: fhe-blink 0.9s ease-in-out infinite; }
+      .key { display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 4px;
+        font-size: 10px; color: #1b0f2a; background: #e1c6ff; }
+      #fhe-drawer { position: fixed; right: 12px; top: 112px; bottom: 12px; width: min(360px, calc(100vw - 24px)); z-index: 40;
+        overflow: auto; padding: 12px 14px; border-radius: 16px; background: rgba(20, 10, 30, 0.92); color: #f3e9ff;
+        border: 1px solid rgba(255, 213, 79, 0.4); font: 12px/1.5 ui-monospace, Menlo, monospace;
+        transform: translateX(calc(100% + 24px)); transition: transform 0.22s ease; }
+      #fhe-drawer.open { transform: none; }
+      #fhe-drawer header { display: flex; align-items: center; gap: 4px; font-size: 14px; }
+      #fhe-drawer header .hint { margin-left: auto; font-size: 10px; opacity: 0.6; }
+      #fhe-drawer h4 { margin: 12px 0 4px; font: 800 13px system-ui, sans-serif; color: #ffd54f; letter-spacing: 0.3px; }
+      #fhe-drawer .kv { display: flex; justify-content: space-between; gap: 10px; }
+      #fhe-drawer .kv > span:first-child { opacity: 0.6; }
+      #fhe-drawer code { color: #b9f6ca; }
+      #fhe-drawer a { color: #82b1ff; }
+      #fhe-drawer .note, #fhe-drawer .secret { margin: 6px 0; font-size: 11px; opacity: 0.75; font-family: system-ui, sans-serif; }
+      #fhe-drawer .secret { opacity: 0.9; color: #ffe9a8; }
+      #fhe-drawer .ok { color: #69f0ae; } #fhe-drawer .bad { color: #ff5252; }
+      #fhe-drawer .ops { list-style: none; padding: 0; margin: 0; }
+      #fhe-drawer .op { margin: 6px 0; padding: 6px 8px; border-radius: 8px; background: rgba(255, 255, 255, 0.05); border-left: 3px solid #7c4dff; }
+      #fhe-drawer .op .op-head { display: flex; gap: 6px; align-items: baseline; }
+      #fhe-drawer .op .by { opacity: 0.7; }
+      #fhe-drawer .op .stage { margin-left: auto; font-size: 11px; }
+      #fhe-drawer .st-pending, #fhe-drawer .st-decrypting { border-left-color: #ffd54f; }
+      #fhe-drawer .st-pending .stage, #fhe-drawer .st-decrypting .stage { color: #ffd54f; }
+      #fhe-drawer .st-sealed, #fhe-drawer .st-verified { border-left-color: #69f0ae; }
+      #fhe-drawer .st-sealed .stage, #fhe-drawer .st-verified .stage { color: #69f0ae; }
+      #fhe-drawer .st-failed { border-left-color: #ff5252; }
+      #fhe-status { left: 0; top: 0; display: none; align-items: center; gap: 8px; white-space: nowrap; padding: 6px 14px;
+        border-radius: 999px; font-size: 13px; color: #fff8e1; background: rgba(40, 20, 60, 0.82);
+        border: 1px solid rgba(255, 213, 79, 0.6); box-shadow: 0 0 18px rgba(255, 193, 7, 0.25); }
+      #fhe-status.on { display: flex; }
+      #fhe-status[data-anchor="bottom"], #fhe-status.docked { left: 50%; top: auto; bottom: 56px; transform: translateX(-50%) !important; }
+      .spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid rgba(255, 213, 79, 0.3); border-top-color: #ffd54f;
+        animation: fhe-spin 0.8s linear infinite; }
+      @keyframes fhe-spin { to { transform: rotate(360deg); } }
+      @keyframes fhe-blink { 50% { opacity: 0.25; } }
       #reveal .ok { color: #69f0ae; font-weight: 700; } #reveal .bad { color: #ff5252; font-weight: 700; } #reveal .warn { color: #ffd740; }
+      body.in-lobby #stats, body.in-lobby #overlay { display: none; }
     </style>
   </head>
-  <body>
+  <body class="in-lobby">
     <div id="fx-vignette"></div>
     <div id="crosshair"></div>
-    <div id="net-status" class="hud">offline</div>
-    <div id="hud-seal" class="hud"></div>
-    <div id="book-hint" class="hud">[N] Grimoire</div>
+    <div id="hud-clock" class="hud"></div>
+    <div id="hud-status" class="hud">
+      <div id="net-status">offline</div>
+      <div id="book-hint"><kbd class="keycap">N</kbd> Grimoire</div>
+    </div>
+    <div id="hud-inventory" class="hud">
+      <div id="held-item"></div>
+      <div id="belt"></div>
+    </div>
+    <div id="fhe-pill" class="hud"></div>
+    <div id="fhe-status" class="hud"></div>
+    <aside id="fhe-drawer" aria-label="Encrypted state inspector"></aside>
     <div id="chat-log"></div>
-    <input id="chat-input" maxlength="140" placeholder="Message to the team… (Enter)" />
+    <input id="chat-input" maxlength="140" placeholder="Whisper to the party… (Enter)" />
     <div id="hud-hint" class="hud"></div>
     <div id="hud-banner" class="hud"></div>
     <div id="hud-effect" class="hud"></div>
-    <div id="belt" class="hud"></div>
+    <div id="ui-toast" aria-live="polite"></div>
+    <div id="fx-midnight"></div>
     <div id="reveal"></div>
-    <div id="overlay">
-      <div>
-        <h1 id="game-name">Blind Brew</h1>
-        <div class="pitch">Explore the moonlit forest, forage hidden ingredients, and bring them back to the cauldron to brew secret potions.</div>
-        <b>Click to play</b><br /><input id="name-input" maxlength="20" placeholder="Your name" />
-        <div class="keys">WASD move · Shift run · Space jump · E gather / pour / pick up<br />
-          R brew · X empty the cauldron · 1-3 pick a potion · click drink · G throw at a teammate · Q put down · N grimoire · K back to the clearing · Enter chat</div>
-      </div>
+    <div id="party">
+      <header class="brand">
+        <h1>Blind Brew</h1>
+        <p>A secret grimoire, sealed with FHE. Brew blind, find the 3 portal stones, get out before midnight.</p>
+      </header>
+      <section class="panel">
+        <label class="field">Your name<input id="name-input" maxlength="20" placeholder="Apprentice" /></label>
+        <div id="party-start">
+          <button id="party-create" class="btn primary big">Create party</button>
+          <div class="or">or join friends</div>
+          <div class="join"><input id="party-code" maxlength="6" placeholder="CODE" autocomplete="off" spellcheck="false" /><button id="party-join" class="btn">Join</button></div>
+        </div>
+        <div id="party-room" hidden>
+          <div class="code-label">Party code</div>
+          <div class="code-row"><span id="party-code-big"></span><button id="party-invite" class="btn small">Copy invite link</button></div>
+          <ul id="party-members"></ul>
+          <button id="party-ready" class="btn big">Ready!</button>
+          <button id="party-launch" class="btn primary big">Launch game</button>
+          <div id="party-wait"></div>
+        </div>
+        <div id="party-error"></div>
+        <footer class="wallet">
+          <div id="party-session"></div>
+          <button id="party-connect" class="btn small">Connect wallet</button>
+          <div class="fine">Optional: sign once here, never during play.</div>
+        </footer>
+      </section>
     </div>
+
+    <div id="overlay" data-mode="title">
+      <!-- TITLE / LOBBY -->
+      <section class="menu title-menu">
+        <div class="title-lockup">
+          <h1 id="game-name">Blind Brew</h1>
+          <div class="eyebrow">Night-Forest Alchemy Co-op</div>
+        </div>
+        <p class="pitch">
+          The stone portal by the cauldron is missing 3 rune stones. Each one hides where only the right secret potion can reach it. Forage, brew, and unseal the portal before midnight — or the monster claims the clearing.
+        </p>
+        <div class="menu-card">
+          <button type="button" class="btn btn-primary" data-action="enter">Enter the Forest</button>
+          <div class="menu-meta">
+            <span class="party-status-text">Joining clearing…</span>
+            <span class="dot-sep">·</span>
+            <button type="button" class="btn-link" data-action="copy-room" title="Copy room invite link">Room <span class="room-code">#lobby</span> · Copy invite</button>
+          </div>
+        </div>
+        <button type="button" class="btn-link controls-toggle" data-action="toggle-controls">Controls</button>
+        <div class="controls-wrap collapsed">
+          <div class="keys-grid">
+            <div class="key-item"><span class="keys"><kbd class="keycap">WASD</kbd><kbd class="keycap">Shift</kbd><kbd class="keycap">Space</kbd></span><span>Move, run &amp; jump</span></div>
+            <div class="key-item"><span class="keys"><kbd class="keycap">E</kbd></span><span>Gather, pour, stone &amp; socket</span></div>
+            <div class="key-item"><span class="keys"><kbd class="keycap">R</kbd><kbd class="keycap">X</kbd></span><span>Brew potion / empty cauldron</span></div>
+            <div class="key-item"><span class="keys"><kbd class="keycap">1–3</kbd><kbd class="keycap">Click</kbd></span><span>Select &amp; drink potion</span></div>
+            <div class="key-item"><span class="keys"><kbd class="keycap">G</kbd><kbd class="keycap">Q</kbd></span><span>Throw at ally / set down</span></div>
+            <div class="key-item"><span class="keys"><kbd class="keycap">N</kbd><kbd class="keycap">K</kbd><kbd class="keycap">Enter</kbd></span><span>Grimoire / clearing / chat</span></div>
+            <div class="key-item"><span class="keys"><kbd class="keycap">I</kbd></span><span>Encrypted state</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PAUSE -->
+      <section class="menu pause-menu">
+        <h2 class="menu-title">Night Paused</h2>
+        <div class="menu-meta"><span class="party-status-text">1 player in clearing</span> · Room <span class="room-code">#lobby</span></div>
+        <div class="pause-actions">
+          <button type="button" class="btn btn-primary" data-action="resume">Resume</button>
+          <button type="button" class="btn" data-action="clearing">Return to Clearing <kbd class="keycap">K</kbd></button>
+          <button type="button" class="btn" data-action="copy-room">Copy Invite Link</button>
+          <button type="button" class="btn-link controls-toggle" data-action="toggle-controls">Controls</button>
+        </div>
+        <div class="controls-wrap collapsed">
+          <div class="keys-grid">
+            <div class="key-item"><span class="keys"><kbd class="keycap">WASD</kbd><kbd class="keycap">Space</kbd></span><span>Move &amp; jump</span></div>
+            <div class="key-item"><span class="keys"><kbd class="keycap">E</kbd></span><span>Gather, pour &amp; stones</span></div>
+            <div class="key-item"><span class="keys"><kbd class="keycap">R</kbd><kbd class="keycap">X</kbd></span><span>Brew / empty pot</span></div>
+            <div class="key-item"><span class="keys"><kbd class="keycap">1–3</kbd><kbd class="keycap">Click</kbd></span><span>Select &amp; drink</span></div>
+            <div class="key-item"><span class="keys"><kbd class="keycap">G</kbd><kbd class="keycap">Q</kbd></span><span>Throw / set down</span></div>
+            <div class="key-item"><span class="keys"><kbd class="keycap">N</kbd><kbd class="keycap">Enter</kbd></span><span>Grimoire / chat</span></div>
+            <div class="key-item"><span class="keys"><kbd class="keycap">I</kbd></span><span>Encrypted state</span></div>
+          </div>
+        </div>
+        <div id="hud-seal" class="menu-seal"></div>
+      </section>
+    </div>
+
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

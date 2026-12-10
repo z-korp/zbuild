@@ -7,6 +7,38 @@ import * as THREE from 'three/webgpu';
 const SEND_HZ = 20;
 const RECONNECT_MS = 3000;
 
+const hueDegrees = (hue) => Math.round(((((hue ?? 0) / (Math.PI * 2)) % 1) + 1) % 1 * 360);
+
+/** Floating name tag in the player's colour (also used by the party lobby). */
+export function nameTag(name, hue) {
+  const hueDeg = hueDegrees(hue);
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 56;
+  const ctx = canvas.getContext('2d');
+  const accent = `hsl(${hueDeg}, 86%, 72%)`;
+  ctx.fillStyle = 'rgba(4, 14, 20, 0.76)';
+  ctx.beginPath();
+  ctx.roundRect(2, 2, 252, 52, 16);
+  ctx.fill();
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.fillStyle = accent;
+  ctx.font = '700 30px ui-monospace, Menlo, monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText(name.slice(0, 14), 128, 38);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteNodeMaterial({ map: texture, transparent: true, depthWrite: false }));
+  sprite.scale.set(0.5, 0.11, 1);
+  sprite.position.y = 1.95;
+  sprite.raycast = () => {};
+  sprite.userData.name = name;
+  sprite.userData.hueDeg = hueDeg;
+  return sprite;
+}
+
 class RemotePlayer {
   /**
    * @param {object} state first snapshot of this player
@@ -39,38 +71,14 @@ class RemotePlayer {
   }
 
   setNameTag(name, hue = this.hue) {
-    const hueDeg = Math.round(((((hue ?? 0) / (Math.PI * 2)) % 1) + 1) % 1 * 360);
+    const hueDeg = hueDegrees(hue);
     if (this.nameTag?.userData.name === name && this.nameTag?.userData.hueDeg === hueDeg) return;
     if (this.nameTag) {
       this.nameTag.removeFromParent();
       this.nameTag.material.map.dispose();
     }
-    const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 56;
-    const ctx = canvas.getContext('2d');
-    const accent = `hsl(${hueDeg}, 86%, 72%)`;
-    ctx.fillStyle = 'rgba(4, 14, 20, 0.76)';
-    ctx.beginPath();
-    ctx.roundRect(2, 2, 252, 52, 16);
-    ctx.fill();
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    ctx.fillStyle = accent;
-    ctx.font = '700 30px ui-monospace, Menlo, monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText(name.slice(0, 14), 128, 38);
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    const sprite = new THREE.Sprite(new THREE.SpriteNodeMaterial({ map: texture, transparent: true, depthWrite: false }));
-    sprite.scale.set(0.5, 0.11, 1);
-    sprite.position.y = 1.95;
-    sprite.raycast = () => {};
-    sprite.userData.name = name;
-    sprite.userData.hueDeg = hueDeg;
-    this.nameTag = sprite;
-    this.root.add(sprite);
+    this.nameTag = nameTag(name, hue);
+    this.root.add(this.nameTag);
   }
 
   apply(state) {
@@ -99,7 +107,7 @@ class RemotePlayer {
     // Upper body: replay a new action, hold what they carry in between
     if (this.actSeq !== undefined && state.actSeq !== this.actSeq && state.act) this.body.action(state.act);
     this.actSeq = state.actSeq;
-    this.body.setPose(state.book ? 'book' : state.hand ? 'ingredient' : state.potions ? 'potion' : null);
+    this.body.setPose(state.book ? 'book' : state.hand || state.stone != null ? 'ingredient' : state.potions ? 'potion' : null);
   }
 
   update(dt) {
@@ -131,7 +139,7 @@ export class Net {
    * @param {(hue: number) => import('./apprentice.js').Apprentice} spawn
    * @param {(status: string) => void} onStatus
    * @param {{ onJoin?: (r: RemotePlayer) => void, onLeave?: (r: RemotePlayer) => void,
-   *   onState?: (r: RemotePlayer, state: object) => void, onMessage?: (msg: object) => void, name?: string }} [events]
+   *   onState?: (r: RemotePlayer, state: object) => void, onMessage?: (msg: object) => void, onSnap?: (msg: object) => void, name?: string }} [events]
    */
   constructor(url, scene, spawn, onStatus, events = {}) {
     this.url = url;
@@ -144,6 +152,8 @@ export class Net {
     this.sendTimer = 0;
     this.hue = Math.random() * Math.PI * 2;
     this.name = events.name ?? '';
+    /** Signed session handshake (shared/session.js), set by the lobby. */
+    this.session = null;
     this.connect();
   }
 
@@ -151,7 +161,7 @@ export class Net {
     this.onStatus('connecting…');
     const ws = new WebSocket(this.url);
     this.ws = ws;
-    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', hue: this.hue, name: this.name }));
+    ws.onopen = () => this.hello(ws);
     ws.onmessage = (e) => this.receive(JSON.parse(e.data));
     ws.onclose = () => {
       this.id = null;
@@ -159,6 +169,12 @@ export class Net {
       this.onStatus('offline');
       setTimeout(() => this.connect(), RECONNECT_MS);
     };
+  }
+
+  /** Introduce the player: name, colour and, once the lobby signed it, the session wallet. */
+  hello(ws = this.ws) {
+    if (ws?.readyState !== WebSocket.OPEN) return;
+    ws.send(JSON.stringify({ t: 'hello', hue: this.hue, name: this.name, ...(this.session ? { session: this.session } : {}) }));
   }
 
   receive(msg) {
@@ -176,6 +192,7 @@ export class Net {
       this.remove(msg.id);
     } else if (msg.t === 'snap') {
       for (const p of msg.players) if (p.id !== this.id) this.upsert(p);
+      this.events.onSnap?.(msg);
     } else if (msg.t === 'full') {
       this.onStatus('room full');
       return;

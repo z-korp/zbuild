@@ -3,7 +3,8 @@
 //   createGrimoire()  -> draws the secret table, publishes a commitment to it
 //   mix(ingredients)  -> opaque potion handle (the sums stay inside)
 //   drink(handle)     -> the effect, the only thing ever revealed during play
-//   reveal()          -> the table + salt, at the end, to check against the commitment
+//   unlocks(spot, fx) -> whether a potion effect opens a portal stone's challenge (yes/no only)
+//   reveal()          -> the table, the stone locks + salt, at the end, to check against the commitment
 //
 // Nothing outside this module reads the table or a potion's sums. That boundary is the one an
 // FHEVM contract takes over later: the table becomes encrypted euint8s, mix() an FHE.add over
@@ -11,8 +12,8 @@
 // commitment the on-chain ciphertexts themselves. No I/O here: randomness is injected.
 
 import { createHash, randomBytes, randomInt } from 'node:crypto';
-import { reach } from '../shared/physics.js';
-import { POTION_GOALS } from '../shared/level.js';
+import { reach, NEUTRAL } from '../shared/physics.js';
+import { POTION_GOALS, STONE_SPOTS } from '../shared/level.js';
 
 /** Hidden properties of each ingredient, integers in [-RANGE, RANGE]. */
 export const PROPERTIES = ['size', 'gravity', 'speed', 'instability'];
@@ -112,6 +113,15 @@ export function drawTable(rng = randomInt) {
   }
 }
 
+/**
+ * Secret: which potion goal opens which portal stone's challenge spot. The client never gets
+ * this table; the server only answers "does this effect open that stone?" when a player tries
+ * to take it. Under FHE this becomes an encrypted goal index per stone and an encrypted
+ * comparison of the drinker's reach with the goal's threshold, decrypting only the boolean.
+ */
+export const STONE_LOCKS = { island: 'leap', ledge: 'giant', burrow: 'tiny' };
+const GOALS = new Map(POTION_GOALS.map((g) => [g.id, g]));
+
 /** Commitment published at the start: sha256 of the canonical reveal document. */
 export const commit = (revealed) => createHash('sha256').update(JSON.stringify(revealed)).digest('hex');
 
@@ -124,6 +134,7 @@ export function createGrimoire({ rng = randomInt, salt = randomBytes(16).toStrin
   const revealed = {
     salt,
     table: INGREDIENTS.map(({ id }) => ({ id, ...Object.fromEntries(PROPERTIES.map((p) => [p, table[id][p]])) })),
+    locks: STONE_SPOTS.map(({ id }) => ({ spot: id, goal: STONE_LOCKS[id] })),
   };
   const commitment = commit(revealed);
   const potions = new Map(); // handle -> property sums
@@ -151,6 +162,12 @@ export function createGrimoire({ rng = randomInt, salt = randomBytes(16).toStrin
     /** Forget a potion without revealing it (e.g. it shattered on the floor). */
     discard(handle) {
       potions.delete(handle);
+    },
+
+    /** Does a player under effect `fx` (null: no potion) open the challenge spot `spot`? */
+    unlocks(spot, fx) {
+      const goal = GOALS.get(STONE_LOCKS[spot]);
+      return !!goal && goal.passes(reach(fx ?? NEUTRAL));
     },
 
     /** End of game: the full secret, checkable against `commitment`. */

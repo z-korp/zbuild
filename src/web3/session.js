@@ -1,0 +1,85 @@
+// Lobby wallet: an ephemeral session key per tab, optionally vouched for by the player's wallet
+// with a single signature. See shared/session.js for what is signed and how the relay checks it.
+import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
+import { helloMessage, grantTypedData, SESSION_TTL_S } from '../../shared/session.js';
+
+const KEY = 'blindbrew-session-key';
+
+/**
+ * The tab's session key: kept in sessionStorage so a reload keeps the same identity, gone when
+ * the tab closes. It holds no funds and can only speak for this player in the game.
+ */
+function sessionKey() {
+  try {
+    const saved = sessionStorage.getItem(KEY);
+    if (saved && /^0x[0-9a-f]{64}$/.test(saved)) return saved;
+  } catch {}
+  const key = generatePrivateKey();
+  try {
+    sessionStorage.setItem(KEY, key);
+  } catch {}
+  return key;
+}
+
+/** EIP-1193 provider injected by a browser wallet, if any. */
+export const injectedWallet = () => (typeof window !== 'undefined' ? window.ethereum ?? null : null);
+
+export class SessionWallet {
+  constructor() {
+    this.account = privateKeyToAccount(sessionKey());
+    this.address = this.account.address;
+    /** Wallet that vouched for the session, with its EIP-712 grant. */
+    this.owner = null;
+    this.grant = null;
+    this.expires = null;
+  }
+
+  /**
+   * Connect the injected wallet and sign the session grant: the only wallet prompts of the game.
+   * Throws when there is no wallet or the player declines.
+   */
+  async connect() {
+    const wallet = injectedWallet();
+    if (!wallet) throw new Error('No browser wallet found');
+    const [owner] = await wallet.request({ method: 'eth_requestAccounts' });
+    if (!owner) throw new Error('No account shared');
+    const expires = Math.floor(Date.now() / 1000) + SESSION_TTL_S;
+    const typed = grantTypedData({ session: this.address, expires });
+    const payload = JSON.stringify({
+      types: { EIP712Domain: [{ name: 'name', type: 'string' }, { name: 'version', type: 'string' }], ...typed.types },
+      domain: typed.domain,
+      primaryType: typed.primaryType,
+      message: { ...typed.message, expires: String(expires) },
+    });
+    this.grant = await wallet.request({ method: 'eth_signTypedData_v4', params: [owner, payload] });
+    this.owner = owner;
+    this.expires = expires;
+  }
+
+  /** Signed `session` field of the hello message (silent: the session key signs). */
+  async handshake(room) {
+    const issued = Math.floor(Date.now() / 1000);
+    const sig = await this.account.signMessage({ message: helloMessage({ room, address: this.address, issued }) });
+    const session = { address: this.address, issued, sig };
+    if (this.owner) Object.assign(session, { owner: this.owner, expires: this.expires, grant: this.grant });
+    return session;
+  }
+}
+
+/** Wallet methods that open a prompt in the wallet. */
+const PROMPTS = /^(eth_requestAccounts|eth_sendTransaction|eth_sign|eth_signTypedData.*|personal_sign|wallet_.*)$/;
+
+/**
+ * Count every wallet prompt from now on, whoever asks (the game or a library): the in-game HUD
+ * shows this count, which must stay at 0 once the player is in the forest.
+ */
+export function watchWalletPrompts(onPrompt) {
+  const wallet = injectedWallet();
+  if (!wallet?.request || wallet.__blindBrewWatched) return;
+  const request = wallet.request.bind(wallet);
+  wallet.request = (args) => {
+    if (PROMPTS.test(args?.method ?? '')) onPrompt(args.method);
+    return request(args);
+  };
+  wallet.__blindBrewWatched = true;
+}

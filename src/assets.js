@@ -1,13 +1,12 @@
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CAULDRON } from '../shared/level.js';
 import {
   toPeakToon,
   createCauldronIronMaterial,
-  createFlameMaterial,
   createEmberMaterial,
 } from './materials.js';
+import { addHearthFire } from './hearthFire.js';
 
 // Standalone CC0 sanctuary models (cauldron.glb in dark forged iron, fire_pit.glb) + interactive
 // item GLBs (8 ingredients, mystery potion flask, ladle, books) harmonized under our Peak-style
@@ -207,30 +206,6 @@ export function fitted(name, size) {
 /** Ingredient of the public catalogue, by id. */
 export const dressIngredient = (obj, id) => dress(obj, `ingredient:${id}`);
 
-/** Flickering toon flames tucked into the campfire hearth under the cauldron (merged single draw call). */
-function addHearthFlames(scene, [cx, , cz]) {
-  const flames = [
-    { pos: [0, 0.08, 0], r: 0.24, h: 0.5 },
-    { pos: [0.28, 0.06, 0.28], r: 0.16, h: 0.42 },
-    { pos: [-0.28, 0.06, 0.28], r: 0.16, h: 0.4 },
-    { pos: [0.0, 0.07, 0.38], r: 0.14, h: 0.38 },
-    { pos: [0.26, 0.06, -0.26], r: 0.15, h: 0.38 },
-    { pos: [-0.26, 0.06, -0.26], r: 0.15, h: 0.39 },
-    { pos: [0.36, 0.06, 0.0], r: 0.13, h: 0.35 },
-    { pos: [-0.36, 0.06, 0.0], r: 0.13, h: 0.35 },
-  ];
-  const flameGeos = flames.map((f) => {
-    const geo = new THREE.ConeGeometry(f.r, f.h, 6);
-    geo.translate(f.pos[0], f.pos[1] + f.h * 0.5, f.pos[2]);
-    return geo;
-  });
-  const flameMesh = new THREE.Mesh(mergeGeometries(flameGeos), createFlameMaterial(0xfff4b0, 0xff6a14));
-  flameMesh.position.set(cx, 0.05, cz);
-  flameMesh.raycast = () => {};
-  for (const g of flameGeos) g.dispose();
-  scene.add(flameMesh);
-}
-
 /** Load the central sanctuary dark forged-iron cauldron.glb + fire_pit.glb at CAULDRON. */
 function loadSanctuaryCauldron(scene, [cx, , cz]) {
   loader.loadAsync('/models/lab/cauldron.glb').then(
@@ -287,7 +262,7 @@ export function furnishLevel(scene, { grid, floor } = {}) {
   floor?.removeFromParent();
 
   loadSanctuaryCauldron(scene, CAULDRON);
-  addHearthFlames(scene, CAULDRON);
+  addHearthFire(scene, CAULDRON);
 
   // Preload potion flask GLB so first brew never stalls on network
   load(MODELS.potion.file, MODELS.potion.style, MODELS.potion.receiveShadow);

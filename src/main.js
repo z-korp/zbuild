@@ -8,6 +8,8 @@ import { Viewmodel } from './viewmodel.js';
 import { buildWorld, collide } from './world.js';
 import { BREW_SURFACE, BREW_RADIUS, furnishLevel, setAssetCompileHook } from './assets.js';
 import { setupAtmosphere } from './atmosphere.js';
+import { fx, beautyApi } from './beauty.js';
+import { updateMotes } from './motes.js';
 import { Net } from './net.js';
 import { ApprenticeKit } from './apprentice.js';
 import { MUSHY_GLB_URL } from './mushy.js';
@@ -17,9 +19,27 @@ import { VfxSystem, effectPalette } from './vfx.js';
 import { Notebook, describeEffect, showReveal } from './notebook.js';
 import { GrimoirePages } from './grimoirePages.js';
 import { GameAudio } from './audio.js';
+import { QuestView, Monster } from './portalQuest.js';
 import { GAME_NAME } from '../shared/game.js';
+import { SessionWallet, injectedWallet, watchWalletPrompts } from './web3/session.js';
+import { FheHud } from './web3/fheHud.js';
+import { MockChain } from './web3/mockChain.js';
+import { PartyScene } from './lobby/partyScene.js';
+import { PartyClient } from './lobby/partyClient.js';
+import { normalizeCode, isCode } from '../shared/party.js';
+import {
+  initOverlayUI,
+  renderSeal,
+  renderClock,
+  renderHeldItem,
+  renderBeltSlots,
+  renderHint,
+  renderEffect,
+  showBanner,
+  pushChatLine,
+} from './ui/hud.js';
 import { BASE, body, createJumpState, NEUTRAL, stepHorizontalVelocity, stepJump } from '../shared/physics.js';
-import { SPAWN, CAULDRON } from '../shared/level.js';
+import { SPAWN, CAULDRON, STONE_SPOTS, inAcid } from '../shared/level.js';
 
 // The game: a co-op alchemy party game in a moonlit Night Forest. A secret grimoire, drawn by
 // the server, gives every ingredient hidden properties; forage ingredients in the woods, bring
@@ -54,10 +74,22 @@ const bloomPass = bloom(worldColour, 0.28, 0.34, 1.04).setResolutionScale(0.25);
 const worldLit = worldColour.add(bloomPass);
 // Subtle filmic night balance: gentle vibrancy boost + soft edge vignette (center untouched)
 const luma = dot(worldLit.rgb, vec3(0.299, 0.587, 0.114));
-const gradedRgb = mix(vec3(luma, luma, luma), worldLit.rgb, float(1.07));
+const legacyRgb = mix(vec3(luma, luma, luma), worldLit.rgb, float(1.07));
 const vigDist = length(screenUV.sub(0.5).mul(vec2(1.12, 0.96)));
-const vignette = mix(float(0.84), float(1.0), smoothstep(0.76, 0.28, vigDist));
-const worldGraded = vec4(gradedRgb.mul(vignette), float(1.0));
+const legacyVignette = mix(float(0.84), float(1.0), smoothstep(0.76, 0.28, vigDist));
+// Beauty `grade` (linear HDR, before tone mapping): split toning, cool blue shadows and warm highlights
+// (the hearth pool is the only bright warm area, so warmth lands around the cauldron), a touch
+// more saturation, a faint blue black floor and a softer vignette.
+const shadowW = smoothstep(0.12, 0.0, luma);
+const highW = smoothstep(0.18, 0.9, luma);
+let beautyRgb = mix(vec3(luma, luma, luma), worldLit.rgb, float(1.14));
+// Gentle contrast around mid grey: deeper shadows, same highlights
+beautyRgb = beautyRgb.div(0.18).max(0).pow(1.1).mul(0.18);
+beautyRgb = beautyRgb.mul(mix(vec3(1.0), vec3(0.84, 0.94, 1.14), shadowW.mul(0.55)));
+beautyRgb = beautyRgb.mul(mix(vec3(1.0), vec3(1.08, 1.0, 0.88), highW.mul(0.4)));
+beautyRgb = beautyRgb.add(vec3(0.0015, 0.0025, 0.0055));
+const beautyVignette = mix(float(0.8), float(1.0), smoothstep(0.85, 0.25, vigDist));
+const worldGraded = vec4(mix(legacyRgb.mul(legacyVignette), beautyRgb.mul(beautyVignette), fx.grade), float(1.0));
 pipeline.outputNode = worldGraded;
 /** Composite the arms over the world once the viewmodel exists. */
 function addViewmodelPass(vm) {
@@ -91,12 +123,26 @@ const { grass } = buildWorld(scene, {
 });
 furnishLevel(scene, { grid, floor });
 
-const vfx = new VfxSystem(scene);
+const vfx = new VfxSystem(scene, renderer);
 const lab = new LabView(scene, vfx);
-const pages = new GrimoirePages(); // the notebook, handwritten in the POV grimoire
+const pages = new GrimoirePages(); // the illustrated POV grimoire
 const notebook = new Notebook(pages);
 let spread = 0; // open pages: (2 * spread, 2 * spread + 1)
+let jumpToNotes = false; // jumps to freshly inked notes next time the grimoire opens
 const audio = new GameAudio(camera);
+const quest = new QuestView(scene); // the broken portal, the 3 stone challenges, the stones
+const monster = new Monster(scene); // comes at midnight
+
+// --- Night clock ------------------------------------------------------------------
+/** The night runs from 22:00 to midnight over the server's night length. */
+const night = { ms: 11 * 60_000, deadline: performance.now() + 11 * 60_000, warned: false, nextStomp: 0, ended: false };
+function setNight(leftMs, totalMs = night.ms) {
+  if (!Number.isFinite(leftMs)) return;
+  night.ms = totalMs;
+  night.deadline = performance.now() + leftMs;
+}
+/** Midnight sequence: who the monster still has to grab, and whether it got the local player. */
+let midnight = null;
 
 // --- Movement -----------------------------------------------------------------
 /** Ground speed of each move (m/s), derived directly from shared/physics.js BASE speeds. */
@@ -116,18 +162,34 @@ scene.add(player);
 
 const fps = new PointerLockControls(camera, renderer.domElement);
 const overlay = document.getElementById('overlay');
-overlay.addEventListener('click', () => {
+const params = new URLSearchParams(location.search);
+/** ?room=<name> skips the party lobby (dev, test tools); ?party=<code> joins a party. */
+const DIRECT_ROOM = params.get('room');
+const RELAY = import.meta.env.VITE_ROOM_URL ?? `ws://${location.hostname || 'localhost'}:8790`;
+const enterGame = () => {
+  if (!lobby.entered) return; // the lobby's buttons start the game
   fps.lock();
   audio.unlock(); // browsers start audio only after a gesture
   if (net) {
     net.name = playerName();
-    net.send({ t: 'hello', hue: net.hue, name: net.name });
+    net.hello();
   }
+};
+const overlayUI = initOverlayUI({
+  overlay,
+  onEnter: enterGame,
+  onReturnClearing: () => verbs.home(),
 });
-fps.addEventListener('lock', () => overlay.classList.add('hidden'));
+fps.addEventListener('lock', () => {
+  overlayUI.markEntered();
+  overlay.classList.add('hidden');
+});
 let chatting = false;
 fps.addEventListener('unlock', () => {
-  if (!chatting) overlay.classList.remove('hidden');
+  if (!chatting) {
+    overlayUI.onUnlock();
+    overlay.classList.remove('hidden');
+  }
   keys.clear(); // keyups can be lost while the pointer is released
 });
 /** Dev automation (window.__zf) drives the game without pointer lock. */
@@ -149,7 +211,7 @@ let commitment = null;
 
 const charLoader = new GLTFLoader();
 const mushyPromise = charLoader.loadAsync(MUSHY_GLB_URL);
-const bookPromise = charLoader.loadAsync('/models/apprenti_fp.glb?v=10f2fae');
+const bookPromise = charLoader.loadAsync('/models/apprenti_fp.glb?v=grimoire2');
 
 const localNetState = () => ({
   p: [player.position.x, player.position.y, player.position.z].map((v) => Math.round(v * 100) / 100),
@@ -178,22 +240,45 @@ Promise.all([mushyPromise, bookPromise]).then(([mushyGltf, bookGltf]) => {
   showSpread(spread);
 });
 
-mushyPromise.then((gltf) => {
-  const kit = new ApprenticeKit(gltf);
-  const room = new URLSearchParams(location.search).get('room') ?? 'lobby';
-  const base = import.meta.env.VITE_ROOM_URL ?? `ws://${location.hostname || 'localhost'}:8790`;
-  const status = document.getElementById('net-status');
-  const bots = Math.min(Math.max(Number(new URLSearchParams(location.search).get('bots')) || 0, 0), 2);
-  if (bots) demoBots = new DemoBots(`${base}/room/${room}`, bots); // ?bots=2: demo players (2 at most)
-  net = new Net(`${base}/room/${room}`, scene, (hue) => kit.create(hue), (text) => (status.textContent = text), {
+const kitPromise = mushyPromise.then((gltf) => new ApprenticeKit(gltf));
+kitPromise.then((kit) => {
+  partyScene.setKit(kit);
+  scheduleCompile();
+  if (DIRECT_ROOM) startGame(DIRECT_ROOM);
+});
+
+/**
+ * Leave the lobby for the game room (launched party, or ?room=): the session key signs the
+ * room silently, and from here on no wallet is ever asked anything.
+ */
+async function startGame(room) {
+  if (lobby.entered) return;
+  lobby.entered = true;
+  const kit = await kitPromise;
+  lobby.handshake = await lobby.wallet.handshake(room);
+  lobby.party?.close();
+  lobby.party = null;
+  partyScene.clear();
+  document.body.classList.remove('in-lobby');
+  overlay.classList.remove('hidden'); // "Click to play": pointer lock needs the player's click
+  camera.rotation.set(0, 0, 0); // facing the cauldron from the spawn
+  fheHud.setSession(lobby.handshake);
+  watchWalletPrompts(() => fheHud.walletPrompt()); // any prompt from here on is a bug
+
+  const bots = Math.min(Math.max(Number(params.get('bots')) || 0, 0), 2);
+  if (bots) demoBots = new DemoBots(`${RELAY}/room/${room}`, bots); // ?bots=2: demo players (2 at most)
+  net = new Net(`${RELAY}/room/${room}`, scene, (hue) => kit.create(hue), (text) => overlayUI.setPartyStatus(text), {
     name: playerName(),
-    onState: (remote, state) => lab.setRemoteHand(remote.id, remote.body, state.hand, state.potions),
+    onState: (remote, state) => lab.setRemoteHand(remote.id, remote.body, state.hand, state.potions, state.stone),
+    onSnap: (msg) => setNight(msg.night),
     onLeave: (remote) => {
       lab.remoteHeld.delete(remote.id);
       vfx.removePlayerEffect(remote.id);
     },
     onMessage: receive,
   });
+  net.hue = lobby.hue;
+  net.session = lobby.handshake;
   // Own body on its own layer: only the sun's shadow camera sees it
   localBody = kit.create(net.hue);
   localBody.model.position.z = -BODY_OFFSET;
@@ -202,13 +287,11 @@ mushyPromise.then((gltf) => {
   });
   player.add(localBody.model);
   scheduleCompile();
-});
+}
 
-/** Put pages (2s, 2s + 1) on the open grimoire. */
+/** Put pages (2s, 2s + 1) on the open grimoire (color + emissive arcane glow maps). */
 function setPage(mesh, i) {
-  const m = viewmodel.pageMaterials[mesh];
-  m.map = pages.texture(i);
-  m.needsUpdate = true;
+  viewmodel?.setPageTexture(mesh, pages.texture(i), pages.glowTexture(i));
 }
 function showSpread(s) {
   setPage('Grimoire_PageL', 2 * s);
@@ -224,28 +307,38 @@ function refreshHeld() {
 
 /** Game messages from the server (net.js handles presence and snapshots). */
 function receive(msg) {
+  mockChain.observe(msg);
   switch (msg.t) {
+    case 'fhe':
+      fheHud.receive(msg);
+      break;
     case 'welcome':
       lab.myId = msg.id;
       effectMs = msg.effectMs;
       lab.setIngredients(msg.ingredients);
-      pages.title = net?.name ? `${net.name}'s grimoire` : 'My grimoire';
+      pages.title = net?.name ? `${net.name}'s Grimoire` : "Mushy's Grimoire";
       notebook.setIngredients(msg.ingredients);
       ingredientNames = new Map(msg.ingredients.map((i) => [i.id, i.name]));
       player.position.fromArray(msg.spawn);
       break;
     case 'lab':
       lab.sync(msg);
+      quest.sync(msg);
+      pages.setQuestState({ stones: msg.stones, sockets: msg.sockets, portalOpen: msg.portalOpen });
+      setNight(msg.nightLeft, msg.nightMs);
       if (msg.commitment !== commitment) {
         commitment = msg.commitment;
-        hud.seal.textContent = `Grimoire sealed · ${commitment.slice(0, 16)}…`;
+        pages.setCommitment(commitment);
+        renderSeal(hud.seal, commitment);
+        fheHud.setSeal(commitment);
       }
       break;
     case 'inventory': {
       const poured = lab.hand && !msg.hand && lab.nearCauldron(player.position);
-      const gained = (msg.hand && !lab.hand) || msg.belt.length > lab.belt.length;
-      audio.blip(poured ? 'pour' : gained ? 'pickup' : 'drop');
-      lab.setInventory(msg.hand, msg.belt);
+      const stone = msg.stone ?? null;
+      const gained = (msg.hand && !lab.hand) || msg.belt.length > lab.belt.length || (stone !== null && lab.stone === null);
+      if (!(lab.stone !== null && stone === null && quest.nearSocket(player.position, lab.stone))) audio.blip(poured ? 'pour' : gained ? 'pickup' : 'drop');
+      lab.setInventory(msg.hand, msg.belt, stone);
       // An action in progress swaps the hand's content at its key moment (release, grab)
       if (!viewmodel?.oneShot?.at) refreshHeld();
       renderBelt();
@@ -254,6 +347,7 @@ function receive(msg) {
     case 'brewed':
       startStir(); // only the brewer gets this message
       notebook.brewed(msg.id, msg.recipe);
+      jumpToNotes = true;
       renderBelt();
       break;
     case 'brewing':
@@ -271,6 +365,32 @@ function receive(msg) {
       banner('<b>The effect wears off</b>', 2);
       break;
     }
+    case 'locked': {
+      audio.blip('locked');
+      let nearestSpot = null;
+      let bestDist = Infinity;
+      for (const spot of STONE_SPOTS) {
+        const d = Math.hypot(player.position.x - spot.stone[0], player.position.z - spot.stone[2]);
+        if (d < bestDist) {
+          bestDist = d;
+          nearestSpot = spot.id;
+        }
+      }
+      if (nearestSpot) pages.noteLockedAttempt(nearestSpot);
+      banner('<b>The stone will not budge.</b><br>This spot calls for a different potion.', 3);
+      break;
+    }
+    case 'socketed':
+      audio.blip(msg.open ? 'portal' : 'socket');
+      banner(msg.open ? '<b>The portal awakens!</b><br>Walk through it, all of you, before midnight.' : `<b>${esc(msg.by)} set a portal stone</b><br>${msg.count}/3`, 4);
+      break;
+    case 'through':
+      if (msg.id === lab.myId) banner('<b>You went through the portal!</b><br>Waiting for the others…', 5);
+      else banner(`<b>${esc(msg.name)} went through the portal</b>`, 3);
+      break;
+    case 'midnight':
+      startMidnight(msg);
+      break;
     case 'victory':
       audio.blip('win');
       showReveal(hud.reveal, msg, commitment, new Map(lab.ingredients.map((i) => [i.id, i])));
@@ -278,11 +398,15 @@ function receive(msg) {
       break;
     case 'restart':
       hud.reveal.classList.remove('visible');
+      endMidnight();
       player.position.fromArray(msg.spawn);
       setEffect(NEUTRAL, 0);
-      lab.setInventory(null, []);
+      lab.setInventory(null, [], null);
       refreshHeld();
       notebook.clear();
+      pages.setQuestState({ resetLocks: true });
+      spread = 0;
+      jumpToNotes = false;
       renderBelt();
       banner('<b>New game · new grimoire</b><br>The old recipes no longer work!', 5);
       break;
@@ -292,6 +416,74 @@ function receive(msg) {
   }
 }
 let ingredientNames = new Map();
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** Midnight: the monster strides in, then grabs every player in turn; game over. */
+function startMidnight(msg) {
+  night.ended = true;
+  audio.blip('roar');
+  banner('<b>MIDNIGHT</b><br>The portal is still broken…', 4);
+  const ids = msg.grabbed ?? [];
+  midnight = { msg, grabbedLocal: false, revealAt: performance.now() + (4.5 + 1.6 * ids.length + 1.5) * 1000 };
+  const targets = ids.map((id) => (id === lab.myId ? () => player.position : () => net?.remotes.get(id)?.root.position ?? player.position));
+  monster.attack(targets, (i) => {
+    audio.blip('grab');
+    const id = ids[i];
+    if (id === lab.myId) {
+      midnight.grabbedLocal = true;
+      midnight.revealAt = performance.now() + 1600;
+    } else {
+      const r = net?.remotes.get(id);
+      if (r) r.root.visible = false;
+    }
+  });
+}
+
+function showMidnightEnd() {
+  if (!midnight || midnight.shown) return;
+  midnight.shown = true;
+  hud.midnight.classList.add('on');
+  showReveal(hud.reveal, midnight.msg, commitment, new Map(lab.ingredients.map((i) => [i.id, i])));
+  fps.unlock();
+}
+
+function endMidnight() {
+  midnight = null;
+  night.ended = false;
+  night.warned = false;
+  monster.reset();
+  hud.midnight.classList.remove('on');
+  for (const r of net?.remotes.values() ?? []) r.root.visible = true;
+}
+
+/** Each frame: the last minute's footsteps, then the midnight sequence. */
+function updateNight(dt) {
+  const left = night.deadline - performance.now();
+  if (!night.ended && left < 60_000 && left > 0) {
+    monster.approach(1 - left / 60_000);
+    if (!night.warned) {
+      night.warned = true;
+      banner('<b>The ground trembles…</b><br>Something huge is coming from the north. Rebuild the portal!', 5);
+    }
+    const now = performance.now();
+    if (now > night.nextStomp) {
+      const k = 1 - left / 60_000;
+      audio.blip('stomp', 0.25 + 0.75 * k);
+      vfx.addTrauma(0.08 + 0.25 * k);
+      night.nextStomp = now + THREE.MathUtils.lerp(2600, 1100, k);
+    }
+  }
+  const shake = monster.update(dt);
+  if (!midnight) return;
+  if (shake > 0.4) vfx.addTrauma(shake * dt * 2);
+  if (midnight.grabbedLocal) {
+    // Carried up in the giant hand
+    player.position.lerp(monster.handPosition.clone().setY(monster.handPosition.y - 1.4), 1 - Math.exp(-4 * dt));
+    velocity.set(0, 0, 0);
+    verticalSpeed = 0;
+  }
+  if (performance.now() > midnight.revealAt) showMidnightEnd();
+}
 
 function positionOf(id) {
   if (id === lab.myId) return player.position.clone().setY(player.position.y + body(effect.fx).eye * 0.8);
@@ -316,6 +508,7 @@ function onDrank(msg) {
   }
 
   const recipe = notebook.drank(msg.potion, msg.effect);
+  if (recipe) jumpToNotes = true;
   const who = isLocal ? 'You' : net?.remotes.get(msg.target)?.name ?? '?';
   const what = describeEffect(msg.effect);
   const fromRecipe = recipe ? `<br><small>your recipe: ${recipe.map((id) => ingredientNames.get(id) ?? id).join(' + ')}</small>` : '';
@@ -346,6 +539,18 @@ const keys = new Set();
 const verbs = {
   /** E: context action (take an ingredient / pour it / pick up a potion / drop the ingredient). */
   use() {
+    if (lab.stone !== null) {
+      // Carrying a portal stone: set it in its hole in the arch (aimed at), or put it down
+      if (quest.aimedSocket(camera, player.position, lab.stone)) {
+        viewmodel?.act('throw', { at: refreshHeld });
+        net?.send({ t: 'placeStone' });
+      } else {
+        const p = ahead(0.8);
+        viewmodel?.act('pickup', { target: new THREE.Vector3(...p), at: refreshHeld });
+        net?.send({ t: 'dropStone', p });
+      }
+      return;
+    }
     if (lab.hand) {
       const heldId = lab.hand;
       const pouring = lab.nearCauldron(player.position);
@@ -362,6 +567,11 @@ const verbs = {
       });
       net?.send({ t: pouring ? 'pour' : 'discard' });
       return;
+    }
+    const stoneId = quest.aimedStone(camera, player.position);
+    if (stoneId !== null) {
+      viewmodel?.act('grab', { target: quest.stones[stoneId].root.position.clone(), at: refreshHeld });
+      return net?.send({ t: 'takeStone', id: stoneId });
     }
     const potion = lab.aimedPotion(camera, player.position);
     if (potion !== null) {
@@ -432,27 +642,61 @@ const verbs = {
     if (target !== null) net?.send({ t: 'drink', target, slot: lab.selected });
     else net?.send({ t: 'drop', p: lobTo, slot: lab.selected });
   },
-  /** N: take the grimoire out (open on the latest pages) or put it away. */
+  /** N: take the grimoire out (opening on Quest or freshly inked Notes) or put it away. */
   book() {
     if (!viewmodel) return;
-    if (viewmodel.bookOpen) return viewmodel.closeBook();
-    spread = pages.spreads - 1;
+    if (viewmodel.bookOpen) {
+      audio.blip('bookClose');
+      return viewmodel.closeBook();
+    }
+    if (jumpToNotes && pages.entries.length > 0) {
+      spread = pages.spreadForSection('notes');
+      jumpToNotes = false;
+    } else {
+      spread = Math.min(spread, pages.spreads - 1);
+    }
     showSpread(spread);
+    audio.blip('bookOpen');
     viewmodel.openBook();
   },
-  /** Click with the grimoire open: turn the right page (back to the start after the last one). */
-  flip() {
+  /** Turn the page forward (+1) or backward (-1), wrapping cleanly around all spreads. */
+  flip(dir = 1) {
     if (!viewmodel?.bookOpen || viewmodel.oneShot?.name === 'bookFlip') return;
-    const next = (spread + 1) % pages.spreads;
-    // The turning page shows the current right page, its back the new left page; the new right
-    // page is already underneath. The left page changes once the turning page has landed.
-    setPage('Grimoire_PageFlip', 2 * spread + 1);
-    setPage('Grimoire_PageFlipBack', 2 * next);
-    setPage('Grimoire_PageR', 2 * next + 1);
-    viewmodel.flipPage(() => {
+    const total = pages.spreads;
+    const next = (spread + (dir < 0 ? -1 : 1) + total) % total;
+    verbs.flipTo(next, dir < 0);
+  },
+  /** Smoothly animate a page turn to a target spread (forward or backward). */
+  flipTo(target, reverse = target < spread) {
+    if (!viewmodel?.bookOpen || viewmodel.oneShot?.name === 'bookFlip') return;
+    const next = Math.max(0, Math.min(target, pages.spreads - 1));
+    if (next === spread) return;
+    audio.blip('pageFlip');
+    if (reverse) {
+      // Page lifts from the left (current left page) and lands on the right (new right page)
+      setPage('Grimoire_PageFlipBack', 2 * spread);
+      setPage('Grimoire_PageFlip', 2 * next + 1);
       setPage('Grimoire_PageL', 2 * next);
-      spread = next;
-    });
+      viewmodel.flipPage(
+        () => {
+          setPage('Grimoire_PageR', 2 * next + 1);
+          spread = next;
+        },
+        { reverse: true }
+      );
+    } else {
+      // Page lifts from the right (current right page) and lands on the left (new left page)
+      setPage('Grimoire_PageFlip', 2 * spread + 1);
+      setPage('Grimoire_PageFlipBack', 2 * next);
+      setPage('Grimoire_PageR', 2 * next + 1);
+      viewmodel.flipPage(
+        () => {
+          setPage('Grimoire_PageL', 2 * next);
+          spread = next;
+        },
+        { reverse: false }
+      );
+    }
   },
   /** Click with empty hands: a playful punch (no effect on the game). */
   punch: () => viewmodel?.act('punch'),
@@ -547,8 +791,17 @@ function aimedTeammate() {
 window.addEventListener('keydown', (e) => {
   keys.add(e.code);
   if (e.repeat || !active()) return;
+  if (e.code === 'KeyI') fheHud.toggle();
   if (e.code === 'KeyN') verbs.book();
-  if (viewmodel?.bookOpen) return; // hands busy with the grimoire
+  if (viewmodel?.bookOpen) {
+    // Simple grimoire navigation while open: arrows/wheel/click turn pages, 1-3 jump chapters
+    if (e.code === 'ArrowRight') verbs.flip(1);
+    else if (e.code === 'ArrowLeft') verbs.flip(-1);
+    else if (e.code === 'Digit1') verbs.flipTo(pages.spreadForSection('quest'));
+    else if (e.code === 'Digit2') verbs.flipTo(pages.spreadForSection('herbarium'));
+    else if (e.code === 'Digit3') verbs.flipTo(pages.spreadForSection('notes'));
+    return; // hands busy with the grimoire
+  }
   if (e.code === 'KeyE') verbs.use();
   if (e.code === 'KeyR') verbs.brew();
   if (e.code === 'KeyX') verbs.empty();
@@ -560,11 +813,27 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
 renderer.domElement.addEventListener('mousedown', (e) => {
-  if (!fps.isLocked || e.button !== 0) return;
-  if (viewmodel?.bookOpen) return verbs.flip();
+  if (!fps.isLocked) return;
+  if (viewmodel?.bookOpen) {
+    if (e.button === 0) verbs.flip(1);
+    else if (e.button === 2) verbs.flip(-1);
+    return;
+  }
+  if (e.button !== 0) return;
   if (lab.belt.length && !lab.hand) verbs.drink();
   else if (!lab.hand) verbs.punch();
 });
+renderer.domElement.addEventListener('contextmenu', (e) => {
+  if (fps.isLocked || viewmodel?.bookOpen) e.preventDefault();
+});
+window.addEventListener(
+  'wheel',
+  (e) => {
+    if (!active() || !viewmodel?.bookOpen) return;
+    if (Math.abs(e.deltaY) > 10) verbs.flip(e.deltaY > 0 ? 1 : -1);
+  },
+  { passive: true }
+);
 window.addEventListener('blur', () => keys.clear());
 
 const velocity = new THREE.Vector3();
@@ -639,6 +908,7 @@ function updatePlayer(dt) {
     grounded = false; // walked off an edge
   }
   wasGrounded = grounded;
+  if (!midnight && inAcid([player.position.x, player.position.y, player.position.z])) fallInAcid();
 
   const speed = Math.hypot(velocity.x, velocity.z);
   airTime = grounded ? 0 : airTime + dt;
@@ -677,6 +947,15 @@ function updatePlayer(dt) {
 let eye = body().eye;
 let airTime = 0;
 
+/** Touching the acid: a hiss, back to the clearing, and the stone carried floats home. */
+function fallInAcid() {
+  audio.blip('acid');
+  vfx.addTrauma(0.35, '#9dff5a', 0.6);
+  net?.send({ t: 'fell' });
+  verbs.home();
+  banner('<b>The acid burns!</b><br>Back to the clearing.', 3);
+}
+
 // --- Name & chat ---------------------------------------------------------------
 const nameInput = document.getElementById('name-input');
 try {
@@ -692,14 +971,183 @@ function playerName() {
 nameInput.addEventListener('click', (e) => e.stopPropagation()); // typing a name doesn't start the game
 nameInput.addEventListener('keydown', (e) => e.stopPropagation());
 
+// --- Lobby: session wallet, then the forest without a single wallet pop-up ----------------------
+const fheHud = new FheHud(
+  { pill: document.getElementById('fhe-pill'), drawer: document.getElementById('fhe-drawer'), status: document.getElementById('fhe-status') },
+  new THREE.Vector3(CAULDRON[0], 1.45, CAULDRON[2]),
+);
+const mockChain = new MockChain(
+  (msg) => fheHud.receive(msg),
+  (id) => (id === lab.myId ? net?.name || 'You' : net?.remotes.get(id)?.name),
+);
+const partyScene = new PartyScene(scene);
+const lobby = {
+  wallet: new SessionWallet(),
+  hue: Math.random() * Math.PI * 2,
+  /** Signed `session` for the relay (shared/session.js). */
+  handshake: null,
+  entered: false,
+  /** @type {PartyClient | null} */
+  party: null,
+  view: null,
+  el: Object.fromEntries(
+    ['create', 'join', 'code', 'start', 'room', 'codeBig', 'members', 'ready', 'launch', 'wait', 'error', 'session', 'connect', 'invite'].map((k) => [
+      k,
+      document.getElementById(`party-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`),
+    ]),
+  ),
+};
+const shortAddr = (a) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+const PARTY_ERRORS = {
+  unknown: 'No party with that code. Check it with your friend.',
+  full: 'That party is full (8 players).',
+  'not-host': 'Only the host can launch the game.',
+  'not-ready': 'Everyone has to be ready first.',
+};
+
+function renderSession() {
+  const w = lobby.wallet;
+  lobby.el.session.innerHTML = w.owner
+    ? `Wallet <code>${esc(shortAddr(w.owner))}</code> vouches for session <code>${esc(shortAddr(w.address))}</code>`
+    : `Session key <code>${esc(shortAddr(w.address))}</code> · made for you, gas paid by the room`;
+  lobby.el.connect.hidden = !!w.owner;
+}
+
+/** Party view from the relay: panel + the lineup. */
+function renderParty(view) {
+  lobby.view = view;
+  if (view.room) {
+    startGame(view.room);
+    return;
+  }
+  const me = view.members.find((m) => m.id === view.you);
+  const host = view.host === view.you;
+  lobby.el.start.hidden = true;
+  lobby.el.room.hidden = false;
+  lobby.el.codeBig.textContent = view.code;
+  lobby.el.members.innerHTML = view.members
+    .map(
+      (m) => `<li class="${m.ready || m.id === view.host ? 'ready' : ''}" style="--c: hsl(${Math.round((m.hue / (Math.PI * 2)) * 360)}, 86%, 72%)">
+        <span class="dot"></span><b>${esc(m.name)}</b>${m.id === view.you ? ' <i>(you)</i>' : ''}
+        ${m.wallet ? `<code>${esc(shortAddr(m.wallet))}</code>` : ''}
+        <span class="state">${m.id === view.host ? 'host' : m.ready ? 'ready' : 'not ready'}</span></li>`,
+    )
+    .join('');
+  lobby.el.ready.hidden = host;
+  lobby.el.ready.textContent = me?.ready ? 'Not ready' : 'Ready!';
+  lobby.el.ready.classList.toggle('primary', !me?.ready);
+  const waiting = view.members.filter((m) => m.id !== view.host && !m.ready).length;
+  lobby.el.launch.hidden = !host;
+  lobby.el.launch.disabled = waiting > 0;
+  lobby.el.wait.textContent = host
+    ? waiting
+      ? `Waiting for ${waiting} player${waiting > 1 ? 's' : ''} to be ready…`
+      : view.members.length > 1
+        ? 'Everyone is ready!'
+        : 'Share the code, or launch alone.'
+    : 'The host launches the game when everyone is ready.';
+  partyScene.sync(view.members, view.host, view.you);
+}
+
+/** Before any party: the player stands alone in the clearing. */
+function renderSolo() {
+  partyScene.sync([{ id: 0, name: playerName() || 'You', hue: lobby.hue, ready: false }], null, 0);
+}
+
+function connectParty() {
+  lobby.party = new PartyClient(`${RELAY}/party`, {
+    onParty: renderParty,
+    onError: (reason) => {
+      lobby.el.error.textContent = PARTY_ERRORS[reason] ?? reason;
+      if (reason === 'unknown' && !lobby.view) history.replaceState(null, '', location.pathname);
+    },
+    onStatus: (online) => {
+      lobby.el.error.textContent = online ? '' : 'Reaching the relay…';
+      // The relay forgets a closed connection: rejoin the party we were in
+      if (online && lobby.view) joinParty(lobby.view.code);
+    },
+  });
+}
+
+async function profile() {
+  return { name: playerName(), hue: lobby.hue, session: await lobby.wallet.handshake('party') };
+}
+async function joinParty(code) {
+  lobby.el.error.textContent = '';
+  lobby.party.send('join', { code, ...(await profile()) });
+}
+
+lobby.el.create.addEventListener('click', async () => {
+  lobby.el.error.textContent = '';
+  lobby.party.send('create', await profile());
+});
+lobby.el.join.addEventListener('click', () => {
+  const code = normalizeCode(lobby.el.code.value);
+  if (!isCode(code)) {
+    lobby.el.error.textContent = 'A party code has 5 letters or digits.';
+    return;
+  }
+  joinParty(code);
+});
+lobby.el.code.addEventListener('keydown', (e) => {
+  if (e.code === 'Enter') lobby.el.join.click();
+});
+lobby.el.ready.addEventListener('click', () => {
+  const me = lobby.view?.members.find((m) => m.id === lobby.view.you);
+  lobby.party.send('ready', { ready: !me?.ready });
+});
+lobby.el.launch.addEventListener('click', () => lobby.party.send('start'));
+lobby.el.invite.addEventListener('click', async () => {
+  const url = `${location.origin}${location.pathname}?party=${lobby.view?.code ?? ''}`;
+  try {
+    await navigator.clipboard.writeText(url);
+    lobby.el.invite.textContent = 'Link copied!';
+  } catch {
+    lobby.el.invite.textContent = url;
+  }
+  setTimeout(() => (lobby.el.invite.textContent = 'Copy invite link'), 2500);
+});
+if (!injectedWallet()) {
+  lobby.el.connect.disabled = true;
+  lobby.el.connect.title = 'No browser wallet found: you play with your session key';
+}
+lobby.el.connect.addEventListener('click', async () => {
+  lobby.el.error.textContent = '';
+  lobby.el.connect.disabled = true;
+  lobby.el.connect.textContent = 'Check your wallet…';
+  try {
+    await lobby.wallet.connect(); // the only wallet prompts of the game, here in the lobby
+    renderSession();
+    if (lobby.view) lobby.party.send('profile', { session: await lobby.wallet.handshake('party') });
+  } catch (err) {
+    lobby.el.error.textContent = err?.code === 4001 ? 'Signature declined. You can still play with your session key.' : `Wallet: ${err?.message ?? err}`;
+  }
+  lobby.el.connect.disabled = false;
+  lobby.el.connect.textContent = 'Connect wallet';
+});
+nameInput.addEventListener('change', () => {
+  if (lobby.view) lobby.party.send('profile', { name: playerName() });
+  else renderSolo();
+});
+
+renderSession();
+if (DIRECT_ROOM) {
+  document.body.classList.remove('in-lobby');
+} else {
+  overlay.classList.add('hidden');
+  renderSolo();
+  connectParty();
+  const code = normalizeCode(params.get('party') ?? '');
+  if (isCode(code)) {
+    lobby.el.code.value = code;
+    joinParty(code);
+  }
+}
+
 const chatLog = document.getElementById('chat-log');
 const chatInput = document.getElementById('chat-input');
 function pushChat(name, text) {
-  const line = document.createElement('div');
-  line.textContent = `${name}: ${text}`;
-  chatLog.append(line);
-  while (chatLog.children.length > 7) chatLog.firstChild.remove();
-  setTimeout(() => line.classList.add('old'), 12000);
+  pushChatLine(chatLog, name, text);
 }
 window.addEventListener('keydown', (e) => {
   if (e.code !== 'Enter' || !fps.isLocked) return;
@@ -730,16 +1178,15 @@ const hud = {
   effect: document.getElementById('hud-effect'),
   seal: document.getElementById('hud-seal'),
   reveal: document.getElementById('reveal'),
+  held: document.getElementById('held-item'),
   belt: document.getElementById('belt'),
   crosshair: document.getElementById('crosshair'),
   vignette: document.getElementById('fx-vignette'),
+  clock: document.getElementById('hud-clock'),
+  midnight: document.getElementById('fx-midnight'),
 };
-let bannerTimer = null;
 function banner(html, seconds = 5) {
-  hud.banner.innerHTML = html;
-  hud.banner.classList.add('visible');
-  clearTimeout(bannerTimer);
-  bannerTimer = setTimeout(() => hud.banner.classList.remove('visible'), seconds * 1000);
+  showBanner(hud.banner, html, seconds);
 }
 
 function updateHud() {
@@ -747,9 +1194,15 @@ function updateHud() {
   const hand = lab.hand;
   const parts = [];
   if (!paused) {
-    if (viewmodel?.bookOpen) parts.push('[click] turn the page · [N] close the grimoire');
-    else {
-      if (hand) {
+    if (viewmodel?.bookOpen) parts.push('[LMB / →] next page · [RMB / ←] prev · [1–3] chapters · [N] close');
+    else if (lab.stone !== null) {
+      if (quest.aimedSocket(camera, player.position, lab.stone)) parts.push('[E] set the stone in its hole');
+      else if (quest.nearSocket(player.position, lab.stone)) parts.push("Aim at the hole in the arch shaped like this stone · [E] put it down");
+      else parts.push('[E] put the stone down · carry it to its hole in the portal arch');
+    } else {
+      const stoneId = hand ? null : quest.aimedStone(camera, player.position);
+      if (stoneId !== null) parts.push('[E] take the portal stone');
+      else if (hand) {
         parts.push(lab.nearCauldron(player.position) ? `[E] pour ${ingredientNames.get(hand)} into the cauldron` : `[E] drop ${ingredientNames.get(hand)}`);
       } else {
         if (lab.aimedPotion(camera, player.position) !== null) parts.push(lab.belt.length < 3 ? '[E] pick up the potion' : 'satchel full');
@@ -765,24 +1218,40 @@ function updateHud() {
       }
     }
   }
-  const text = parts.join('   ');
-  if (hud.hint.textContent !== text) hud.hint.textContent = text;
-  hud.hint.classList.toggle('low', !!viewmodel?.bookOpen); // under the open grimoire
+  renderHint(hud.hint, parts, !!viewmodel?.bookOpen);
+  renderHeldItem(hud.held, { hand: lab.hand, stone: lab.stone, ingredients: notebook.ingredients });
+
+  // Night clock: 22:00 to midnight
+  const nightLeft = night.ended ? 0 : Math.max(0, night.deadline - performance.now());
+  const progress = Math.max(0, Math.min(1, 1 - nightLeft / night.ms));
+  const minutes = Math.round(120 * progress);
+  const clock = `${String(22 + Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`.replace('24:00', '00:00');
+  const s = Math.ceil(nightLeft / 1000);
+  const countdown = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  renderClock(hud.clock, {
+    clock,
+    countdown,
+    progress,
+    placed: quest.placed,
+    open: quest.open,
+    late: nightLeft < 60_000,
+  });
 
   const left = effect.until ? Math.max(0, Math.ceil((effect.until - performance.now()) / 1000)) : 0;
-  const fxText = left ? `EFFECT · ${describeEffect({ ...effect.fx, backfire: false })} · ${left} s` : '';
-  if (hud.effect.textContent !== fxText) hud.effect.textContent = fxText;
+  renderEffect(hud.effect, {
+    description: left ? describeEffect({ ...effect.fx, backfire: false }) : '',
+    seconds: left,
+  });
 }
 
 /** Satchel slots: the potion's recipe when this player brewed it, otherwise a mystery. */
 function renderBelt() {
-  hud.belt.innerHTML = lab.belt
-    .map((id, i) => {
-      const key = notebook.mine.get(id);
-      const label = key ? key.split('+').map((k) => ingredientNames.get(k) ?? k).join(' + ') : 'unknown potion';
-      return `<div class="slot${i === lab.selected ? ' sel' : ''}"><b>${i + 1}</b> ${label}</div>`;
-    })
-    .join('');
+  renderBeltSlots(hud.belt, {
+    belt: lab.belt,
+    selected: lab.selected,
+    mine: notebook.mine,
+    ingredientNames,
+  });
 }
 
 // --- Loop -------------------------------------------------------------------
@@ -792,11 +1261,14 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-const stats = new Stats(); // FPS counter, top-left
+const stats = new Stats(); // FPS counter, tucked subtly bottom-right
+stats.dom.classList.add('fps-stats');
+stats.dom.id = 'stats';
 document.body.appendChild(stats.dom);
 
 const grassBenders = [{ id: 'local', position: player.position }];
 const timer = new THREE.Timer();
+let sealPulse = 0; // next "sealing" glow pulse over the cauldron while a brew waits for its block
 let devTimeScale = 1; // test hook: 0 freezes the game (not the rendering) for captures
 renderer.setAnimationLoop((t) => {
   timer.update(t);
@@ -804,6 +1276,8 @@ renderer.setAnimationLoop((t) => {
   const speed = Math.hypot(velocity.x, velocity.z);
   updatePlayer(dt);
   lab.update(dt);
+  quest.update(dt);
+  updateNight(dt);
   demoBots?.update(dt);
   // 3D VFX: local + remote player effect auras, target highlight, and subtle vignette feedback
   vfx.updatePlayerEffect('local', player.position, effect.fx, speed, grounded, true, dt);
@@ -816,7 +1290,8 @@ renderer.setAnimationLoop((t) => {
   vfx.setHighlight(target, dt);
   vfx.update(dt);
 
-  // Crosshair & subtle effect/flash vignette feedback
+  // Crosshair & subtle effect/flash vignette feedback (hide crosshair dot while reading Grimoire)
+  hud.crosshair.style.opacity = viewmodel?.bookOpen ? '0' : '';
   hud.crosshair.classList.toggle('active', !!target || !!aimedForage);
   if (target) hud.crosshair.style.setProperty('--aim-color', new THREE.Color(target.color).getStyle());
   else if (aimedForage) hud.crosshair.style.setProperty('--aim-color', aimedForage.ing.color ?? '#ffffff');
@@ -832,8 +1307,16 @@ renderer.setAnimationLoop((t) => {
   }
 
   updateHud();
+  if (!lobby.entered) partyScene.update(dt, camera);
+  if (viewmodel) viewmodel.scene.visible = lobby.entered;
+  fheHud.update(camera, innerWidth, innerHeight);
+  if (fheHud.brewing && (sealPulse -= dt) <= 0) {
+    sealPulse = 1.1;
+    vfx.cauldronSealing(lab.brew.colour.value.getHex());
+  }
   net?.update(dt, localNetState);
   atmosphere.update(timer.getElapsed(), player.position, lab);
+  updateMotes(renderer, scene, dt);
   // Ground pick-up tilts the view down for the length of the reach (not kept by the mouse look)
   const tilt = viewmodel?.cameraPitch ?? 0;
   camera.rotation.x -= tilt;
@@ -859,12 +1342,23 @@ if (import.meta.env.DEV) {
     keys,
     verbs,
     lab,
+    quest,
+    monster,
     vfx,
     grass,
     notebook,
+    pages,
+    setSpread(s) {
+      spread = Math.max(0, Math.min(s, pages.spreads - 1));
+      showSpread(spread);
+    },
     effect,
     net: () => net,
+    fheHud,
+    lobby,
     viewmodel: () => viewmodel,
+    beauty: beautyApi,
+    pipeline,
     set timeScale(v) {
       devTimeScale = v;
     },
@@ -880,6 +1374,14 @@ if (import.meta.env.DEV) {
     },
     look(yaw, pitch = 0) {
       camera.rotation.set(pitch, yaw, 0);
+    },
+    onEnterGame() {
+      overlayUI.markEntered();
+    },
+    showPause() {
+      overlayUI.markEntered();
+      overlayUI.onUnlock();
+      overlay.classList.remove('hidden');
     },
   };
 }

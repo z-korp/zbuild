@@ -16,11 +16,33 @@ export class GameAudio {
     if (this.ctx.state !== 'running') this.ctx.resume();
   }
 
-  /** Short synthesized cue: 'pickup' | 'drop' | 'pour' | 'brew' | 'drink' | 'boom' | 'splash' | 'fade' | 'win'. */
-  blip(kind) {
+  /**
+   * Short synthesized cue: 'pickup' | 'drop' | 'pour' | 'brew' | 'drink' | 'boom' | 'splash' | 'fade' | 'win'
+   * | 'socket' | 'portal' | 'locked' | 'acid' | 'stomp' | 'roar' | 'grab' | 'bookOpen' | 'bookClose' | 'pageFlip'.
+   */
+  blip(kind, level = 1) {
     const ctx = this.ctx;
     if (ctx.state !== 'running') return;
     const t = ctx.currentTime;
+    const rustle = (start, dur, f0, f1, vol) => {
+      const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.sin((i / len) * Math.PI);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.Q.value = 1.6;
+      filter.frequency.setValueAtTime(f0, t + start);
+      filter.frequency.exponentialRampToValueAtTime(f1, t + start + dur);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t + start);
+      g.gain.exponentialRampToValueAtTime(Math.max(vol * level, 0.0002), t + start + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + start + dur);
+      src.connect(filter).connect(g).connect(this.listener.getInput());
+      src.start(t + start);
+    };
     const tone = (type, f0, f1, start, dur, vol) => {
       const o = ctx.createOscillator();
       const g = ctx.createGain();
@@ -28,7 +50,7 @@ export class GameAudio {
       o.frequency.setValueAtTime(f0, t + start);
       o.frequency.exponentialRampToValueAtTime(f1, t + start + dur);
       g.gain.setValueAtTime(0.0001, t + start);
-      g.gain.exponentialRampToValueAtTime(vol, t + start + 0.01);
+      g.gain.exponentialRampToValueAtTime(Math.max(vol * level, 0.0002), t + start + 0.01);
       g.gain.exponentialRampToValueAtTime(0.0001, t + start + dur);
       o.connect(g).connect(this.listener.getInput());
       o.start(t + start);
@@ -63,8 +85,48 @@ export class GameAudio {
       case 'fade':
         tone('sine', 900, 300, 0, 0.5, 0.08);
         break;
+      case 'socket':
+        tone('triangle', 180, 90, 0, 0.3, 0.2);
+        [659, 988].forEach((f, i) => tone('sine', f, f, 0.12 + i * 0.12, 0.35, 0.1));
+        break;
+      case 'portal':
+        for (let i = 0; i < 8; i++) tone('sine', 220 * (1 + i * 0.25), 440 * (1 + i * 0.25), i * 0.09, 0.6, 0.07);
+        break;
+      case 'locked':
+        tone('square', 140, 110, 0, 0.18, 0.08);
+        tone('square', 120, 90, 0.2, 0.22, 0.08);
+        break;
+      case 'acid':
+        tone('sawtooth', 900, 120, 0, 0.5, 0.12);
+        for (let i = 0; i < 5; i++) tone('sine', 300 + Math.random() * 500, 120, 0.1 + i * 0.06, 0.12, 0.08);
+        break;
+      case 'stomp':
+        tone('sine', 70, 28, 0, 0.7, 0.45);
+        tone('triangle', 110, 40, 0, 0.35, 0.2);
+        break;
+      case 'roar':
+        tone('sawtooth', 95, 48, 0, 2.6, 0.32);
+        tone('sawtooth', 142, 60, 0.05, 2.4, 0.2);
+        tone('square', 60, 35, 0.2, 2.2, 0.12);
+        break;
+      case 'grab':
+        tone('sawtooth', 400, 60, 0, 0.6, 0.25);
+        tone('sine', 900, 200, 0.05, 0.4, 0.12);
+        break;
       case 'win':
         [523, 659, 784, 1046].forEach((f, i) => tone('triangle', f, f, i * 0.15, 0.3, 0.12));
+        break;
+      case 'bookOpen':
+        rustle(0, 0.24, 900, 2100, 0.16);
+        tone('sine', 392, 587, 0.06, 0.26, 0.05);
+        break;
+      case 'bookClose':
+        rustle(0, 0.18, 1800, 750, 0.14);
+        tone('triangle', 160, 82, 0.05, 0.14, 0.1);
+        break;
+      case 'pageFlip':
+        rustle(0, 0.26, 1300, 2900, 0.18);
+        tone('sine', 520, 680, 0.04, 0.16, 0.025);
         break;
     }
   }

@@ -23,6 +23,8 @@ import {
   smoothstep,
 } from 'three/tsl';
 import {
+  ACID,
+  BLOCKS,
   CAULDRON,
   CYLINDERS,
   FOREST_RADIUS,
@@ -140,7 +142,7 @@ function canvasSampler(tex, worldSpan) {
   };
 }
 
-/** Hard no-grass discs: colliders, perimeter trunks, stones, pickups. */
+/** Hard no-grass areas: colliders, perimeter trunks, stones, pickups, the acid pool, quest walls. */
 function buildExclusions() {
   const discs = [
     ...CYLINDERS.map((c) => ({ x: c.x, z: c.z, r: c.radius + 0.12 })),
@@ -167,6 +169,11 @@ function buildExclusions() {
   return (x, z) => {
     const list = grid.get(`${Math.floor(x / cell)},${Math.floor(z / cell)}`);
     if (list) for (const d of list) if ((x - d.x) ** 2 + (z - d.z) ** 2 < d.r * d.r) return true;
+    // Portal quest: the acid pool with its shore, and the walls and ledges of the quest pieces
+    if ((x - ACID.x) ** 2 + (z - ACID.z) ** 2 < (ACID.radius + 1.0) ** 2) return true;
+    for (const b of BLOCKS) {
+      if (x > b.min[0] - 0.15 && x < b.max[0] + 0.15 && z > b.min[2] - 0.15 && z < b.max[2] + 0.15) return true;
+    }
     const nx = (x - POND.x) / (POND.rx + 0.15);
     const nz = (z - POND.z) / (POND.rz + 0.15);
     return nx * nx + nz * nz < 1;
