@@ -9,7 +9,7 @@
 //
 // ZF_DEV=1 lets the page ask the server for a potion effect (instead of brewing a random recipe
 // the secret grimoire decides) and for a short night. Movement, collisions, jumps and the
-// server's stone locks are the real ones.
+// server's stone rule are the real ones.
 import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
 import { ACID, STONE_SPOTS, PORTAL } from '../shared/level.js';
@@ -249,7 +249,7 @@ await page.evaluate(([x, z]) => {
 await sleep(1500);
 await shot('07-portal-open');
 
-// 6. Walk through: victory, with the grimoire and the stone locks revealed
+// 6. Walk through: victory, with the grimoire revealed
 await page.evaluate(([x, z]) => {
   const zf = window.__zf;
   zf.teleport(x + 1.5, 0, z + 2.5);

@@ -42,7 +42,7 @@ The relay checks both signatures (`server/session.js`) before showing a member's
 - Over the cauldron while a brew is sealed: *Sealing encrypted brew on FHEVM…* (the cauldron keeps
   pulsing meanwhile); at the bottom while a decryption runs: *Decrypting effect via Zama KMS…*.
 - `I`: the inspector, with the contract, the room's ciphertext handle and `createRoom` tx, the
-  session wallet, and every brew, drink, stone lock and reveal with its ciphertext handle, tx and
+  session wallet, and every brew, drink, stone opened (`openStone`) and reveal with its ciphertext handle, tx and
   KMS proof (Sepolia Etherscan links once the room is on chain).
 
 The relay sends this telemetry as `{ t: 'fhe' }` messages, specified in `shared/fheTelemetry.js`
