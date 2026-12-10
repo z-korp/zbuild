@@ -39,20 +39,21 @@ import {
 } from 'three/tsl';
 import { CAULDRON } from '../shared/level.js';
 import { BREW_RADIUS, BREW_SURFACE } from './assets.js';
+import { brewSurfaceHeight } from './liquids.js';
 
 // Stylized Peak-inspired TSL & WebGPU Compute VFX for the central alchemy cauldron:
 //   1. Sober, light stylized smoke: 14 soft cel-shaded GPU puffs gently rising and fading out
-//   2. Modest surface-popping glossy toon bubbles synced 1:1 with subtle pop ripples & GPU splash droplets
+//   2. Stylized soap-film surface bubbles (swell, wobble, pop) synced 1:1 with pop rings & GPU splash droplets
 //   3. Modest GPU-compute sparks, delicate hearth rim embers & light potion-tinted wisps
 //   4. Soft potion-tinted glow bathing the forged-iron rim, mouth volume, and nearby clearing ground
 //   5. Choreographed potion-complete celebration burst (GPU star fountain + crisp dual arcane rings + soft spire)
 // All continuous particle simulation runs on the GPU via instancedArray compute shaders for steady 60+ FPS.
 
 const STEAM_COUNT = 14;
-const BUBBLE_COUNT = 12;
-const DROPLET_PER_BUBBLE = 2;
+const BUBBLE_COUNT = 17;
+const DROPLET_PER_BUBBLE = 3;
 const POUR_DROPLETS = 16;
-const DROPLET_COUNT = BUBBLE_COUNT * DROPLET_PER_BUBBLE + POUR_DROPLETS; // 40
+const DROPLET_COUNT = BUBBLE_COUNT * DROPLET_PER_BUBBLE + POUR_DROPLETS; // 67
 const SPARK_COUNT = 28;
 const WISP_COUNT = 12;
 const BURST_COUNT = 48;
@@ -67,11 +68,11 @@ function bubbleParams(bIdx) {
   const h1 = hash(bIdx.mul(29.41).add(11.23));
   const h2 = hash(bIdx.mul(43.87).add(5.19));
   const h3 = hash(bIdx.mul(61.53).add(19.07));
-  const speed = float(0.38).add(h0.mul(0.24));
+  const speed = float(0.3).add(h1.mul(0.22)); // ~2-3 s per bubble life
   const offset = h1.mul(17.3);
   const baseAngle = h2.mul(TWO_PI);
-  const baseRadius = sqrt(h3).mul(BREW_RADIUS * 0.76);
-  const maxR = float(0.022).add(h0.mul(0.022));
+  const baseRadius = sqrt(h3).mul(BREW_RADIUS * 0.68);
+  const maxR = float(0.028).add(h0.mul(h0).mul(0.04)); // mostly small, a few hero bubbles
   return { h0, h1, h2, h3, speed, offset, baseAngle, baseRadius, maxR };
 }
 
@@ -277,97 +278,138 @@ export class CauldronVfx {
   }
 
   // ============================================================================================
-  // 2A. MODEST SURFACE-POPPING GLOSSY BUBBLES + SYNCED POP RIPPLE RINGS (GPU Instanced)
+  // 2A. STYLIZED SURFACE BUBBLES: swell, wobble, stretch taut, POP into a ring (GPU Instanced)
   // ============================================================================================
   _buildSurfaceBubbles() {
-    // --- Glossy dome bubbles sitting right on BREW_SURFACE ---
-    const bubbleGeo = new THREE.SphereGeometry(1, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.66);
-    const bubbleMat = new THREE.MeshBasicNodeMaterial({
-      side: THREE.FrontSide,
-    });
-
     const bIdx = float(instanceIndex);
     const { speed, offset, baseAngle, baseRadius, maxR } = bubbleParams(bIdx);
 
-    // Modest count: ~7 simmering gently when idle, up to 12 while brewing/stirring
-    const activeThreshold = float(7.0).add(this.uMurk.mul(5.0)).add(this.uSwirl.mul(2.0));
+    // ~9 simmering when idle, all of them while brewing / stirring
+    const activeThreshold = float(8.0).add(this.uMurk.mul(6.0)).add(this.uSwirl.mul(3.0));
     const isActive = step(bIdx, activeThreshold);
 
     const u = fract(this.uBubbleTime.mul(speed).add(offset));
     const angle = baseAngle.add(this.uSwirlPhase.mul(float(0.85).add(float(0.45).div(baseRadius.add(0.15)))));
     const bx = cos(angle).mul(baseRadius);
     const bz = sin(angle).mul(baseRadius);
+    const surfaceY = brewSurfaceHeight(bx, bz, BREW_RADIUS);
 
-    // Elastic swell 0..0.76 -> taut peak stretch 0.76..0.86 -> SNAP POP at 0.86!
-    const grow = smoothstep(0.0, 0.72, u);
-    const prePop = smoothstep(0.74, 0.86, u);
+    // Life: swell with a soft overshoot 0..0.62, idle wobble, taut tremble 0.70..0.86, SNAP POP at 0.86
+    const swell = smoothstep(0.0, 0.62, u);
+    const overshoot = sin(swell.mul(PI)).mul(0.12).mul(smoothstep(0.3, 0.62, u));
+    const taut = smoothstep(0.7, 0.86, u);
     const alive = step(u, float(0.86)).mul(isActive);
-    const jiggle = sin(u.mul(20.0).add(bIdx)).mul(0.06).mul(grow);
-    const rScale = maxR.mul(grow.add(prePop.mul(0.20))).mul(alive);
-    const sxz = rScale.mul(float(1.0).add(jiggle));
-    const sy = rScale.mul(float(1.08).sub(jiggle).add(prePop.mul(0.22)));
+    const radius = maxR.mul(swell.add(overshoot).add(taut.mul(0.1))).mul(alive);
 
+    // Wobble: low-order lobes travelling round the dome, faster and tighter just before the pop
+    const n = positionLocal; // unit sphere
+    const lobes = atan(n.z, n.x);
+    const wt = this.uTime.mul(float(7.0).add(taut.mul(16.0))).add(bIdx.mul(1.7));
+    const wobbleAmp = float(0.055).add(taut.mul(0.05)).mul(swell);
+    const wobble = sin(lobes.mul(3.0).add(wt)).mul(0.6).add(sin(n.y.mul(5.0).sub(wt.mul(1.3))).mul(0.4)).mul(wobbleAmp);
+    // Taut: stretch upward, pinch the base before it bursts
+    const stretchY = float(1.0).add(taut.mul(0.32));
+    const pinchXZ = float(1.0).sub(taut.mul(0.12));
+    const sunk = radius.mul(0.28); // the dome rises out of the brew rather than sitting on it
+
+    const bubbleMat = new THREE.MeshBasicNodeMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: THREE.FrontSide,
+    });
     bubbleMat.positionNode = vec3(
-      positionLocal.x.mul(sxz).add(bx),
-      positionLocal.y.mul(sy).add(0.001),
-      positionLocal.z.mul(sxz).add(bz)
+      n.x.mul(radius).mul(pinchXZ).mul(float(1.0).add(wobble)).add(bx),
+      n.y.mul(radius).mul(stretchY).mul(float(1.0).add(wobble.mul(0.6))).add(surfaceY).sub(sunk),
+      n.z.mul(radius).mul(pinchXZ).mul(float(1.0).add(wobble)).add(bz)
     );
 
-    const vPrePop = varying(prePop, 'vBubblePrePop');
+    const vTaut = varying(taut, 'vBubbleTaut');
+    const vHeight = varying(n.y, 'vBubbleHeight'); // -0.3 at the waterline .. 1 at the crown
 
-    const ndotv = dot(normalView, positionViewDirection).clamp(0, 1);
-    const fresnel = pow(ndotv.oneMinus(), float(1.9));
-    const lightDir = vec3(-0.38, 0.76, 0.52).normalize();
-    const specDot = dot(normalView, lightDir).clamp(0, 1);
-    const specGlint = smoothstep(0.84, 0.91, specDot);
-    const subGlint = smoothstep(0.91, 0.95, dot(normalView, vec3(0.45, 0.35, 0.82).normalize())).mul(0.48);
-
+    // --- Stylized soap-film shading: tinted see-through body, cel fresnel rim, crisp toon highlights
     const brewVec = vec3(this.uBrewColor);
-    const bodyCol = mix(brewVec.mul(0.72), mix(brewVec, vec3(1.0, 0.99, 0.95), 0.54), fresnel.mul(0.85).add(vPrePop.mul(0.22)));
-    const finalCol = mix(bodyCol, vec3(1.03, 1.03, 1.01), max(specGlint, subGlint));
+    const accent = vec3(this.uAccentColor);
+    const ndotv = dot(normalView, positionViewDirection).clamp(0, 1);
+    const fresnel = pow(ndotv.oneMinus(), float(1.6));
+    const rimBand = smoothstep(0.38, 0.46, fresnel); // hard toon edge, not a gradient
+    const outerBand = smoothstep(0.72, 0.8, fresnel);
 
-    bubbleMat.colorNode = finalCol;
+    const keyDir = vec3(-0.42, 0.72, 0.55).normalize();
+    const key = dot(normalView, keyDir);
+    const highlight = smoothstep(0.86, 0.885, key); // cel highlight blob
+    const crescentCut = smoothstep(0.9, 0.925, dot(normalView, vec3(-0.2, 0.62, 0.76).normalize()));
+    const crescent = highlight.mul(crescentCut.oneMinus().mul(0.55).add(0.45));
+    const dotGlint = smoothstep(0.975, 0.982, dot(normalView, vec3(0.5, 0.42, 0.76).normalize()));
 
+    // Iridescent film shimmer slides around the rim (hue-shifted potion accent)
+    const filmShift = sin(fresnel.mul(9.0).add(this.uTime.mul(1.6)).add(bIdx)).mul(0.5).add(0.5);
+    const rimCol = mix(mix(brewVec, vec3(1.0, 0.98, 0.94), 0.3).mul(1.15), accent.mul(1.25), filmShift.mul(0.55));
+    const bodyCol = brewVec.mul(1.2).add(0.04);
+    // Potion light refracted up through the base of the bubble
+    const waterGlow = smoothstep(0.35, -0.25, vHeight);
+    let col = mix(bodyCol, brewVec.mul(1.35).add(0.1), waterGlow.mul(0.6));
+    col = mix(col, rimCol, rimBand);
+    col = mix(col, vec3(1.0, 0.99, 0.96), outerBand.mul(0.35));
+    col = mix(col, vec3(1.0), max(crescent, dotGlint));
+    col = col.add(vTaut.mul(0.12)); // the film thins and brightens right before it bursts
+
+    const alpha = float(0.42).add(waterGlow.mul(0.18)).add(rimBand.mul(0.48)).add(outerBand.mul(0.12)).add(vTaut.mul(0.06));
+    bubbleMat.colorNode = col;
+    bubbleMat.opacityNode = clamp(max(alpha, max(crescent, dotGlint)), 0.0, 1.0);
+
+    const bubbleGeo = new THREE.SphereGeometry(1, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.6);
     const bubbleMesh = new THREE.InstancedMesh(bubbleGeo, bubbleMat, BUBBLE_COUNT);
     bubbleMesh.name = 'cauldron_surface_bubbles';
     bubbleMesh.frustumCulled = false;
     bubbleMesh.raycast = () => {};
+    bubbleMesh.renderOrder = 2;
     this.root.add(bubbleMesh);
 
-    // --- Synced pop ripple rings expanding right on the surface at u = 0.86..1.00 ---
+    // --- Surface rings: a glinting meniscus collar while the bubble lives, a crisp pop ring after ---
     const ringGeo = new THREE.PlaneGeometry(2, 2);
     ringGeo.rotateX(-Math.PI / 2);
     const ringMat = new THREE.MeshBasicNodeMaterial({
       transparent: true,
       depthWrite: false,
-      blending: THREE.AdditiveBlending,
     });
 
-    const popT = clamp(u.sub(0.855).div(0.145), 0.0, 1.0);
-    const ringOn = step(float(0.855), u).mul(isActive);
-    const ringRadius = maxR.mul(mix(float(0.9), float(3.0), pow(popT, float(0.65)))).mul(ringOn);
+    const popT = clamp(u.sub(0.86).div(0.14), 0.0, 1.0);
+    const popping = step(float(0.86), u);
+    const popEase = float(1.0).sub(pow(popT.oneMinus(), float(3.0))); // fast burst, slow settle
+    // Quad half-size: the collar hugs the bubble, the pop ring flies out to ~3.4x the bubble
+    const collarSize = radius.mul(1.45);
+    const popSize = maxR.mul(mix(float(1.0), float(3.4), popEase));
+    const quadSize = mix(collarSize, popSize, popping).mul(isActive);
 
     ringMat.positionNode = vec3(
-      positionLocal.x.mul(ringRadius).add(bx),
-      float(0.014),
-      positionLocal.z.mul(ringRadius).add(bz)
+      positionLocal.x.mul(quadSize).add(bx),
+      surfaceY.add(0.004),
+      positionLocal.z.mul(quadSize).add(bz)
     );
 
     const vPopT = varying(popT, 'vRingPopT');
-    const vRingOn = varying(ringOn, 'vRingOn');
-    const pUv = uv().sub(0.5).mul(2.0);
-    const dist = length(pUv);
-    const thickness = mix(float(0.24), float(0.09), vPopT);
-    const ringLine = smoothstep(float(0.95).sub(thickness), float(0.95).sub(thickness.mul(0.35)), dist).mul(smoothstep(1.0, 0.92, dist));
-    const ringAlpha = ringLine.mul(float(1.0).sub(vPopT)).mul(0.78).mul(vRingOn);
+    const vPopping = varying(popping, 'vRingPopping');
+    const vSwell = varying(swell.mul(alive), 'vRingSwell');
+    const d = length(uv().sub(0.5).mul(2.0));
 
-    ringMat.colorNode = mix(brewVec, vec3(1.0, 0.99, 0.94), float(0.52)).mul(1.05);
+    // Collar: thin bright lip just outside the dome base (where the film meets the brew)
+    const collar = smoothstep(0.62, 0.7, d).mul(smoothstep(0.86, 0.76, d)).mul(vSwell).mul(0.55);
+    // Pop: main ring thins as it races out + a fainter inner echo ring
+    const thick = mix(float(0.2), float(0.05), vPopT);
+    const mainRing = smoothstep(float(0.95).sub(thick), float(0.95).sub(thick.mul(0.4)), d).mul(smoothstep(1.0, 0.95, d));
+    const echoR = mix(float(0.15), float(0.62), vPopT);
+    const echo = smoothstep(echoR.sub(0.08), echoR.sub(0.02), d).mul(smoothstep(echoR.add(0.03), echoR, d)).mul(0.5);
+    const popAlpha = max(mainRing, echo).mul(pow(vPopT.oneMinus(), float(1.4)));
+    const ringAlpha = mix(collar, popAlpha.mul(0.9), vPopping);
+
+    ringMat.colorNode = mix(mix(brewVec, vec3(1.0, 0.99, 0.95), 0.62), vec3(1.0, 0.99, 0.96), vPopping.mul(0.25));
     ringMat.opacityNode = ringAlpha;
 
     const ringMesh = new THREE.InstancedMesh(ringGeo, ringMat, BUBBLE_COUNT);
     ringMesh.name = 'cauldron_bubble_rings';
     ringMesh.frustumCulled = false;
     ringMesh.raycast = () => {};
+    ringMesh.renderOrder = 1;
     this.root.add(ringMesh);
   }
 
@@ -413,7 +455,7 @@ export class CauldronVfx {
         // Modest bubble-pop splash droplets synced 1:1 with bubble pops (u >= 0.86)
         const bIdx = floor(idx.div(float(DROPLET_PER_BUBBLE)));
         const subIdx = idx.sub(bIdx.mul(float(DROPLET_PER_BUBBLE)));
-        const activeThreshold = float(7.0).add(this.uMurk.mul(5.0)).add(this.uSwirl.mul(2.0));
+        const activeThreshold = float(8.0).add(this.uMurk.mul(6.0)).add(this.uSwirl.mul(3.0));
 
         const { speed, offset, baseAngle, baseRadius } = bubbleParams(bIdx);
         const rawCycle = this.uBubbleTime.mul(speed).add(offset);
@@ -432,7 +474,7 @@ export class CauldronVfx {
           const radSpd = float(0.18).add(r1.mul(0.28)).add(this.uSwirl.mul(0.14));
           const upSpd = float(0.58).add(r2.mul(0.48)).add(this.uMurk.mul(0.18));
 
-          p.xyz.assign(vec3(bx, 0.025, bz));
+          p.xyz.assign(vec3(bx, brewSurfaceHeight(bx, bz, BREW_RADIUS).add(0.02), bz));
           p.w.assign(0.001);
           v.xyz.assign(vec3(cos(splashAngle).mul(radSpd), upSpd, sin(splashAngle).mul(radSpd)));
           v.w.assign(float(0.024).add(r2.mul(0.014)));
