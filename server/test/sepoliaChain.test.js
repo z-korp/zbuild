@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Interface } from 'ethers';
 import { ConfigurationError, RelayerRequestFailedError, RpcRateLimitError } from '@zama-fhe/sdk';
 import GRIMOIRE_ABI from '../../contracts/abi/BlindBrewGrimoire.json' with { type: 'json' };
-import { decodeEffect, describeError, estimateGasPolicy, nonceRetryPolicy, retryPolicy, storedAnswer, storedEffect } from '../sepoliaChain.js';
+import { bumpFee, decodeEffect, describeError, estimateGasPolicy, nonceRetryPolicy, retryPolicy, storedAnswer, storedEffect } from '../sepoliaChain.js';
 
 const iface = new Interface(GRIMOIRE_ABI);
 
@@ -55,4 +55,15 @@ test('a finalize mined first by another sender: the stored result counts, only o
   assert.equal(storedEffect({ state: 2n, effect }), null, 'still drinking: no result yet');
   assert.equal(storedAnswer({ state: 2n, opens: false }), false);
   assert.equal(storedAnswer({ state: 1n, opens: false }), null, 'pending: no answer yet');
+});
+
+test('a transaction already sent is never retried: a second room or potion would follow', () => {
+  assert.equal(retryPolicy(Object.assign(new Error('timeout'), { code: 'TIMEOUT', sent: true })).retry, false);
+  assert.equal(retryPolicy({ code: 'TIMEOUT' }).retry, true, 'before the send it is');
+});
+
+test('a stuck transaction is sent again 30 % dearer, or at the current fee if that is higher', () => {
+  assert.equal(bumpFee(100n, 50n), 130n);
+  assert.equal(bumpFee(100n, 200n), 200n);
+  assert.equal(bumpFee(null, 7n), 7n);
 });

@@ -18,12 +18,14 @@ const TERMINAL_ETHERS = new Set(['CALL_EXCEPTION', 'INSUFFICIENT_FUNDS', 'INVALI
 const TERMINAL_ZAMA = new Set(['CONFIGURATION', 'TRANSACTION_REVERTED', 'HCU_BLOCK_LIMIT_EXCEEDED', 'HCU_TRANSACTION_LIMIT_EXCEEDED']);
 
 /**
- * Retry policy for server/fhevmGrimoire.js's retry(). A revert, an empty wallet or a bad config
- * stops at once; a rate limit waits as long as the server asked (Retry-After). Everything else
+ * Retry policy for server/fhevmGrimoire.js's retry(). A transaction already sent, a revert, an
+ * empty wallet or a bad config stops at once; a rate limit waits as long as the server asked (Retry-After). Everything else
  * is retried with backoff, including relayer errors the SDK marks terminal: right after a drink
  * the relayer may refuse a handle the contract just made public, until it has seen that block.
  */
 export function retryPolicy(err) {
+  // A transaction already sent: retrying the call would send it twice
+  if (err?.sent) return { retry: false };
   if (TERMINAL_ETHERS.has(err?.code) || TERMINAL_ZAMA.has(err?.code)) return { retry: false };
   const seconds = isRetryable(err) ? retryAfterSeconds(err) : undefined;
   return { retry: true, delayMs: seconds === undefined ? undefined : seconds * 1000 };
@@ -47,6 +49,16 @@ export function storedEffect(info) {
 /** questionInfo(): the answer finalizeStone stored, or null while the question is pending. */
 export function storedAnswer(question) {
   return question.state === 2n /* QuestionState.Answered */ ? question.opens : null;
+}
+
+/** How long one transaction may stay unmined before it is sent again with higher fees, and how often. */
+const MINE_TIMEOUT_MS = 90_000;
+const FEE_BUMPS = 2;
+
+/** A replacement fee: 30 % over the last one (nodes want at least 10 %), or the current fee if higher. */
+export function bumpFee(last, current) {
+  const bumped = ((last ?? 0n) * 13n) / 10n;
+  return current != null && current > bumped ? current : bumped;
 }
 
 /**
@@ -126,22 +138,70 @@ export async function connectSepolia({ rpcUrl, privateKey, address, relayerApiKe
       onRetry: (err, attempt, ms) => say(`${method} estimateGas failed (${why(err)}), retry ${attempt} in ${ms} ms`),
     });
     progress({ step: 'checked' });
-    const tx = await retry(() => contract[method](...args, { gasLimit }), {
-      tries: 3,
-      delayMs: 1000,
-      policy: nonceRetryPolicy,
-      // Another sender used this wallet's nonce (a second relay, a script): read it again
-      onRetry: (err, attempt) => {
-        signer.reset();
-        say(`${method} nonce taken (${err.code}), nonce read again, retry ${attempt}`);
-      },
-    });
+    let tx;
+    try {
+      tx = await retry(() => contract[method](...args, { gasLimit }), {
+        tries: 3,
+        delayMs: 1000,
+        policy: nonceRetryPolicy,
+        // Another sender used this wallet's nonce (a second relay, a script): read it again
+        onRetry: (err, attempt) => {
+          signer.reset();
+          say(`${method} nonce taken (${err.code}), nonce read again, retry ${attempt}`);
+        },
+      });
+    } catch (err) {
+      // The nonce manager counted this nonce before the send failed: without a reset, every later
+      // transaction of the wallet would wait behind a nonce that never comes
+      signer.reset();
+      throw err;
+    }
     say(`${method} sent ${tx.hash} nonce ${tx.nonce}, estimated in ${Date.now() - started} ms`);
     progress({ step: 'mining', tx: tx.hash });
-    const receipt = await tx.wait(confirmations);
-    if (receipt?.status !== 1) throw new Error(`${method} reverted (${tx.hash})`);
-    say(`${method} mined in block ${receipt.blockNumber}, ${confirmations} confirmations after ${Date.now() - started} ms`);
-    return receipt;
+    try {
+      const receipt = await mined(method, tx, progress);
+      if (receipt?.status !== 1) throw new Error(`${method} reverted (${receipt?.hash ?? tx.hash})`);
+      say(`${method} mined in block ${receipt.blockNumber}, ${confirmations} confirmations after ${Date.now() - started} ms`);
+      return receipt;
+    } catch (err) {
+      // Out on the chain: sending it again could do it twice (a second room, a second potion)
+      throw Object.assign(err, { sent: true });
+    }
+  }
+
+  /**
+   * The receipt of `tx`, or of the replacement that mined in its place. A transaction still
+   * unmined after MINE_TIMEOUT_MS (fees risen since, a dropped transaction) is sent again with
+   * the same nonce and data and higher fees, up to FEE_BUMPS times; then the failure is reported.
+   */
+  async function mined(method, tx, progress) {
+    let current = tx;
+    for (let bump = 1; ; bump++) {
+      try {
+        return await current.wait(confirmations, MINE_TIMEOUT_MS);
+      } catch (err) {
+        // An earlier copy of this transaction mined: its receipt counts
+        if (err?.code === 'TRANSACTION_REPLACED' && err.reason === 'repriced') return err.receipt;
+        if (err?.code !== 'TIMEOUT' || bump > FEE_BUMPS) throw err;
+      }
+      const fees = await provider.getFeeData();
+      try {
+        current = await wallet.sendTransaction({
+          to: current.to,
+          data: current.data,
+          nonce: current.nonce,
+          gasLimit: current.gasLimit,
+          chainId: current.chainId,
+          maxFeePerGas: bumpFee(current.maxFeePerGas, fees.maxFeePerGas),
+          maxPriorityFeePerGas: bumpFee(current.maxPriorityFeePerGas, fees.maxPriorityFeePerGas),
+        });
+        say(`${method} unmined after ${MINE_TIMEOUT_MS} ms, sent again with higher fees: ${current.hash}`);
+        progress({ step: 'mining', tx: current.hash });
+      } catch (err) {
+        // The nonce was used meanwhile, most likely by the transaction itself: wait for it again
+        if (!nonceRetryPolicy(err).retry) throw err;
+      }
+    }
   }
 
   /** Args of the first `name` event the contract emitted in `receipt`, or null. */
