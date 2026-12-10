@@ -1,0 +1,270 @@
+import { ICONS } from './icons.js';
+
+// Minimal fantasy HUD: one focal element at a time (the interaction prompt), everything else
+// small, frameless and contextual. Secondary info (controls, seal, room) lives in the menus.
+
+const esc = (s) =>
+  String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+const keycaps = (s) => esc(s).replace(/\[([^\]]+)\]/g, '<kbd class="keycap">$1</kbd>');
+
+let toastTimer = null;
+
+/** Show a brief toast notification at the bottom-right. */
+export function showToast(message, durationMs = 2400) {
+  const el = document.getElementById('ui-toast');
+  if (!el) return;
+  el.innerHTML = `${ICONS.check()}<span>${esc(message)}</span>`;
+  el.classList.add('visible');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('visible'), durationMs);
+}
+
+/** Wire the title / pause overlay: enter, resume, return to clearing, controls, invite, party status. */
+export function initOverlayUI({ overlay, onEnter, onReturnClearing }) {
+  const room = new URLSearchParams(location.search).get('room') ?? 'lobby';
+  let hasEntered = false;
+
+  overlay.querySelectorAll('.room-code').forEach((el) => {
+    el.textContent = `#${room}`;
+  });
+
+  const copyInvite = async (e) => {
+    e?.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(location.href);
+      showToast(`Invite link for #${room} copied`);
+    } catch {
+      showToast(`Share this URL to invite friends to #${room}`);
+    }
+  };
+  overlay.querySelectorAll('[data-action="copy-room"]').forEach((btn) => btn.addEventListener('click', copyInvite));
+
+  const triggerEnter = (e) => {
+    e?.stopPropagation();
+    hasEntered = true;
+    onEnter();
+  };
+  overlay.querySelector('[data-action="enter"]')?.addEventListener('click', triggerEnter);
+  overlay.querySelector('[data-action="resume"]')?.addEventListener('click', triggerEnter);
+  overlay.querySelector('[data-action="clearing"]')?.addEventListener('click', (e) => {
+    onReturnClearing?.();
+    triggerEnter(e);
+  });
+
+  // Controls are shown on demand, folded by default in both menus
+  const controls = overlay.querySelectorAll('.controls-wrap');
+  overlay.querySelectorAll('[data-action="toggle-controls"]').forEach((btn) =>
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      btn.closest('.menu')?.querySelector('.controls-wrap')?.classList.toggle('collapsed');
+    })
+  );
+
+  // Clicks inside a menu never fall through to the backdrop (which enters the game)
+  overlay.querySelectorAll('.menu').forEach((panel) => panel.addEventListener('click', (e) => e.stopPropagation()));
+  overlay.addEventListener('click', () => {
+    hasEntered = true;
+    onEnter();
+  });
+
+  const setMode = (mode) => {
+    overlay.dataset.mode = mode;
+    controls.forEach((c) => c.classList.add('collapsed'));
+  };
+  setMode('title');
+
+  const setPartyStatus = (text) => {
+    const clean = String(text || 'offline');
+    const isOffline = /offline|full/i.test(clean);
+    const isConnecting = /connect/i.test(clean);
+    const netEl = document.getElementById('net-status');
+    if (netEl) {
+      netEl.classList.toggle('offline', isOffline);
+      netEl.classList.toggle('connecting', isConnecting);
+      // Alone and connected: nothing worth showing during play
+      netEl.classList.toggle('solo', /^1 player$/.test(clean));
+      netEl.innerHTML = `<span class="net-dot"></span><span>${esc(clean)}</span>`;
+    }
+    overlay.querySelectorAll('.party-status-text').forEach((el) => {
+      el.textContent = isOffline ? 'Clearing offline' : isConnecting ? 'Joining clearing…' : `${clean} in clearing`;
+    });
+  };
+  setPartyStatus('connecting…');
+
+  return {
+    setMode,
+    setPartyStatus,
+    markEntered() {
+      hasEntered = true;
+    },
+    onUnlock() {
+      setMode(hasEntered ? 'pause' : 'title');
+    },
+  };
+}
+
+/** The grimoire commitment, shown on demand in the pause menu. */
+export function renderSeal(el, commitment) {
+  if (!el || !commitment) return;
+  el.title = `SHA-256 grimoire seal: ${commitment}`;
+  el.innerHTML = `Grimoire sealed · <code>${esc(commitment.slice(0, 16))}…</code>`;
+}
+
+/** Night clock (top-right): time, time left, and the 3 portal stones. */
+export function renderClock(el, { clock, countdown, placed, open, late }) {
+  if (!el) return;
+  const key = `${clock}|${countdown}|${placed}|${open ? 1 : 0}|${late ? 1 : 0}`;
+  if (el.dataset.key === key) return;
+  el.dataset.key = key;
+  el.classList.toggle('late', !!late);
+  el.classList.toggle('portal-open', !!open);
+
+  const runes = [0, 1, 2].map((i) => `<span class="rune${i < placed ? ' lit' : ''}">${ICONS.runeGlyph(i)}</span>`).join('');
+  el.innerHTML = `
+    <div class="clock-time">${esc(clock)}</div>
+    <div class="clock-sub">${late ? 'Midnight in ' : ''}${esc(countdown)}${late ? '' : ' left'}</div>
+    <div class="clock-stones">${runes}<span>${open ? 'Portal open' : `${placed}/3 stones`}</span></div>`;
+}
+
+/** What the player holds (top-left), one line: name and its key. */
+export function renderHeldItem(el, { hand, stone, ingredients }) {
+  if (!el) return;
+  const key = stone !== null ? `stone:${stone}` : hand ? `hand:${hand}` : '';
+  if (el.dataset.key === key) return;
+  el.dataset.key = key;
+  if (!key) {
+    el.className = '';
+    el.innerHTML = '';
+    return;
+  }
+  const ing = stone !== null ? null : ingredients.get(hand);
+  const name = stone !== null ? 'Portal Rune Stone' : ing?.name ?? hand;
+  const color = stone !== null ? 'var(--rune)' : esc(ing?.color ?? '#d7a54c');
+  const icon = stone !== null ? ICONS.stone() : ICONS.herb();
+  el.className = stone !== null ? 'is-stone' : '';
+  el.innerHTML = `<span class="held-icon" style="--item-color:${color}">${icon}</span><span class="held-name">${esc(name)}</span>`;
+}
+
+/** Potion quick-slots (under the held item): number + recipe, the selected one highlighted. */
+export function renderBeltSlots(el, { belt, selected, mine, ingredientNames }) {
+  if (!el) return;
+  el.innerHTML = belt
+    .map((id, i) => {
+      const key = mine.get(id);
+      const label = key
+        ? key
+            .split('+')
+            .map((k) => ingredientNames.get(k) ?? k)
+            .join(' + ')
+        : 'Mystery elixir';
+      return `<div class="slot${i === selected ? ' sel' : ''}${key ? '' : ' mystery'}"><kbd class="keycap">${i + 1}</kbd><span>${esc(label)}</span></div>`;
+    })
+    .join('');
+}
+
+/** Interaction prompt under the crosshair: the HUD's focal element. */
+export function renderHint(el, parts, low) {
+  if (!el) return;
+  const raw = parts.join('   ');
+  el.classList.toggle('low', !!low);
+  if (el.dataset.raw === raw) return;
+  el.dataset.raw = raw;
+  el.innerHTML = parts
+    .map((p) => `<span class="hint-part">${p.split(' · ').map((c) => `<span>${keycaps(c)}</span>`).join('<span class="hint-sep">·</span>')}</span>`)
+    .join('<span class="hint-sep">|</span>');
+}
+
+/** Active potion effect (bottom-center). */
+export function renderEffect(el, { description, seconds }) {
+  if (!el) return;
+  const key = seconds > 0 ? `${description}|${seconds}` : '';
+  if (el.dataset.key === key) return;
+  el.dataset.key = key;
+  el.innerHTML = key ? `${ICONS.sparkle()}<span>${esc(description)}</span><span class="fx-time">${seconds}s</span>` : '';
+}
+
+let bannerTimer = null;
+
+/** Short announcement near the top of the screen; danger and portal events get their own tone. */
+export function showBanner(el, html, seconds = 5) {
+  if (!el) return;
+  const plain = html.replace(/<[^>]+>/g, '');
+  el.classList.toggle('tone-danger', /midnight|trembles|explodes|acid burns/i.test(plain));
+  el.classList.toggle('tone-portal', /portal awakens|went through/i.test(plain));
+  el.innerHTML = html;
+  el.classList.add('visible');
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(() => el.classList.remove('visible'), seconds * 1000);
+}
+
+/** Append a chat line to the bottom-left log; lines fade after 12 s. */
+export function pushChatLine(chatLog, name, text) {
+  const line = document.createElement('div');
+  line.className = 'chat-line';
+  const author = document.createElement('span');
+  author.className = 'chat-author';
+  author.textContent = `${name}:`;
+  line.append(author, document.createTextNode(` ${text}`));
+  chatLog.append(line);
+  while (chatLog.children.length > 7) chatLog.firstChild.remove();
+  setTimeout(() => line.classList.add('old'), 12000);
+}
+
+/** Victory / midnight game over: the unsealed grimoire, with the seal proof folded on demand. */
+export function renderRevealLedger(el, { msg, hash, commitmentSeen, ingredients }) {
+  const PROPERTY_LABELS = { size: 'Size', gravity: 'Gravity', speed: 'Speed', instability: 'Instability' };
+  const LOCK_LABELS = { leap: 'a long leap', giant: 'a high reach', tiny: 'a tiny form' };
+  const SPOT_LABELS = { island: 'Acid island', ledge: 'Sheer ledge', burrow: 'Narrow burrow' };
+
+  let verdict;
+  if (hash === null) verdict = `<span class="warn">Seal check unavailable (open over https or localhost to verify SHA-256)</span>`;
+  else if (hash === commitmentSeen && hash === msg.commitment)
+    verdict = `<span class="ok">${ICONS.check()} Grimoire seal verified — matches the night's starting commitment</span>`;
+  else verdict = `<span class="bad">Seal broken — revealed grimoire does not match starting commitment</span>`;
+
+  const props = Object.keys(PROPERTY_LABELS);
+  const cell = (v) => `<td class="v${Math.sign(v) + 1}">${v > 0 ? '+' : ''}${v}</td>`;
+  const rows = msg.reveal.table
+    .map((row) => {
+      const ing = ingredients.get(row.id);
+      return `<tr><th><span class="chip" style="--c:${esc(ing?.color ?? '#888')}">${esc(ing?.name ?? row.id)}</span></th>${props.map((p) => cell(row[p])).join('')}</tr>`;
+    })
+    .join('');
+  const locks = (msg.reveal.locks ?? [])
+    .map((l, i) => `<li>${ICONS.runeGlyph(i)}<span><b>${esc(SPOT_LABELS[l.spot] ?? l.spot)}:</b> ${esc(LOCK_LABELS[l.goal] ?? l.goal)}</span></li>`)
+    .join('');
+
+  const lost = msg.t === 'midnight';
+  const minutes = Math.floor(msg.ms / 60000);
+  const seconds = Math.floor((msg.ms % 60000) / 1000);
+
+  el.classList.toggle('is-lost', lost);
+  el.innerHTML = `
+    <div class="reveal-sheet">
+      <header>
+        <h2>${lost ? 'Midnight. The monster devoured you all.' : 'The portal is open: you escaped the night!'}</h2>
+        <p class="reveal-stats">${esc(msg.team.join(', '))} · ${minutes}m ${String(seconds).padStart(2, '0')}s · ${msg.stones ?? 0}/3 stones · ${msg.brews} brewed · ${msg.drinks} drunk</p>
+      </header>
+      <div class="reveal-body">
+        <section>
+          <h3>The Unsealed Grimoire</h3>
+          <table>
+            <thead><tr><th>Reagent</th>${props.map((p) => `<th>${PROPERTY_LABELS[p]}</th>`).join('')}</tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+          <p class="rule">A potion sums its reagents' values · Size → scale 2^(S/3) · Gravity → ×(1 + 0.2 G) · Speed → ×(1 + 0.25 V) · Instability ≥ 3 → explosion</p>
+        </section>
+        <aside>
+          ${locks ? `<h3>Runestone Trials</h3><ul class="locks">${locks}</ul>` : ''}
+          <details class="seal">
+            <summary>${verdict}</summary>
+            <div class="seal-row"><span>Seal published at start</span><code>${esc(commitmentSeen ?? '?')}</code></div>
+            <div class="seal-row"><span>SHA-256 (revealed grimoire)</span><code>${esc(hash ?? '?')}</code></div>
+          </details>
+        </aside>
+      </div>
+      <p class="restart">Next night begins in <span id="restart-count">${Math.round(msg.restartIn / 1000)}</span> s</p>
+    </div>`;
+  el.classList.add('visible');
+}
