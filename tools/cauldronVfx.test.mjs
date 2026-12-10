@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three/webgpu';
 import { CauldronVfx } from '../src/cauldronVfx.js';
 import { CAULDRON } from '../shared/level.js';
+import { addHearthFire } from '../src/hearthFire.js';
 
 test('CauldronVfx mounts all TSL/GPU layers, cleans legacy cauldron sprites, and stays NaN-free', () => {
   const scene = new THREE.Scene();
@@ -33,7 +34,6 @@ test('CauldronVfx mounts all TSL/GPU layers, cleans legacy cauldron sprites, and
     'cauldron_bubble_rings',
     'cauldron_splash_droplets',
     'cauldron_potion_sparks',
-    'cauldron_colored_wisps',
     'cauldron_rim_glow',
     'cauldron_mouth_glow',
     'cauldron_ground_glow',
@@ -45,6 +45,7 @@ test('CauldronVfx mounts all TSL/GPU layers, cleans legacy cauldron sprites, and
   ];
   const names = new Set(vfx.root.children.map((c) => c.name));
   assert.ok(!names.has('cauldron_steam_ribbons'), 'curling smoke ribbons should stay removed');
+  assert.ok(!names.has('cauldron_colored_wisps'), 'round glowing wisps should stay removed');
   for (const name of expectedLayers) {
     assert.ok(names.has(name), `missing layer: ${name}`);
   }
@@ -77,4 +78,17 @@ test('CauldronVfx mounts all TSL/GPU layers, cleans legacy cauldron sprites, and
   assert.ok(Number.isFinite(vfx.rimLight.intensity));
   assert.ok(vfx.uBurst.value < 0.02, 'burst envelope should decay smoothly');
   assert.ok(Number.isFinite(vfx.uSteamTime.value) && Number.isFinite(vfx.uBubbleTime.value));
+});
+
+test('addHearthFire mounts flames, heat glow, embers and ground glow at the pit', () => {
+  const scene = new THREE.Scene();
+  const fire = addHearthFire(scene, CAULDRON);
+  assert.equal(fire.parent, scene);
+  assert.equal(fire.position.x, CAULDRON[0]);
+  assert.equal(fire.position.z, CAULDRON[2]);
+  const names = fire.children.map((c) => c.name).sort();
+  assert.deepEqual(names, ['hearth_embers', 'hearth_flames', 'hearth_ground_glow', 'hearth_heat_glow']);
+  const flames = fire.getObjectByName('hearth_flames');
+  assert.ok(flames.isInstancedMesh && flames.count >= 8, 'flames are one instanced draw call');
+  assert.ok(flames.material.alphaTest > 0, 'flame toon bands are alpha-tested, not blended');
 });
