@@ -14,6 +14,8 @@ export {
   isFair,
   drawTable,
   STONE_LOCKS,
+  stoneLocks,
+  opensStone,
   commit,
   createGrimoire,
 } from '../shared/grimoire.js';

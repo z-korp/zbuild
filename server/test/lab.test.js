@@ -75,23 +75,23 @@ test('the cauldron holds at most 3 ingredients', () => {
   assert.equal(l.cauldron.length, 0);
 });
 
-test('a potion is picked up, drunk once, and applies its effect to the target', () => {
+test('a potion is picked up, drunk once, and applies its effect to the target', async () => {
   const l = lab();
   const a = player(1);
   const b = player(2, [CAULDRON[0] + 3, 0, CAULDRON[2]]);
   const { id } = brewOne(l, a);
   assert.ok(l.pick(a, id));
   assert.ok(!l.pick(b, id), 'already held');
-  const result = l.drink(a, b, 0, 1000);
+  const result = await l.drink(a, b, 0, 1000);
   assert.equal(result.id, id);
   assert.deepEqual(a.belt, []);
   assert.equal(l.potions.size, 0);
   if (result.effect.backfire) assert.equal(b.fx, null);
-  else assert.deepEqual(b.fx, { scale: result.effect.scale, gravity: result.effect.gravity, speed: result.effect.speed, until: 31_000 });
-  assert.equal(l.drink(a, b), null, 'nothing left to drink');
+  else assert.deepEqual(b.fx, { scale: result.effect.scale, gravity: result.effect.gravity, speed: result.effect.speed, until: 31_000, potion: 'h1' });
+  assert.equal(await l.drink(a, b), null, 'nothing left to drink');
 });
 
-test('the satchel holds up to 3 potions, drunk or dropped by slot', () => {
+test('the satchel holds up to 3 potions, drunk or dropped by slot', async () => {
   const l = lab();
   const pl = player(1);
   const ids = [];
@@ -99,10 +99,10 @@ test('the satchel holds up to 3 potions, drunk or dropped by slot', () => {
   pl.p = [...CAULDRON];
   assert.deepEqual(ids.map((id) => l.pick(pl, id)), [true, true, true, false]);
   assert.deepEqual(pl.belt, ids.slice(0, 3));
-  assert.equal(l.drink(pl, pl, 1).id, ids[1]);
+  assert.equal((await l.drink(pl, pl, 1)).id, ids[1]);
   assert.ok(l.drop(pl, [...CAULDRON], 1));
   assert.deepEqual(pl.belt, [ids[0]]);
-  assert.equal(l.drink(pl, pl, 5), null, 'empty slot');
+  assert.equal(await l.drink(pl, pl, 5), null, 'empty slot');
 });
 
 test('effects expire', () => {
@@ -150,17 +150,17 @@ const at = (id) => [...spot(id).stone];
 const atSocket = (i) => [PORTAL.sockets[i][0], 0, PORTAL.sockets[i][2] + 1.4];
 
 /** Carry every stone to the portal with the right potion; returns the lab. */
-function rebuildPortal(l, pl) {
+async function rebuildPortal(l, pl) {
   for (const [id, fx] of [['island', LEAP], ['ledge', GIANT], ['burrow', TINY]]) {
     pl.fx = fx;
     pl.p = at(id);
-    assert.equal(l.takeStone(pl, STONE_SPOTS.indexOf(spot(id))), true, id);
+    assert.equal(await l.takeStone(pl, STONE_SPOTS.indexOf(spot(id))), true, id);
     pl.p = atSocket(pl.stone);
     assert.ok(l.placeStone(pl), `${id} placed`);
   }
 }
 
-test('each stone only comes off its challenge spot for the potion the grimoire keeps secret', () => {
+test('each stone only comes off its challenge spot for the potion the grimoire keeps secret', async () => {
   const l = lab();
   const pl = player(1);
   const cases = [
@@ -173,14 +173,14 @@ test('each stone only comes off its challenge spot for the potion the grimoire k
     pl.p = at(id);
     for (const fx of wrong) {
       pl.fx = fx;
-      assert.equal(l.takeStone(pl, index), 'locked', `${id} stays locked without the right potion`);
+      assert.equal(await l.takeStone(pl, index), 'locked', `${id} stays locked without the right potion`);
     }
     pl.fx = right;
-    assert.equal(l.takeStone(pl, index), true, `${id} opens with its potion`);
+    assert.equal(await l.takeStone(pl, index), true, `${id} opens with its potion`);
     assert.equal(pl.stone, index);
     assert.ok(l.dropStone(pl, at(id)));
     pl.fx = null;
-    assert.equal(l.takeStone(pl, index), true, 'once off its spot, anyone can carry it');
+    assert.equal(await l.takeStone(pl, index), true, 'once off its spot, anyone can carry it');
     assert.ok(l.fall(pl));
     assert.equal(l.stones[index].at, 'home', 'falling in the acid sends it home');
   }
@@ -196,13 +196,13 @@ test('the lock table stays out of public state; the reveal discloses it', () => 
   );
 });
 
-test('stones must be near: no taking from afar, no placing away from the portal', () => {
+test('stones must be near: no taking from afar, no placing away from the portal', async () => {
   const l = lab();
   const pl = player(1, [0, 0, 0]);
   pl.fx = LEAP;
-  assert.equal(l.takeStone(pl, 0), false, 'too far from the island');
+  assert.equal(await l.takeStone(pl, 0), false, 'too far from the island');
   pl.p = at('island');
-  assert.equal(l.takeStone(pl, 0), true);
+  assert.equal(await l.takeStone(pl, 0), true);
   pl.p = [0, 0, 6];
   assert.ok(!l.placeStone(pl), 'too far from the portal');
   pl.p = atSocket(2);
@@ -215,11 +215,11 @@ test('stones must be near: no taking from afar, no placing away from the portal'
   assert.equal(l.stones[0].at, 'home', 'a stone dropped in the acid floats back to the island');
 });
 
-test('3 stones open the portal; walking through it with the whole team wins', () => {
+test('3 stones open the portal; walking through it with the whole team wins', async () => {
   const l = lab();
   const a = player(1);
   const b = player(2);
-  rebuildPortal(l, a);
+  await rebuildPortal(l, a);
   assert.ok(l.portalOpen);
   assert.deepEqual(l.public().sockets, [0, 1, 2]);
   const gate = [PORTAL.x, 0, PORTAL.z];
@@ -241,7 +241,7 @@ test('the portal stays shut until all 3 stones are set', () => {
   assert.equal(a.through, false);
 });
 
-test('midnight ends the game when the portal is not rebuilt', () => {
+test('midnight ends the game when the portal is not rebuilt', async () => {
   let n = 0;
   const l = new Lab(() => createGrimoire({ newHandle: () => `h${++n}` }), { nightMs: 60_000, now: 0 });
   assert.equal(l.nightLeft(30_000), 30_000);
@@ -252,7 +252,7 @@ test('midnight ends the game when the portal is not rebuilt', () => {
   assert.equal(l.checkMidnight(70_000), null, 'only once');
   const pl = player(1, at('island'));
   pl.fx = LEAP;
-  assert.equal(l.takeStone(pl, 0), false, 'nothing moves after the end');
+  assert.equal(await l.takeStone(pl, 0), false, 'nothing moves after the end');
   l.reset(100_000);
   assert.equal(l.nightLeft(100_000), 60_000, 'a new night after the restart');
   assert.ok(l.stones.every((s) => s.at === 'home'));

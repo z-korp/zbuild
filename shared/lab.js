@@ -1,6 +1,9 @@
 // One room's game: hands, cauldron, potions lying around, active effects, end of game. Nothing
 // here is secret: every hidden value lives in the grimoire (shared/grimoire.js), which this
-// module only reaches through mix() / drink() / reveal().
+// module only reaches through mix() / drink() / unlocks() / reveal(). With the FHEVM grimoire
+// (server/fhevmGrimoire.js) drink(), unlocks() and reveal() are asynchronous: drink() and
+// takeStone() here await, and the end-of-game summary carries the reveal as a Promise for the
+// relay to await.
 // Shared between the WebSocket relay (server/) and the offline local room (src/localRoom.js).
 
 import { createGrimoire, INGREDIENTS, MAX_INGREDIENTS, isRecipe, EFFECT_MS } from './grimoire.js';
@@ -31,9 +34,10 @@ export const BELT_SIZE = 3;
 /**
  * @typedef {{ id: number, name: string, p: number[], hand: string | null, belt: number[],
  *   stone?: number | null, through?: boolean,
- *   fx: null | { scale: number, gravity: number, speed: number, until: number } }} LabPlayer
+ *   fx: null | { scale: number, gravity: number, speed: number, until: number, potion?: string } }} LabPlayer
  * `hand` is an ingredient id, `belt` potion ids, `stone` the portal stone carried, `through`
- * whether they already walked through the open portal.
+ * whether they already walked through the open portal. `fx.potion` is the grimoire handle of the
+ * potion behind the effect: the FHEVM grimoire asks the contract about that potion.
  */
 
 export class Lab {
@@ -72,7 +76,7 @@ export class Lab {
     return {
       commitment: this.grimoire.commitment,
       cauldron: this.cauldron,
-      potions: [...this.potions.values()].map(({ id, p, holder }) => ({ id, p, holder })),
+      potions: [...this.potions.values()].map(({ id, p, holder, handle }) => ({ id, p, holder, chain: this.grimoire.potionInfo?.(handle) })),
       picked: [...this.regrowing.keys()],
       over: this.over,
       stones: this.stones.map(({ id, at, p, holder }) => ({ id, at, p, holder })),
@@ -80,6 +84,7 @@ export class Lab {
       portalOpen: this.portalOpen,
       nightLeft: this.nightLeft(now),
       nightMs: this.nightMs,
+      chain: this.grimoire.info?.() ?? null, // FHEVM mode: contract, room, pending brews and decryptions
     };
   }
 
@@ -90,14 +95,19 @@ export class Lab {
 
   /**
    * Take portal stone `id`. A stone still on its challenge spot only comes away for a player
-   * whose potion effect the grimoire says opens that spot: returns 'locked' otherwise.
-   * @returns {boolean | 'locked'}
+   * whose potion effect the grimoire says opens that spot: resolves to 'locked' otherwise.
+   * @returns {Promise<boolean | 'locked'>}
    */
-  takeStone(pl, id) {
+  async takeStone(pl, id) {
     const stone = this.stones[id];
-    if (this.over || !stone || pl.stone != null || pl.hand || stone.holder !== null || stone.at === 'socket') return false;
-    if (!near(pl.p, stone.p, STONE_RANGE) || Math.abs((pl.p[1] ?? 0) - stone.p[1]) > 1.2) return false;
-    if (stone.at === 'home' && !this.grimoire.unlocks(stone.spot, pl.fx)) return 'locked';
+    const reachable = () =>
+      !this.over && stone && pl.stone == null && !pl.hand && stone.holder === null && stone.at !== 'socket' &&
+      near(pl.p, stone.p, STONE_RANGE) && Math.abs((pl.p[1] ?? 0) - stone.p[1]) <= 1.2;
+    if (!reachable()) return false;
+    if (stone.at === 'home') {
+      if (!(await this.grimoire.unlocks(stone.spot, pl.fx, pl.name))) return 'locked';
+      if (!reachable()) return false; // the game moved on while the grimoire answered
+    }
     stone.at = 'held';
     stone.holder = pl.id;
     pl.stone = id;
@@ -189,7 +199,7 @@ export class Lab {
     const id = this.nextPotion++;
     const angle = Math.random() * Math.PI * 2;
     const p = [CAULDRON[0] + Math.cos(angle) * 0.95, 0, CAULDRON[2] + Math.sin(angle) * 0.95];
-    this.potions.set(id, { id, handle: this.grimoire.mix(recipe), p, holder: null });
+    this.potions.set(id, { id, handle: this.grimoire.mix(recipe, pl.name), p, holder: null });
     this.cauldron = [];
     this.brews += 1;
     return { id, recipe };
@@ -223,17 +233,21 @@ export class Lab {
 
   /**
    * The potion in satchel slot `slot` is drunk by `target` (the holder, or a teammate it was
-   * thrown at). Returns { id, effect } or null.
+   * thrown at). Resolves to { id, effect }, or null when there is nothing to drink or the
+   * grimoire could not decrypt it (the potion is gone either way).
    */
-  drink(pl, target, slot = 0, now = Date.now()) {
+  async drink(pl, target, slot = 0, now = Date.now()) {
     const id = pl.belt[slot];
     if (id === undefined || !near(pl.p, target.p, THROW_RANGE)) return null;
     const potion = this.potions.get(id);
     this.potions.delete(id);
     pl.belt.splice(slot, 1);
-    const effect = this.grimoire.drink(potion.handle);
+    const effect = await this.grimoire.drink(potion.handle, pl.name);
+    if (!effect) return null;
     this.drinks += 1;
-    target.fx = effect.backfire ? null : { scale: effect.scale, gravity: effect.gravity, speed: effect.speed, until: now + EFFECT_MS };
+    target.fx = effect.backfire
+      ? null
+      : { scale: effect.scale, gravity: effect.gravity, speed: effect.speed, until: now + EFFECT_MS, potion: potion.handle };
     return { id: potion.id, effect };
   }
 
@@ -256,7 +270,7 @@ export class Lab {
     return ended;
   }
 
-  /** End of the game (either way): the grimoire is revealed. */
+  /** End of the game (either way): the grimoire is revealed (`reveal` may be a Promise). */
   finish(now) {
     this.over = true;
     return {

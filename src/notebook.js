@@ -77,7 +77,8 @@ async function sha256Hex(text) {
  * @param {Map<string, object>} ingredients public catalogue
  */
 export async function showReveal(el, msg, commitmentSeen, ingredients) {
-  const hash = await sha256Hex(JSON.stringify(msg.reveal));
+  const chain = msg.reveal?.chain;
+  const hash = chain || !msg.reveal ? null : await sha256Hex(JSON.stringify(msg.reveal));
   renderRevealLedger(el, { msg, hash, commitmentSeen, ingredients });
   const end = performance.now() + msg.restartIn;
   const tick = setInterval(() => {

@@ -1,0 +1,29 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Interface } from 'ethers';
+import { ConfigurationError, RelayerRequestFailedError, RpcRateLimitError } from '@zama-fhe/sdk';
+import GRIMOIRE_ABI from '../../contracts/abi/BlindBrewGrimoire.json' with { type: 'json' };
+import { describeError, retryPolicy } from '../sepoliaChain.js';
+
+const iface = new Interface(GRIMOIRE_ABI);
+
+test('retry policy: reverts, empty wallets and bad config stop at once', () => {
+  for (const err of [{ code: 'CALL_EXCEPTION' }, { code: 'INSUFFICIENT_FUNDS' }, new ConfigurationError('bad relayer url')])
+    assert.equal(retryPolicy(err).retry, false, String(err.code));
+});
+
+test('retry policy: the relayer and the RPC are retried, waiting as long as asked', () => {
+  assert.deepEqual(retryPolicy(new Error('socket hang up')), { retry: true, delayMs: undefined });
+  assert.equal(retryPolicy(new RelayerRequestFailedError('not ready', { statusCode: 400 })).retry, true, 'a handle the relayer has not seen yet');
+  const limited = new RpcRateLimitError('slow down', { retryAfter: 3 });
+  assert.equal(retryPolicy(limited).retry, true);
+  assert.ok([3000, undefined].includes(retryPolicy(limited).delayMs));
+});
+
+test('describeError names the contract error a revert carries', () => {
+  const data = iface.encodeErrorResult('NotHost', []);
+  assert.equal(describeError({ code: 'CALL_EXCEPTION', data, shortMessage: 'execution reverted' }, iface), 'reverted with NotHost');
+  assert.equal(describeError({ revert: { name: 'RoomNotActive' } }, iface), 'reverted with RoomNotActive');
+  assert.match(describeError(new ConfigurationError('no relayer'), iface), /^CONFIGURATION: no relayer/);
+  assert.equal(describeError({ data: '0xdeadbeef', shortMessage: 'execution reverted' }, iface), 'execution reverted');
+});

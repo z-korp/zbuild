@@ -232,21 +232,36 @@ export function renderRevealLedger(el, { msg, hash, commitmentSeen, ingredients 
   const LOCK_LABELS = { leap: 'a long leap', giant: 'a high reach', tiny: 'a tiny form' };
   const SPOT_LABELS = { island: 'Acid island', ledge: 'Sheer ledge', burrow: 'Narrow burrow' };
 
+  const chain = msg.reveal?.chain;
+  const tx = (h) => `<a href="https://sepolia.etherscan.io/tx/${esc(h)}" target="_blank" rel="noopener"><code>${esc(h.slice(0, 18))}…</code></a>`;
   let verdict;
-  if (hash === null) verdict = `<span class="warn">Seal check unavailable (open over https or localhost to verify SHA-256)</span>`;
+  let seal;
+  if (!msg.reveal) verdict = `<span class="bad">The grimoire could not be decrypted on chain this time</span>`;
+  else if (chain) {
+    // FHEVM mode: the table was encrypted on Sepolia from the start; finalizeReveal checked the KMS proof
+    verdict =
+      chain.createTx === commitmentSeen
+        ? `<span class="ok">${ICONS.check()} Decrypted on Sepolia from the ciphertexts sealed at the start, Zama KMS proof checked on chain</span>`
+        : `<span class="bad">Seal broken — this grimoire is not the one sealed on chain at the start</span>`;
+    seal = `
+            <div class="seal-row"><span>Sealed on Sepolia (room ${esc(chain.roomId)})</span>${tx(chain.createTx)}</div>
+            <div class="seal-row"><span>Contract</span><code>${esc(chain.contract)}</code></div>
+            <div class="seal-row"><span>Revealed</span>${tx(chain.revealTx)}</div>
+            <div class="seal-row"><span>Proof checked</span>${tx(chain.finalizeTx)}</div>`;
+  } else if (hash === null) verdict = `<span class="warn">Seal check unavailable (open over https or localhost to verify SHA-256)</span>`;
   else if (hash === commitmentSeen && hash === msg.commitment)
     verdict = `<span class="ok">${ICONS.check()} Grimoire seal verified — matches the night's starting commitment</span>`;
   else verdict = `<span class="bad">Seal broken — revealed grimoire does not match starting commitment</span>`;
 
   const props = Object.keys(PROPERTY_LABELS);
   const cell = (v) => `<td class="v${Math.sign(v) + 1}">${v > 0 ? '+' : ''}${v}</td>`;
-  const rows = msg.reveal.table
+  const rows = (msg.reveal?.table ?? [])
     .map((row) => {
       const ing = ingredients.get(row.id);
       return `<tr><th><span class="chip" style="--c:${esc(ing?.color ?? '#888')}">${esc(ing?.name ?? row.id)}</span></th>${props.map((p) => cell(row[p])).join('')}</tr>`;
     })
     .join('');
-  const locks = (msg.reveal.locks ?? [])
+  const locks = (msg.reveal?.locks ?? [])
     .map((l, i) => `<li>${ICONS.runeGlyph(i)}<span><b>${esc(SPOT_LABELS[l.spot] ?? l.spot)}:</b> ${esc(LOCK_LABELS[l.goal] ?? l.goal)}</span></li>`)
     .join('');
 
@@ -274,8 +289,9 @@ export function renderRevealLedger(el, { msg, hash, commitmentSeen, ingredients 
           ${locks ? `<h3>Runestone Trials</h3><ul class="locks">${locks}</ul>` : ''}
           <details class="seal">
             <summary>${verdict}</summary>
+${seal ?? `
             <div class="seal-row"><span>Seal published at start</span><code>${esc(commitmentSeen ?? '?')}</code></div>
-            <div class="seal-row"><span>SHA-256 (revealed grimoire)</span><code>${esc(hash ?? '?')}</code></div>
+            <div class="seal-row"><span>SHA-256 (revealed grimoire)</span><code>${esc(hash ?? '?')}</code></div>`}
           </details>
         </aside>
       </div>
