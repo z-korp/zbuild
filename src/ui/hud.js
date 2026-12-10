@@ -1,4 +1,5 @@
 import { ICONS } from './icons.js';
+import { stoneRule } from '../../shared/grimoire.js';
 
 // Minimal fantasy HUD: one focal element at a time (the interaction prompt), everything else
 // small, frameless and contextual. Secondary info (controls, seal, room) lives in the menus.
@@ -243,7 +244,7 @@ export function renderRevealLedger(el, { msg, hash, commitmentSeen, ingredients,
     // `verified`: this browser's own reads of Sepolia (src/web3/verifyReveal.js), not the relay's word
     if (verified === 'checking') verdict = `<span class="warn">Checking the reveal on Sepolia…</span>`;
     else if (verified?.ok)
-      verdict = `<span class="ok">${ICONS.check()} Checked on Sepolia by this browser: the room sealed at the start, revealed by the contract after it verified the Zama KMS proof, holds exactly this grimoire</span>`;
+      verdict = `<span class="ok">${ICONS.check()} Checked on Sepolia by this browser: the room sealed at the start, ${verified.effects} effect(s) you saw, each proven by the Zama KMS, ${verified.stones} stone(s) opened by the contract${verified.won ? ' and its RoomWon' : ''}, and a grimoire revealed after the contract verified its KMS proof, exactly this one</span>`;
     else verdict = `<span class="bad">Not verified: ${esc(verified?.reason ?? 'no check ran')}</span>`;
     seal = `
             <div class="seal-row"><span>Sealed on Sepolia (room ${esc(chain.roomId)})</span>${tx(chain.createTx)}</div>
@@ -263,7 +264,8 @@ export function renderRevealLedger(el, { msg, hash, commitmentSeen, ingredients,
       return `<tr><th><span class="chip" style="--c:${esc(ing?.color ?? '#888')}">${esc(ing?.name ?? row.id)}</span></th>${props.map((p) => cell(row[p])).join('')}</tr>`;
     })
     .join('');
-  const locks = (msg.reveal?.locks ?? [])
+  // The stone rule is public: listed from the game's own copy, not from the relay's reveal
+  const trials = stoneRule()
     .map((l, i) => `<li>${ICONS.runeGlyph(i)}<span><b>${esc(SPOT_LABELS[l.spot] ?? l.spot)}:</b> ${esc(LOCK_LABELS[l.goal] ?? l.goal)}</span></li>`)
     .join('');
 
@@ -288,7 +290,7 @@ export function renderRevealLedger(el, { msg, hash, commitmentSeen, ingredients,
           <p class="rule">A potion sums its reagents' values · Size → scale 2^(S/3) · Gravity → ×(1 + 0.2 G) · Speed → ×(1 + 0.25 V) · Instability ≥ 3 → explosion</p>
         </section>
         <aside>
-          ${locks ? `<h3>Runestone Trials</h3><ul class="locks">${locks}</ul>` : ''}
+          <h3>Runestone Trials</h3><ul class="locks">${trials}</ul>
           <details class="seal">
             <summary>${verdict}</summary>
 ${seal ?? `

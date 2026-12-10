@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Lab } from '../lab.js';
-import { createGrimoire, EFFECT_MS } from '../grimoire.js';
+import { createGrimoire, EFFECT_MS, stoneRule } from '../grimoire.js';
 import { CAULDRON, FORAGE_SPOTS, FORAGE_ZONES, FORAGE_RESPAWN_MS, FOREST_RADIUS, STONE_SPOTS, PORTAL, ACID } from '../../shared/level.js';
 
 const player = (id, p = [...CAULDRON]) => ({ id, name: `P${id}`, p, hand: null, belt: [], stone: null, through: false, fx: null });
@@ -186,14 +186,12 @@ test('each stone only comes off its challenge spot for the potion the grimoire k
   }
 });
 
-test('the lock table stays out of public state; the reveal discloses it', () => {
-  const l = lab();
-  const pub = JSON.stringify(l.public());
-  assert.ok(!/leap|giant|tiny/.test(pub), 'which potion opens which stone never leaks');
+test('the stone rule is public, and lists every stone', () => {
   assert.deepEqual(
-    l.grimoire.reveal().locks.map((x) => x.spot),
+    stoneRule().map((x) => x.spot),
     STONE_SPOTS.map((s) => s.id)
   );
+  assert.equal(lab().grimoire.reveal().locks, undefined, 'not part of the sealed reveal');
 });
 
 test('stones must be near: no taking from afar, no placing away from the portal', async () => {
@@ -248,7 +246,7 @@ test('midnight ends the game when the portal is not rebuilt', async () => {
   assert.equal(l.checkMidnight(59_999), null);
   const end = l.checkMidnight(60_000);
   assert.equal(end.stones, 0);
-  assert.ok(end.reveal.locks.length === 3);
+  assert.equal(end.reveal.table.length, 8);
   assert.equal(l.checkMidnight(70_000), null, 'only once');
   const pl = player(1, at('island'));
   pl.fx = LEAP;

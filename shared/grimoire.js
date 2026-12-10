@@ -4,7 +4,7 @@
 //   mix(ingredients)  -> opaque potion handle (the sums stay inside)
 //   drink(handle)     -> the effect, the only thing ever revealed during play
 //   unlocks(spot, fx) -> whether a potion effect opens a portal stone's challenge (yes/no only)
-//   reveal()          -> the table, the stone locks + salt, at the end, to check against the commitment
+//   reveal()          -> the table + salt, at the end, to check against the commitment
 //
 // Pure JavaScript (no Node-only imports) so both the WebSocket relay (server/) and the offline
 // local room (src/localRoom.js) run the exact same grimoire logic and SHA-256 commitment.
@@ -208,15 +208,15 @@ export function drawTable(rng = defaultRng) {
  * secret: the secret is which ingredients brew which effect. On chain, BlindBrewGrimoire.opensStone
  * states the same rule over the effect finalizeDrink proved.
  */
-export const STONE_LOCKS = { island: 'leap', ledge: 'giant', burrow: 'tiny' };
+export const STONE_RULE = { island: 'leap', ledge: 'giant', burrow: 'tiny' };
 const GOALS = new Map(POTION_GOALS.map((g) => [g.id, g]));
 
-/** The stone locks as listed in the reveal document. */
-export const stoneLocks = () => STONE_SPOTS.map(({ id }) => ({ spot: id, goal: STONE_LOCKS[id] }));
+/** The public stone rule as a list, for the end-of-round screen. */
+export const stoneRule = () => STONE_SPOTS.map(({ id }) => ({ spot: id, goal: STONE_RULE[id] }));
 
 /** Does a player under effect `fx` (null: no potion) open the challenge spot `spot`? */
 export function opensStone(spot, fx) {
-  const goal = GOALS.get(STONE_LOCKS[spot]);
+  const goal = GOALS.get(STONE_RULE[spot]);
   return !!goal && goal.passes(reach(fx ?? NEUTRAL));
 }
 
@@ -233,7 +233,6 @@ export function createGrimoire({ rng = defaultRng, salt = randomHex(16), newHand
   const revealed = {
     salt,
     table: INGREDIENTS.map(({ id }) => ({ id, ...Object.fromEntries(PROPERTIES.map((p) => [p, table[id][p]])) })),
-    locks: stoneLocks(),
   };
   const commitment = commit(revealed);
   const potions = new Map(); // handle -> property sums

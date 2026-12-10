@@ -18,7 +18,7 @@ function connectClient(room) {
 }
 
 test('shared/grimoire commit() matches node:crypto SHA-256 byte-for-bit', () => {
-  const sample = { salt: 'deadbeef', table: [{ id: 'bluecap', size: 1, gravity: -2, speed: 3, instability: 0 }], locks: [{ spot: 'island', goal: 'leap' }] };
+  const sample = { salt: 'deadbeef', table: [{ id: 'bluecap', size: 1, gravity: -2, speed: 3, instability: 0 }] };
   const expected = createHash('sha256').update(JSON.stringify(sample)).digest('hex');
   assert.equal(commit(sample), expected);
   const g = createGrimoire();
