@@ -65,16 +65,17 @@ export async function retry(fn, { tries = 5, delayMs = 2000, wait = sleep, polic
  *   brew(roomId: bigint, ingredientIds: number[]): Promise<{ potionId: bigint, handle: string, txHash: string }>,
  *   discard(roomId: bigint, potionId: bigint): Promise<{ txHash: string }>,
  *   drink(roomId: bigint, potionId: bigint): Promise<{ handle: string, txHash: string }>,
- *   finalizeDrink(roomId: bigint, potionId: bigint, decrypted: Decrypted): Promise<{ effect: PotionEffect, txHash: string }>,
+ *   finalizeDrink(roomId: bigint, potionId: bigint, decrypted: Decrypted): Promise<{ effect: PotionEffect, txHash: string | null }>,
  *   askStone(roomId: bigint, potionId: bigint, stone: number): Promise<{ questionId: bigint, opens?: boolean, handle?: string, txHash: string }>,
- *   finalizeStone(roomId: bigint, questionId: bigint, decrypted: Decrypted): Promise<{ opens: boolean, txHash: string }>,
+ *   finalizeStone(roomId: bigint, questionId: bigint, decrypted: Decrypted): Promise<{ opens: boolean, txHash: string | null }>,
  *   revealGrimoire(roomId: bigint): Promise<{ handles: string[], txHash: string }>,
  *   finalizeReveal(roomId: bigint, decrypted: Decrypted): Promise<{ table: (number | bigint)[], locks: (number | bigint)[], txHash: string }>,
  *   publicDecrypt(handles: string[]): Promise<Decrypted>,
  *   retryPolicy?: (err: unknown) => { retry: boolean, delayMs?: number },
  *   describeError?: (err: unknown) => string,
  * }} GrimoireChain
- * Every finalize* returns the values the contract verified against the KMS proof (from its event).
+ * Every finalize* returns the values the contract verified against the KMS proof: from its event,
+ * or from its storage with a null txHash when another sender mined that finalize first.
  * `createRoom`'s handle is the room's first table ciphertext. `askStone` answers at once (`opens`)
  * when the effect reaches no goal, else hands back the encrypted answer's `handle`.
  * `retryPolicy` and `describeError` are optional: which failures are worth retrying, and a

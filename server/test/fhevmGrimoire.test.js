@@ -598,3 +598,27 @@ test('a lab takes back a revoked effect and the stone it opened, out of its sock
     assert.ok(!JSON.stringify(l.public(0)).includes('p_1'), 'the potion handle stays on the server');
   });
 });
+
+test('a finalize another sender mined first: the stored result counts, nothing fizzles or is revoked', async () => {
+  const recipe = allRecipes().find((r) => {
+    const fx = effectOf(sumsOf(r.map((id) => INGREDIENTS.findIndex((i) => i.id === id))));
+    return !fx.backfire && STONES.some((spot) => opensStone(spot, fx));
+  });
+  // Like server/sepoliaChain.js when its finalize reverts on a result already stored: no 'checked', no tx
+  const chain = mockChain();
+  for (const name of ['finalizeDrink', 'finalizeStone']) {
+    const call = chain[name];
+    chain[name] = async (...args) => ({ ...(await call(...args.slice(0, 3))), txHash: null });
+  }
+  const revoked = [];
+  const g = createFhevmGrimoire({ chain, onRevoked: (ev) => revoked.push(ev), ...fast });
+  const p = g.mix(recipe);
+  const effect = await g.drink(p);
+  assert.ok(effect, 'the stored effect applies');
+  assert.equal(g.potionInfo(p).state, 'drunk');
+  const fx = { ...withoutChain(effect), potion: p };
+  const spot = STONES.find((s) => opensStone(s, fx));
+  assert.equal(await g.unlocks(spot, fx), true, 'the stored answer opens the stone');
+  await settle();
+  assert.deepEqual(revoked, []);
+});

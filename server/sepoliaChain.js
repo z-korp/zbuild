@@ -37,6 +37,18 @@ export function decodeEffect(packed, ingredientCount) {
   return { size: (v & 31) - offset, gravity: ((v >> 5) & 31) - offset, speed: ((v >> 10) & 31) - offset, backfire: false };
 }
 
+const toEffect = ({ size, gravity, speed, backfire }) => ({ size: Number(size), gravity: Number(gravity), speed: Number(speed), backfire });
+
+/** potionInfo(): the effect finalizeDrink stored, or null while the potion is not drunk. */
+export function storedEffect(info) {
+  return info.state === 3n /* PotionState.Drunk */ ? toEffect(info.effect) : null;
+}
+
+/** questionInfo(): the answer finalizeStone stored, or null while the question is pending. */
+export function storedAnswer(question) {
+  return question.state === 2n /* QuestionState.Answered */ ? question.opens : null;
+}
+
 /**
  * Retry policy for sending one transaction: only a failed gas estimation is tried again. A
  * load-balanced RPC can estimate from a node a block behind, which reverts on stale state (seen
@@ -150,6 +162,18 @@ export async function connectSepolia({ rpcUrl, privateKey, address, relayerApiKe
 
   const finalize = (method, args, d, progress) => send(method, [...args, d.abiEncodedClearValues, d.decryptionProof], progress);
 
+  /**
+   * finalize* are permissionless: anyone holding the public KMS proof can mine it first, and ours
+   * then reverts. The contract stored that result after checking the same proof, so it is the
+   * answer: `stored()` reads it (null while not finalized), and only a finalize nobody mined fails.
+   */
+  async function finalizedBy(method, err, stored) {
+    const result = await stored().catch(() => null);
+    if (!result) throw err;
+    say(`${method} already finalized by another sender (${why(err)}): the stored result counts`);
+    return { ...result, txHash: null };
+  }
+
   return {
     chainId: Number(chainId),
     address,
@@ -193,11 +217,18 @@ export async function connectSepolia({ rpcUrl, privateKey, address, relayerApiKe
       const count = contract.potionInfo(roomId, potionId).then((info) => info.ingredientCount);
       count.catch(() => {}); // only needed once the proof is checked
       const packed = AbiCoder.defaultAbiCoder().decode(['uint32'], decrypted.abiEncodedClearValues)[0];
-      const receipt = await finalize('finalizeDrink', [roomId, potionId], decrypted, (p) =>
-        p.step === 'checked' ? count.then((n) => progress({ ...p, effect: decodeEffect(packed, n) }), () => {}) : progress(p),
-      );
-      const { size, gravity, speed, backfire } = mustEvent(receipt, 'PotionDrunk');
-      return { effect: { size: Number(size), gravity: Number(gravity), speed: Number(speed), backfire }, txHash: receipt.hash };
+      let receipt;
+      try {
+        receipt = await finalize('finalizeDrink', [roomId, potionId], decrypted, (p) =>
+          p.step === 'checked' ? count.then((n) => progress({ ...p, effect: decodeEffect(packed, n) }), () => {}) : progress(p),
+        );
+      } catch (err) {
+        return finalizedBy('finalizeDrink', err, async () => {
+          const effect = storedEffect(await contract.potionInfo(roomId, potionId));
+          return effect && { effect };
+        });
+      }
+      return { effect: toEffect(mustEvent(receipt, 'PotionDrunk')), txHash: receipt.hash };
     },
 
     async askStone(roomId, potionId, stone, progress) {
@@ -211,7 +242,15 @@ export async function connectSepolia({ rpcUrl, privateKey, address, relayerApiKe
     /** `progress({ step: 'checked', opens })`: the proven answer, accepted by the contract in simulation. */
     async finalizeStone(roomId, questionId, decrypted, progress = () => {}) {
       const opens = AbiCoder.defaultAbiCoder().decode(['bool'], decrypted.abiEncodedClearValues)[0];
-      const receipt = await finalize('finalizeStone', [roomId, questionId], decrypted, (p) => progress(p.step === 'checked' ? { ...p, opens } : p));
+      let receipt;
+      try {
+        receipt = await finalize('finalizeStone', [roomId, questionId], decrypted, (p) => progress(p.step === 'checked' ? { ...p, opens } : p));
+      } catch (err) {
+        return finalizedBy('finalizeStone', err, async () => {
+          const opens = storedAnswer(await contract.questionInfo(roomId, questionId));
+          return opens === null ? null : { opens };
+        });
+      }
       return { opens: mustEvent(receipt, 'StoneAnswered').opens, txHash: receipt.hash };
     },
 

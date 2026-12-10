@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Interface } from 'ethers';
 import { ConfigurationError, RelayerRequestFailedError, RpcRateLimitError } from '@zama-fhe/sdk';
 import GRIMOIRE_ABI from '../../contracts/abi/BlindBrewGrimoire.json' with { type: 'json' };
-import { decodeEffect, describeError, estimateGasPolicy, nonceRetryPolicy, retryPolicy } from '../sepoliaChain.js';
+import { decodeEffect, describeError, estimateGasPolicy, nonceRetryPolicy, retryPolicy, storedAnswer, storedEffect } from '../sepoliaChain.js';
 
 const iface = new Interface(GRIMOIRE_ABI);
 
@@ -47,4 +47,12 @@ test('decodeEffect reads the packed effect like the contract', () => {
   assert.deepEqual(decodeEffect(pack(-1, 2, 0, 2), 2), { size: -1, gravity: 2, speed: 0, backfire: false });
   assert.deepEqual(decodeEffect(pack(9, -9, 4, 3), 3n), { size: 9, gravity: -9, speed: 4, backfire: false });
   assert.deepEqual(decodeEffect((1 << 15) | pack(1, 1, 1, 2), 2), { size: 0, gravity: 0, speed: 0, backfire: true });
+});
+
+test('a finalize mined first by another sender: the stored result counts, only once stored', () => {
+  const effect = { size: 2n, gravity: -1n, speed: 0n, backfire: false };
+  assert.deepEqual(storedEffect({ state: 3n, effect }), { size: 2, gravity: -1, speed: 0, backfire: false });
+  assert.equal(storedEffect({ state: 2n, effect }), null, 'still drinking: no result yet');
+  assert.equal(storedAnswer({ state: 2n, opens: false }), false);
+  assert.equal(storedAnswer({ state: 1n, opens: false }), null, 'pending: no answer yet');
 });
