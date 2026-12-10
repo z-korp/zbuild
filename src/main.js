@@ -418,7 +418,9 @@ function receive(msg) {
       quest.sync(msg);
       pages.setQuestState({ stones: msg.stones, sockets: msg.sockets, portalOpen: msg.portalOpen });
       setNight(msg.nightLeft, msg.nightMs);
-      if (msg.commitment !== commitment) {
+      // The seal is accepted once a round ('pending' until the chain has it): a relay cannot swap
+      // it mid-round for the one of another room; 'restart' clears it for the next round
+      if (msg.commitment !== commitment && (commitment === null || commitment === 'pending')) {
         commitment = msg.commitment;
         pages.setCommitment(commitment);
         renderSeal(hud.seal, commitment);
@@ -498,6 +500,7 @@ function receive(msg) {
       break;
     case 'restart':
       ended = null;
+      commitment = null;
       hud.reveal.classList.remove('visible');
       endMidnight();
       player.position.fromArray(msg.spawn);

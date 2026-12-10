@@ -227,7 +227,7 @@ export function pushChatLine(chatLog, name, text) {
 }
 
 /** Victory / midnight game over: the unsealed grimoire, with the seal proof folded on demand. */
-export function renderRevealLedger(el, { msg, hash, commitmentSeen, ingredients }) {
+export function renderRevealLedger(el, { msg, hash, commitmentSeen, ingredients, verified = null }) {
   const PROPERTY_LABELS = { size: 'Size', gravity: 'Gravity', speed: 'Speed', instability: 'Instability' };
   const LOCK_LABELS = { leap: 'a long leap', giant: 'a high reach', tiny: 'a tiny form' };
   const SPOT_LABELS = { island: 'Acid island', ledge: 'Sheer ledge', burrow: 'Narrow burrow' };
@@ -240,10 +240,11 @@ export function renderRevealLedger(el, { msg, hash, commitmentSeen, ingredients 
   else if (!msg.reveal) verdict = `<span class="bad">The grimoire could not be decrypted on chain this time</span>`;
   else if (chain) {
     // FHEVM mode: the table was encrypted on Sepolia from the start; finalizeReveal checked the KMS proof
-    verdict =
-      chain.createTx === commitmentSeen
-        ? `<span class="ok">${ICONS.check()} Decrypted on Sepolia from the ciphertexts sealed at the start, Zama KMS proof checked on chain</span>`
-        : `<span class="bad">Seal broken — this grimoire is not the one sealed on chain at the start</span>`;
+    // `verified`: this browser's own reads of Sepolia (src/web3/verifyReveal.js), not the relay's word
+    if (verified === 'checking') verdict = `<span class="warn">Checking the reveal on Sepolia…</span>`;
+    else if (verified?.ok)
+      verdict = `<span class="ok">${ICONS.check()} Checked on Sepolia by this browser: the room sealed at the start, revealed by the contract after it verified the Zama KMS proof, holds exactly this grimoire</span>`;
+    else verdict = `<span class="bad">Not verified: ${esc(verified?.reason ?? 'no check ran')}</span>`;
     seal = `
             <div class="seal-row"><span>Sealed on Sepolia (room ${esc(chain.roomId)})</span>${tx(chain.createTx)}</div>
             <div class="seal-row"><span>Contract</span><code>${esc(chain.contract)}</code></div>

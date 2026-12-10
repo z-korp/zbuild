@@ -79,7 +79,13 @@ async function sha256Hex(text) {
 export async function showReveal(el, msg, commitmentSeen, ingredients) {
   const chain = msg.reveal?.chain;
   const hash = chain || !msg.reveal ? null : await sha256Hex(JSON.stringify(msg.reveal));
-  renderRevealLedger(el, { msg, hash, commitmentSeen, ingredients });
+  renderRevealLedger(el, { msg, hash, commitmentSeen, ingredients, verified: chain ? 'checking' : null });
+  // FHEVM mode: the browser reads the chain itself rather than trusting the relay's strings
+  if (chain) {
+    const { verifyChainReveal } = await import('./web3/verifyReveal.js');
+    const verified = await verifyChainReveal(msg.reveal, commitmentSeen);
+    if (msg.reveal?.chain === chain) renderRevealLedger(el, { msg, hash, commitmentSeen, ingredients, verified });
+  }
   if (msg.restartIn == null) return; // still revealing: the countdown starts with the reveal
   const end = performance.now() + msg.restartIn;
   const tick = setInterval(() => {
