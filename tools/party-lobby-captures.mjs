@@ -71,7 +71,7 @@ const view = (page) => page.evaluate(() => window.__zf.lobby.view);
 
 // 1. Host alone in the clearing, then creates a party
 const host = await client('Ada', { wallet: true });
-await host.goto(GAME_URL);
+await host.goto(`${GAME_URL}/?web3=1`);
 await ready(host);
 await sleep(2500);
 check(await host.evaluate(() => document.body.classList.contains('in-lobby')), 'host starts in the 3D lobby');
@@ -90,7 +90,7 @@ await shot(host, '02-party-created');
 
 // 2. A friend types the code and joins
 const friend = await client('Brune');
-await friend.goto(GAME_URL);
+await friend.goto(`${GAME_URL}/?web3=1`);
 await ready(friend);
 await sleep(1500);
 await friend.fill('#party-code', code.toLowerCase());

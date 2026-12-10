@@ -21,7 +21,7 @@ export function showToast(message, durationMs = 2400) {
 }
 
 /** Wire the title / pause overlay: enter, resume, return to clearing, controls, invite, party status. */
-export function initOverlayUI({ overlay, onEnter, onReturnClearing }) {
+export function initOverlayUI({ overlay, onEnter, onReturnClearing, onOpenWeb3Lobby }) {
   const room = new URLSearchParams(location.search).get('room') ?? 'lobby';
   let hasEntered = false;
 
@@ -39,6 +39,12 @@ export function initOverlayUI({ overlay, onEnter, onReturnClearing }) {
     }
   };
   overlay.querySelectorAll('[data-action="copy-room"]').forEach((btn) => btn.addEventListener('click', copyInvite));
+  overlay.querySelectorAll('[data-action="open-web3-lobby"]').forEach((btn) =>
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      onOpenWeb3Lobby?.();
+    })
+  );
 
   const triggerEnter = (e) => {
     e?.stopPropagation();
@@ -76,21 +82,30 @@ export function initOverlayUI({ overlay, onEnter, onReturnClearing }) {
 
   const setPartyStatus = (text) => {
     const clean = String(text || 'offline');
-    const isOffline = /offline|full/i.test(clean);
-    const isConnecting = /connect/i.test(clean);
+    const isLocal = /^local\b/i.test(clean);
+    const isOffline = !isLocal && /offline|full/i.test(clean);
+    const isConnecting = !isLocal && /connect/i.test(clean);
     const netEl = document.getElementById('net-status');
     if (netEl) {
       netEl.classList.toggle('offline', isOffline);
       netEl.classList.toggle('connecting', isConnecting);
-      // Alone and connected: nothing worth showing during play
-      netEl.classList.toggle('solo', /^1 player$/.test(clean));
+      // Alone and connected (or local solo): nothing worth showing during play
+      netEl.classList.toggle('solo', /^1 player$|^local · solo$/i.test(clean));
       netEl.innerHTML = `<span class="net-dot"></span><span>${esc(clean)}</span>`;
     }
     overlay.querySelectorAll('.party-status-text').forEach((el) => {
-      el.textContent = isOffline ? 'Clearing offline' : isConnecting ? 'Joining clearing…' : `${clean} in clearing`;
+      el.textContent = isLocal
+        ? clean === 'local · solo'
+          ? 'Local solo · no wallet needed'
+          : `${clean} · no wallet needed`
+        : isOffline
+          ? 'Clearing offline'
+          : isConnecting
+            ? 'Joining clearing…'
+            : `${clean} in clearing`;
     });
   };
-  setPartyStatus('connecting…');
+  setPartyStatus('local · solo');
 
   return {
     setMode,

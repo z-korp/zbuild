@@ -257,8 +257,12 @@ export class Apprentice {
     this.model.scale.setScalar(MODEL_SCALE);
     this.model.traverse((o) => {
       if (!o.isMesh) return;
+      // Cast crisp contact shadows on the ground/scenery, but do not self-shadow the stylized
+      // skinned character: MeshToonNodeMaterial keeps a 0.60 shadow floor on back-facing normals,
+      // which makes low-angle PCF shadow lookups stripe/speckle across Mushy's curved stem & limbs
+      // (especially at Tiny scale). Matches all other character props & foliage.
       o.castShadow = true;
-      o.receiveShadow = true;
+      o.receiveShadow = false;
       o.frustumCulled = false;
       o.material = createMushyMaterial(o.material, { hue, pov: false });
     });

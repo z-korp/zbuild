@@ -147,6 +147,10 @@ export class Net {
     this.spawn = spawn;
     this.onStatus = onStatus;
     this.events = events;
+    this.socketFactory = events.socketFactory ?? ((u) => new WebSocket(u));
+    this.localMode = !!events.localMode;
+    this.closed = false;
+    this._reconnectTimer = null;
     this.remotes = new Map();
     this.id = null;
     this.sendTimer = 0;
@@ -157,23 +161,40 @@ export class Net {
     this.connect();
   }
 
+  _statusText() {
+    if (this.localMode) return this.remotes.size ? `local · ${this.remotes.size + 1} players` : 'local · solo';
+    return `${this.remotes.size + 1} player${this.remotes.size ? 's' : ''}`;
+  }
+
   connect() {
-    this.onStatus('connecting…');
-    const ws = new WebSocket(this.url);
+    if (this.closed) return;
+    this.onStatus(this.localMode ? 'local · solo' : 'connecting…');
+    const ws = this.socketFactory(this.url);
     this.ws = ws;
     ws.onopen = () => this.hello(ws);
     ws.onmessage = (e) => this.receive(JSON.parse(e.data));
     ws.onclose = () => {
       this.id = null;
       for (const id of [...this.remotes.keys()]) this.remove(id);
+      if (this.closed) return;
       this.onStatus('offline');
-      setTimeout(() => this.connect(), RECONNECT_MS);
+      if (!this.localMode) this._reconnectTimer = setTimeout(() => this.connect(), RECONNECT_MS);
     };
+  }
+
+  close() {
+    this.closed = true;
+    clearTimeout(this._reconnectTimer);
+    this._reconnectTimer = null;
+    for (const id of [...this.remotes.keys()]) this.remove(id);
+    this.ws?.close();
+    this.ws = null;
+    this.id = null;
   }
 
   /** Introduce the player: name, colour and, once the lobby signed it, the session wallet. */
   hello(ws = this.ws) {
-    if (ws?.readyState !== WebSocket.OPEN) return;
+    if (ws?.readyState !== 1) return;
     ws.send(JSON.stringify({ t: 'hello', hue: this.hue, name: this.name, ...(this.session ? { session: this.session } : {}) }));
   }
 
@@ -183,7 +204,7 @@ export class Net {
       // Deliver welcome BEFORE upserting existing players so lab.setIngredients populates byId first!
       this.events.onMessage?.(msg);
       for (const p of msg.players) this.upsert(p);
-      this.onStatus(`${this.remotes.size + 1} player${this.remotes.size ? 's' : ''}`);
+      this.onStatus(this._statusText());
       return;
     }
     if (msg.t === 'join') {
@@ -197,7 +218,7 @@ export class Net {
       this.onStatus('room full');
       return;
     }
-    if (['join', 'leave'].includes(msg.t)) this.onStatus(`${this.remotes.size + 1} player${this.remotes.size ? 's' : ''}`);
+    if (['join', 'leave'].includes(msg.t)) this.onStatus(this._statusText());
     if (msg.t !== 'snap' && msg.t !== 'join' && msg.t !== 'leave') this.events.onMessage?.(msg);
   }
 
@@ -223,7 +244,7 @@ export class Net {
   }
 
   send(msg) {
-    if (this.id !== null && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
+    if (this.id !== null && this.ws?.readyState === 1) this.ws.send(JSON.stringify(msg));
   }
 
   /**
@@ -233,7 +254,7 @@ export class Net {
   update(dt, getState) {
     for (const r of this.remotes.values()) r.update(dt);
     this.sendTimer -= dt;
-    if (this.sendTimer > 0 || this.id === null || this.ws.readyState !== WebSocket.OPEN) return;
+    if (this.sendTimer > 0 || this.id === null || this.ws?.readyState !== 1) return;
     this.sendTimer = 1 / SEND_HZ;
     this.ws.send(JSON.stringify({ t: 'state', ...getState() }));
   }

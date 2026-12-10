@@ -17,7 +17,7 @@ const MOON_OFFSET = MOON_DIR.clone().multiplyScalar(28);
 const SHADOW_EXTENT = 20; // 40 m x 40 m frustum around player @ 2048² (~1.95 cm/texel)
 const SHADOW_MAP_SIZE = 2048;
 const SHADOW_TEXEL = (SHADOW_EXTENT * 2) / SHADOW_MAP_SIZE; // world metres per shadow-map texel
-const SHADOW_PCF_RADIUS = 2.0; // PCF Vogel-disk radius, in texels
+const SHADOW_PCF_RADIUS = 1.5; // PCF Vogel-disk radius, in texels (softer edges, less IGN grain)
 
 /** Smooth 1D value noise in [-1, 1] (organic flame flicker, no frame-to-frame jitter). */
 function noise1(x) {

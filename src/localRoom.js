@@ -1,0 +1,376 @@
+// In-browser offline game room: runs the exact same Lab + secret Grimoire protocol as
+// server/index.js with zero WebSocket relay and zero wallet required. Both the local player (Net)
+// and optional demo bots (?bots=N) connect via lightweight in-memory LocalSocket endpoints.
+
+import { Lab, NIGHT_MS } from '../shared/lab.js';
+import { INGREDIENTS, EFFECT_MS } from '../shared/grimoire.js';
+import { SPAWN, inAcid } from '../shared/level.js';
+
+const TICK_HZ = 20;
+const RESTART_MS = 25_000;
+const ACTS = new Set(['grab', 'pickup', 'throw', 'drink', 'stir', 'punch', 'punchLeft', 'bookOpen', 'bookFlip', 'bookClose']);
+const ANIMS = new Set(['idle', 'walk', 'run', 'strafeLeftWalk', 'strafeRightWalk', 'strafeLeft', 'strafeRight', 'jump']);
+
+const WS_CONNECTING = 0;
+const WS_OPEN = 1;
+const WS_CLOSED = 3;
+
+const finite = (v, lim = 1e4) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= lim;
+const vec3 = (v) => (Array.isArray(v) && v.length === 3 && v.every((x) => finite(x)) ? v : null);
+const cleanName = (v) => (typeof v === 'string' ? v.replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 20) : '');
+
+const spawnPoint = () => [
+  +(SPAWN.minX + Math.random() * (SPAWN.maxX - SPAWN.minX)).toFixed(2),
+  0,
+  +(SPAWN.minZ + Math.random() * (SPAWN.maxZ - SPAWN.minZ)).toFixed(2),
+];
+
+const publicState = (pl) => ({
+  id: pl.id,
+  name: pl.name,
+  hue: pl.hue,
+  p: pl.p,
+  yaw: pl.yaw,
+  pitch: pl.pitch,
+  anim: pl.anim,
+  back: pl.back,
+  act: pl.act,
+  actSeq: pl.actSeq,
+  book: pl.book,
+  hand: pl.hand,
+  stone: pl.stone,
+  through: pl.through,
+  potions: pl.belt.length,
+  fx: pl.fx ? { scale: pl.fx.scale, gravity: pl.fx.gravity, speed: pl.fx.speed } : null,
+});
+
+/** Minimal WebSocket-compatible in-memory endpoint used by Net and DemoBots in local mode. */
+class LocalSocket {
+  constructor(onClientMessage, onClientClose) {
+    this.readyState = WS_CONNECTING;
+    this.onopen = null;
+    this.onmessage = null;
+    this.onclose = null;
+    this._listeners = new Map();
+    this._onClientMessage = onClientMessage;
+    this._onClientClose = onClientClose;
+  }
+
+  addEventListener(type, fn) {
+    if (!this._listeners.has(type)) this._listeners.set(type, new Set());
+    this._listeners.get(type).add(fn);
+  }
+
+  removeEventListener(type, fn) {
+    this._listeners.get(type)?.delete(fn);
+  }
+
+  _emit(type, event) {
+    const prop = this[`on${type}`];
+    if (typeof prop === 'function') prop(event);
+    for (const fn of this._listeners.get(type) ?? []) fn(event);
+  }
+
+  _open() {
+    if (this.readyState !== WS_CONNECTING) return;
+    this.readyState = WS_OPEN;
+    this._emit('open', {});
+  }
+
+  _deliver(msg) {
+    if (this.readyState !== WS_OPEN) return;
+    const data = JSON.stringify(msg);
+    this._emit('message', { data });
+  }
+
+  send(raw) {
+    if (this.readyState !== WS_OPEN) return;
+    this._onClientMessage(raw);
+  }
+
+  close() {
+    if (this.readyState === WS_CLOSED) return;
+    this.readyState = WS_CLOSED;
+    this._onClientClose();
+    this._emit('close', {});
+  }
+}
+
+export class LocalRoom {
+  /**
+   * @param {{ nightMs?: number, restartMs?: number, dev?: boolean, makeGrimoire?: Function }} [options]
+   */
+  constructor({ nightMs = NIGHT_MS, restartMs = RESTART_MS, dev = false, makeGrimoire } = {}) {
+    this.lab = new Lab(makeGrimoire, { nightMs });
+    this.restartMs = restartMs;
+    this.dev = dev;
+    this.players = new Map();
+    this.nextId = 1;
+    this.closed = false;
+    this._restartTimer = null;
+    this._tickTimer = setInterval(() => this.tick(), 1000 / TICK_HZ);
+  }
+
+  /** Create a new client connection to this local room (behaves like a WebSocket). */
+  connect() {
+    const id = this.nextId++;
+    const pl = {
+      id,
+      socket: null,
+      name: `Apprentice`,
+      hue: Math.random() * Math.PI * 2,
+      p: spawnPoint(),
+      yaw: 0,
+      pitch: 0,
+      anim: 'idle',
+      back: false,
+      act: null,
+      actSeq: 0,
+      book: false,
+      hand: null,
+      belt: [],
+      stone: null,
+      through: false,
+      fx: null,
+      bot: false,
+    };
+
+    const socket = new LocalSocket(
+      (raw) => this._handleMessage(pl, raw),
+      () => this._handleClose(pl),
+    );
+    pl.socket = socket;
+    this.players.set(id, pl);
+
+    // Deliver open + welcome on a microtask so callers finish wiring ws.onopen/ws.onmessage first
+    queueMicrotask(() => {
+      if (this.closed || socket.readyState !== WS_CONNECTING) return;
+      socket._open();
+      this._send(pl, {
+        t: 'welcome',
+        id: pl.id,
+        room: 'local',
+        spawn: pl.p,
+        ingredients: INGREDIENTS,
+        effectMs: EFFECT_MS,
+        players: [...this.players.values()].filter((o) => o !== pl).map(publicState),
+      });
+      this._send(pl, this._labMessage());
+      this._broadcast({ t: 'join', player: publicState(pl) }, pl.id);
+    });
+
+    return socket;
+  }
+
+  _send(pl, msg) {
+    pl.socket?._deliver(msg);
+  }
+
+  _broadcast(msg, exceptId = null) {
+    for (const pl of this.players.values()) {
+      if (pl.id !== exceptId) this._send(pl, msg);
+    }
+  }
+
+  _labMessage(now = Date.now()) {
+    return { t: 'lab', ...this.lab.public(now) };
+  }
+
+  _inventory(pl) {
+    this._send(pl, { t: 'inventory', hand: pl.hand, belt: pl.belt, stone: pl.stone });
+  }
+
+  _changed() {
+    this._broadcast(this._labMessage());
+  }
+
+  _handleMessage(pl, raw) {
+    if (this.closed) return;
+    let msg;
+    try {
+      msg = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    } catch {
+      return;
+    }
+    const lab = this.lab;
+    const slot = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
+
+    switch (msg?.t) {
+      case 'state': {
+        const p = vec3(msg.p);
+        if (p) pl.p = p;
+        if (finite(msg.yaw, 100)) pl.yaw = msg.yaw;
+        if (finite(msg.pitch, 10)) pl.pitch = msg.pitch;
+        if (ANIMS.has(msg.anim)) pl.anim = msg.anim;
+        if (typeof msg.back === 'boolean') pl.back = msg.back;
+        if (ACTS.has(msg.act) && Number.isInteger(msg.actSeq) && msg.actSeq >= 0) {
+          pl.act = msg.act;
+          pl.actSeq = msg.actSeq;
+        }
+        if (typeof msg.book === 'boolean') pl.book = msg.book;
+        break;
+      }
+      case 'take':
+        if (Number.isInteger(msg.i) && lab.take(pl, msg.i)) {
+          this._inventory(pl);
+          this._changed();
+        }
+        break;
+      case 'pour':
+        if (lab.pour(pl)) {
+          this._inventory(pl);
+          this._changed();
+        }
+        break;
+      case 'empty':
+        if (lab.empty(pl)) this._changed();
+        break;
+      case 'brew': {
+        const brewed = lab.brew(pl);
+        if (brewed) {
+          this._send(pl, { t: 'brewed', ...brewed });
+          this._broadcast({ t: 'brewing', by: pl.name });
+          this._changed();
+        }
+        break;
+      }
+      case 'pick':
+        if (Number.isInteger(msg.id) && lab.pick(pl, msg.id)) {
+          this._inventory(pl);
+          this._changed();
+        }
+        break;
+      case 'discard':
+        if (lab.discard(pl)) this._inventory(pl);
+        break;
+      case 'drop':
+        if (lab.drop(pl, vec3(msg.p) ?? pl.p, slot(msg.slot))) {
+          this._inventory(pl);
+          this._changed();
+        }
+        break;
+      case 'drink': {
+        const target = msg.target === undefined ? pl : this.players.get(msg.target);
+        const result = target && lab.drink(pl, target, slot(msg.slot));
+        if (result) {
+          this._inventory(pl);
+          this._broadcast({ t: 'drank', by: pl.id, target: target.id, potion: result.id, effect: result.effect });
+          this._changed();
+        }
+        break;
+      }
+      case 'takeStone': {
+        const took = Number.isInteger(msg.id) && lab.takeStone(pl, msg.id);
+        if (took === 'locked') this._send(pl, { t: 'locked', id: msg.id });
+        else if (took) {
+          this._inventory(pl);
+          this._changed();
+        }
+        break;
+      }
+      case 'placeStone':
+        if (lab.placeStone(pl)) {
+          this._inventory(pl);
+          this._changed();
+          this._broadcast({ t: 'socketed', by: pl.name, count: lab.sockets.filter((s) => s !== null).length, open: lab.portalOpen });
+        }
+        break;
+      case 'dropStone':
+        if (lab.dropStone(pl, vec3(msg.p))) {
+          this._inventory(pl);
+          this._changed();
+        }
+        break;
+      case 'fell':
+        if (lab.fall(pl)) {
+          this._inventory(pl);
+          this._changed();
+        }
+        break;
+      case 'dev': {
+        if (!this.dev) break;
+        const fx = msg.fx;
+        if (fx && finite(fx.scale, 3) && finite(fx.gravity, 3) && finite(fx.speed, 3)) {
+          const effect = { scale: fx.scale, gravity: fx.gravity, speed: fx.speed, backfire: false };
+          pl.fx = { ...effect, until: Date.now() + EFFECT_MS };
+          this._send(pl, { t: 'drank', by: pl.id, target: pl.id, potion: -1, effect });
+        }
+        if (finite(msg.nightLeft, 1e8)) {
+          lab.midnightAt = Date.now() + msg.nightLeft;
+          this._changed();
+        }
+        break;
+      }
+      case 'hello':
+        if (typeof msg.name === 'string') pl.name = cleanName(msg.name) || pl.name;
+        if (finite(msg.hue, 10)) pl.hue = msg.hue;
+        if (msg.bot === true) pl.bot = true;
+        this._broadcast({ t: 'join', player: publicState(pl) }, pl.id);
+        break;
+      case 'chat': {
+        const text = typeof msg.text === 'string' ? msg.text.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 140) : '';
+        if (text) this._broadcast({ t: 'chat', name: pl.name, text });
+        break;
+      }
+    }
+  }
+
+  _handleClose(pl) {
+    if (!this.players.delete(pl.id)) return;
+    this.lab.release(pl);
+    this._broadcast({ t: 'leave', id: pl.id });
+    this._changed();
+  }
+
+  restart(now = Date.now()) {
+    clearTimeout(this._restartTimer);
+    this._restartTimer = null;
+    this.lab.reset(now);
+    for (const pl of this.players.values()) {
+      pl.hand = null;
+      pl.belt = [];
+      pl.stone = null;
+      pl.through = false;
+      pl.fx = null;
+      pl.p = spawnPoint();
+      this._send(pl, { t: 'restart', spawn: pl.p, commitment: this.lab.grimoire.commitment });
+    }
+    this._broadcast(this._labMessage(now));
+  }
+
+  tick(now = Date.now()) {
+    if (this.closed) return;
+    const players = [...this.players.values()];
+    if (!players.length) return;
+    if (this.lab.regrow(now)) this._broadcast(this._labMessage(now));
+    for (const pl of this.lab.expire(players, now)) this._send(pl, { t: 'faded' });
+    for (const pl of players) {
+      if (pl.stone != null && inAcid(pl.p) && this.lab.fall(pl)) {
+        this._inventory(pl);
+        this._broadcast(this._labMessage(now));
+      }
+    }
+    const team = players.filter((pl) => !pl.bot);
+    const wasThrough = new Set(team.filter((pl) => pl.through).map((pl) => pl.id));
+    const victory = this.lab.checkVictory(team, now);
+    for (const pl of team) if (pl.through && !wasThrough.has(pl.id)) this._broadcast({ t: 'through', id: pl.id, name: pl.name });
+    const midnight = victory ? null : this.lab.checkMidnight(now);
+    const end = victory ? { t: 'victory', ...victory } : midnight ? { t: 'midnight', ...midnight, grabbed: players.map((pl) => pl.id) } : null;
+    if (end) {
+      this._broadcast({ ...end, team: team.map((pl) => pl.name), restartIn: this.restartMs });
+      clearTimeout(this._restartTimer);
+      this._restartTimer = setTimeout(() => {
+        if (!this.closed) this.restart();
+      }, this.restartMs);
+    }
+    this._broadcast({ t: 'snap', night: this.lab.nightLeft(now), players: players.map(publicState) });
+  }
+
+  close() {
+    this.closed = true;
+    clearInterval(this._tickTimer);
+    clearTimeout(this._restartTimer);
+    for (const pl of [...this.players.values()]) pl.socket?.close();
+    this.players.clear();
+  }
+}

@@ -116,9 +116,12 @@
       @keyframes fhe-blink { 50% { opacity: 0.25; } }
       #reveal .ok { color: #69f0ae; font-weight: 700; } #reveal .bad { color: #ff5252; font-weight: 700; } #reveal .warn { color: #ffd740; }
       body.in-lobby #stats, body.in-lobby #overlay { display: none; }
+      body.web2-local #fhe-pill, body.web2-local #fhe-status, body.web2-local #fhe-drawer { display: none !important; }
+      body.web2-local .web3-only { display: none !important; }
+      body:not(.web2-local) .local-only { display: none !important; }
     </style>
   </head>
-  <body class="in-lobby">
+  <body class="web2-local">
     <div id="fx-vignette"></div>
     <div id="crosshair"></div>
     <div id="hud-clock" class="hud"></div>
@@ -166,6 +169,7 @@
           <div id="party-session"></div>
           <button id="party-connect" class="btn small">Connect wallet</button>
           <div class="fine">Optional: sign once here, never during play.</div>
+          <button id="party-local" class="btn small" style="margin-top: 10px; width: 100%">Play Solo Locally (No Wallet)</button>
         </footer>
       </section>
     </div>
@@ -183,9 +187,10 @@
         <div class="menu-card">
           <button type="button" class="btn btn-primary" data-action="enter">Enter the Forest</button>
           <div class="menu-meta">
-            <span class="party-status-text">Joining clearing…</span>
+            <span class="party-status-text">Local solo · no wallet needed</span>
             <span class="dot-sep">·</span>
-            <button type="button" class="btn-link" data-action="copy-room" title="Copy room invite link">Room <span class="room-code">#lobby</span> · Copy invite</button>
+            <button type="button" class="btn-link web3-only" data-action="copy-room" title="Copy room invite link">Room <span class="room-code">#lobby</span> · Copy invite</button>
+            <button type="button" class="btn-link local-only" data-action="open-web3-lobby" title="Open online party lobby or opt into Web3 / FHEVM">Multiplayer &amp; Web3 / FHE Lobby</button>
           </div>
         </div>
         <button type="button" class="btn-link controls-toggle" data-action="toggle-controls">Controls</button>
@@ -197,7 +202,7 @@
             <div class="key-item"><span class="keys"><kbd class="keycap">1–3</kbd><kbd class="keycap">Click</kbd></span><span>Select &amp; drink potion</span></div>
             <div class="key-item"><span class="keys"><kbd class="keycap">G</kbd><kbd class="keycap">Q</kbd></span><span>Throw at ally / set down</span></div>
             <div class="key-item"><span class="keys"><kbd class="keycap">N</kbd><kbd class="keycap">K</kbd><kbd class="keycap">Enter</kbd></span><span>Grimoire / clearing / chat</span></div>
-            <div class="key-item"><span class="keys"><kbd class="keycap">I</kbd></span><span>Encrypted state</span></div>
+            <div class="key-item web3-only"><span class="keys"><kbd class="keycap">I</kbd></span><span>Encrypted state</span></div>
           </div>
         </div>
       </section>
@@ -205,11 +210,12 @@
       <!-- PAUSE -->
       <section class="menu pause-menu">
         <h2 class="menu-title">Night Paused</h2>
-        <div class="menu-meta"><span class="party-status-text">1 player in clearing</span> · Room <span class="room-code">#lobby</span></div>
+        <div class="menu-meta"><span class="party-status-text">Local solo · no wallet needed</span><span class="web3-only"> · Room <span class="room-code">#lobby</span></span></div>
         <div class="pause-actions">
           <button type="button" class="btn btn-primary" data-action="resume">Resume</button>
           <button type="button" class="btn" data-action="clearing">Return to Clearing <kbd class="keycap">K</kbd></button>
-          <button type="button" class="btn" data-action="copy-room">Copy Invite Link</button>
+          <button type="button" class="btn web3-only" data-action="copy-room">Copy Invite Link</button>
+          <button type="button" class="btn local-only" data-action="open-web3-lobby">Multiplayer &amp; Web3 / FHE Lobby</button>
           <button type="button" class="btn-link controls-toggle" data-action="toggle-controls">Controls</button>
         </div>
         <div class="controls-wrap collapsed">
@@ -220,7 +226,7 @@
             <div class="key-item"><span class="keys"><kbd class="keycap">1–3</kbd><kbd class="keycap">Click</kbd></span><span>Select &amp; drink</span></div>
             <div class="key-item"><span class="keys"><kbd class="keycap">G</kbd><kbd class="keycap">Q</kbd></span><span>Throw / set down</span></div>
             <div class="key-item"><span class="keys"><kbd class="keycap">N</kbd><kbd class="keycap">Enter</kbd></span><span>Grimoire / chat</span></div>
-            <div class="key-item"><span class="keys"><kbd class="keycap">I</kbd></span><span>Encrypted state</span></div>
+            <div class="key-item web3-only"><span class="keys"><kbd class="keycap">I</kbd></span><span>Encrypted state</span></div>
           </div>
         </div>
         <div id="hud-seal" class="menu-seal"></div>

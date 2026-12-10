@@ -16,7 +16,7 @@ const rand = (a, b) => a + Math.random() * (b - a);
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 
 class Bot {
-  constructor(url, index, count) {
+  constructor(url, index, count, socketFactory = (u) => new WebSocket(u)) {
     this.name = `Bot ${NAMES[index % NAMES.length]}`;
     this.hue = ((index + 0.5) / count) * Math.PI * 2;
     this.p = new THREE.Vector3(rand(SPAWN.minX, SPAWN.maxX), 0, rand(SPAWN.minZ, SPAWN.maxZ));
@@ -36,18 +36,24 @@ class Bot {
     this.actName = null;
     this.actSeq = 0;
     this.url = url;
+    this.socketFactory = socketFactory;
     this.connect();
   }
 
   connect() {
-    this.ws = new WebSocket(this.url);
+    this.ws = this.socketFactory(this.url);
     this.ws.onopen = () => this.send({ t: 'hello', hue: this.hue, name: this.name, bot: true });
     this.ws.onmessage = (e) => this.receive(JSON.parse(e.data));
     this.ws.onclose = () => (this.ws = null);
   }
 
+  close() {
+    this.ws?.close();
+    this.ws = null;
+  }
+
   send(msg) {
-    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
+    if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(msg));
   }
 
   receive(msg) {
@@ -271,12 +277,17 @@ class Bot {
 }
 
 export class DemoBots {
-  /** @param {string} url relay room URL @param {number} count */
-  constructor(url, count) {
-    this.bots = Array.from({ length: count }, (_, i) => new Bot(url, i, count));
+  /** @param {string} url relay room URL @param {number} count @param {(url: string) => WebSocket} [socketFactory] */
+  constructor(url, count, socketFactory) {
+    this.bots = Array.from({ length: count }, (_, i) => new Bot(url, i, count, socketFactory));
   }
 
   update(dt) {
     for (const bot of this.bots) bot.update(dt);
+  }
+
+  close() {
+    for (const bot of this.bots) bot.close();
+    this.bots = [];
   }
 }
