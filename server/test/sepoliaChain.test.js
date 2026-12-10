@@ -4,7 +4,7 @@ import { Interface } from 'ethers';
 import { ConfigurationError, RelayerRequestFailedError, RpcRateLimitError } from '@zama-fhe/sdk';
 import GRIMOIRE_ABI from '../../contracts/abi/BlindBrewGrimoire.json' with { type: 'json' };
 import { decodeEffect } from '../../contracts/src/blindBrewGrimoire.ts';
-import { bumpFee, describeError, estimateGasPolicy, nonceRetryPolicy, retryPolicy, storedEffect } from '../sepoliaChain.js';
+import { alreadyDone, bumpFee, describeError, estimateGasPolicy, nonceRetryPolicy, retryPolicy, storedEffect, storedTable } from '../sepoliaChain.js';
 
 const iface = new Interface(GRIMOIRE_ABI);
 
@@ -65,4 +65,24 @@ test('a stuck transaction is sent again 30 % dearer, or at the current fee if th
   assert.equal(bumpFee(100n, 50n), 130n);
   assert.equal(bumpFee(100n, 200n), 200n);
   assert.equal(bumpFee(null, 7n), 7n);
+});
+
+test('a revert saying the work is done stops the estimate retries at once; a stale state does not', () => {
+  const revert = (name, args = []) => ({ code: 'CALL_EXCEPTION', action: 'estimateGas', data: iface.encodeErrorResult(name, args) });
+  const drunk = revert('WrongPotionState', [3]);
+  const revealed = revert('WrongRoomState', [3]);
+  assert.equal(alreadyDone(drunk, iface), true, 'another sender finalized the drink');
+  assert.equal(alreadyDone(revealed, iface), true, 'another sender finalized the reveal');
+  assert.equal(alreadyDone(revert('StoneAlreadyOpen'), iface), true);
+  assert.equal(estimateGasPolicy(drunk, iface).retry, false);
+  assert.equal(estimateGasPolicy(revealed, iface).retry, false);
+  // A node a block behind: the potion it sees is not brewed yet, the next try may see it
+  assert.equal(estimateGasPolicy(revert('WrongPotionState', [0]), iface).retry, true);
+  assert.equal(estimateGasPolicy(revert('WrongRoomState', [2]), iface).retry, true);
+});
+
+test('a reveal finalized by another sender: the stored table counts, only once revealed', () => {
+  const table = [1n, 2n, 3n, 4n, 5n, 6n, 7n, 8n];
+  assert.deepEqual(storedTable({ state: 3n }, table), [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.equal(storedTable({ state: 2n }, table), null, 'still revealing: no table yet');
 });

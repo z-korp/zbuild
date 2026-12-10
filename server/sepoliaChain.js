@@ -34,7 +34,12 @@ const toEffect = ({ size, gravity, speed, backfire }) => ({ size: Number(size), 
 
 /** potionInfo(): the effect finalizeDrink stored, or null while the potion is not drunk. */
 export function storedEffect(info) {
-  return info.state === 3n /* PotionState.Drunk */ ? toEffect(info.effect) : null;
+  return info.state === DONE_STATE /* PotionState.Drunk */ ? toEffect(info.effect) : null;
+}
+
+/** roomInfo() and revealedGrimoire(): the table finalizeReveal stored, or null while not revealed. */
+export function storedTable(info, table) {
+  return info.state === DONE_STATE /* RoomState.Revealed */ ? [...table].map(Number) : null;
 }
 
 /** How long one transaction may stay unmined before it is sent again with higher fees, and how often. */
@@ -53,7 +58,33 @@ export function bumpFee(last, current) {
  * live on Sepolia: drink() reverting WrongPotionState(None) right after its brew). An estimation
  * never reaches the chain, so trying again cannot send the transaction twice.
  */
-export const estimateGasPolicy = (err) => ({ retry: err?.action === 'estimateGas' });
+export const estimateGasPolicy = (err, iface) => ({ retry: err?.action === 'estimateGas' && !alreadyDone(err, iface) });
+
+/** PotionState.Drunk and RoomState.Revealed: what a finalize another sender mined first leaves. */
+const DONE_STATE = 3n;
+
+/**
+ * A revert that says the call's work was already done (by another sender's finalize, or by this
+ * relay before a restart): a stale node never reports a later state than the chain's, so trying
+ * again cannot help. finalizedBy() then reads the stored result.
+ */
+export function alreadyDone(err, iface) {
+  const revert = decodeRevert(err, iface);
+  if (!revert) return false;
+  if (revert.name === 'WrongPotionState' || revert.name === 'WrongRoomState') return revert.args[0] === DONE_STATE;
+  return revert.name === 'StoneAlreadyOpen';
+}
+
+/** The contract's custom error in `err` ({ name, args }), or null. */
+function decodeRevert(err, iface) {
+  if (err?.revert?.name) return err.revert;
+  if (typeof err?.data !== 'string' || !iface) return null;
+  try {
+    return iface.parseError(err.data);
+  } catch {
+    return null; // not one of the contract's errors
+  }
+}
 
 /**
  * Retry policy for handing a transaction to the RPC: its nonce was already used, by another sender
@@ -69,14 +100,7 @@ export const nonceRetryPolicy = (err) => ({ retry: err?.code === 'NONCE_EXPIRED'
  * @param {import('ethers').Interface} iface
  */
 export function describeError(err, iface) {
-  let revert = err?.revert?.name;
-  if (!revert && typeof err?.data === 'string') {
-    try {
-      revert = iface.parseError(err.data)?.name;
-    } catch {
-      // not one of the contract's errors
-    }
-  }
+  const revert = decodeRevert(err, iface)?.name;
   if (revert) return `reverted with ${revert}`;
   if (err instanceof ZamaError) return `${err.code}: ${err.message}`;
   return err?.shortMessage ?? err?.message ?? String(err);
@@ -120,7 +144,7 @@ export async function connectSepolia({ rpcUrl, privateKey, address, relayerApiKe
     const gasLimit = await retry(() => contract[method].estimateGas(...args), {
       tries: 5,
       delayMs: 3000,
-      policy: estimateGasPolicy,
+      policy: (err) => estimateGasPolicy(err, contract.interface),
       onRetry: (err, attempt, ms) => say(`${method} estimateGas failed (${why(err)}), retry ${attempt} in ${ms} ms`),
     });
     progress({ step: 'checked' });
@@ -268,13 +292,29 @@ export async function connectSepolia({ rpcUrl, privateKey, address, relayerApiKe
       return { effect: toEffect(mustEvent(receipt, 'PotionDrunk')), txHash: receipt.hash };
     },
 
+    /** Record a taken stone; the contract checks the rule on the potion's stored effect. */
+    async openStone(roomId, potionId, stone, progress) {
+      const receipt = await send('openStone', [roomId, potionId, stone], progress);
+      mustEvent(receipt, 'StoneOpened');
+      return { won: event(receipt, 'RoomWon') !== null, txHash: receipt.hash };
+    },
+
     async revealGrimoire(roomId, progress) {
       const receipt = await send('revealGrimoire', [roomId], progress);
       return { handles: [...mustEvent(receipt, 'RevealRequested').handles], txHash: receipt.hash };
     },
 
     async finalizeReveal(roomId, decrypted, progress) {
-      const receipt = await finalize('finalizeReveal', [roomId], decrypted, progress);
+      let receipt;
+      try {
+        receipt = await finalize('finalizeReveal', [roomId], decrypted, progress);
+      } catch (err) {
+        return finalizedBy('finalizeReveal', err, async () => {
+          const [info, table] = await Promise.all([contract.roomInfo(roomId), contract.revealedGrimoire(roomId)]);
+          const stored = storedTable(info, table);
+          return stored && { table: stored };
+        });
+      }
       return { table: [...mustEvent(receipt, 'GrimoireRevealed').table], txHash: receipt.hash };
     },
 
