@@ -1,18 +1,18 @@
 {
   "metrics": {
     "idleWide": {
-      "frames": 103,
-      "avgFps": 68.6,
+      "frames": 91,
+      "avgFps": 60.3,
       "p95Ms": 17.6
     },
     "brewing": {
-      "frames": 109,
-      "avgFps": 72.2,
-      "p95Ms": 16.7
+      "frames": 91,
+      "avgFps": 60.4,
+      "p95Ms": 17.6
     },
     "potionDone": {
-      "frames": 82,
-      "avgFps": 67.5,
+      "frames": 73,
+      "avgFps": 60.3,
       "p95Ms": 17.6
     }
   },

@@ -29,7 +29,6 @@ test('CauldronVfx mounts all TSL/GPU layers, cleans legacy cauldron sprites, and
 
   const expectedLayers = [
     'cauldron_steam_billows',
-    'cauldron_steam_ribbons',
     'cauldron_surface_bubbles',
     'cauldron_bubble_rings',
     'cauldron_splash_droplets',
@@ -45,6 +44,7 @@ test('CauldronVfx mounts all TSL/GPU layers, cleans legacy cauldron sprites, and
     'cauldron_splash_ring',
   ];
   const names = new Set(vfx.root.children.map((c) => c.name));
+  assert.ok(!names.has('cauldron_steam_ribbons'), 'curling smoke ribbons should stay removed');
   for (const name of expectedLayers) {
     assert.ok(names.has(name), `missing layer: ${name}`);
   }

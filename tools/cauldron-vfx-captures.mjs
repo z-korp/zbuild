@@ -100,13 +100,14 @@ async function gatherAndPour(ingredientId) {
   const px = sx - (sx / len) * 0.9;
   const pz = sz - (sz / len) * 0.9;
   await page.evaluate(([x, z]) => window.__zf.teleport(x, 0, z), [px, pz]);
-  await sleep(220);
+  await sleep(400);
   await page.evaluate((idx) => window.__zf.net().send({ t: 'take', i: idx }), spot.index);
-  await page.waitForFunction(() => !!window.__zf.lab.hand, null, { timeout: 5000 });
+  await page.waitForFunction(() => !!window.__zf.lab.hand, null, { timeout: 6000 });
   await standAt(0, 1.95, 1.05);
+  await sleep(250);
   const prevLen = await page.evaluate(() => window.__zf.lab.cauldron?.length ?? 0);
   await page.evaluate(() => window.__zf.verbs.use());
-  await page.waitForFunction((n) => (window.__zf.lab.cauldron?.length ?? 0) > n, prevLen, { timeout: 5000 });
+  await page.waitForFunction((n) => (window.__zf.lab.cauldron?.length ?? 0) > n, prevLen, { timeout: 6000 });
   await sleep(420);
 }
 
