@@ -415,7 +415,8 @@ export class LabView {
         spinSpeed: 12,
         trailScale: 1.05,
         onImpact: (end) => {
-          if (effect?.backfire) this.vfx.explosion(end, opts);
+          if (opts.splash === false) this.vfx.flaskSplash(end, burstColor);
+          else if (effect?.backfire) this.vfx.explosion(end, opts);
           else this.vfx.potionReaction(end, effect, opts);
         },
       });

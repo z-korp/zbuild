@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { uniform, dot, normalView, positionViewDirection } from 'three/tsl';
 import { toPeakToon } from './materials.js';
 
 // Shared helpers for public/models/mushy_33anims.glb (Mixamo skeleton, 61 nodes,
@@ -184,7 +185,29 @@ export function createMushyMaterial(source, { hue = null, pov = false } = {}) {
     mat.map = map;
   }
 
+  // "Potion taking effect" glow (src/brewFx.js): a per-material colour uniform, black when idle.
+  // It is part of the shader from the start, so lighting it up never recompiles anything.
+  const brewGlow = uniform(new THREE.Color(0, 0, 0));
+  const edge = dot(normalView, positionViewDirection).clamp(0, 1).oneMinus();
+  const glow = brewGlow.mul(edge.mul(edge).mul(1.1).add(0.22));
+  mat.emissiveNode = mat.emissiveNode ? mat.emissiveNode.add(glow) : glow;
+  mat.userData.brewGlow = brewGlow;
+
   return mat;
+}
+
+/** The brew-glow uniforms of every Mushy material under `root` (see createMushyMaterial). */
+export function collectBrewGlow(root) {
+  const out = new Set();
+  root.traverse((o) => {
+    for (const m of [o.material].flat()) if (m?.userData?.brewGlow) out.add(m.userData.brewGlow);
+  });
+  return [...out];
+}
+
+/** Light those uniforms with `hex` at strength `k` (0 = off). */
+export function setBrewGlow(glows, hex, k) {
+  for (const u of glows) u.value.setHex(hex).multiplyScalar(k);
 }
 
 /**

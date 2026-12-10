@@ -17,7 +17,7 @@ export class GameAudio {
   }
 
   /**
-   * Short synthesized cue: 'pickup' | 'drop' | 'pour' | 'brew' | 'drink' | 'boom' | 'splash' | 'fade' | 'win'
+   * Short synthesized cue: 'pickup' | 'drop' | 'pour' | 'brew' | 'drink' | 'gulp' | 'bubble' | 'pop' | 'boom' | 'splash' | 'fade' | 'win'
    * | 'socket' | 'portal' | 'locked' | 'acid' | 'stomp' | 'roar' | 'grab' | 'bookOpen' | 'bookClose' | 'pageFlip'.
    */
   blip(kind, level = 1) {
@@ -74,6 +74,17 @@ export class GameAudio {
       case 'drink':
         for (let i = 0; i < 3; i++) tone('sine', 260, 180, i * 0.14, 0.11, 0.14);
         tone('sine', 400, 1600, 0.45, 0.5, 0.1);
+        break;
+      case 'gulp':
+        for (let i = 0; i < 3; i++) tone('sine', 260, 180, i * 0.14, 0.11, 0.14);
+        break;
+      case 'bubble':
+        // One heartbeat of the "taking effect" build-up; level 0..1 grows with it
+        tone('sine', 300 + Math.random() * 200, 700 + Math.random() * 500, 0, 0.09, 0.025 + 0.05 * level);
+        break;
+      case 'pop':
+        tone('sine', 400, 1600, 0, 0.4, 0.1);
+        tone('triangle', 900, 1400, 0.02, 0.12, 0.08);
         break;
       case 'splash':
         tone('sawtooth', 1800, 300, 0, 0.25, 0.06);

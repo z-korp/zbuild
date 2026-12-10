@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import Stats from 'three/addons/libs/stats.module.js';
-import { pass, mix, screenUV, vec2, vec3, vec4, float, length, smoothstep, dot } from 'three/tsl';
+import { pass, mix, screenUV, uv, vec2, vec3, vec4, float, length, smoothstep, dot, sin, cos } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { Viewmodel } from './viewmodel.js';
 import { buildWorld, collide } from './world.js';
@@ -17,6 +17,7 @@ import { MUSHY_GLB_URL } from './mushy.js';
 import { DemoBots } from './bots.js';
 import { LabView } from './lab.js';
 import { VfxSystem, effectPalette } from './vfx.js';
+import { BrewFx, brewView } from './brewFx.js';
 import { Notebook, describeEffect, showReveal } from './notebook.js';
 import { GrimoirePages } from './grimoirePages.js';
 import { GameAudio } from './audio.js';
@@ -70,8 +71,18 @@ const atmosphere = setupAtmosphere(renderer, scene, PLAYER_BODY_LAYER);
 // on top (transparent clear) so hands & grimoire stay crisp and unaffected by bloom/vignette.
 renderer.setClearColor(0x000000, 0);
 const pipeline = new THREE.RenderPipeline(renderer);
-const worldColour = pass(scene, camera).getTextureNode('output');
-const bloomPass = bloom(worldColour, 0.28, 0.34, 1.04).setResolutionScale(0.25);
+const worldTexture = pass(scene, camera).getTextureNode('output');
+// "Potion taking effect" (src/brewFx.js): a gentle swirl of the screen edges, beating with the
+// build-up; the centre (crosshair) stays still. Zero when idle, so it costs one rotated lookup.
+const brewC = uv().sub(0.5);
+const brewEdge = smoothstep(0.12, 0.62, length(brewC.mul(vec2(1.12, 0.96))));
+const brewAngle = brewView.amount.mul(brewEdge).mul(sin(brewView.phase.mul(0.5).add(length(brewC).mul(10)))).mul(0.03);
+const brewUv = vec2(
+  brewC.x.mul(cos(brewAngle)).sub(brewC.y.mul(sin(brewAngle))),
+  brewC.x.mul(sin(brewAngle)).add(brewC.y.mul(cos(brewAngle)))
+).add(0.5);
+const worldColour = worldTexture.sample(brewUv);
+const bloomPass = bloom(worldTexture, 0.28, 0.34, 1.04).setResolutionScale(0.25);
 const worldLit = worldColour.add(bloomPass);
 // Subtle filmic night balance: gentle vibrancy boost + soft edge vignette (center untouched)
 const luma = dot(worldLit.rgb, vec3(0.299, 0.587, 0.114));
@@ -91,11 +102,18 @@ beautyRgb = beautyRgb.mul(mix(vec3(1.0), vec3(1.08, 1.0, 0.88), highW.mul(0.4)))
 beautyRgb = beautyRgb.add(vec3(0.0015, 0.0025, 0.0055));
 const beautyVignette = mix(float(0.8), float(1.0), smoothstep(0.85, 0.25, vigDist));
 const worldGraded = vec4(mix(legacyRgb.mul(legacyVignette), beautyRgb.mul(beautyVignette), fx.grade), float(1.0));
-pipeline.outputNode = worldGraded;
+// Build-up tint: the screen edges breathe in the mystery colour with each heartbeat, and flash the
+// effect's colour when it lands (over the arms too, so the frame reads as one).
+const brewPulse = sin(brewView.phase).mul(0.5).add(0.5);
+const brewTint = brewView.amount.mul(smoothstep(0.22, 0.8, vigDist)).mul(brewPulse.mul(0.6).add(0.4));
+const brewPop = brewView.pop.mul(smoothstep(0.1, 0.8, vigDist)).mul(0.4);
+const withBrew = (rgb) =>
+  vec4(rgb.mul(brewTint.mul(0.45).oneMinus()).add(brewView.color.mul(brewTint.mul(0.75))).add(brewView.popColor.mul(brewPop)), float(1.0));
+pipeline.outputNode = withBrew(worldGraded.rgb);
 /** Composite the arms over the world once the viewmodel exists. */
 function addViewmodelPass(vm) {
   const arms = pass(vm.scene, vm.camera).getTextureNode('output');
-  pipeline.outputNode = vec4(mix(worldGraded.rgb, arms.rgb, arms.a), float(1.0));
+  pipeline.outputNode = withBrew(mix(worldGraded.rgb, arms.rgb, arms.a));
   pipeline.needsUpdate = true;
 }
 
@@ -138,6 +156,7 @@ const { grass } = buildWorld(scene, {
 furnishLevel(scene, { grid, floor });
 
 const vfx = new VfxSystem(scene, renderer);
+const brewFx = new BrewFx(scene, vfx, { onBeat: (level) => audio.blip('bubble', level) });
 const lab = new LabView(scene, vfx);
 const pages = new GrimoirePages(); // the illustrated POV grimoire
 const notebook = new Notebook(pages);
@@ -283,6 +302,8 @@ function teardownGameSession() {
     localBody = null;
   }
   lab.remoteHeld.clear();
+  brewFx.clear();
+  flying.clear();
   commitment = null;
   endMidnight();
   hud.reveal.classList.remove('visible');
@@ -403,6 +424,8 @@ function receive(msg) {
   switch (msg.t) {
     case 'fhe':
       if (web3Mode) fheHud.receive(msg);
+      // Optional: the relay's drink progress makes the build-up stronger near the end
+      if (msg.kind === 'op' && msg.op === 'drink' && msg.step) brewFx.setStep(msg.by, msg.step);
       break;
     case 'welcome':
       lab.myId = msg.id;
@@ -446,8 +469,19 @@ function receive(msg) {
       audio.blip('brew');
       vfx.cauldronBrewComplete(lab.brew.colour.value.getHex());
       break;
-    case 'drank':
-      onDrank(msg);
+    case 'drinking':
+      onDrinking(msg);
+      break;
+    case 'drank': {
+      // Lands when the build-up has had its minimum time (at once if none is running)
+      const thrown = flying.delete(msg.target);
+      brewFx.resolve(msg.target, msg.effect, () => onDrank(msg, thrown));
+      break;
+    }
+    case 'fizzled':
+      // The chain could not decrypt the drink (FHEVM relay, sent to the drinker)
+      if (msg.target !== undefined) brewFx.cancel(msg.target);
+      else brewFx.cancelBy(lab.myId);
       break;
     case 'faded': {
       const prevFx = { ...effect.fx };
@@ -493,6 +527,8 @@ function receive(msg) {
       endMidnight();
       player.position.fromArray(msg.spawn);
       setEffect(NEUTRAL, 0);
+      brewFx.clear();
+      flying.clear();
       lab.setInventory(null, [], null);
       refreshHeld();
       notebook.clear();
@@ -583,14 +619,35 @@ function positionOf(id) {
   return r ? r.position.clone().setY(r.position.y + 1.2 * r.scale.y) : null;
 }
 
-function onDrank(msg) {
+/** Targets a flask is flying at (thrown on 'drinking', so 'drank' does not throw again). */
+const flying = new Set();
+/** Flight time of a thrown flask (src/lab.js throwFlask). */
+const FLASK_FLIGHT = 0.45;
+
+/** Someone drank, or threw a flask at a teammate: the "taking effect" build-up starts. */
+function onDrinking(msg) {
+  const name = msg.by === lab.myId ? net?.name : net?.remotes.get(msg.by)?.name;
+  if (msg.by !== msg.target) {
+    const from = positionOf(msg.by);
+    const to = positionOf(msg.target);
+    if (from && to) {
+      // The flask flies now with a plain splash; its effect lands with the pop
+      lab.throwFlask(from, to, effectPalette(null).primary, null, { splash: false });
+      flying.add(msg.target);
+    }
+    brewFx.start(msg.target, { by: msg.by, name, delay: FLASK_FLIGHT });
+  } else brewFx.start(msg.target, { by: msg.by, name });
+  if (msg.target === lab.myId && msg.by === lab.myId) audio.blip('gulp');
+}
+
+function onDrank(msg, thrown = false) {
   const from = positionOf(msg.by);
   const to = positionOf(msg.target);
   const boom = msg.effect.backfire;
   const pal = effectPalette(msg.effect);
   const isLocal = msg.target === lab.myId;
   const distance = to ? player.position.distanceTo(to) : 0;
-  if (msg.by !== msg.target && from && to) {
+  if (msg.by !== msg.target && from && to && !thrown) {
     lab.throwFlask(from, to, pal.primary, msg.effect, { isLocal, distance });
   } else if (to) {
     // Drinking locally: offset burst slightly ahead of camera so it frames POV cleanly
@@ -605,7 +662,7 @@ function onDrank(msg) {
   const what = describeEffect(msg.effect);
   const fromRecipe = recipe ? `<br><small>your recipe: ${recipe.map((id) => ingredientNames.get(id) ?? id).join(' + ')}</small>` : '';
   if (isLocal) {
-    audio.blip(boom ? 'boom' : 'drink');
+    audio.blip(boom ? 'boom' : thrown || msg.by !== msg.target ? 'drink' : 'pop');
     if (boom) {
       // Blown back and up, no effect
       const back = new THREE.Vector3();
@@ -1421,6 +1478,12 @@ renderer.setAnimationLoop((t) => {
   const target = viewmodel?.bookOpen ? null : lab.focusedTarget(camera, player.position, aimedId !== null ? net?.remotes.get(aimedId)?.root : null);
   const aimedForage = !viewmodel?.bookOpen && !lab.hand && !target ? lab.aimedForage(camera, player.position) : null;
   vfx.setHighlight(target, dt);
+  brewFx.update(dt, {
+    localId: lab.myId,
+    camera,
+    viewmodel,
+    remote: (id) => net?.remotes.get(id),
+  });
   vfx.update(dt);
 
   // Crosshair & subtle effect/flash vignette feedback (hide crosshair dot while reading Grimoire)
@@ -1478,6 +1541,7 @@ if (import.meta.env.DEV) {
     quest,
     monster,
     vfx,
+    brewFx,
     grass,
     notebook,
     pages,
