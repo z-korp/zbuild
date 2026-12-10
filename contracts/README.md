@@ -55,15 +55,15 @@ call in `deployments/sepolia-smoke.json`.
 
 | Call                 |   Mock gas |    HCU global / depth |
 | -------------------- | ---------: | --------------------: |
-| createRoom           | 10 750 077 | 8 610 024 / 1 813 000 |
+| createRoom           | 10 883 980 | 8 610 024 / 1 813 000 |
 | brew (2 ingredients) |    259 026 |     125 000 / 125 000 |
 | brew (3 ingredients) |    317 598 |     250 000 / 250 000 |
-| drink                |    473 293 |     203 032 / 171 000 |
-| finalizeDrink        |    272 822 |                     0 |
-| askStone             |    245 885 |       55 000 / 55 000 |
-| finalizeStone        |    249 441 |                     0 |
-| revealGrimoire       |    424 942 |                     0 |
-| finalizeReveal       |    347 898 |                     0 |
+| drink                |    477 910 |     203 032 / 171 000 |
+| finalizeDrink        |    285 199 |                     0 |
+| askStone             |    248 404 |       55 000 / 55 000 |
+| finalizeStone        |    261 806 |                     0 |
+| revealGrimoire       |    425 899 |                     0 |
+| finalizeReveal       |    360 241 |                     0 |
 
 Per-transaction limits are 20 000 000 HCU global and 5 000 000 depth.
 
