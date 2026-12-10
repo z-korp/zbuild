@@ -67,6 +67,15 @@ function getArcaneGlowTexture() {
   return _arcaneGlowTex;
 }
 
+const BOOK_PARTS = [
+  'Grimoire',
+  'Grimoire_Corners',
+  'Grimoire_Emblem',
+  'Grimoire_Gem',
+  'Grimoire_Clasp',
+  'Grimoire_PageBlock',
+  'Grimoire_Ribbon',
+];
 const PAGES = ['Grimoire_PageL', 'Grimoire_PageR', 'Grimoire_PageFlip', 'Grimoire_PageFlipBack'];
 const FADE = 0.18;
 const PICKUP_PITCH = THREE.MathUtils.degToRad(5.5);
@@ -456,7 +465,8 @@ export class Viewmodel {
     });
     /** Grimoire page materials by mesh name; use `setPageTexture` for color + arcane glow maps. */
     this.pageMaterials = Object.fromEntries(PAGES.map((n) => [n, this.bookModel.getObjectByName(n)?.material]).filter(([, m]) => m));
-    this.bookMeshes = ['Grimoire', ...PAGES].map((n) => this.bookModel.getObjectByName(n)).filter(Boolean);
+    // every grimoire part (covers first), each a separate object in the glb so it can be recoloured
+    this.bookMeshes = [...BOOK_PARTS, ...PAGES].map((n) => this.bookModel.getObjectByName(n)).filter(Boolean);
     for (const m of this.bookMeshes) m.visible = false;
     this.bookCoverL = this.bookModel.getObjectByName('Grimoire_CoverL');
     this.bookCoverR = this.bookModel.getObjectByName('Grimoire_CoverR');
@@ -655,42 +665,26 @@ export class Viewmodel {
 
   /** Upgrade book cover, brass clasps, and page stack edges (preserving embedded maps if the GLB has them). */
   _upgradeGrimoireBindingMaterial(mesh) {
+    // Keep the colours authored in apprenti_fp.glb (leather, dark border, brass, page edges, ribbon)
+    // and the gem's emissive; only the surface response is tuned per material family.
     const src = mesh.material;
     const matName = src?.name ?? '';
-    if (src?.map) {
-      return new THREE.MeshStandardNodeMaterial({
-        map: src.map,
-        color: 0xffffff,
-        roughness: src.roughness ?? 0.72,
-        metalness: src.metalness ?? 0.12,
-      });
-    }
-    if (/Cuir|Leather/i.test(matName) || mesh.name === 'Grimoire_1') {
-      return new THREE.MeshStandardNodeMaterial({
-        color: 0x4b221b,
-        roughness: 0.76,
-        metalness: 0.08,
-      });
-    }
-    if (/Laiton|Brass|Gold|Metal/i.test(matName) || mesh.name === 'Grimoire_3') {
-      return new THREE.MeshStandardNodeMaterial({
-        color: 0xd9aa4c,
-        roughness: 0.34,
-        metalness: 0.65,
-      });
-    }
-    if (/Tranche|Edge/i.test(matName) || mesh.name === 'Grimoire_2') {
-      return new THREE.MeshStandardNodeMaterial({
-        color: 0xdeca9d,
-        roughness: 0.86,
-        metalness: 0.02,
-      });
-    }
-    return new THREE.MeshStandardNodeMaterial({
-      color: src?.color ? src.color.clone() : 0x5c3626,
-      roughness: 0.8,
-      metalness: 0.05,
+    let roughness = 0.8;
+    let metalness = 0.05;
+    if (/Laiton|Brass|Gold|Metal/i.test(matName)) [roughness, metalness] = [0.34, 0.65];
+    else if (/Cuir|Leather/i.test(matName)) [roughness, metalness] = [0.76, 0.08];
+    else if (/Tranche|Edge/i.test(matName)) [roughness, metalness] = [0.86, 0.02];
+    const material = new THREE.MeshStandardNodeMaterial({
+      map: src?.map ?? null,
+      color: src?.map ? 0xffffff : (src?.color?.clone() ?? 0x5c3626),
+      roughness,
+      metalness,
     });
+    if (src?.emissive && src.emissive.getHex() !== 0) {
+      material.emissive.copy(src.emissive);
+      material.emissiveIntensity = src.emissiveIntensity ?? 1;
+    }
+    return material;
   }
 
   /** Subtle warm candlelight halo behind the open book + 10 floating golden & amethyst dust motes above the top edge. */
@@ -1452,7 +1446,7 @@ export class Viewmodel {
     const rightCradle = makeHandPose();
     coverPose(
       this.bookCoverR,
-      [0.228, -0.03, -0.07],
+      [0.228, -0.03, -0.075], // 5 mm further back: the boards are 7 mm thick now
       [-0.12, 0.93, -0.34],
       [-0.36, 0.16, 0.92], // palm faces +Z onto back of leather cover
       [0.22, 0.14, 0.16],

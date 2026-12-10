@@ -1,17 +1,20 @@
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { color, float, length, mix, positionLocal, positionWorld, sin, smoothstep, time, uniform, vec2 } from 'three/tsl';
+import { color, float, length, mix, positionLocal, sin, smoothstep, time, uniform, vec2 } from 'three/tsl';
 import { PORTAL, SOCKET_RANGE, STONE_SPOTS, STONE_RANGE, QUEST_PIECES } from '../shared/level.js';
-import { TOON_GRADIENT, rimLightNode, toPeakToon } from './materials.js';
+import { TOON_GRADIENT, createQuaterniusBarkMaterial, createQuaterniusRockMaterial, rimLightNode, toPeakToon } from './materials.js';
+import { buildAcidPool } from './acidPool.js';
 
 // The portal quest, client side: the stone portal behind the cauldron, the three challenge
 // spots (acid island, sheer ledge, narrow tunnel), the three portal stones, and the midnight
 // monster. Everything here is drawn from public state (shared/level.js and the server's 'lab'
 // message); which potion opens which stone stays in the server's grimoire.
 //
-// Art: the Blender bot's models in public/models/portal-quest/ (kitbashed from the CC0 pack in
-// assets/cc0/portal-quest/, see CREDITS.md and README.md there). QUEST_MODELS is the one place
-// to swap one. Colliders never depend on meshes: they are written from the models' numbers in
+// Art: the Blender bot's models in public/models/portal-quest/ (see CREDITS.md and README.md
+// there). The challenge pieces are kitbashed from the forest's own CC0 models (Quaternius mossy
+// rocks, Kenney stumps and logs); their materials keep the forest names ('Rocks', 'woodBark', ...)
+// and get the forest's materials here, so they shade like the boulders around them. QUEST_MODELS is the one
+// place to swap one. Colliders never depend on meshes: they are written from the models' numbers in
 // shared/level.js.
 
 /**
@@ -19,7 +22,7 @@ import { TOON_GRADIENT, rimLightNode, toPeakToon } from './materials.js';
  * height, feet on the ground; `tint` darkens or colours it in the game's toon style.
  */
 export const QUEST_MODELS = {
-  portal: { file: 'portal.glb' }, // gate 5.3 m wide, sockets 1-3, hidden `portal_active`
+  portal: { file: 'portal.glb' }, // gate 5.3 m wide, holes 1-3 carved in the arch, hidden `portal_active`
   stones: ['stone_1.glb', 'stone_2.glb', 'stone_3.glb'], // stone N fits socket N
   island: { file: 'acid_island.glb' },
   ledge: { file: 'high_ledge.glb' },
@@ -30,6 +33,26 @@ export const QUEST_MODELS = {
 
 const loader = new GLTFLoader();
 const loads = new Map();
+
+/** Kenney accent colours of the forest (src/forest.js KENNEY_ACCENT_PALETTE). */
+const KENNEY_WOOD = { woodBark: 0x89644b, woodBarkDark: 0x7e5b45, woodInner: 0xb28b67 };
+const forestMats = new Map();
+/** The forest's own material for a forest-kit material name, or null. */
+function forestMaterial(source) {
+  const name = (source?.name ?? '').replace(/\.\d+$/, '');
+  if (forestMats.has(name)) return forestMats.get(name);
+  let mat = null;
+  if (source?.map) source.map.colorSpace = THREE.SRGBColorSpace;
+  // Matte boulders: a low rim and no top sheen, or their big flat faces read as glossy up close
+  if (name === 'Rocks') mat = createQuaterniusRockMaterial(source?.map ?? null, { colorHex: 0xc8d8ea, rimStrength: 0.07, sheen: 0 });
+  else if (name === 'NormalTree_Bark')
+    mat = createQuaterniusBarkMaterial(source?.map ?? null, { colorHex: 0xc8b8aa, liftHex: 0x2a211c, liftStrength: 0.24, rimStrength: 0.17 });
+  else if (KENNEY_WOOD[name])
+    mat = createQuaterniusBarkMaterial(null, { colorHex: KENNEY_WOOD[name], liftHex: 0x2b2019, liftStrength: 0.22, rimStrength: 0.16, aoMaxY: 0.9 });
+  else if (name === 'stone') mat = createQuaterniusRockMaterial(null, { colorHex: 0xa8b6c6, rimStrength: 0.07, sheen: 0 });
+  forestMats.set(name, mat);
+  return mat;
+}
 /** Load a model once (toon materials, shadows); resolves to its gltf. */
 function loadModel(file, { tint = null } = {}) {
   if (!loads.has(file))
@@ -38,7 +61,12 @@ function loadModel(file, { tint = null } = {}) {
       loader.loadAsync(`/models/portal-quest/${file}`).then((gltf) => {
         gltf.scene.traverse((o) => {
           if (!o.isMesh) return;
-          o.material = toPeakToon(o.material, { rim: 0.2, tint, warmStone: false });
+          // No Kenney square logs, beams or boxy stumps (woodBark / woodInner) in the forest
+          if (/^wood/.test(o.material?.name ?? '')) {
+            o.visible = false;
+            return;
+          }
+          o.material = forestMaterial(o.material) ?? toPeakToon(o.material, { rim: 0.2, tint, warmStone: false });
           o.castShadow = o.receiveShadow = true;
           if (o.isSkinnedMesh) o.frustumCulled = false; // bind-pose bounds do not follow the animation
         });
@@ -85,15 +113,6 @@ export function stoneMesh(id) {
   return g;
 }
 
-/** Bubbling acid, patterned in world space (the surface's own UVs do not matter). */
-function acidMaterial() {
-  const m = new THREE.MeshBasicNodeMaterial();
-  const p = positionWorld.xz;
-  const bubbles = sin(p.x.mul(3.1).add(time.mul(1.7))).mul(sin(p.y.mul(2.7).sub(time.mul(1.3)))).mul(0.5).add(0.5);
-  m.colorNode = mix(color(0x1d5c1a), color(0x8fdc3a), bubbles.pow(3)).mul(0.8);
-  return m;
-}
-
 /** The open portal's veil: a slow moonlit swirl around the middle of the gate. */
 function veilMaterial(open) {
   const m = new THREE.MeshBasicNodeMaterial({ transparent: true, side: THREE.DoubleSide, depthWrite: false });
@@ -124,15 +143,14 @@ export class QuestView {
     this.light = new THREE.PointLight(0x9ff3ff, 0, 16, 1.6);
     this.light.position.set(0, 3.4, 1.4);
     this.portal.add(this.light);
+    // Acid pool: built in code (src/acidPool.js); the model only keeps its shore rocks
     const island = mount(QUEST_MODELS.island, QUEST_PIECES.island, ({ scene: model }) => {
-      model.getObjectByName('acid_island_acid_surface')?.traverse((o) => {
-        if (o.isMesh) o.material = acidMaterial();
-      });
+      for (const name of ['acid_island_basin', 'acid_island_acid_surface', 'acid_island_rock', 'acid_island_stone_spot']) {
+        const part = model.getObjectByName(name);
+        if (part) part.visible = false;
+      }
     });
-    const glow = new THREE.PointLight(0x9dff5a, 1.5, 14, 1.8);
-    glow.position.y = 1.2;
-    island.add(glow);
-    scene.add(this.portal, island, mount(QUEST_MODELS.ledge, QUEST_PIECES.ledge), mount(QUEST_MODELS.tunnel, QUEST_PIECES.tunnel));
+    scene.add(buildAcidPool(), this.portal, island, mount(QUEST_MODELS.ledge, QUEST_PIECES.ledge), mount(QUEST_MODELS.tunnel, QUEST_PIECES.tunnel));
 
     this.stones = STONE_SPOTS.map((spot, id) => {
       const root = stoneMesh(id);
@@ -163,10 +181,18 @@ export class QuestView {
     return this.sockets.filter((s) => s !== null).length;
   }
 
-  /** Feet `p` stand close enough to the socket that fits stone `id`. */
+  /** Feet `p` stand close enough to the hole in the arch that fits stone `id`. */
   nearSocket(p, id) {
     const a = PORTAL.sockets[id];
-    return !!a && Math.hypot(p.x - a[0], p.z - a[2]) <= SOCKET_RANGE - 0.2;
+    return !!a && this.sockets[id] === null && Math.hypot(p.x - a[0], p.z - a[2]) <= SOCKET_RANGE - 0.2;
+  }
+
+  /** Close enough, and the crosshair is on the hole that fits stone `id`. */
+  aimedSocket(camera, feet, id) {
+    if (!this.nearSocket(feet, id)) return false;
+    const eye = camera.getWorldPosition(new THREE.Vector3());
+    const dir = camera.getWorldDirection(new THREE.Vector3());
+    return new THREE.Vector3(...PORTAL.sockets[id]).sub(eye).normalize().dot(dir) > 0.94;
   }
 
   /** Free stone within reach and roughly under the crosshair, or null. */
@@ -191,8 +217,11 @@ export class QuestView {
   update(dt) {
     const t = performance.now() / 1000;
     for (const { id, root, state } of this.stones) {
-      root.rotation.y += dt * (state.at === 'socket' ? 0.4 : 0.8);
-      if (state.at === 'socket') continue;
+      if (state.at === 'socket') {
+        root.rotation.y = 0; // sits in its stone-shaped hole, facing out like the hole
+        continue;
+      }
+      root.rotation.y += dt * 0.8;
       // Hovers above its spot (a dropped stone a little above the ground): easy to spot
       root.position.y = state.p[1] + (state.at === 'ground' ? 0.35 : 0.08) + Math.sin(t * 2 + id) * 0.06;
     }

@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
-import { Fn, uv, vec2, vec3, float, sin, cos, fract, floor, dot, length, step, smoothstep, mix, time, uniform, positionLocal, modelPosition, max, PI, texture } from 'three/tsl';
+import { Fn, uv, vec2, vec3, float, sin, cos, fract, floor, dot, length, step, smoothstep, mix, time, uniform, positionLocal, modelPosition, PI, texture } from 'three/tsl';
 
-// Toon liquids in TSL: the cauldron brew (colour of what's inside, simmering waves, bubbles,
+// Toon liquids in TSL: the cauldron brew (colour of what's inside, simmering waves,
 // reactive glow and a vortex that follows the ladle while stirring).
 
 const hash2 = Fn(([c]) => fract(sin(dot(c, vec2(127.1, 311.7))).mul(43758.5453)));
@@ -18,37 +18,23 @@ const noise = Fn(([p]) => {
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 });
 
-/**
- * Popping bubbles on a grid: 1 inside a bubble, else 0.
- * @param p position (any scale), density cells per unit, active share of cells (0-1), speed
- */
-const bubbles = Fn(([p, density, active, speed]) => {
-  const g = p.mul(density);
-  const cell = floor(g);
-  const f = fract(g);
-  const h = hash2(cell);
-  const phase = fract(time.mul(speed).add(h.mul(13.7)));
-  const centre = vec2(hash2(cell.add(7.3)), hash2(cell.add(1.9))).mul(0.5).add(0.25);
-  const radius = phase.mul(0.28);
-  const on = step(h, active).mul(step(phase, 0.92));
-  const d = length(f.sub(centre));
-  return step(d, radius).mul(on);
-});
-
-/** Bubble rim highlight (thin ring inside the bubble). */
-const bubbleRim = Fn(([p, density, active, speed]) => {
-  const inner = bubbles(p.mul(1.0), density, active, speed);
-  const g = p.mul(density);
-  const cell = floor(g);
-  const f = fract(g);
-  const h = hash2(cell);
-  const phase = fract(time.mul(speed).add(h.mul(13.7)));
-  const centre = vec2(hash2(cell.add(7.3)), hash2(cell.add(1.9))).mul(0.5).add(0.25);
-  const d = length(f.sub(centre).add(vec2(0.06, -0.06).mul(phase)));
-  return inner.mul(step(phase.mul(0.16), d).oneMinus());
-});
-
 const rotate = (p, a) => vec2(p.x.mul(cos(a)).sub(p.y.mul(sin(a))), p.x.mul(sin(a)).add(p.y.mul(cos(a))));
+
+/**
+ * Idle simmer height of the brew, in disc units (multiply by 1 / radius for world units).
+ * Shared with the cauldron VFX so surface bubbles and pop rings ride the same waves.
+ * @param r distance from the disc centre (0-1), p swirled disc position
+ */
+export const brewSimmer = (r, p) => sin(r.mul(10.0).sub(time.mul(3.0))).mul(0.008).add(cos(p.x.mul(5.0).add(time.mul(2.1))).mul(0.005));
+
+/**
+ * World-space simmer height at a point of the brew given in the cauldron's local XZ plane
+ * (the still-brew approximation: no ladle vortex).
+ */
+export function brewSurfaceHeight(x, z, radius) {
+  const disc = vec2(x, z.negate()).div(radius); // the disc lies rotated -90 degrees about X
+  return brewSimmer(length(disc), rotate(disc, time.mul(0.18))).div(radius);
+}
 
 /**
  * Cauldron surface: a disc of radius `radius` lying flat (local +Z is world +Y).
@@ -93,14 +79,6 @@ export function cauldronLiquid(radius) {
   const coreWarmth = smoothstep(0.85, 0.0, r).mul(float(0.16).add(u.murk.mul(0.14)));
   c = c.add(mix(vec3(0.32, 0.16, 0.06), base.mul(0.45), u.murk).mul(coreWarmth));
 
-  // Popping bubbles (two scales for lively readability)
-  const active = float(0.26).add(u.murk.mul(0.28)).add(u.swirl.mul(0.28));
-  const bBig = bubbles(p, float(4.8), active, float(0.55));
-  const bSmall = bubbles(p.add(vec2(3.1, -1.7)), float(8.5), active.mul(0.7), float(0.82));
-  const rim = max(bubbleRim(p, float(4.8), active, float(0.55)), bubbleRim(p.add(vec2(3.1, -1.7)), float(8.5), active.mul(0.7), float(0.82)));
-  c = mix(c, bright.mul(1.12), max(bBig, bSmall.mul(0.85)));
-  c = mix(c, vec3(1.0, 0.98, 0.92), rim.mul(0.9));
-
   // Frothy bright rim foam ring while stirring + dark meniscus right against the iron rim
   const foamNoise = noise(p.mul(7.0).add(time.mul(0.9)));
   const edgeFoam = smoothstep(0.74, 0.88, r).mul(smoothstep(0.97, 0.9, r)).mul(step(0.48, foamNoise)).mul(float(0.35).add(u.swirl.mul(0.55)));
@@ -109,10 +87,11 @@ export function cauldronLiquid(radius) {
 
   // Reactive simmering pulse
   const glowPulse = sin(time.mul(2.6)).mul(0.06).add(1.08).add(u.murk.mul(0.08)).add(u.swirl.mul(0.1));
+  // Surface bubbles are 3D meshes in src/cauldronVfx.js, riding brewSurfaceHeight
   material.colorNode = c.mul(glowPulse);
 
   // Subtle idle simmer wave + deeper vortex funnel when stirring (in disc local Z = world Y)
-  const simmer = sin(r.mul(10.0).sub(time.mul(3.0))).mul(0.008).add(cos(p.x.mul(5.0).add(time.mul(2.1))).mul(0.005));
+  const simmer = brewSimmer(r, p);
   const dip = u.swirl.mul(smoothstep(0.72, 0, dv)).mul(0.075);
   material.positionNode = positionLocal.add(vec3(0, 0, simmer.sub(dip).div(radius)));
   return { material, uniforms: u };

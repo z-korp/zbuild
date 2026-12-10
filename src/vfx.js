@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { CAULDRON } from '../shared/level.js';
 import { BREW_RADIUS, BREW_SURFACE } from './assets.js';
 import { TOON_GRADIENT } from './materials.js';
+import { CauldronVfx } from './cauldronVfx.js';
 
 // Stylized 3D VFX system (Peak-inspired): chunky cartoon puffs, crisp 4-point sparkles,
 // luminous shockwave rings, cauldron steam/bubbles/splash/stir-vortex, potion explosions &
@@ -112,8 +113,11 @@ const popCurve = (u) => {
 };
 
 export class VfxSystem {
-  /** @param {THREE.Scene} scene */
-  constructor(scene) {
+  /**
+   * @param {THREE.Scene} scene
+   * @param {THREE.WebGPURenderer | null} [renderer]
+   */
+  constructor(scene, renderer = null) {
     this.scene = scene;
     this.particles = []; // transient animated entries: { update(dt) -> alive }
     this.clock = 0;
@@ -134,9 +138,8 @@ export class VfxSystem {
     this.trauma = 0; // 0..1 damped camera shake trauma
     this.flash = { color: '#ff6e40', alpha: 0 };
 
-    // Cauldron persistent ambient VFX
-    this.cauldron = this._buildCauldronAmbient();
-    this.stirSparkTimer = 0;
+    // Cauldron persistent TSL / GPU compute VFX (src/cauldronVfx.js)
+    this.cauldron = new CauldronVfx(scene, renderer);
 
     // Crosshair target highlight rig
     this.highlight = this._buildHighlight();
@@ -169,182 +172,28 @@ export class VfxSystem {
     };
   }
 
-  // --- Cauldron ambient steam, bubbles & stir vortex ------------------------------------------
-
-  _buildCauldronAmbient() {
-    const group = new THREE.Group();
-    group.position.set(CAULDRON[0], BREW_SURFACE, CAULDRON[2]);
-    this.scene.add(group);
-
-    // 8 stylized rising steam puffs (chunky low-poly icosahedrons)
-    const steam = [];
-    for (let i = 0; i < 8; i++) {
-      const mat = new THREE.MeshBasicNodeMaterial({
-        color: 0xe8ddff,
-        transparent: true,
-        opacity: 0.16,
-        depthWrite: false,
-      });
-      const mesh = new THREE.Mesh(GEO.puff, mat);
-      mesh.scale.setScalar(0.01);
-      mesh.raycast = () => {};
-      group.add(mesh);
-      steam.push({
-        mesh,
-        mat,
-        phase: i / 8,
-        angle: (i * 2.399) % (Math.PI * 2),
-        radius: 0.05 + (i % 4) * 0.055,
-        speed: 0.32 + (i % 3) * 0.07,
-        size: 0.048 + (i % 4) * 0.014,
-        wobble: 0.6 + (i % 5) * 0.25,
-      });
-    }
-
-    // 8 rising stylized 3D brew bubbles
-    const bubbles = [];
-    for (let i = 0; i < 8; i++) {
-      // Opaque toon bubbles: they pop by scale, so no alpha sorting against the steam
-      const mat = new THREE.MeshToonNodeMaterial({ color: 0xffffff, gradientMap: TOON_GRADIENT });
-      const mesh = new THREE.Mesh(GEO.bubble, mat);
-      mesh.scale.setScalar(0.01);
-      mesh.raycast = () => {};
-      group.add(mesh);
-      bubbles.push({
-        mesh,
-        mat,
-        phase: (i * 0.13 + 0.05) % 1,
-        angle: i * 1.9,
-        radius: 0.04 + ((i * 7) % 10) * 0.031,
-        speed: 0.45 + (i % 4) * 0.12,
-        maxScale: 0.024 + (i % 3) * 0.012,
-        height: 0.18 + (i % 4) * 0.11,
-      });
-    }
-
-    return { group, steam, bubbles };
-  }
+  // --- Cauldron TSL / GPU compute VFX (delegated to src/cauldronVfx.js) ----------------------
 
   /**
-   * Update continuous cauldron steam, bubbles, and active stirring sparkles.
+   * Update continuous cauldron steam, popping bubbles, splashes, sparks, wisps & rim/ground glow.
    * @param {number} dt
    * @param {THREE.Color} brewColor
    * @param {number} murk 0..1 (fullness of cauldron)
    * @param {number} swirl 0..1
-   * @param {THREE.Vector3 | null} stirPoint world position of ladle bowl while stirring
+   * @param {THREE.Vector3 | null} _stirPoint world position of ladle bowl while stirring
    */
-  updateCauldron(dt, brewColor, murk, swirl, stirPoint) {
-    const { steam, bubbles } = this.cauldron;
-    const energy = 1 + murk * 0.55 + swirl * 1.15;
-    // Soft bright steam colour mixed from brew + cream so it stays readable
-    const steamColor = _c.copy(brewColor).lerp(_cream, 0.58);
-
-    for (const s of steam) {
-      s.phase = (s.phase + dt * s.speed * energy) % 1;
-      const u = s.phase;
-      const twist = s.angle + u * (1.2 + swirl * 4.5) + this.clock * (0.4 + swirl * 2.2);
-      const r = s.radius * (1 + u * (0.4 - swirl * 0.2));
-      s.mesh.position.set(Math.cos(twist) * r, 0.04 + u * (0.78 + murk * 0.25 + swirl * 0.25), Math.sin(twist) * r);
-      const sc = s.size * (0.45 + Math.sin(u * Math.PI) * 1.05) * (1 + murk * 0.15);
-      s.mesh.scale.set(sc * 1.15, sc * 0.85, sc * 1.15);
-      s.mesh.rotation.set(u * 2.4, twist, s.wobble * u);
-      s.mat.color.copy(steamColor);
-      s.mat.opacity = Math.sin(u * Math.PI) * (0.17 + murk * 0.06 + swirl * 0.07);
-    }
-
-    // Rising cartoon bubbles popping above the liquid surface
-    const bubbleColor = _c.copy(brewColor).lerp(_white, 0.42);
-    for (const b of bubbles) {
-      b.phase = (b.phase + dt * b.speed * energy) % 1;
-      const u = b.phase;
-      const swirlA = b.angle + swirl * this.clock * 4.5;
-      const r = Math.min(BREW_RADIUS * 0.82, b.radius);
-      const y = u < 0.25 ? 0.01 : (u - 0.25) / 0.75 * b.height * (1 + murk * 0.4 + swirl * 0.5);
-      b.mesh.position.set(
-        Math.cos(swirlA) * r + Math.sin(this.clock * 3.5 + b.angle) * 0.025 * u,
-        y,
-        Math.sin(swirlA) * r + Math.cos(this.clock * 3.1 + b.angle) * 0.025 * u
-      );
-      // Swell smoothly then snappy pop at u > 0.88
-      const pop = u > 0.88 ? 1 + (u - 0.88) * 3.5 : Math.min(1, u / 0.22);
-      const sc = b.maxScale * pop * (u > 0.96 ? 0.01 : 1);
-      b.mesh.scale.setScalar(sc);
-      b.mat.color.copy(bubbleColor);
-      b.mat.emissive.copy(brewColor).multiplyScalar(0.45);
-    }
-
-    if (swirl > 0.25) {
-      this.stirSparkTimer -= dt;
-      if (this.stirSparkTimer <= 0) {
-        this.stirSparkTimer = 0.06;
-        const origin = stirPoint
-          ? _v.set(stirPoint.x, BREW_SURFACE + 0.05, stirPoint.z)
-          : _v.set(CAULDRON[0], BREW_SURFACE + 0.05, CAULDRON[2]);
-        const angle = this.clock * 7 + Math.random() * Math.PI * 2;
-        const r = 0.08 + Math.random() * (BREW_RADIUS * 0.62);
-        const p = new THREE.Vector3(
-          CAULDRON[0] + Math.cos(angle) * r,
-          BREW_SURFACE + 0.04,
-          CAULDRON[2] + Math.sin(angle) * r
-        );
-        // Spiral upward sparkle
-        const col = _c.copy(brewColor).lerp(_white, 0.55).getHex();
-        this._spawnSwirlSpark(p, angle, r, col);
-        // Occasional brew droplet kicked off the ladle
-        if (Math.random() < 0.6) {
-          const vel = new THREE.Vector3(Math.cos(angle) * (0.4 + Math.random() * 0.5), 1.0 + Math.random() * 0.7, Math.sin(angle) * (0.4 + Math.random() * 0.5));
-          // Lifted toward white so even a black-salt brew throws readable, juicy droplets
-          this._spawnDroplet(origin.clone(), vel, _c.copy(brewColor).lerp(_white, 0.3).getHex(), 0.02, 0.42);
-        }
-      }
-    }
+  updateCauldron(dt, brewColor, murk, swirl, _stirPoint) {
+    this.cauldron.update(dt, brewColor, murk, swirl);
   }
 
-  /** Splash droplets + luminous expanding rings when an ingredient drops into the cauldron. */
+  /** Splash droplets + luminous expanding surface ripple when an ingredient drops into the cauldron. */
   cauldronSplash(colorHex = 0xb388ff) {
-    const center = new THREE.Vector3(CAULDRON[0], BREW_SURFACE + 0.03, CAULDRON[2]);
-    const bright = new THREE.Color(colorHex).lerp(_white, 0.45).getHex();
-
-    // Expanding luminous surface rings
-    this._spawnRing(center, colorHex, 0.14, BREW_RADIUS * 1.45, 0.48, 0.9, true);
-    this._spawnRing(center.clone().add(new THREE.Vector3(0, 0.04, 0)), bright, 0.08, BREW_RADIUS * 1.1, 0.34, 0.95, false);
-
-    // Liquid crown droplets
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
-      const spd = 0.75 + Math.random() * 0.75;
-      const vel = new THREE.Vector3(Math.cos(a) * spd, 1.45 + Math.random() * 1.1, Math.sin(a) * spd);
-      this._spawnDroplet(center.clone().add(new THREE.Vector3(Math.cos(a) * 0.08, 0, Math.sin(a) * 0.08)), vel, i % 3 === 0 ? bright : colorHex, 0.034 + Math.random() * 0.018, 0.55);
-    }
-
-    // Crisp sparkle stars rising from the splash
-    for (let i = 0; i < 7; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const vel = new THREE.Vector3(Math.cos(a) * 0.45, 0.95 + Math.random() * 0.75, Math.sin(a) * 0.45);
-      this._spawnStar(center.clone(), vel, i % 2 === 0 ? 0xffffff : bright, 0.11 + Math.random() * 0.05, 0.52);
-    }
-
-    // Quick light pop above the brew
-    this._spawnLightFlash(center.clone().add(new THREE.Vector3(0, 0.35, 0)), colorHex, 10, 4.2, 0.35);
+    this.cauldron.triggerSplash(colorHex);
   }
 
-  /** Magical brew-complete celebration pop above the cauldron. */
+  /** Magical brew-complete celebration burst above the cauldron. */
   cauldronBrewComplete(colorHex = 0xb388ff) {
-    const center = new THREE.Vector3(CAULDRON[0], BREW_SURFACE + 0.12, CAULDRON[2]);
-    const bright = new THREE.Color(colorHex).lerp(_white, 0.5).getHex();
-    this._spawnRing(center, bright, 0.18, BREW_RADIUS * 1.9, 0.58, 0.75, true);
-    this._spawnRing(center.clone().add(new THREE.Vector3(0, 0.15, 0)), 0xfff5c0, 0.12, BREW_RADIUS * 1.45, 0.44, 0.68, true);
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2;
-      const vel = new THREE.Vector3(Math.cos(a) * (0.55 + Math.random() * 0.45), 1.2 + Math.random() * 0.95, Math.sin(a) * (0.55 + Math.random() * 0.45));
-      this._spawnStar(center.clone(), vel, i % 2 === 0 ? bright : 0xfff59d, 0.13 + Math.random() * 0.06, 0.65);
-    }
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      const vel = new THREE.Vector3(Math.cos(a) * 0.45, 0.75 + Math.random() * 0.45, Math.sin(a) * 0.45);
-      this._spawnPuff(center.clone(), vel, bright, 0.07, 0.16, 0.58, 0.42);
-    }
-    this._spawnLightFlash(center.clone().add(new THREE.Vector3(0, 0.45, 0)), bright, 12, 5.5, 0.48);
+    this.cauldron.triggerBrewComplete(colorHex);
   }
 
   // --- Potion explosions & reactions ----------------------------------------------------------

@@ -381,67 +381,184 @@ def build_stone(i):
     return o
 
 
-# ---------------------------------------------------------------- portal
-LAYOUT = {'portal': 0, 'stone_1': 7.5, 'stone_2': 8.5, 'stone_3': 9.5, 'acid_island': 21, 'high_ledge': 35, 'narrow_tunnel': 45}
-ARCH_SCALE = 1.7
-SHRINE_SCALE = 1.3
-# shrine (KayKit standing stone with a front niche) placement: x, y, facing
-SHRINES = {1: (-5.0, -1.2, math.radians(-18)), 2: (0.0, -5.2, 0.0), 3: (5.0, -1.2, math.radians(18))}
-# niche of standing_stone_shrine at scale 1 (measured by ray probes)
-NICHE = dict(w=0.36, z0=0.8, z1=1.45, front=-0.45, back=-0.27)
+# ---------------------------------------------------------------- forest kit
+# Same models as the Night Forest itself (public/models/forest): Quaternius painted mossy
+# rocks, Kenney stumps, logs and flat stones, Quaternius dead tree. Their materials and
+# textures are kept as they are (material names 'Rocks', 'woodBark', ... like the forest).
+FOREST = os.path.join(REPO, 'public', 'models', 'forest')
+ROCKS = ['q_rock_1.glb', 'q_rock_2.glb', 'q_rock_3.glb']
 
 
-def build_socket(i, stone, c):
-    """KayKit shrine stone + a cup in its niche with a cavity shaped like its stone."""
-    k = SHRINE_SCALE
-    x, y, rz = SHRINES[i]
-    sh = kit('portal/standing_stone_shrine.glb', f'portal_socket_{i}', c,
-             recolor={'light': 'pq_stone', 'dark': 'pq_stone_dark', 'green': 'pq_moss'}, scale=(k, k, k))
-    # cup in the niche floor
-    w = NICHE['w'] * k
-    yb, yf = NICHE['back'] * k, NICHE['front'] * k - 0.03
-    z0 = NICHE['z0'] * k
-    hcup = 0.2
+def forest(file, name, c, rz=0.0, size=None, at=(0, 0, 0), clamp_top=None, keep_mats=True):
+    """Import a forest kit model with its own materials, turn it, fit it to `size`
+    (x, y, z metres, axis aligned after the turn) and set its feet at `at`."""
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=os.path.join(FOREST, file))
+    new = [o for o in bpy.data.objects if o not in before]
+    meshes = [o for o in new if o.type == 'MESH']
+    for o in meshes:
+        o.data = o.data.copy()
+        o.data.transform(o.matrix_world)
+        o.parent = None
+        o.matrix_world = Matrix.Identity(4)
+    base = meshes[0]
+    if len(meshes) > 1:
+        with bpy.context.temp_override(active_object=base, selected_editable_objects=meshes):
+            bpy.ops.object.join()
+    for o in new:
+        if o != base and o.name in bpy.data.objects:
+            bpy.data.objects.remove(o)
+    base.name = name
+    base.data.name = name
+    link(base, c)
+    wb = bmesh.new()  # weld the per-face split vertices so booleans see a closed shell
+    wb.from_mesh(base.data)
+    bmesh.ops.remove_doubles(wb, verts=wb.verts, dist=0.0005)
+    wb.to_mesh(base.data)
+    wb.free()
+    base.data.transform(Matrix.Rotation(rz, 4, 'Z'))
+    if size:
+        fit(base, size=size)
+    mn, mx = bbox(base)
+    base.data.transform(Matrix.Translation(Vector((at[0] - (mn.x + mx.x) / 2, at[1] - (mn.y + mx.y) / 2, at[2] - mn.z))))
+    if clamp_top is not None:
+        for v in base.data.vertices:
+            v.co.z = min(v.co.z, clamp_top)
+    for p in base.data.polygons:
+        p.use_smooth = False
+    # one shared material (and texture) per forest material name, like the game's cache
+    for i, m in enumerate(base.data.materials):
+        key = m.name.split('.')[0] if m else ''
+        shared = SHARED.setdefault(key, m)
+        if shared is not m:
+            base.data.materials[i] = shared
+    # Kenney accents: the colours src/forest.js gives them (KENNEY_ACCENT_PALETTE)
+    for m in base.data.materials:
+        key = m.name.split('.')[0] if m else ''
+        if key in KENNEY_ACCENT and m.use_nodes:
+            m.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (*hexcol(KENNEY_ACCENT[key])[:3], 1)
+    return base
+
+
+SHARED = {}
+KENNEY_ACCENT = {'woodBark': '89644b', 'woodBarkDark': '7e5b45', 'woodInner': 'b28b67', 'colorTan': 'bba484',
+                 'stone': 'c6d4e4', 'stoneDark': '4c5e7c'}
+
+
+def rock(k, name, c, size, at, rz=0.0, clamp_top=None):
+    return forest(ROCKS[k - 1], name, c, rz=rz, size=size, at=at, clamp_top=clamp_top)
+
+
+def join(objs, name):
+    base = objs[0]
+    if len(objs) > 1:
+        with bpy.context.temp_override(active_object=base, selected_editable_objects=objs):
+            bpy.ops.object.join()
+    base.name = name
+    base.data.name = name
+    shade_flat(base)
+    return base
+
+
+def carve(target, cutter_mesh_obj, keep_cutter=False):
+    """Boolean difference; falls back to the float solver if exact empties the mesh."""
+    backup = target.data.copy()
+    for solver in ('EXACT', 'FLOAT'):
+        b = target.modifiers.new('carve', 'BOOLEAN')
+        b.operation = 'DIFFERENCE'
+        b.object = cutter_mesh_obj
+        b.solver = solver
+        if solver == 'EXACT':
+            b.material_mode = 'TRANSFER'
+        apply_mods(target)
+        print('PQ_CARVE', target.name, solver, len(backup.polygons), '->', len(target.data.polygons))
+        if len(target.data.polygons) > 0.8 * len(backup.polygons):
+            break
+        print('PQ_CARVE_RETRY', target.name, solver, len(target.data.polygons))
+        target.data = backup.copy()
+    bpy.data.meshes.remove(backup)
+    if not keep_cutter:
+        bpy.data.objects.remove(cutter_mesh_obj)
+
+
+def tree_of(objs):
     bm = bmesh.new()
-    bmesh.ops.create_cube(bm, size=1.0)
-    bmesh.ops.scale(bm, vec=Vector((w - 0.02, yb - yf, hcup)), verts=bm.verts)
-    bmesh.ops.translate(bm, vec=Vector((0, (yb + yf) / 2, z0 + hcup / 2)), verts=bm.verts)
-    cup = new_mesh('cup', bm, c, ['pq_stone_dark'])
+    for o in objs:
+        tmp = bmesh.new()
+        tmp.from_mesh(o.data)
+        tmp.transform(o.matrix_basis)
+        me = bpy.data.meshes.new('tmp')
+        tmp.to_mesh(me)
+        tmp.free()
+        bm.from_mesh(me)
+        bpy.data.meshes.remove(me)
+    t = BVHTree.FromBMesh(bm)
+    bm.free()
+    return t
+
+
+def noise(seed):
+    """Smooth periodic noise on the circle, in [-1, 1]."""
+    import random
+    r = random.Random(seed)
+    terms = [(k, r.uniform(0, 2 * math.pi), r.uniform(0.4, 1.0) / k) for k in (2, 3, 5, 7)]
+    tot = sum(a for _, _, a in terms)
+    return lambda t: sum(a * math.sin(k * t + ph) for k, ph, a in terms) / tot
+
+
+# ---------------------------------------------------------------- portal
+# The portal of the first delivery (KayKit arch, Kenney stone ring crown, rocks at its feet),
+# without the three socket stones that stood around it: the three stone-shaped holes are now
+# carved in the arch itself (left pillar, keystone, right pillar), facing the front.
+LAYOUT = {'portal': 0, 'stone_1': 7.5, 'stone_2': 8.5, 'stone_3': 9.5, 'acid_island': 22, 'high_ledge': 38, 'narrow_tunnel': 49}
+ARCH_SCALE = 1.7
+HOLE_Z = 1.35  # height of the pillar holes (chest height)
+STONE_GLOW = {1: '3fb6e0', 2: '8fd13a', 3: 'd8327a'}
+
+
+def place(rel, c, x, y, z, s, rz, recolor=None, sz=None):
+    sc = (s, s, sz if sz else s)
+    o = kit(rel, 'p', c, rot=(0, 0, rz), scale=sc, recolor=recolor)
+    o.location = (x, y, z)
+    apply_xf(o, loc=True)
+    return o
+
+
+def carve_hole(host, stone, i, c, x, z):
+    """Carve stone i's outline into the front (-Y) of `host` at (x, z): a prism of the stone's
+    convex outline swept 1.5 m out of the face, ending in the stone's own back half.
+    Returns the anchor (stone centre once set)."""
+    t = tree_of([host])
     mn, mx = bbox(stone)
-    d = mx - mn
-    sink = min(d.z * 0.4, hcup - 0.04)
-    seat = Vector((0, (yb + yf) / 2 - 0.02, z0 + hcup - sink + d.z / 2))
+    depth = mx.y - mn.y
+    ys = []
+    for dx in (-0.4, 0.0, 0.4):
+        for dz in (-0.4, 0.0, 0.4):
+            h = t.ray_cast(Vector((x + dx * (mx.x - mn.x), -5, z + dz * (mx.z - mn.z))), Vector((0, 1, 0)))[0]
+            if h is not None:
+                ys.append(h.y)
+    face = sum(ys) / len(ys)
+    seat = Vector((x, face + depth * 0.42, z))   # stone almost flush with the face
     cut = stone.copy()
     cut.data = stone.data.copy()
-    for s in range(len(cut.data.materials)):
-        cut.data.materials[s] = MATS['pq_socket_hollow']
-    cut.data.transform(Matrix.Diagonal((1.08, 1.08, 1.08, 1)))
+    pts = [v.co.copy() for v in cut.data.vertices]
+    hb = bmesh.new()
+    for p in pts:  # loose points only: the hull must not keep the gem's own faces
+        hb.verts.new(p * 1.07)
+        hb.verts.new(p * 1.07 + Vector((0, -1.5, 0)))
+    bmesh.ops.convex_hull(hb, input=hb.verts[:])
+    bmesh.ops.delete(hb, geom=[v for v in hb.verts if not v.link_faces], context='VERTS')
+    bmesh.ops.recalc_face_normals(hb, faces=hb.faces[:])
+    hb.to_mesh(cut.data)
+    hb.free()
+    cut.data.materials.clear()
+    cut.data.materials.append(mat(f'pq_socket_{i}_hollow', '141a24', emit=STONE_GLOW[i], strength=0.6, rough=0.9))
     cut.location = seat
     c.objects.link(cut)
-    b = cup.modifiers.new('cavity', 'BOOLEAN')
-    b.operation = 'DIFFERENCE'
-    b.object = cut
-    b.solver = 'EXACT'
-    b.material_mode = 'TRANSFER'
-    apply_mods(cup)
-    bpy.data.objects.remove(cut)
-    # glyph above the niche, colour of the matching stone (a hint, not a secret)
-    g = rune_bm(i, 0.16, 0.035)
-    go = new_mesh('glyph', g, c, [f'pq_stone_{i}_rune'])
-    so = go.modifiers.new('thick', 'SOLIDIFY')
-    so.thickness = 0.02
-    apply_mods(go)
-    go.location = (0, NICHE['front'] * k - 0.012, NICHE['z1'] * k + 0.17)
-    apply_xf(go, loc=True)
-    sh = join([sh, cup, go], f'portal_socket_{i}')
-    # place and turn towards the gate
-    xf = Matrix.Translation((x, y, 0)) @ Matrix.Rotation(rz, 4, 'Z')
-    sh.data.transform(xf)
-    origin_to(sh, 'bottom')
-    sh['pq_kind'] = 'socket'
-    sh['pq_accepts'] = f'stone_{i}'
-    empty(f'portal_socket_{i}_anchor', xf @ seat, c, {'pq_accepts': f'stone_{i}'})
-    return sh
+    bpy.context.view_layer.update()
+    carve(host, cut)
+    empty(f'portal_socket_{i}_anchor', seat, c, {'pq_accepts': f'stone_{i}', 'pq_normal': [0, 0, 1]})
+    return seat
 
 
 def build_portal(stones):
@@ -469,19 +586,24 @@ def build_portal(stones):
              place('setpieces/pool_shore_rock.glb', c, -3.3, -0.7, 0, 1.2, 1.2),
              place('setpieces/pool_shore_rock.glb', c, 3.4, -0.8, 0, 1.1, 2.4)]
     join(rocks, 'portal_deco_rocks')
-    for i in (1, 2, 3):
-        build_socket(i, stones[i], c)
-    build_portal_active(c, fr, cr)
+    build_portal_active(c, fr, cr)   # before the holes, so the veil follows the untouched arch
+    # where the holes go: the middle of each pillar at chest height, the middle of the keystone
+    t = tree_of([fr])
+    holes = {}
+    for i, side in ((1, -1), (3, 1)):
+        inner = t.ray_cast(Vector((0, 0, HOLE_Z)), Vector((side, 0, 0)))[0]
+        outer = t.ray_cast(Vector((side * 8, 0, HOLE_Z)), Vector((-side, 0, 0)))[0]
+        holes[i] = ((inner.x + outer.x) / 2, HOLE_Z)
+    low = t.ray_cast(Vector((0, 0, 1.0)), Vector((0, 0, 1)))[0]
+    high = t.ray_cast(Vector((0, 0, 20)), Vector((0, 0, -1)))[0]
+    holes[2] = (0.0, (low.z + high.z) / 2)
+    seats = {i: carve_hole(fr, stones[i], i, c, x, z) for i, (x, z) in holes.items()}
+    print('PQ_SOCKETS', json.dumps({i: [round(s.x, 3), round(s.z, 3), round(-s.y, 3)] for i, s in seats.items()}))
     return c
 
 
 def build_portal_active(c, frame, crown):
-    def tree(o):
-        bm = bmesh.new()
-        bm.from_mesh(o.data)
-        bm.transform(o.matrix_world)
-        return BVHTree.FromBMesh(bm)
-    tf = tree(frame)
+    tf = tree_of([frame])
     bm = bmesh.new()
     # gate opening: rows of horizontal probes from the centre line, up to the arch
     top = tf.ray_cast(Vector((0, 0, 0.5)), Vector((0, 0, 1)))[0].z + 0.05
@@ -497,7 +619,7 @@ def build_portal_active(c, frame, crown):
     vs = [bm.verts.new(p) for p in right + left[::-1]]
     bm.faces.new(vs)
     # crown hole
-    tc = tree(crown)
+    tc = tree_of([crown])
     mn, mx = bbox(crown)
     cc = Vector(((mn.x + mx.x) / 2, (mn.y + mx.y) / 2, mn.z + (mx.z - mn.z) * 0.58))
     dirs = [Vector((math.cos(a), 0, math.sin(a))) for a in [j * 2 * math.pi / 24 for j in range(24)]]
@@ -519,311 +641,174 @@ def build_portal_active(c, frame, crown):
 
 
 # ---------------------------------------------------------------- set pieces
-def spot_marker(name, loc, c, diam=1.4):
-    m = kit('setpieces/island_stone_platform.glb', f'{name}_stone_spot', c,
-            recolor={'stone': 'pq_marker', 'stoneDark': 'pq_stone_dark'})
-    fit(m, size=(diam, diam * 0.86, 0.1))
-    mn, mx = bbox(m)
-    m.location = (loc[0] - (mn.x + mx.x) / 2, loc[1] - (mn.y + mx.y) / 2, loc[2] - mn.z)
-    apply_xf(m, loc=True)
+def spot_marker(name, at, c, diam=1.1):
+    m = forest('stone_smallFlatA.glb', f'{name}_stone_spot', c, rz=0.4, size=(diam, diam * 0.9, 0.16), at=at)
     origin_to(m, 'bottom')
-    shade_flat(m)
     m['pq_kind'] = 'stone_spot'
     top = bbox(m)[1].z
-    empty(f'{name}_stone_anchor', (loc[0], loc[1], top + 0.35), c, {'pq_kind': 'stone_anchor'})
+    empty(f'{name}_stone_anchor', (at[0], at[1], top + 0.32), c, {'pq_kind': 'stone_anchor'})
     return m
-
-
-def join(objs, name):
-    base = objs[0]
-    with bpy.context.temp_override(active_object=base, selected_editable_objects=objs):
-        bpy.ops.object.join()
-    base.name = name
-    base.data.name = name
-    shade_flat(base)
-    return base
-
-
-def place(rel, c, x, y, z, s, rz, recolor=None, sz=None):
-    sc = (s, s, sz if sz else s)
-    o = kit(rel, 'p', c, rot=(0, 0, rz), scale=sc, recolor=recolor)
-    o.location = (x, y, z)
-    apply_xf(o, loc=True)
-    return o
-
-
-ROCK = {'light': 'pq_rock', 'dark': 'pq_stone_dark', 'green': 'pq_moss', 'Atlas': 'pq_rock', '*': 'pq_rock'}
 
 
 def build_acid_island():
     c = coll('acid_island')
     R = ACID_SHORE_R
-    # basin: raised rim (walkable top at 0.5 m) around a shallow dish, sits on flat ground
+    seg = 72
+    n1, n2, n3, n4, n5 = noise(11), noise(23), noise(37), noise(41), noise(53)
+    # waterline: an irregular pond edge between about 5.45 and 6.05 m from the centre
+    wl = lambda t: R - 0.02 + 0.1 * n1(t) + 0.05 * n5(3 * t)   # stays on the 6 m rim of shared/level.js
+    # bank: an uneven mossy mound around the pond, walkable top about 0.5 m high
+    rings = []
+    for j in range(seg):
+        t = 2 * math.pi * j / seg
+        r0 = wl(t)
+        rings.append([
+            (r0 - 0.45, 0.03),
+            (r0 + 0.05, 0.42 + 0.07 * n2(t)),
+            (r0 + 0.45 + 0.2 * n2(t), 0.53 + 0.08 * n3(2 * t)),
+            (r0 + 1.05 + 0.4 * n3(t), 0.48 + 0.1 * n4(2 * t)),
+            (r0 + 1.7 + 0.6 * n4(t), 0.24 + 0.08 * n5(t)),
+            (r0 + 2.4 + 0.8 * n5(t), 0.0),
+        ])
     bm = bmesh.new()
-    seg = 32
-    rings = [(R + 2.1, 0.0), (R + 1.0, 0.5), (R + 0.05, 0.5), (R - 0.15, 0.12), (R * 0.5, 0.04), (0.0, 0.04)]
-    grid = []
-    for (r, z) in rings:
-        grid.append([bm.verts.new((r * math.cos(2 * math.pi * j / seg), r * math.sin(2 * math.pi * j / seg), z)) for j in range(seg)])
-    for a, b in zip(grid, grid[1:]):
-        for j in range(seg):
-            bm.faces.new([a[j], a[(j + 1) % seg], b[(j + 1) % seg], b[j]])
-    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.001)
+    grid = [[bm.verts.new((r * math.cos(2 * math.pi * j / seg), r * math.sin(2 * math.pi * j / seg), z)) for (r, z) in rings[j]] for j in range(seg)]
+    for j in range(seg):
+        a, b = grid[j], grid[(j + 1) % seg]
+        for k in range(len(a) - 1):
+            bm.faces.new([a[k], b[k], b[k + 1], a[k + 1]])
+    bm.faces.new([grid[j][0] for j in range(seg)])  # pond floor
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
-    basin = new_mesh('acid_island_basin', bm, c, ['pq_stone_dark'])
-    for p in basin.data.polygons:  # rim top in lighter stone
-        if p.center.z > 0.45:
-            p.material_index = 1
-    basin.data.materials.append(MATS['pq_stone'])
-    shade_flat(basin)
-    # acid surface
+    bank = new_mesh('acid_island_basin', bm, c, ['pq_bank_moss', 'pq_bank_dirt'])
+    for p in bank.data.polygons:
+        p.material_index = 0 if p.normal.z > 0.75 else 1
+    shade_flat(bank)
+    # acid surface, tucked under the bank all round
     bm = bmesh.new()
-    bmesh.ops.create_circle(bm, cap_ends=True, segments=seg, radius=R + 0.05)
-    bmesh.ops.translate(bm, verts=bm.verts, vec=Vector((0, 0, 0.32)))
+    vs = []
+    for j in range(seg):
+        t = 2 * math.pi * j / seg
+        r = wl(t) + 0.15
+        vs.append(bm.verts.new((r * math.cos(t), r * math.sin(t), 0.32)))
+    bm.faces.new(vs)
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
     acid = new_mesh('acid_island_acid_surface', bm, c, ['pq_acid'])
     acid['pq_kind'] = 'hazard_surface'
     acid['pq_hazard'] = 'acid'
-    # island: Kenney platformer rocky island, top at 0.85 m
-    isl = kit('setpieces/island_rocky_hex.glb', 'acid_island_rock', c, recolor=ROCK)
-    fit(isl, size=(2 * ISLAND_R, 2 * ISLAND_R, 1.0))
-    mn, mx = bbox(isl)
-    isl.location = (-(mn.x + mx.x) / 2, -(mn.y + mx.y) / 2, 0.85 - mx.z)
-    apply_xf(isl, loc=True)
-    shade_flat(isl)
-    spot_marker('acid_island', (0, 0, 0.85), c, diam=1.2)
-    # shore rocks on the outer slope of the rim (never inside the gap)
-    rim = []
-    for j in range(9):
-        a = math.radians(15 + j * 20)
-        rr = R + 1.75
-        rel = 'setpieces/pool_shore_rock.glb' if j % 3 else 'setpieces/rock_tall_crag.glb'
-        s = 1.6 if j % 3 else 1.0
-        rim.append(place(rel, c, rr * math.cos(a), rr * math.sin(a), 0.0, s, a * 1.7, recolor=ROCK,
-                         sz=None if j % 3 else 1.4))
-    join(rim, 'acid_island_shore_rocks')
+    # island: mossy boulders, flat top at 0.85 m, radius about 1.3 m
+    isl = [rock(2, 'acid_island_rock', c, (2.6, 2.45, 1.5), (0, 0, -0.55), rz=0.5, clamp_top=0.85),
+           rock(3, 'i2', c, (1.1, 0.95, 0.75), (0.95, 0.75, 0.1), rz=2.0),
+           rock(1, 'i3', c, (0.8, 0.7, 0.55), (-0.9, -0.85, 0.1), rz=4.0),
+           forest('mushroom_tanGroup.glb', 'i4', c, rz=1.0, size=(0.45, 0.45, 0.3), at=(0.75, -0.55, 0.78))]
+    join(isl, 'acid_island_rock')
+    spot_marker('acid_island', (0, 0, 0.85), c, diam=1.0)
+    # bank dressing. Waterline stones sit on the edge (never out in the acid, so they are no
+    # stepping stones); bigger boulders, stumps, a log and mushrooms on the outer slope.
+    # The front (towards -Y, facing the clearing) keeps only low stones.
+    import random
+    rnd = random.Random(5)
+    shore = []
+    for k in range(12):
+        ang = k * 30 + rnd.uniform(-8, 8)
+        a = math.radians(ang)
+        rad = wl(a) - rnd.uniform(0.05, 0.3)
+        s = rnd.uniform(0.8, 1.5)
+        shore.append(rock((2, 2, 1, 3)[k % 4], f'w{k}', c, (s, s * 0.85, s * 0.5), (rad * math.cos(a), rad * math.sin(a), 0.15), rz=rnd.uniform(0, 6.3)))
+    for k in range(8):
+        ang = 10 + k * 23 + rnd.uniform(-5, 5)   # back half only (0..180 degrees)
+        a = math.radians(ang)
+        rad = wl(a) + rnd.uniform(1.9, 2.8)
+        s = rnd.uniform(1.4, 2.6)
+        shore.append(rock((1, 2, 3, 2)[k % 4], f'b{k}', c, (s, s * 0.85, s * rnd.uniform(0.55, 0.85)), (rad * math.cos(a), rad * math.sin(a), -0.1), rz=rnd.uniform(0, 6.3)))
+    for k, (ang, dr, file, size, rz) in enumerate([
+            (40, 1.6, 'stump_oldTall.glb', (0.7, 0.7, 1.0), 0.3),
+            (118, 1.7, 'stump_roundDetailed.glb', (0.9, 0.9, 0.6), 1.2),
+            (158, 1.5, 'log_large.glb', (2.4, 0.8, 0.55), 2.0),
+            (250, 1.9, 'log_large.glb', (2.0, 0.7, 0.45), 0.6),
+            (95, 1.2, 'mushroom_tanGroup.glb', (0.6, 0.6, 0.4), 0.0),
+            (300, 1.4, 'mushroom_tanGroup.glb', (0.5, 0.5, 0.35), 2.0)]):
+        a = math.radians(ang)
+        rad = wl(a) + dr
+        shore.append(forest(file, f'd{k}', c, rz=rz + a, size=size, at=(rad * math.cos(a), rad * math.sin(a), 0.2)))
+    join(shore, 'acid_island_shore_rocks')
     return c
 
 
 def build_high_ledge():
     c = coll('high_ledge')
     H = LEDGE_H
-    # ledge block: Kenney platformer cliff block (grass overhang top)
-    ledge = kit('setpieces/cliff_tall_ledge.glb', 'high_ledge_rock', c, recolor=ROCK)
-    fit(ledge, size=(4.2, 4.2, H))
-    mn, mx = bbox(ledge)
-    ledge.location = (-(mn.x + mx.x) / 2, 0.6 - (mn.y + mx.y) / 2, -mn.z)
-    apply_xf(ledge, loc=True)
-    shade_flat(ledge)
-    # back cliff, clearly taller, so the ledge reads as a shelf of a cliff
-    back = [place('setpieces/rock_tall_crag.glb', c, -1.0, 3.1, 0, 3.6, 0.2, recolor=ROCK, sz=4.4),
-            place('setpieces/rock_tall_crag.glb', c, 1.4, 3.2, 0, 3.2, 2.9, recolor=ROCK, sz=3.6)]
-    bo = kit('setpieces/rock_boulder_large.glb', 'b', c, recolor=ROCK, rot=(0, 0, 1.0))
-    fit(bo, size=(2.6, 2.4, 2.6))
-    mn, mx = bbox(bo)
-    bo.location = (2.4 - (mn.x + mx.x) / 2, 2.2 - (mn.y + mx.y) / 2, -mn.z - 0.1)
-    apply_xf(bo, loc=True)
-    join(back + [bo], 'high_ledge_cliff_back')
-    spot_marker('high_ledge', (0, 0.5, bbox(ledge)[1].z - 0.01), c, diam=1.2)
+    # the ledge: one huge mossy boulder whose top is shaved into a 1.6 m shelf
+    ledge = rock(1, 'high_ledge_rock', c, (4.6, 4.4, 2.3), (0, 0.6, -0.25), rz=0.3, clamp_top=H)
+    # cliff behind it: tall crags, clearly higher, nothing to climb from
+    back = [rock(3, 'b1', c, (3.0, 2.4, 4.4), (-1.1, 3.2, -0.1), rz=1.4),
+            rock(2, 'b2', c, (2.8, 2.3, 3.6), (1.4, 3.4, -0.1), rz=2.6),
+            rock(1, 'b3', c, (2.2, 2.0, 2.8), (3.0, 2.3, -0.1), rz=0.9),
+            rock(3, 'b4', c, (2.0, 1.8, 2.5), (-3.0, 2.2, -0.1), rz=3.3),
+            forest('q_dead_tree.glb', 'b5', c, rz=0.7, size=(2.6, 2.6, 4.6), at=(-2.4, 4.2, 0))]
+    join(back, 'high_ledge_cliff_back')
+    # pebbles and a fallen log at the foot: all under step height, never a stair
+    foot = [rock(2, 'f1', c, (0.6, 0.5, 0.3), (-1.9, -2.2, 0), rz=0.4),
+            rock(3, 'f2', c, (0.5, 0.45, 0.25), (1.6, -2.3, 0), rz=1.9),
+            forest('log_large.glb', 'f3', c, rz=0.25, size=(2.3, 0.7, 0.4), at=(3.6, -1.6, 0))]
+    join(foot, 'high_ledge_pebbles')
+    spot_marker('high_ledge', (0, 0.5, H - 0.03), c, diam=1.0)
     return c
 
 
 def build_narrow_tunnel():
     c = coll('narrow_tunnel')
-    L = 4.0  # tunnel length
-    # rock mass: Kenney platformer cliff block stretched into a thick ridge
-    wall = kit('setpieces/cliff_tall_ledge.glb', 'wall', c, recolor=ROCK)
-    fit(wall, size=(7.0, L, 3.4))
-    mn, mx = bbox(wall)
-    wall.location = (-(mn.x + mx.x) / 2, -(mn.y + mx.y) / 2, -mn.z)
-    apply_xf(wall, loc=True)
-    # entrance facades: Kenney cave arch tile at both ends
-    fa = kit('setpieces/tunnel_cave_entrance.glb', 'fa', c, scale=(TUNNEL_SX, 1.4, TUNNEL_SZ))
-    fa.location = (0, -L / 2 - 0.12, 0)
-    apply_xf(fa, loc=True)
-    fb = kit('setpieces/tunnel_cave_entrance.glb', 'fb', c, rot=(0, 0, math.pi), scale=(TUNNEL_SX, 1.4, TUNNEL_SZ))
-    fb.location = (0, L / 2 + 0.12, 0)
-    apply_xf(fb, loc=True)
-    # bore the tunnel with the arch profile (slightly inside the facade opening)
-    prof = [(-0.36, 0), (0.36, 0), (0.34, 0.3), (0.24, 0.5), (0.12, 0.68), (-0.12, 0.68), (-0.24, 0.5), (-0.34, 0.3)]
-    bm = bmesh.new()
-    vs = [bm.verts.new((x * TUNNEL_SX, -L, (z - 0.02) * TUNNEL_SZ)) for x, z in prof]
-    f = bm.faces.new(vs)
-    ext = bmesh.ops.extrude_face_region(bm, geom=[f])
-    bmesh.ops.translate(bm, verts=[v for v in ext['geom'] if isinstance(v, bmesh.types.BMVert)], vec=Vector((0, 2 * L, 0)))
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
-    cutter = new_mesh('cut', bm, c, ['pq_rock'])
-    b = wall.modifiers.new('bore', 'BOOLEAN')
-    b.operation = 'DIFFERENCE'
-    b.object = cutter
-    b.solver = 'EXACT'
-    b.material_mode = 'TRANSFER'
-    apply_mods(wall)
-    bpy.data.objects.remove(cutter)
-    # cliff wall tiles over the flat faces, either side of the arch
-    tiles = []
-    for (y, rz) in ((-L / 2 - 0.1, 0), (L / 2 + 0.1, math.pi)):
-        for x in (-2.65, -1.45, 1.45, 2.65):
-            t = kit('setpieces/cliff_rock_wall.glb', 't', c, rot=(0, 0, rz), scale=(1.3, 1.0, 3.0))
-            t.location = (x, y, 0)
-            apply_xf(t, loc=True)
-            tiles.append(t)
-    join([wall, fa, fb] + tiles, 'narrow_tunnel_rock')
-    # boulders at both ends of the ridge so it reads as rock, not a box
-    side = []
-    for (x, y, s, rz) in ((-4.2, -0.3, 3.0, 0.5), (4.3, 0.4, 3.2, 2.3)):
-        bo = kit('setpieces/rock_boulder_large.glb', 'b', c, recolor=ROCK, rot=(0, 0, rz))
-        fit(bo, size=(s, s * 1.2, 3.6))
-        mn, mx = bbox(bo)
-        bo.location = (x - (mn.x + mx.x) / 2, y - (mn.y + mx.y) / 2, -mn.z - 0.1)
-        apply_xf(bo, loc=True)
-        side.append(bo)
+    L = 4.0
+    # the ridge: two big boulders and a roof boulder leaning on them
+    left = rock(1, 'nl', c, (3.6, 4.4, 3.3), (-2.35, 0.0, -0.1), rz=0.0)
+    right = rock(3, 'nr', c, (3.6, 4.4, 3.2), (2.35, 0.0, -0.1), rz=3.14)
+    roof = rock(2, 'nf', c, (3.8, 4.2, 2.5), (0.0, 0.0, 1.0), rz=1.57)
+    ends = [rock(2, 'ne1', c, (2.4, 3.0, 2.6), (-4.4, 0.3, -0.1), rz=2.2),
+            rock(1, 'ne2', c, (2.4, 3.0, 2.4), (4.4, -0.2, -0.1), rz=5.0)]
+    # bore: the low arch (1.15 m wide at the floor, 1.06 m high) through every rock
+    prof = [(-0.575, -0.05), (0.575, -0.05), (0.55, 0.45), (0.4, 0.8), (0.2, 1.0), (-0.2, 1.0), (-0.4, 0.8), (-0.55, 0.45)]
+    def loft(rings):
+        """Closed tube through (y, scale) rings of the arch profile."""
+        bm = bmesh.new()
+        loops = [[bm.verts.new((x * s, y, (z + 0.05) * s - 0.05)) for x, z in prof] for y, s in rings]
+        n = len(prof)
+        for a, b in zip(loops, loops[1:]):
+            for k in range(n):
+                bm.faces.new([a[k], a[(k + 1) % n], b[(k + 1) % n], b[k]])
+        bm.faces.new(loops[0])
+        bm.faces.new(loops[-1][::-1])
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+        return new_mesh('bore', bm, c, ['pq_cave_dark'])
+    # the bore, with a flared cave mouth at both ends that narrows to the real 1.06 m tunnel
+    rings = [(-L - 0.5, 1.75), (-2.9, 1.6), (-1.5, 1.0), (1.5, 1.0), (2.9, 1.6), (L + 0.5, 1.75)]
+    for host in (left, right, roof):
+        carve(host, loft(rings))
+    join([left, right, roof] + ends, 'narrow_tunnel_rock')
+    # stumps and a log by the mouth
+    side = [forest('stump_oldTall.glb', 'k1', c, rz=0.6, size=(0.65, 0.65, 0.95), at=(-2.2, -3.0, 0)),
+            forest('log_large.glb', 'k2', c, rz=0.5, size=(2.2, 0.7, 0.45), at=(2.4, -3.0, 0)),
+            rock(3, 'k3', c, (0.7, 0.6, 0.4), (3.0, -2.9, 0), rz=1.0)]
     join(side, 'narrow_tunnel_side_rocks')
-    # chamber behind: a horseshoe of chunky boulders, closed against the ridge so the
-    # only way in is the tunnel
+    # closed chamber behind: a ring of boulders against the back of the ridge
     ch = []
-    for j, a in enumerate((178, 222, 270, 318, 362)):
-        a = math.radians(a)
+    for j, ang in enumerate((178, 222, 270, 318, 362)):
+        a = math.radians(ang)
         rr = 2.55
-        bo = kit('setpieces/rock_boulder_large.glb', 'b', c, recolor=ROCK, rot=(0, 0, a * 2.3))
-        fit(bo, size=(2.8, 2.6, 3.0 + 0.3 * (j % 2)))
-        mn, mx = bbox(bo)
-        bo.location = (rr * math.cos(a) - (mn.x + mx.x) / 2, L / 2 + 1.5 - rr * math.sin(a) - (mn.y + mx.y) / 2, -mn.z - 0.1)
-        apply_xf(bo, loc=True)
-        ch.append(bo)
+        ch.append(rock(1 + j % 3, f'c{j}', c, (2.8, 2.5, 2.9 + 0.25 * (j % 2)),
+                       (rr * math.cos(a), L / 2 + 1.5 - rr * math.sin(a), -0.1), rz=a * 2.3))
     join(ch, 'narrow_tunnel_chamber_rocks')
-    spot_marker('narrow_tunnel', (0, L / 2 + 1.7, 0), c, diam=1.2)
+    spot_marker('narrow_tunnel', (0, L / 2 + 1.7, 0), c, diam=1.0)
     return c
 
 
-# ---------------------------------------------------------------- export & render
+# ---------------------------------------------------------------- export
 def export(c, path):
     bpy.ops.object.select_all(action='DESELECT')
     for o in c.all_objects:
         o.hide_set(False)
         o.select_set(True)
     bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', use_selection=True, export_apply=True,
-                              export_yup=True, export_extras=True, export_texcoords=False,
-                              export_cameras=False, export_lights=False, export_materials='EXPORT')
-
-
-def render_setup():
-    sc = bpy.context.scene
-    sc.render.engine = 'BLENDER_EEVEE'
-    sc.render.resolution_x, sc.render.resolution_y = 1024, 768
-    sc.render.film_transparent = False
-    sc.render.dither_intensity = 0.0
-    sc.render.image_settings.file_format = 'PNG'
-    sc.render.image_settings.color_mode = 'RGB'
-    sc.render.image_settings.color_depth = '8'
-    sc.render.image_settings.compression = 100
-    sc.view_settings.view_transform = 'AgX'
-    sc.view_settings.look = 'AgX - Medium High Contrast'
-    w = bpy.data.worlds.get('pq_night') or bpy.data.worlds.new('pq_night')
-    w.use_nodes = True
-    w.node_tree.nodes['Background'].inputs[0].default_value = hexcol('1a2440')
-    w.node_tree.nodes['Background'].inputs[1].default_value = 1.3
-    sc.world = w
-    rc = coll('_render')
-    for n in list(rc.objects):
-        bpy.data.objects.remove(n)
-    def light(name, kind, rot, energy, color, loc=(0, 0, 10)):
-        l = bpy.data.lights.new(name, kind)
-        l.energy = energy
-        l.color = hexcol(color)[:3]
-        if kind == 'SUN':
-            l.angle = math.radians(8)
-        o = bpy.data.objects.new(name, l)
-        o.rotation_euler = [math.radians(a) for a in rot]
-        o.location = loc
-        rc.objects.link(o)
-    light('moon', 'SUN', (50, 0, -35), 4.5, 'c8d8ff')
-    light('warm_rim', 'SUN', (65, 0, 150), 1.6, 'ffb070')
-    light('fill', 'SUN', (120, 0, 30), 0.6, '7090ff')
-    bm = bmesh.new()
-    bmesh.ops.create_circle(bm, cap_ends=True, segments=48, radius=60)
-    g = new_mesh('_ground', bm, rc, [])
-    gm = mat('_ground_mat', '1e2a26')
-    g.data.materials.append(gm)
-    g.location.z = -0.001
-    return rc
-
-
-def frame_camera(objs, out, lens=50, yaw=-35, pitch=22, pad=1.15, hide_ground=False):
-    bpy.context.view_layer.update()
-    sc = bpy.context.scene
-    pts = []
-    for o in objs:
-        if o.type == 'MESH':
-            pts += [o.matrix_world @ Vector(cc) for cc in o.bound_box]
-    mn = Vector([min(p[i] for p in pts) for i in range(3)])
-    mx = Vector([max(p[i] for p in pts) for i in range(3)])
-    ctr = (mn + mx) / 2
-    rad = (mx - mn).length / 2 * pad
-    cam = bpy.data.objects.get('_cam')
-    if not cam:
-        cam = bpy.data.objects.new('_cam', bpy.data.cameras.new('_cam'))
-        coll('_render').objects.link(cam)
-    cam.data.lens = lens
-    fov = cam.data.angle_y if sc.render.resolution_y < sc.render.resolution_x else cam.data.angle_x
-    dist = rad / math.sin(fov / 2)
-    y, p = math.radians(yaw), math.radians(pitch)
-    d = Vector((math.sin(y) * math.cos(p), -math.cos(y) * math.cos(p), math.sin(p)))
-    cam.location = ctr + d * dist
-    cam.rotation_euler = (-d).to_track_quat('-Z', 'Y').to_euler()
-    cam.data.clip_end = dist * 4
-    sc.camera = cam
-    bpy.data.objects['_ground'].hide_render = hide_ground
-    sc.render.filepath = out
-    bpy.ops.render.render(write_still=True)
-
-
-def render_all(colls):
-    rc = render_setup()
-    names = list(colls.keys())
-    for n in names:
-        for m in names:
-            colls[m].hide_render = (m != n)
-        objs = list(colls[n].all_objects)
-        pitch = 30 if n.startswith('stone') else 24
-        lift = 0.4 if n.startswith("stone") else 0.0
-        for o in objs:
-            if o.parent is None:
-                o.location.z += lift
-        frame_camera(objs, os.path.join(OUT, f"{n}.png"), pitch=pitch, yaw=-22 if lift else -35)
-        for o in objs:
-            if o.parent is None:
-                o.location.z -= lift
-    # portal with the activated surface visible
-    for m in names:
-        colls[m].hide_render = (m != 'portal')
-    frame_camera(list(colls['portal'].all_objects), os.path.join(OUT, 'portal_active.png'))
-    bpy.data.objects['portal_active'].hide_render = True
-    frame_camera(list(colls['portal'].all_objects), os.path.join(OUT, 'portal.png'))
-    # lineup: everything side by side with a 1.6 m capsule
-    offs = LAYOUT
-    saved = {}
-    for n, x in offs.items():
-        colls[n].hide_render = False
-        for o in colls[n].all_objects:
-            if o.parent is None:
-                saved[o.name] = o.location.copy()
-                o.location.x += x
-                if n.startswith('stone'):
-                    o.location.z += 0.25
-    bm = bmesh.new()
-    bmesh.ops.create_uvsphere(bm, u_segments=16, v_segments=8, radius=0.3)
-    for v in bm.verts:
-        v.co.z += 0.5 if v.co.z > 0 else -0.5
-        v.co.z += 0.8
-    cap = new_mesh('_capsule', bm, rc, [])
-    cap.data.materials.append(mat('_capsule_mat', 'f2c14e'))
-    cap.location = (6.6, -0.6, 0)
-    frame_camera([o for n in offs for o in colls[n].all_objects] + [cap], os.path.join(OUT, 'lineup.png'),
-                 yaw=-12, pitch=18, lens=35, pad=0.72)
-    for n, loc in saved.items():
-        bpy.data.objects[n].location = loc
-    bpy.data.objects.remove(cap)
-    bpy.data.objects['portal_active'].hide_render = False
+                              export_yup=True, export_extras=True, export_texcoords=True,
+                              export_cameras=False, export_lights=False, export_materials='EXPORT',
+                              export_image_format='JPEG', export_image_quality=85)
 
 
 def stats(colls):
@@ -838,6 +823,9 @@ def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.context.scene.unit_settings.system = 'METRIC'
     palette()
+    mat('pq_bank_moss', '2f4a36', rough=0.95)
+    mat('pq_bank_dirt', '2b3229', rough=0.95)
+    mat('pq_cave_dark', '1b2026', rough=0.95)
     stones = {i: build_stone(i) for i in (1, 2, 3)}
     colls = {}
     colls['portal'] = build_portal(stones)
@@ -846,19 +834,15 @@ def main():
     colls['acid_island'] = build_acid_island()
     colls['high_ledge'] = build_high_ledge()
     colls['narrow_tunnel'] = build_narrow_tunnel()
-    # lay assets out side by side in the .blend for editing (exports are re-centred)
     print('PQ_STATS', json.dumps(stats(colls)))
     os.makedirs(OUT, exist_ok=True)
     if '--export' in ARGS:
         for n, c in colls.items():
             export(c, os.path.join(OUT, f'{n}.glb'))
-    if '--render' in ARGS:
-        render_all(colls)
     bpy.data.objects['portal_active'].hide_set(True)
     bpy.data.objects['portal_active'].hide_render = True
     # spread the collections in the .blend so the window shows them side by side
-    offs = LAYOUT
-    for n, x in offs.items():
+    for n, x in LAYOUT.items():
         for o in colls[n].all_objects:
             if o.parent is None:
                 o.location.x += x
