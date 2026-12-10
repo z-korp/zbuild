@@ -110,7 +110,20 @@ let compileTimer = null;
 function scheduleCompile() {
   clearTimeout(compileTimer);
   compileTimer = setTimeout(() => {
-    if (renderer.hasInitialized()) renderer.compileAsync(scene, camera).catch(() => {});
+    if (!renderer.hasInitialized()) return;
+    // compileAsync only warms what the camera frustum holds: everything else (stones, quest rocks,
+    // far props, pond life) used to build its shaders the first time the player turned towards it,
+    // a 3 to 8 ms hitch each. Warm the whole scene: compileAsync collects its render list
+    // synchronously once the renderer is initialised, so culling comes back right after the call.
+    const culled = [];
+    scene.traverse((o) => {
+      if (o.frustumCulled) {
+        o.frustumCulled = false;
+        culled.push(o);
+      }
+    });
+    renderer.compileAsync(scene, camera).catch(() => {});
+    for (const o of culled) o.frustumCulled = true;
   }, 200);
 }
 setAssetCompileHook(scheduleCompile);
@@ -1383,7 +1396,14 @@ const grassBenders = [{ id: 'local', position: player.position }];
 const timer = new THREE.Timer();
 let sealPulse = 0; // next "sealing" glow pulse over the cauldron while a brew waits for its block
 let devTimeScale = 1; // test hook: 0 freezes the game (not the rendering) for captures
+// A window without focus (a second game window side by side, a game left open behind the editor)
+// draws at most BACKGROUND_FPS: windows on one Mac share the GPU, and a background window rendering
+// at full rate halves the frame budget of the one being played. ?bgfps=N overrides (0 = no cap).
+const BACKGROUND_FPS = params.has('bgfps') ? Number(params.get('bgfps')) : 20;
+let lastFrameAt = -Infinity;
 renderer.setAnimationLoop((t) => {
+  if (BACKGROUND_FPS > 0 && !scripted && !document.hasFocus() && t - lastFrameAt < 1000 / BACKGROUND_FPS - 2) return;
+  lastFrameAt = t;
   timer.update(t);
   const dt = Math.min(timer.getDelta(), 0.05) * devTimeScale;
   const speed = Math.hypot(velocity.x, velocity.z);
