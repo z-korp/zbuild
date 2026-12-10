@@ -95,21 +95,23 @@ The deployer wallet is also the room host the smoke test uses. The game server's
 ## Live on Sepolia
 
 - `BlindBrewGrimoire`:
-  [`0x994E931E592e6f0460d9e846ebB27249cE7Df74d`](https://sepolia.etherscan.io/address/0x994E931E592e6f0460d9e846ebB27249cE7Df74d#code),
-  verified, block 12309407 (`deployments/sepolia.json`, `../shared/contract.js`).
-- Live round (`deployments/sepolia-smoke.json`): createRoom with encrypted locks, brew, drink, relayer `publicDecrypt` +
-  `finalizeDrink`, `askStone` + `publicDecrypt` + `finalizeStone` (answer "yes" for the ledge), reveal +
-  `finalizeReveal`; the drunk effect matches the revealed table.
+  [`0xDBD1974C17Fb35303F0e324C4748E2B0acbd342F`](https://sepolia.etherscan.io/address/0xDBD1974C17Fb35303F0e324C4748E2B0acbd342F#code),
+  block 12310817 (`deployments/sepolia.json`, `../shared/contract.js`). Verified on Etherscan and on
+  [Sourcify](https://repo.sourcify.dev/11155111/0xDBD1974C17Fb35303F0e324C4748E2B0acbd342F) (`npm run deploy:sepolia`
+  does both; `scripts/verify-sourcify.ts` uses Sourcify's API v2, which hardhat-verify 2.x does not yet).
+- Live round (`deployments/sepolia-smoke.json`): createRoom, brew, drink, relayer `publicDecrypt` + `finalizeDrink`
+  until a potion opens a stone under the public rule (the ledge here), reveal + `finalizeReveal`; every drunk effect
+  matches the revealed table.
 
-| Call (Sepolia)                               |   Gas used |
-| -------------------------------------------- | ---------: |
-| deploy                                       | 22 796 139 |
-| createRoom                                   |  5 523 665 |
-| brew (2 ingredients)                         |    544 081 |
-| drink                                        |    507 096 |
-| finalizeDrink                                |    494 075 |
-| askStone (encrypted check)                   |    563 502 |
-| askStone (no goal reached, answered at once) |    151 951 |
-| finalizeStone                                |    382 686 |
-| revealGrimoire                               |  1 399 757 |
-| finalizeReveal                               |    657 225 |
+| Call (Sepolia)       |   Gas used |
+| -------------------- | ---------: |
+| deploy               | 21 088 890 |
+| createRoom           |  5 198 605 |
+| brew (2 ingredients) |    544 247 |
+| drink                |    507 146 |
+| finalizeDrink        |    494 132 |
+| revealGrimoire       |  1 032 450 |
+| finalizeReveal       |    523 165 |
+
+The deploy's gas is mostly not the code deposit (13.3 KB, about 2.7 M): the rest is spent in the constructor of Zama's
+`ZamaEthereumConfig`, which the public RPCs we tried cannot trace (no `debug_traceTransaction`).

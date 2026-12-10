@@ -9,6 +9,8 @@ import fs from "node:fs";
 import path from "node:path";
 import hre, { ethers } from "hardhat";
 
+import { verifyOnSourcify } from "./verify-sourcify";
+
 const CONFIRMATIONS = Number(process.env.CONFIRMATIONS ?? 5);
 
 async function main() {
@@ -71,6 +73,8 @@ async function main() {
       "ETHERSCAN_API_KEY unset: skipped verification (npx hardhat verify --network sepolia " + address + ")",
     );
   }
+  // Second proof of the source, needs no key
+  console.log(`Sourcify verified (${await verifyOnSourcify(deployment.chainId, address)})`);
 }
 
 main().catch((e) => {

@@ -23,10 +23,10 @@ const config: HardhatUserConfig = {
   etherscan: {
     apiKey: process.env.ETHERSCAN_API_KEY || "",
   },
-  // A second, independent proof of the source next to Etherscan's (bytecodeHash "none" below makes
-  // it a partial match: same bytecode, metadata hash left out)
+  // Sourcify is the second proof of the source, sent by scripts/verify-sourcify.ts (API v2):
+  // hardhat-verify 2.x still calls Sourcify's removed API v1
   sourcify: {
-    enabled: true,
+    enabled: false,
   },
   gasReporter: {
     currency: "USD",

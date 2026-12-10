@@ -1,9 +1,9 @@
 {
   "chainId": 11155111,
-  "address": "0x994E931E592e6f0460d9e846ebB27249cE7Df74d",
-  "blockNumber": 12309407,
-  "deploymentBlock": 12309407,
-  "transactionHash": "0x93edbdaf760df7aeadf0b9c1429853af50fc240b2f047c28a0d27f058a5782c4",
+  "address": "0xDBD1974C17Fb35303F0e324C4748E2B0acbd342F",
+  "blockNumber": 12310817,
+  "deploymentBlock": 12310817,
+  "transactionHash": "0x356e49f4928416a355070dcbdddff36b990ac74c0da1e29911ca06961c290804",
   "deployer": "0x42998F9c4Ab1716c66F9Feb0D81D508f431Eb301",
-  "timestamp": "2026-12-10T14:09:26.391Z"
+  "timestamp": "2026-12-10T19:15:03.254Z"
 }
