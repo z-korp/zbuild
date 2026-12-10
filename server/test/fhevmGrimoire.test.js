@@ -350,7 +350,7 @@ test('GRIMOIRE_MODE selects the grimoire: local by default, fhevm needs its Sepo
   await assert.rejects(grimoireFactory({ GRIMOIRE_MODE: 'chain' }), /local or fhevm/);
   await assert.rejects(
     grimoireFactory({ GRIMOIRE_MODE: 'fhevm', SEPOLIA_RPC_URL: 'http://x' }),
-    /GRIMOIRE_PRIVATE_KEY, GRIMOIRE_CONTRACT/,
+    /needs GRIMOIRE_PRIVATE_KEY \(/,
   );
 });
 
