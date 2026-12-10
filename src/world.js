@@ -9,8 +9,8 @@ import { buildNightForest } from './forest.js';
 export const colliders = BLOCKS.map(({ min, max }) => new THREE.Box3(new THREE.Vector3(...min), new THREE.Vector3(...max)));
 
 /** Build the active level world (Night Forest) into `scene`. */
-export function buildWorld(scene) {
-  buildNightForest(scene);
+export function buildWorld(scene, options) {
+  return buildNightForest(scene, options);
 }
 
 /**

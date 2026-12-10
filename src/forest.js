@@ -30,6 +30,7 @@ import {
   TOON_GRADIENT,
   rimLightNode,
 } from './materials.js';
+import { createGrassField } from './grass.js';
 
 // CC0 Night Forest environment builder:
 // - 17 Quaternius Ultimate Stylized Nature / Stylized Nature MegaKit CC0 GLBs (painted bark,
@@ -306,6 +307,7 @@ function buildGroundAndPond(scene) {
   pondWater.position.set(POND.x, 0.025, POND.z);
   pondWater.raycast = () => {};
   scene.add(pondWater);
+  return { trailTex, detailTex };
 }
 
 // --- Unified Quaternius + Kenney Night TSL Material Harmonizer ---------------
@@ -1173,8 +1175,9 @@ function buildAmbientFireflies(scene) {
 /**
  * Build the complete CC0 Night Forest environment into `scene`.
  */
-export function buildNightForest(scene) {
-  buildGroundAndPond(scene);
+export function buildNightForest(scene, { grassQuality = 'high', onGrassQuality } = {}) {
+  const { trailTex, detailTex } = buildGroundAndPond(scene);
+  const grass = createGrassField(scene, { trailTex, detailTex, worldSpan: WORLD_SPAN, groundElevation, quality: grassQuality, onQuality: onGrassQuality });
   const cc0Group = new THREE.Group();
   cc0Group.name = 'cc0_forest';
   cc0Group.userData.ready = false;
@@ -1184,4 +1187,5 @@ export function buildNightForest(scene) {
   addVolumetricMoonbeams(scene);
   addCampfireBeacon(scene, CAULDRON);
   buildAmbientFireflies(scene);
+  return { grass };
 }
