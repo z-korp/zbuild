@@ -1,67 +1,43 @@
 /* ============================================================================
-   Blind Brew — Fantasy Tabletop RPG UI ("Wrought-Iron, Carved Stone & Chronicle")
-   Carved stone slabs, forged wrought-iron filigree, torn cartographer parchment,
-   heraldic crimson banners, D20 dice & rune motifs, sculpted wax seals, and
-   dramatic flickering torchlight. Zero flat SaaS cards, zero emojis.
+   Blind Brew — minimal fantasy tabletop UI
+   One focal element at a time, frameless HUD text over the scene, a single
+   gold accent, two typefaces (Cinzel for display, EB Garamond / Alegreya Sans
+   for reading) and five type sizes. Parchment only where the player reads.
    ============================================================================ */
 
 @import './fonts.css';
 
 :root {
-  /* Obsidian, forged iron & carved dungeon stone */
-  --void-bg: #070b14;
-  --iron-dark: #101319;
-  --iron-mid: #1d222c;
-  --iron-edge: #384050;
-  --stone-dark: #161b24;
-  --stone-mid: #242b37;
-  --stone-hi: #3a4252;
+  /* Surfaces */
+  --bg: #0a0d14;
+  --panel: rgba(11, 14, 21, 0.82);
+  --panel-soft: rgba(11, 14, 21, 0.58);
+  --line: rgba(217, 173, 91, 0.3);
 
-  /* Forged antique gold, tarnished bronze & torchlight */
-  --gold-bright: #ffe6a0;
-  --gold-mid: #d7a54c;
-  --gold-deep: #8c6122;
-  --torch-amber: #ff9c2a;
-  --torch-ember: #d94816;
-  --torch-glow: rgba(255, 162, 54, 0.34);
+  /* Text & accents */
+  --text: #efe5cf;
+  --muted: #a99d87;
+  --gold: #d9ad5b;
+  --gold-hi: #f3d592;
+  --danger: #e2574f;
+  --ok: #5fcf98;
+  --rune: #7fe0ee;
+  --ink: #2a1d12;
+  --ink-muted: #6b5038;
 
-  /* Aged campaign parchment & manuscript inks */
-  --vellum-hi: #ecd7ad;
-  --vellum-mid: #d7bb88;
-  --vellum-scorch: #9b7341;
-  --ink-black: #1e130b;
-  --ink-sepia: #442b19;
-  --ink-faded: #6c4c33;
-  --ink-ivory: #f4e6c8;
-  --ink-ash: #b8ab96;
+  /* Type: two families, five sizes */
+  --font-display: 'Cinzel', Georgia, serif;
+  --font-text: 'EB Garamond', Georgia, serif;
+  --font-ui: 'Alegreya Sans', system-ui, sans-serif;
+  --font-mono: 'Courier Prime', ui-monospace, monospace;
+  --fs-xs: 12px;
+  --fs-sm: 14px;
+  --fs-md: 17px;
+  --fs-lg: 24px;
+  --fs-xl: 64px;
 
-  /* Heraldic crimson, arcane cyan, emerald portal & moss */
-  --crimson-deep: #5e1116;
-  --crimson-mid: #8e1d22;
-  --crimson-hi: #cf3d3c;
-  --emerald-deep: #154936;
-  --emerald-mid: #237454;
-  --emerald-hi: #48c78e;
-  --rune-cyan: #69e4f5;
-  --rune-glow: rgba(105, 228, 245, 0.45);
-  --moss-stone: #486c40;
-
-  /* Ornate Tabletop RPG Typography */
-  --font-ornate: 'Cinzel Decorative', 'Cinzel', Georgia, serif;
-  --font-carved: 'Cinzel', Georgia, serif;
-  --font-uncial: 'Uncial Antiqua', 'Cinzel', Georgia, serif;
-  --font-chronicle: 'EB Garamond', Georgia, serif;
-  --font-hud: 'Alegreya Sans', sans-serif;
-  --font-seal: 'Courier Prime', ui-monospace, monospace;
-
-  /* Painted surface textures */
-  --tex-stone: url('/ui/stone-surface.jpg');
+  --shadow-text: 0 1px 2px rgba(0, 0, 0, 0.9), 0 0 12px rgba(0, 0, 0, 0.55);
   --tex-parchment: url('/ui/parchment-map.jpg');
-  --tex-crimson: url('/ui/crimson-cloth.jpg');
-
-  /* Hand-forged gilded iron dagger cursors */
-  --cursor-default: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='30' height='30' viewBox='0 0 30 30'%3E%3Cpath d='M3 3l18 7-6.5 3.2L19 19l-2.5 2.5-5.8-4.5L7.5 23.5 3 3z' fill='%23d7a54c' stroke='%23101319' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='M5.5 5.5l11.5 4.8-4.8 2.2-2.2 4.8L5.5 5.5z' fill='%23ffe6a0'/%3E%3Ccircle cx='12' cy='12' r='1.7' fill='%239c2226' stroke='%23101319' stroke-width='1'/%3E%3C/svg%3E") 3 3, auto;
-  --cursor-pointer: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='30' height='30' viewBox='0 0 30 30'%3E%3Cpath d='M3 3l18 7-6.5 3.2L19 19l-2.5 2.5-5.8-4.5L7.5 23.5 3 3z' fill='%23ffe6a0' stroke='%23101319' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='M21 15l1.6 3.8L26.5 20l-3.9 1.3L21 25l-1.5-3.7L15.6 20l3.9-1.2L21 15z' fill='%23ff9c2a' stroke='%23101319' stroke-width='1'/%3E%3C/svg%3E") 3 3, pointer;
 }
 
 *, *::before, *::after {
@@ -71,11 +47,11 @@
 html, body {
   margin: 0;
   height: 100%;
-  background: var(--void-bg);
+  background: var(--bg);
   overflow: hidden;
-  font-family: var(--font-hud);
-  color: var(--ink-ivory);
-  cursor: var(--cursor-default);
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+  color: var(--text);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -83,9 +59,10 @@ canvas {
   display: block;
 }
 
-button, a, [role="button"] {
-  cursor: var(--cursor-pointer);
-  font-family: inherit;
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
 }
 
 .ui-icon {
@@ -96,103 +73,58 @@ button, a, [role="button"] {
   vertical-align: -0.14em;
 }
 
-/* Hide in-game HUD whenever Title/Lobby, Pause Gate, or Victory/Game Over Chronicle is shown */
-body:has(#overlay:not(.hidden)) .hud,
-body:has(#overlay:not(.hidden)) #crosshair,
-body:has(#overlay:not(.hidden)) #chat-log,
-body:has(#overlay:not(.hidden)) #held-item,
-body:has(#reveal.visible) .hud,
-body:has(#reveal.visible) #crosshair,
-body:has(#reveal.visible) #chat-log,
-body:has(#reveal.visible) #held-item {
+/* The HUD disappears whenever a menu or the reveal is on screen */
+body:has(#overlay:not(.hidden)) :is(.hud, #crosshair, #chat-log),
+body:has(#reveal.visible) :is(.hud, #crosshair, #chat-log) {
   display: none !important;
 }
 
-/* Tuck FPS stats discreetly bottom-right */
 .fps-stats {
   top: auto !important;
   left: auto !important;
   right: 12px !important;
   bottom: 10px !important;
-  opacity: 0.24 !important;
-  border: 1px solid rgba(215, 165, 76, 0.35);
+  opacity: 0.2 !important;
   transition: opacity 0.2s ease;
 }
 .fps-stats:hover {
-  opacity: 0.88 !important;
+  opacity: 0.85 !important;
 }
 
-/* ============================================================================
-   KEYFRAMES — TORCHLIGHT FLICKER, RUNE ROTATION, DRAMATIC ENTRANCES
-   ============================================================================ */
-
-@keyframes torch-flicker {
-  0%, 100% { opacity: 0.94; transform: scaleY(1) scaleX(1) translateY(0); }
-  25% { opacity: 1; transform: scaleY(1.06) scaleX(0.96) translateY(-1px); }
-  55% { opacity: 0.88; transform: scaleY(0.95) scaleX(1.04) translateY(0.5px); }
-  80% { opacity: 1; transform: scaleY(1.04) scaleX(0.98) translateY(-0.5px); }
-}
-
-@keyframes rune-spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
-@keyframes midnight-throb {
-  0%, 100% { filter: drop-shadow(0 0 12px rgba(207, 61, 60, 0.45)); }
-  50% { filter: drop-shadow(0 0 24px rgba(255, 86, 72, 0.85)); }
-}
-
-@keyframes gate-rise {
-  from { opacity: 0; transform: translateY(16px) scale(0.97); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
-
-@keyframes veil-in {
+@keyframes fade-in {
   from { opacity: 0; }
   to { opacity: 1; }
 }
-
-.torch-svg .torch-flame-group {
-  transform-origin: 24px 40px;
-  animation: torch-flicker 1.9s ease-in-out infinite;
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
 }
 
 /* ============================================================================
-   FORGED BRONZE-AND-IRON BEVELED KEYCAP SHIELDS (NO FLAT WEB <kbd>)
+   Keycaps
    ============================================================================ */
 
 .keycap {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 22px;
-  height: 22px;
-  padding: 0 6px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
   margin: 0 2px;
-  font-family: var(--font-carved);
-  font-size: 10.5px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
+  font-family: var(--font-ui);
+  font-size: var(--fs-xs);
+  font-weight: 700;
   line-height: 1;
-  color: var(--gold-bright);
-  background: linear-gradient(180deg, #2e3442 0%, #161a23 100%);
-  border: 1.5px solid var(--gold-mid);
-  clip-path: polygon(4px 0%, calc(100% - 4px) 0%, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 0% calc(100% - 4px), 0% 4px);
-  box-shadow: inset 0 1px 0 rgba(255, 230, 160, 0.35), 0 2px 4px rgba(0, 0, 0, 0.65);
+  color: var(--gold-hi);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--line);
+  border-radius: 4px;
   vertical-align: 1px;
-  text-shadow: 0 1px 2px #000;
-}
-
-.keycap-vellum {
-  color: var(--ink-black);
-  background: linear-gradient(180deg, #f3dfb5 0%, #c8a263 100%);
-  border-color: var(--ink-sepia);
-  text-shadow: none;
 }
 
 /* ============================================================================
-   FULL-SCREEN VIGNETTE, MIDNIGHT & RUNIC COMPASS CROSSHAIR
+   Screen effects & crosshair
    ============================================================================ */
 
 #fx-vignette {
@@ -202,7 +134,7 @@ body:has(#reveal.visible) #held-item {
   opacity: 0;
   z-index: 4;
   transition: opacity 0.28s ease;
-  background: radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0) 52%, var(--fx-color, rgba(255, 156, 42, 0.26)) 100%);
+  background: radial-gradient(circle at 50% 50%, transparent 52%, var(--fx-color, rgba(255, 156, 42, 0.26)) 100%);
 }
 
 #fx-midnight {
@@ -222,713 +154,268 @@ body:has(#reveal.visible) #held-item {
   position: fixed;
   left: 50%;
   top: 50%;
-  width: 18px;
-  height: 18px;
-  margin: -9px 0 0 -9px;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 50%;
+  background: rgba(255, 248, 230, 0.85);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55);
   pointer-events: none;
   z-index: 8;
+  transition: transform 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
 }
-#crosshair::before {
-  content: '';
-  position: absolute;
-  inset: 6px;
-  transform: rotate(45deg);
-  background: var(--gold-bright);
-  box-shadow: 0 0 0 1.5px rgba(10, 12, 18, 0.85), 0 0 8px rgba(255, 200, 100, 0.6);
-  transition: transform 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
-}
-#crosshair::after {
-  content: '';
-  position: absolute;
-  inset: 1px;
-  border: 1.5px solid var(--gold-mid);
-  transform: rotate(45deg) scale(0.6);
-  opacity: 0;
-  transition: opacity 0.16s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.16s ease;
-}
-#crosshair.active::before {
-  background: var(--aim-color, var(--gold-bright));
-  transform: rotate(45deg) scale(1.25);
-  box-shadow: 0 0 0 1.5px #0c0e14, 0 0 14px 2px var(--aim-color, var(--torch-amber));
-}
-#crosshair.active::after {
-  opacity: 1;
-  border-color: var(--aim-color, var(--gold-bright));
-  transform: rotate(45deg) scale(1.18);
+#crosshair.active {
+  background: var(--aim-color, var(--gold-hi));
+  transform: scale(1.6);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6), 0 0 10px var(--aim-color, var(--gold));
 }
 
 /* ============================================================================
-   SHARED HUD & HANGING HERALDIC GRIMOIRE SEAL BANNER (TOP-CENTER)
+   HUD — frameless text over the scene
    ============================================================================ */
 
 .hud {
   position: fixed;
   z-index: 10;
   pointer-events: none;
-  font-family: var(--font-hud);
-  color: var(--ink-ivory);
+  text-shadow: var(--shadow-text);
 }
 
-#hud-seal {
-  left: 50%;
-  top: 0;
-  transform: translateX(-50%);
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  padding: 8px 22px 13px 16px;
-  background:
-    linear-gradient(180deg, rgba(20, 6, 8, 0.45) 0%, rgba(128, 26, 30, 0.22) 55%, rgba(28, 6, 9, 0.55) 100%),
-    var(--tex-crimson) center / 180px repeat;
-  clip-path: polygon(0 0, 100% 0, 96% 80%, 50% 100%, 4% 80%);
-  border-top: 4px solid var(--iron-dark);
-  box-shadow: inset 0 2px 0 var(--gold-mid);
-  filter: drop-shadow(0 6px 12px rgba(4, 6, 12, 0.78));
-  white-space: nowrap;
+/* Top-right: night clock, then quiet status lines */
+#hud-clock {
+  top: 18px;
+  right: 22px;
+  display: grid;
+  justify-items: end;
+  gap: 2px;
 }
-#hud-seal:empty {
-  display: none;
-}
-#hud-seal .seal-medallion {
-  width: 24px;
-  height: 24px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--gold-mid);
-  font-size: 24px;
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.75));
-}
-#hud-seal .seal-label {
-  font-family: var(--font-carved);
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--gold-bright);
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
-}
-#hud-seal .seal-hash {
-  font-family: var(--font-seal);
-  font-size: 11px;
-  color: #f3d7c0;
-  opacity: 0.92;
-}
-
-/* ============================================================================
-   TOP-RIGHT: CARVED STONE & WROUGHT-IRON NIGHT SUNDIAL + RUNE TABLETS
-   ============================================================================ */
-
-#net-status {
-  right: 174px;
-  top: 14px;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 13px 5px 10px;
-  background:
-    linear-gradient(180deg, rgba(30, 36, 48, 0.88) 0%, rgba(15, 19, 27, 0.94) 100%),
-    var(--tex-stone) center / 180px repeat;
-  border: 1.5px solid var(--gold-deep);
-  clip-path: polygon(8px 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 8px 100%, 0 50%);
-  box-shadow: inset 0 1px 0 rgba(255, 230, 160, 0.25);
-  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.65));
-  font-family: var(--font-carved);
-  font-size: 11px;
+#hud-clock .clock-time {
+  font-family: var(--font-display);
+  font-size: var(--fs-lg);
   font-weight: 700;
-  letter-spacing: 0.05em;
-  color: var(--ink-ivory);
+  line-height: 1;
+  color: var(--text);
+  letter-spacing: 0.04em;
+}
+#hud-clock .clock-sub {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+#hud-clock .clock-stones {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+#hud-clock .rune {
+  font-size: 14px;
+  color: rgba(239, 229, 207, 0.32);
+}
+#hud-clock .rune.lit {
+  color: var(--rune);
+  filter: drop-shadow(0 0 4px var(--rune));
+}
+#hud-clock .clock-stones span:last-child {
+  margin-left: 4px;
+}
+#hud-clock.portal-open .clock-stones span:last-child {
+  color: var(--ok);
+}
+#hud-clock.late .clock-time,
+#hud-clock.late .clock-sub {
+  color: var(--danger);
+}
+
+#hud-status {
+  top: 92px;
+  right: 22px;
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+#net-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#net-status.solo {
+  display: none;
 }
 #net-status .net-dot {
-  width: 7px;
-  height: 7px;
-  transform: rotate(45deg);
-  background: var(--emerald-hi);
-  box-shadow: 0 0 8px var(--emerald-hi);
-}
-#net-status.offline .net-dot {
-  background: var(--crimson-hi);
-  box-shadow: 0 0 8px var(--crimson-hi);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ok);
 }
 #net-status.connecting .net-dot {
-  background: var(--torch-amber);
-  box-shadow: 0 0 8px var(--torch-amber);
+  background: var(--gold);
 }
-#net-status .ui-icon {
-  color: var(--torch-amber);
-  font-size: 14px;
+#net-status.offline {
+  color: var(--danger);
 }
-
+#net-status.offline .net-dot {
+  background: var(--danger);
+}
 #book-hint {
-  right: 174px;
-  top: 48px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 13px 4px 10px;
-  background:
-    linear-gradient(180deg, rgba(35, 26, 20, 0.92) 0%, rgba(18, 13, 10, 0.96) 100%),
-    var(--tex-stone) center / 160px repeat;
-  border: 1.5px solid var(--gold-mid);
-  clip-path: polygon(8px 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 8px 100%, 0 50%);
-  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.68));
-  font-family: var(--font-carved);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  color: var(--gold-bright);
+  opacity: 0.8;
 }
-#book-hint .ui-icon {
-  color: var(--gold-mid);
-  font-size: 14px;
+#book-hint .keycap {
+  margin-left: 0;
 }
 
-/* Circular Carved-Stone Arcane Night Sundial + 3 Hanging Runestone Slabs */
-#hud-clock {
-  right: 16px;
-  top: 12px;
-  width: 146px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  filter: drop-shadow(0 8px 18px rgba(4, 6, 14, 0.78));
-}
-
-.sundial-disc {
-  position: relative;
-  width: 118px;
-  height: 118px;
-  border-radius: 50%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  background:
-    radial-gradient(circle at 50% 42%, rgba(28, 36, 56, 0.85) 0%, rgba(11, 15, 24, 0.96) 72%),
-    var(--tex-stone) center / 180px repeat;
-  border: 3px solid var(--gold-mid);
-  box-shadow:
-    0 0 0 4px var(--iron-dark),
-    0 0 0 6px var(--stone-hi),
-    inset 0 0 22px rgba(0, 0, 0, 0.85),
-    0 0 20px rgba(255, 162, 54, 0.22);
-}
-
-.sundial-ring {
-  position: absolute;
-  inset: -4px;
-  pointer-events: none;
-  animation: rune-spin 55s linear infinite;
-}
-.sundial-ring .rune-ring-svg {
-  width: 100%;
-  height: 100%;
-}
-
-.sundial-moon {
-  font-size: 20px;
-  color: var(--gold-bright);
-  filter: drop-shadow(0 0 8px rgba(255, 208, 108, 0.65));
-  margin-bottom: 1px;
-}
-
-#hud-clock b {
-  font-family: var(--font-carved);
-  font-size: 21px;
-  font-weight: 800;
-  line-height: 1.05;
-  letter-spacing: 0.04em;
-  color: var(--gold-bright);
-  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9), 0 0 12px rgba(255, 168, 60, 0.35);
-}
-
-.sundial-sub {
-  font-family: var(--font-hud);
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  color: var(--ink-ash);
-  margin-top: 2px;
-}
-
-.sundial-fuse {
-  width: 62px;
-  height: 3.5px;
-  margin-top: 4px;
-  background: rgba(6, 9, 15, 0.85);
-  border: 1px solid rgba(215, 165, 76, 0.35);
-  overflow: hidden;
-}
-.sundial-fuse-fill {
-  height: 100%;
-  background: linear-gradient(90deg, var(--gold-deep), var(--torch-amber), var(--gold-bright));
-  box-shadow: 0 0 8px var(--torch-amber);
-  transition: width 0.6s linear;
-}
-
-/* 3 Carved Standing-Stone Rune Tablets hanging under the Sundial */
-.rune-tablets {
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 7px;
-  margin-top: -6px;
-  position: relative;
-  z-index: 2;
-}
-
-.rune-tablet {
-  width: 34px;
-  height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background:
-    linear-gradient(180deg, rgba(46, 53, 68, 0.86) 0%, rgba(19, 23, 32, 0.96) 100%),
-    var(--tex-stone) center / 120px repeat;
-  border: 1.5px solid var(--iron-edge);
-  clip-path: polygon(16% 0%, 84% 0%, 100% 18%, 94% 92%, 50% 100%, 6% 92%, 0% 18%);
-  color: rgba(184, 171, 150, 0.32);
-  font-size: 17px;
-  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.75);
-  transition: all 0.3s ease;
-}
-
-.rune-tablet.lit {
-  border-color: var(--rune-cyan);
-  background:
-    radial-gradient(circle at 50% 45%, rgba(105, 228, 245, 0.32), rgba(16, 40, 56, 0.96)),
-    var(--tex-stone) center / 120px repeat;
-  color: #e2fcff;
-  filter: drop-shadow(0 0 10px var(--rune-glow));
-}
-
-.sundial-status {
-  margin-top: 4px;
-  padding: 2px 10px;
-  background: rgba(12, 16, 24, 0.88);
-  border: 1px solid rgba(215, 165, 76, 0.45);
-  clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 50%, calc(100% - 6px) 100%, 6px 100%, 0 50%);
-  font-family: var(--font-carved);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--gold-bright);
-  white-space: nowrap;
-}
-
-#hud-clock.portal-open .sundial-disc {
-  border-color: var(--emerald-hi);
-  box-shadow: 0 0 0 4px var(--iron-dark), 0 0 24px rgba(72, 199, 142, 0.5), inset 0 0 20px rgba(15, 60, 42, 0.8);
-}
-#hud-clock.portal-open .sundial-status {
-  border-color: var(--emerald-hi);
-  color: #a9ffd4;
-}
-
-#hud-clock.late {
-  animation: midnight-throb 1.5s ease-in-out infinite;
-}
-#hud-clock.late .sundial-disc {
-  border-color: var(--crimson-hi);
-  background:
-    radial-gradient(circle at 50% 42%, rgba(92, 16, 22, 0.88) 0%, rgba(18, 5, 8, 0.97) 72%),
-    var(--tex-stone) center / 180px repeat;
-  box-shadow: 0 0 0 4px var(--iron-dark), 0 0 26px rgba(207, 61, 60, 0.6), inset 0 0 22px rgba(0, 0, 0, 0.85);
-}
-#hud-clock.late .sundial-moon,
-#hud-clock.late b {
-  color: #ff8e84;
-  text-shadow: 0 0 12px rgba(255, 72, 60, 0.75);
-}
-#hud-clock.late .sundial-fuse-fill {
-  background: linear-gradient(90deg, var(--crimson-mid), #ff5b4f);
-}
-
-/* ============================================================================
-   LEFT RAIL: CHARACTER-SHEET HELD RELIC SOCKET & RIVETED POTION BELT
-   ============================================================================ */
-
-#held-item {
-  position: fixed;
-  left: 16px;
-  top: 16px;
-  z-index: 10;
-  pointer-events: none;
-  min-width: 214px;
-  max-width: 264px;
-  padding: 10px 14px 10px 12px;
-  background:
-    linear-gradient(160deg, rgba(35, 42, 56, 0.9) 0%, rgba(16, 20, 29, 0.96) 100%),
-    var(--tex-stone) center / 200px repeat;
-  border: 2px solid var(--gold-mid);
-  clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px);
-  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 230, 160, 0.25);
-  filter: drop-shadow(0 8px 18px rgba(3, 5, 12, 0.78));
-}
-#held-item:empty {
-  display: none;
-}
-
-#held-item .held-eyebrow {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-family: var(--font-carved);
-  font-size: 9.5px;
-  font-weight: 800;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--gold-mid);
-  margin-bottom: 5px;
-}
-
-#held-item .held-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-/* Rotated diamond character-sheet inventory gem socket */
-#held-item .held-diamond {
-  width: 32px;
-  height: 32px;
-  flex-shrink: 0;
-  margin: 2px 2px 2px 4px;
-  transform: rotate(45deg);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: radial-gradient(circle at 35% 35%, color-mix(in srgb, var(--item-color, #d7a54c) 55%, #222), #10131a);
-  border: 2px solid var(--item-color, var(--gold-mid));
-  box-shadow: 0 0 12px color-mix(in srgb, var(--item-color, #d7a54c) 45%, transparent), inset 0 0 8px rgba(0, 0, 0, 0.7);
-}
-#held-item .held-diamond .ui-icon {
-  transform: rotate(-45deg);
-  font-size: 16px;
-  color: #fff8e2;
-}
-
-#held-item .held-name {
-  font-family: var(--font-carved);
-  font-size: 14.5px;
-  font-weight: 800;
-  color: var(--gold-bright);
-  line-height: 1.15;
-  text-shadow: 0 1px 4px #000;
-}
-
-#held-item .held-sub {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--ink-ash);
-  margin-top: 3px;
-}
-
-#held-item.is-stone {
-  border-color: var(--rune-cyan);
-  background:
-    radial-gradient(circle at 20% 50%, rgba(105, 228, 245, 0.18), transparent 62%),
-    linear-gradient(160deg, rgba(18, 38, 56, 0.92) 0%, rgba(10, 19, 31, 0.97) 100%),
-    var(--tex-stone) center / 200px repeat;
-  filter: drop-shadow(0 0 16px rgba(105, 228, 245, 0.34));
-}
-#held-item.is-stone .held-eyebrow {
-  color: var(--rune-cyan);
-}
-#held-item.is-stone .held-name {
-  color: #e4fdff;
-}
-
-/* Riveted Wrought-Iron Potion Belt Quick-Slots */
-#belt {
-  left: 16px;
-  top: 108px;
-  display: flex;
-  flex-direction: column;
+/* Top-left: what you hold, then the potion slots */
+#hud-inventory {
+  top: 18px;
+  left: 22px;
+  display: grid;
   gap: 8px;
-  min-width: 218px;
-  max-width: 280px;
+  max-width: min(320px, 40vw);
 }
-body:has(#held-item:empty) #belt {
-  top: 16px;
-}
+#held-item:empty,
 #belt:empty {
   display: none;
 }
-
-#belt .belt-title {
+#held-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-md);
+  font-family: var(--font-text);
+  font-weight: 600;
+  color: var(--text);
+}
+#held-item .held-icon {
+  display: inline-grid;
+  place-items: center;
+  color: var(--item-color, var(--gold));
+  font-size: 18px;
+  filter: drop-shadow(0 0 4px var(--item-color, transparent));
+}
+#belt {
+  display: grid;
+  gap: 4px;
+}
+#belt .slot {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding-left: 4px;
-  font-family: var(--font-carved);
-  font-size: 10.5px;
-  font-weight: 800;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--gold-bright);
-  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.92);
+  color: var(--muted);
+}
+#belt .slot .keycap {
+  margin: 0;
+  color: var(--muted);
+}
+#belt .slot.mystery span {
+  font-style: italic;
+}
+#belt .slot.sel {
+  color: var(--text);
+}
+#belt .slot.sel .keycap {
+  color: var(--bg);
+  background: var(--gold);
+  border-color: var(--gold);
+  text-shadow: none;
 }
 
-#belt .slot {
-  position: relative;
+/* Center: the interaction prompt — the HUD's focal element */
+#hud-hint {
+  left: 50%;
+  top: calc(50% + 34px);
+  transform: translateX(-50%);
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 14px 8px 10px;
-  background:
-    linear-gradient(180deg, rgba(32, 38, 50, 0.9) 0%, rgba(15, 18, 26, 0.96) 100%),
-    var(--tex-stone) center / 180px repeat;
-  border: 1.5px solid var(--iron-edge);
-  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 0 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 230, 160, 0.14), inset 0 0 12px rgba(0, 0, 0, 0.65);
-  filter: drop-shadow(0 5px 10px rgba(3, 5, 12, 0.72));
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--ink-ivory);
-  transition: transform 0.18s ease, filter 0.18s ease;
-}
-
-#belt .slot-die {
-  width: 24px;
-  height: 24px;
-  flex-shrink: 0;
-  transform: rotate(45deg);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: linear-gradient(135deg, #2e3545, #141821);
-  border: 1.5px solid var(--gold-deep);
-  margin: 0 2px;
-}
-#belt .slot-die span {
-  transform: rotate(-45deg);
-  font-family: var(--font-carved);
-  font-size: 11px;
-  font-weight: 800;
-  color: var(--gold-bright);
-}
-
-#belt .slot-flask {
-  color: var(--gold-mid);
-  font-size: 17px;
-}
-
-#belt .slot-label.mystery {
-  font-family: var(--font-chronicle);
-  font-style: italic;
-  font-size: 14px;
-  color: var(--ink-ash);
-}
-
-#belt .slot.sel {
-  transform: translateX(6px);
-  border-color: var(--gold-bright);
-  background:
-    radial-gradient(circle at 18% 50%, rgba(255, 162, 54, 0.24), transparent 60%),
-    linear-gradient(180deg, #3c2b1c 0%, #1d140e 100%),
-    var(--tex-stone) center / 180px repeat;
-  filter: drop-shadow(0 0 14px rgba(255, 162, 54, 0.45));
-}
-#belt .slot.sel .slot-die {
-  background: linear-gradient(135deg, #f3ce77, #9c661c);
-  border-color: #fff2c2;
-}
-#belt .slot.sel .slot-die span {
-  color: #1c120a;
-}
-#belt .slot.sel .slot-flask {
-  color: var(--torch-amber);
-  filter: drop-shadow(0 0 6px var(--torch-amber));
-}
-
-/* ============================================================================
-   INTERACTION SCROLL RIBBON, ELIXIR AMULET & HERALDIC PROCLAMATION TOASTS
-   ============================================================================ */
-
-#hud-hint {
-  left: 50%;
-  top: calc(50% + 28px);
-  transform: translateX(-50%);
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 5px 10px;
-  width: max-content;
-  max-width: min(980px, calc(100vw - 48px));
-  padding: 7px 22px;
-  background:
-    linear-gradient(180deg, rgba(24, 30, 42, 0.92) 0%, rgba(12, 16, 24, 0.96) 100%),
-    var(--tex-stone) center / 220px repeat;
-  border-top: 1.5px solid var(--gold-mid);
-  border-bottom: 1.5px solid var(--gold-deep);
-  clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 12px 100%, 0 50%);
-  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.78));
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--ink-ivory);
-  line-height: 1.4;
+  max-width: min(760px, calc(100vw - 40px));
+  padding: 6px 14px;
+  font-size: var(--fs-sm);
+  color: var(--text);
+  background: var(--panel-soft);
+  border-radius: 6px;
+  text-shadow: none;
+  white-space: nowrap;
 }
 #hud-hint:empty {
   display: none;
 }
 #hud-hint.low {
   top: auto;
-  bottom: 74px;
+  bottom: 70px;
 }
-#hud-hint .hint-part,
-#hud-hint .hint-chunk {
+#hud-hint .hint-part {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  white-space: nowrap;
+  gap: 8px;
 }
 #hud-hint .hint-sep {
-  color: var(--gold-mid);
-  opacity: 0.75;
+  color: var(--muted);
+  opacity: 0.6;
 }
 
-/* Dramatic Suspended Torn-Scroll Event Proclamation Banner */
+/* Top-center: short announcements */
 #hud-banner {
   left: 50%;
-  top: 12%;
-  transform: translateX(-50%) translateY(-10px);
-  position: fixed;
-  max-width: min(540px, calc(100vw - 48px));
-  padding: 16px 28px 18px;
+  top: 72px;
+  transform: translate(-50%, -6px);
+  max-width: min(640px, calc(100vw - 40px));
+  font-family: var(--font-text);
+  font-size: var(--fs-md);
+  line-height: 1.35;
   text-align: center;
-  background:
-    radial-gradient(ellipse at 50% 45%, rgba(255, 224, 152, 0.14) 0%, rgba(44, 22, 8, 0.42) 100%),
-    var(--tex-parchment) center / cover no-repeat;
-  color: var(--ink-black);
-  border-top: 4px solid var(--iron-dark);
-  clip-path: polygon(
-    0% 0%, 100% 0%, 98% 22%, 100% 48%, 97% 74%, 99% 94%,
-    84% 98%, 68% 93%, 50% 100%, 31% 94%, 14% 98%, 1% 92%,
-    3% 68%, 0% 42%, 2% 18%
-  );
-  filter: drop-shadow(0 14px 28px rgba(0, 0, 0, 0.85)) drop-shadow(0 0 18px rgba(255, 156, 42, 0.25));
+  color: var(--text);
   opacity: 0;
-  transition: opacity 0.28s ease, transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 0.3s ease, transform 0.3s ease;
 }
 #hud-banner.visible {
   opacity: 1;
-  transform: translateX(-50%) translateY(0);
-}
-#hud-banner .banner-seal-top {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: 3px;
-  font-size: 24px;
-  color: var(--crimson-mid);
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.45));
-}
-#hud-banner .banner-body {
-  font-family: var(--font-chronicle);
-  font-size: 16.5px;
-  font-weight: 600;
-  line-height: 1.32;
+  transform: translate(-50%, 0);
 }
 #hud-banner b {
-  font-family: var(--font-ornate);
-  font-size: 19px;
-  font-weight: 900;
-  letter-spacing: 0.03em;
-  color: #2b130a;
-}
-#hud-banner small {
-  font-family: var(--font-hud);
-  font-size: 12.5px;
+  display: block;
+  margin-bottom: 2px;
+  font-family: var(--font-display);
+  font-size: var(--fs-lg);
   font-weight: 700;
-  color: var(--ink-sepia);
+  color: var(--gold-hi);
+  letter-spacing: 0.03em;
 }
-
-#hud-banner.tone-danger {
-  background:
-    radial-gradient(ellipse at 50% 35%, rgba(255, 118, 42, 0.28) 0%, rgba(44, 10, 12, 0.92) 82%),
-    var(--tex-stone) center / 200px repeat;
-  color: #ffe3d4;
-  border-top-color: var(--crimson-hi);
-  filter: drop-shadow(0 14px 30px rgba(80, 8, 10, 0.88)) drop-shadow(0 0 22px rgba(255, 84, 48, 0.42));
+#hud-banner b + br {
+  display: none;
 }
 #hud-banner.tone-danger b {
-  color: #ffc58f;
-  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9);
-}
-#hud-banner.tone-danger .banner-seal-top {
-  color: #ff6e54;
-}
-
-#hud-banner.tone-portal {
-  background:
-    radial-gradient(ellipse at 50% 35%, rgba(72, 199, 142, 0.28) 0%, rgba(10, 34, 26, 0.94) 82%),
-    var(--tex-stone) center / 200px repeat;
-  color: #e4fff2;
-  border-top-color: var(--emerald-hi);
-  filter: drop-shadow(0 14px 28px rgba(6, 40, 28, 0.85)) drop-shadow(0 0 22px rgba(72, 199, 142, 0.42));
+  color: var(--danger);
 }
 #hud-banner.tone-portal b {
-  color: #9effd0;
-}
-#hud-banner.tone-portal .banner-seal-top {
-  color: var(--emerald-hi);
+  color: var(--ok);
 }
 
-/* Active Elixir Arcane Amulet Bar (Bottom Center) */
+/* Bottom-center: active potion effect */
 #hud-effect {
   left: 50%;
-  bottom: 18px;
+  bottom: 22px;
   transform: translateX(-50%);
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 7px 22px;
-  max-width: calc(100vw - 32px);
-  white-space: nowrap;
-  background:
-    radial-gradient(ellipse at 50% 50%, rgba(255, 162, 54, 0.2), transparent 70%),
-    linear-gradient(180deg, rgba(28, 22, 34, 0.94) 0%, rgba(13, 11, 18, 0.98) 100%),
-    var(--tex-stone) center / 160px repeat;
-  border-top: 2px solid var(--gold-bright);
-  border-bottom: 2px solid var(--gold-deep);
-  clip-path: polygon(16px 0, calc(100% - 16px) 0, 100% 50%, calc(100% - 16px) 100%, 16px 100%, 0 50%);
-  filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.85)) drop-shadow(0 0 14px rgba(255, 162, 54, 0.3));
-  font-size: 13.5px;
-  font-weight: 700;
-  color: var(--ink-ivory);
+  gap: 8px;
+  font-size: var(--fs-sm);
+  color: var(--text);
 }
 #hud-effect:empty {
   display: none;
 }
-#hud-effect .fx-icon {
-  color: var(--torch-amber);
-  font-size: 16px;
-  filter: drop-shadow(0 0 6px var(--torch-amber));
-}
-#hud-effect .fx-tag {
-  font-family: var(--font-carved);
-  font-size: 10.5px;
-  font-weight: 800;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--gold-bright);
+#hud-effect .ui-icon {
+  color: var(--gold);
 }
 #hud-effect .fx-time {
-  padding: 2px 9px;
-  background: linear-gradient(180deg, #543716, #2b1b0a);
-  border: 1px solid var(--gold-bright);
-  clip-path: polygon(5px 0, calc(100% - 5px) 0, 100% 50%, calc(100% - 5px) 100%, 5px 100%, 0 50%);
-  font-family: var(--font-carved);
-  font-size: 12px;
-  font-weight: 800;
-  color: var(--gold-bright);
+  font-weight: 700;
+  color: var(--gold-hi);
 }
 
-/* Action Toast (Clipboard Copy, etc.) */
+/* Bottom-right: toast */
 #ui-toast {
   position: fixed;
   right: 18px;
@@ -937,68 +424,45 @@ body:has(#held-item:empty) #belt {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 9px 18px;
-  background:
-    linear-gradient(180deg, rgba(242, 220, 174, 0.94), rgba(206, 174, 122, 0.96)),
-    var(--tex-parchment) center / cover no-repeat;
-  color: var(--ink-black);
-  border: 2px solid var(--gold-deep);
-  clip-path: polygon(8px 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 8px 100%, 0 50%);
-  filter: drop-shadow(0 8px 20px rgba(0, 0, 0, 0.78));
-  font-family: var(--font-carved);
-  font-size: 12px;
-  font-weight: 700;
+  padding: 8px 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: var(--fs-sm);
   pointer-events: none;
   opacity: 0;
-  transform: translateY(10px);
-  transition: opacity 0.24s ease, transform 0.26s ease;
+  transform: translateY(8px);
+  transition: opacity 0.24s ease, transform 0.24s ease;
 }
 #ui-toast.visible {
   opacity: 1;
-  transform: translateY(0);
+  transform: none;
 }
 #ui-toast .ui-icon {
-  color: var(--emerald-mid);
-  font-size: 15px;
+  color: var(--ok);
 }
 
-/* ============================================================================
-   TEAM CHRONICLE CHAT LOG & WHISPER INPUT
-   ============================================================================ */
-
+/* Bottom-left: chat */
 #chat-log {
   position: fixed;
-  left: 16px;
-  bottom: 58px;
+  left: 22px;
+  bottom: 60px;
   z-index: 10;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 5px;
-  max-width: min(430px, 42vw);
+  display: grid;
+  gap: 4px;
+  max-width: min(420px, 42vw);
   pointer-events: none;
+  font-size: var(--fs-sm);
+  line-height: 1.35;
+  text-shadow: var(--shadow-text);
 }
-
 #chat-log .chat-line {
-  padding: 5px 14px 5px 11px;
-  background:
-    linear-gradient(90deg, rgba(20, 24, 34, 0.88) 0%, rgba(14, 17, 25, 0.76) 100%),
-    var(--tex-stone) center / 180px repeat;
-  border-left: 3px solid var(--gold-mid);
-  clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
-  font-family: var(--font-chronicle);
-  font-size: 14.5px;
-  line-height: 1.3;
-  color: var(--ink-ivory);
-  text-shadow: 0 1px 3px #000;
   transition: opacity 1.5s ease;
 }
 #chat-log .chat-author {
-  font-family: var(--font-carved);
-  font-size: 12px;
-  font-weight: 800;
-  color: var(--gold-bright);
-  margin-right: 5px;
+  font-weight: 700;
+  color: var(--gold-hi);
+  margin-right: 4px;
 }
 #chat-log .old {
   opacity: 0;
@@ -1006,641 +470,247 @@ body:has(#held-item:empty) #belt {
 
 #chat-input {
   position: fixed;
-  left: 16px;
-  bottom: 16px;
+  left: 22px;
+  bottom: 18px;
   z-index: 15;
   display: none;
-  width: min(370px, calc(100vw - 32px));
-  padding: 8px 14px;
-  font-family: var(--font-chronicle);
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--ink-black);
-  background: var(--tex-parchment) center / cover no-repeat;
-  border: 2px solid var(--gold-mid);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.78), inset 0 0 14px rgba(80, 46, 16, 0.32);
+  width: min(380px, calc(100vw - 44px));
+  padding: 8px 12px;
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
   outline: none;
-  cursor: text;
+}
+#chat-input:focus {
+  border-color: var(--gold);
 }
 #chat-input.open {
   display: block;
 }
 
 /* ============================================================================
-   OVERLAY BACKDROP — DRAMATIC TORCHLIT NIGHT SANCTUM (#overlay)
+   Menus — title & pause
    ============================================================================ */
 
 #overlay {
   position: fixed;
   inset: 0;
   z-index: 20;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px 28px;
-  background:
-    radial-gradient(circle at 18% 45%, rgba(255, 136, 36, 0.16) 0%, transparent 42%),
-    radial-gradient(circle at 60% 22%, rgba(255, 152, 46, 0.16) 0%, transparent 40%),
-    radial-gradient(circle at 64% 58%, rgba(8, 14, 28, 0.25) 0%, rgba(5, 8, 16, 0.84) 100%);
-  cursor: var(--cursor-default);
-  animation: veil-in 0.35s ease;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  overflow-y: auto;
+  background: radial-gradient(ellipse at 50% 45%, rgba(6, 9, 16, 0.45) 0%, rgba(6, 9, 16, 0.86) 100%);
+  animation: fade-in 0.3s ease;
 }
 #overlay.hidden {
   display: none;
 }
-
-#overlay[data-mode="title"] .pause-gate {
-  display: none;
-}
-#overlay[data-mode="pause"] .title-sanctum {
+#overlay[data-mode="title"] .pause-menu,
+#overlay[data-mode="pause"] .title-menu {
   display: none;
 }
 
-/* Shared 4-corner forged wrought-iron gothic filigree helper */
-.iron-corner {
-  position: absolute;
-  width: 44px;
-  height: 44px;
-  pointer-events: none;
-  z-index: 5;
-}
-.iron-corner .iron-corner-svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-.iron-corner.tl { top: -5px; left: -5px; }
-.iron-corner.tr { top: -5px; right: -5px; transform: scaleX(-1); }
-.iron-corner.bl { bottom: -5px; left: -5px; transform: scaleY(-1); }
-.iron-corner.br { bottom: -5px; right: -5px; transform: scale(-1); }
-
-/* ============================================================================
-   TITLE / LOBBY SANCTUM — ASYMMETRICAL TABLETOP RPG ARCHITECTURE
-   ============================================================================ */
-
-.title-sanctum {
-  width: min(1140px, 100%);
+.menu {
   display: grid;
-  grid-template-columns: 332px minmax(0, 1fr);
-  gap: 34px;
-  align-items: center;
-  animation: gate-rise 0.42s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-/* LEFT COLUMN: Carved Stone & Wrought-Iron Apprentice Character-Sheet Arch */
-.apprentice-arch {
-  position: relative;
-  padding: 26px 22px 24px;
-  background:
-    radial-gradient(ellipse at 50% 10%, rgba(255, 164, 58, 0.16) 0%, transparent 56%),
-    linear-gradient(180deg, rgba(32, 38, 50, 0.92) 0%, rgba(14, 18, 26, 0.97) 100%),
-    var(--tex-stone) center / 240px repeat;
-  border: 2.5px solid var(--gold-mid);
-  box-shadow:
-    0 24px 60px rgba(0, 0, 0, 0.88),
-    0 0 0 5px var(--iron-dark),
-    0 0 0 7px rgba(72, 108, 64, 0.52),
-    inset 0 0 34px rgba(0, 0, 0, 0.8),
-    inset 0 1px 0 rgba(255, 230, 160, 0.35);
+  justify-items: center;
+  gap: 18px;
+  width: min(460px, 100%);
   text-align: center;
+  animation: rise-in 0.35s ease;
 }
 
-.d20-halo {
-  width: 78px;
-  height: 78px;
-  margin: -48px auto 8px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: radial-gradient(circle at 50% 45%, #2b1d3d 0%, #100e18 75%);
-  border: 2.5px solid var(--gold-bright);
-  box-shadow: 0 0 0 5px var(--iron-dark), 0 0 26px rgba(255, 156, 42, 0.42);
+.title-lockup {
+  display: grid;
+  gap: 6px;
 }
-.d20-halo .icon-d20 {
-  width: 60px;
-  height: 60px;
-  filter: drop-shadow(0 0 10px rgba(255, 192, 92, 0.45));
-}
-
-.sheet-title {
-  font-family: var(--font-carved);
-  font-size: 16px;
-  font-weight: 800;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  color: var(--gold-bright);
-  text-shadow: 0 2px 6px #000;
-}
-
-.sheet-party-row {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  margin: 7px 0 14px;
-  padding: 4px 12px;
-  background: rgba(10, 13, 20, 0.78);
-  border: 1px solid rgba(215, 165, 76, 0.42);
-  clip-path: polygon(7px 0, calc(100% - 7px) 0, 100% 50%, calc(100% - 7px) 100%, 7px 100%, 0 50%);
-  font-size: 12px;
+#game-name {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-xl);
   font-weight: 700;
-  color: var(--ink-ivory);
+  line-height: 1;
+  letter-spacing: 0.04em;
+  color: var(--gold-hi);
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.8);
 }
-.sheet-party-row .ui-icon {
-  color: var(--torch-amber);
-  font-size: 14px;
-}
-
-.sheet-label {
-  display: block;
-  margin-bottom: 6px;
-  font-family: var(--font-carved);
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.16em;
+.eyebrow,
+.field-label {
+  font-family: var(--font-display);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.18em;
   text-transform: uppercase;
-  color: var(--gold-mid);
+  color: var(--muted);
+}
+.pitch {
+  margin: 0;
+  font-family: var(--font-text);
+  font-size: var(--fs-md);
+  line-height: 1.5;
+  color: var(--text);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.9);
 }
 
-.name-field {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 12px;
-  margin-bottom: 14px;
-  background: linear-gradient(180deg, rgba(10, 13, 20, 0.92), rgba(20, 24, 34, 0.88));
-  border: 1.5px solid var(--gold-deep);
-  box-shadow: inset 0 3px 10px rgba(0, 0, 0, 0.82);
-  transition: border-color 0.18s ease, box-shadow 0.18s ease;
-}
-.name-field:focus-within {
-  border-color: var(--gold-bright);
-  box-shadow: inset 0 3px 10px rgba(0, 0, 0, 0.82), 0 0 14px rgba(255, 162, 54, 0.3);
-}
-.name-field .ui-icon {
-  color: var(--gold-mid);
-  font-size: 16px;
+.menu-card {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  padding: 20px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  text-align: left;
 }
 
 #name-input {
   width: 100%;
-  padding: 10px 4px;
-  border: none;
+  padding: 10px 12px;
+  font-family: var(--font-text);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--line);
+  border-radius: 6px;
   outline: none;
-  background: transparent;
-  color: var(--gold-bright);
-  font-family: var(--font-chronicle);
-  font-size: 18px;
-  font-weight: 700;
-  text-align: center;
-  cursor: text;
 }
-#name-input::placeholder {
-  color: var(--ink-ash);
-  font-style: italic;
-  font-weight: 500;
+#name-input:focus {
+  border-color: var(--gold);
 }
 
-/* Room Summons Seal Card */
-.room-summons-btn {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 8px 12px;
-  margin-bottom: 18px;
-  background:
-    linear-gradient(180deg, rgba(94, 17, 22, 0.36) 0%, rgba(28, 12, 15, 0.72) 100%),
-    var(--tex-stone) center / 180px repeat;
-  border: 1.5px solid rgba(207, 61, 60, 0.65);
-  color: var(--ink-ivory);
-  transition: border-color 0.16s ease, filter 0.16s ease, transform 0.12s ease;
-}
-.room-summons-btn:hover {
-  border-color: var(--gold-bright);
-  filter: brightness(1.14);
-  transform: translateY(-1px);
-}
-.room-summons-left {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  text-align: left;
-}
-.room-summons-seal {
-  font-size: 26px;
-  color: var(--crimson-hi);
-  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.75));
-}
-.room-summons-eyebrow {
-  display: block;
-  font-family: var(--font-carved);
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--gold-mid);
-}
-.room-summons-btn .room-code {
-  font-family: var(--font-seal);
-  font-size: 13.5px;
-  font-weight: 700;
-  color: var(--gold-bright);
-}
-.room-summons-copy {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-family: var(--font-carved);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--ink-ash);
-}
-
-/* Heavy Pointed Carved-Stone & Wrought-Iron Sword-Blade Primary CTA */
-.btn-blade-primary {
-  position: relative;
-  width: 100%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  padding: 14px 24px;
-  border: none;
-  background:
-    radial-gradient(ellipse at 50% 45%, rgba(255, 166, 52, 0.28) 0%, transparent 72%),
-    linear-gradient(180deg, #5d3618 0%, #341c0d 55%, #1d0f08 100%);
-  color: var(--gold-bright);
-  clip-path: polygon(16px 0%, calc(100% - 16px) 0%, 100% 50%, calc(100% - 16px) 100%, 16px 100%, 0% 50%);
-  box-shadow:
-    inset 0 2px 0 var(--gold-bright),
-    inset 0 -2px 0 var(--gold-deep),
-    inset 0 0 18px rgba(255, 146, 36, 0.28);
-  filter: drop-shadow(0 0 1px var(--gold-bright)) drop-shadow(0 8px 18px rgba(0, 0, 0, 0.85));
-  font-family: var(--font-carved);
-  font-size: 15.5px;
-  font-weight: 800;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  text-shadow: 0 2px 6px #000;
-  transition: transform 0.14s ease, filter 0.16s ease;
-}
-.btn-blade-primary:hover {
-  transform: translateY(-2px) scale(1.015);
-  filter: drop-shadow(0 0 2px var(--gold-bright)) drop-shadow(0 0 20px rgba(255, 156, 42, 0.55)) drop-shadow(0 10px 22px rgba(0, 0, 0, 0.9));
-}
-.btn-blade-primary:active {
-  transform: translateY(1px) scale(0.995);
-}
-.btn-blade-primary .ui-icon {
-  color: var(--torch-amber);
-  font-size: 17px;
-}
-
-/* Hexagonal Carved-Stone Secondary Blade Button (Pause Gate) */
-.btn-blade-stone {
-  width: 100%;
+.btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 11px 22px;
-  white-space: nowrap;
-  border: none;
-  background:
-    linear-gradient(180deg, rgba(46, 54, 68, 0.94) 0%, rgba(22, 26, 36, 0.98) 100%),
-    var(--tex-stone) center / 180px repeat;
-  color: var(--ink-ivory);
-  clip-path: polygon(16px 0%, calc(100% - 16px) 0%, 100% 50%, calc(100% - 16px) 100%, 16px 100%, 0% 50%);
-  box-shadow: inset 0 1.5px 0 rgba(215, 165, 76, 0.65), inset 0 -1.5px 0 rgba(140, 97, 34, 0.65);
-  filter: drop-shadow(0 5px 12px rgba(0, 0, 0, 0.78));
-  font-family: var(--font-carved);
-  font-size: 13.5px;
-  font-weight: 700;
+  width: 100%;
+  padding: 10px 16px;
+  font-family: var(--font-display);
+  font-size: var(--fs-sm);
+  font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  text-shadow: 0 1px 4px #000;
-  transition: transform 0.14s ease, filter 0.16s ease, color 0.16s ease;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
-.btn-blade-stone:hover {
-  color: var(--gold-bright);
-  transform: translateY(-1px);
-  filter: drop-shadow(0 0 10px rgba(255, 162, 54, 0.35)) drop-shadow(0 7px 14px rgba(0, 0, 0, 0.85));
+.btn:hover,
+.btn:focus-visible {
+  border-color: var(--gold);
+  color: var(--gold-hi);
+  outline: none;
 }
-.btn-blade-stone .blade-rune {
-  color: var(--torch-amber);
-  font-family: var(--font-carved);
-  font-size: 12px;
-  opacity: 0.8;
+.btn .keycap {
+  text-transform: none;
 }
-
-/* RIGHT COLUMN: Ornate Gilded Title Crest, Torch Braziers, Twin Banners & Torn Campaign Map */
-.title-hero-column {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-}
-
-.title-crest-bar {
-  position: relative;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  gap: 14px;
-}
-
-.title-torch {
-  width: 38px;
-  height: 66px;
-  filter: drop-shadow(0 0 16px rgba(255, 146, 36, 0.7));
-}
-.title-torch .torch-svg {
-  width: 100%;
-  height: 100%;
-}
-
-.title-lockup {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.title-lockup .title-crest-svg {
-  width: 240px;
-  height: 48px;
-  margin-bottom: -6px;
-  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.85));
-}
-
-#game-name {
-  margin: 0;
-  font-family: var(--font-ornate);
-  font-size: clamp(46px, 5.4vw, 66px);
-  font-weight: 900;
-  line-height: 1;
-  letter-spacing: 0.04em;
-  background: linear-gradient(180deg, #fff5cf 0%, #f1c368 44%, #b57724 78%, #734410 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  filter: drop-shadow(0 4px 0 #180d07) drop-shadow(0 8px 22px rgba(0, 0, 0, 0.92)) drop-shadow(0 0 24px rgba(255, 156, 42, 0.35));
-}
-
-.title-subtitle {
-  margin-top: 6px;
-  font-family: var(--font-carved);
-  font-size: 12px;
+.btn-primary {
+  color: var(--bg);
+  background: var(--gold);
+  border-color: var(--gold);
   font-weight: 700;
-  letter-spacing: 0.24em;
-  text-transform: uppercase;
-  color: var(--gold-bright);
-  text-shadow: 0 2px 8px #000;
+}
+.btn-primary:hover,
+.btn-primary:focus-visible {
+  color: var(--bg);
+  background: var(--gold-hi);
 }
 
-/* Iron Crossbar suspending Twin Crimson Swallowtail Banners + Torn Campaign Scroll */
-.heraldic-stage {
-  position: relative;
+.btn-link {
+  padding: 0;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  text-decoration-color: rgba(169, 157, 135, 0.4);
+  text-underline-offset: 3px;
+}
+.btn-link:hover,
+.btn-link:focus-visible {
+  color: var(--gold-hi);
+  outline: none;
+}
+
+.menu-meta {
   display: flex;
-  align-items: flex-start;
+  flex-wrap: wrap;
   justify-content: center;
-  gap: 14px;
-  margin-top: 14px;
-  padding-top: 10px;
-  width: 100%;
-}
-
-.heraldic-stage::before {
-  content: '';
-  position: absolute;
-  top: 4px;
-  left: 24px;
-  right: 24px;
-  height: 6px;
-  background: linear-gradient(180deg, #4b5466 0%, #191d26 55%, #0c0e14 100%);
-  border: 1px solid var(--gold-deep);
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.85);
-}
-
-.guild-banner {
-  width: 68px;
-  min-height: 142px;
-  padding: 20px 8px 28px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
+  align-items: baseline;
   gap: 6px;
-  background:
-    linear-gradient(180deg, rgba(16, 4, 6, 0.52) 0%, rgba(128, 22, 28, 0.25) 45%, rgba(28, 5, 8, 0.56) 100%),
-    var(--tex-crimson) center / 140px repeat;
-  clip-path: polygon(0 0, 100% 0, 100% 82%, 50% 100%, 0 82%);
-  box-shadow: inset 0 0 0 3px rgba(215, 165, 76, 0.55);
-  filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.82));
-  flex-shrink: 0;
+  font-size: var(--fs-xs);
+  color: var(--muted);
 }
-.guild-banner .ui-icon {
-  width: 38px;
-  height: 38px;
-  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.65));
-}
-.guild-banner span {
-  font-family: var(--font-carved);
-  font-size: 8.5px;
-  font-weight: 800;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--gold-bright);
-  opacity: 0.9;
+.menu-card .menu-meta {
+  justify-content: flex-start;
 }
 
-/* Torn, Scorched Campaign Map Parchment Scroll */
-.torn-campaign-scroll {
-  position: relative;
-  flex: 1;
-  max-width: 520px;
-  padding: 22px 28px 26px;
-  background:
-    radial-gradient(ellipse at 50% 45%, rgba(255, 240, 200, 0.14) 0%, rgba(74, 42, 16, 0.42) 100%),
-    var(--tex-parchment) center / cover no-repeat;
-  color: var(--ink-black);
-  clip-path: polygon(
-    1% 2%, 18% 0%, 38% 2%, 62% 0%, 84% 2%, 99% 0%,
-    100% 24%, 98% 49%, 100% 76%, 98% 96%,
-    82% 99%, 65% 94%, 49% 100%, 34% 95%, 16% 99%, 2% 95%,
-    0% 72%, 2% 45%, 0% 22%
-  );
-  box-shadow: inset 0 0 38px rgba(68, 36, 12, 0.52);
-  filter: drop-shadow(0 14px 26px rgba(0, 0, 0, 0.85));
-}
-
-.scroll-wax-pin {
-  position: absolute;
-  top: 8px;
-  font-size: 30px;
-  color: var(--crimson-mid);
-  filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.55));
-}
-.scroll-wax-pin.left { left: 14px; }
-.scroll-wax-pin.right { right: 14px; }
-
-.torn-campaign-scroll .pitch {
-  margin: 4px 16px 0;
-  font-family: var(--font-chronicle);
-  font-size: 17.5px;
-  font-weight: 600;
-  line-height: 1.46;
-  color: var(--ink-black);
-}
-
-/* Carved-Stone Field Controls Ledger below the Campaign Scroll */
-.controls-slab {
+.controls-wrap {
   width: 100%;
-  max-width: 684px;
-  margin-top: 16px;
-  padding: 12px 18px;
-  background:
-    linear-gradient(180deg, rgba(24, 30, 42, 0.92) 0%, rgba(12, 16, 24, 0.96) 100%),
-    var(--tex-stone) center / 220px repeat;
-  border: 1.5px solid var(--gold-deep);
-  clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 12px, 100% calc(100% - 12px), calc(100% - 12px) 100%, 12px 100%, 0 calc(100% - 12px), 0 12px);
-  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.72);
-  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.78));
-  text-align: left;
+  padding: 14px 16px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
 }
-.controls-slab .keys-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px 16px;
-  font-size: 12.5px;
-  color: var(--ink-ivory);
-}
-.controls-slab .key-item {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-weight: 600;
-}
-.controls-slab .key-item span {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* ============================================================================
-   PAUSE DUNGEON GATE (#overlay[data-mode="pause"])
-   ============================================================================ */
-
-.pause-gate {
-  position: relative;
-  width: min(500px, calc(100vw - 36px));
-  padding: 0 32px 26px;
-  background:
-    radial-gradient(circle at 8% 58%, rgba(255, 146, 36, 0.2) 0%, transparent 45%),
-    radial-gradient(circle at 92% 58%, rgba(255, 146, 36, 0.2) 0%, transparent 45%),
-    linear-gradient(180deg, rgba(32, 38, 50, 0.94) 0%, rgba(14, 17, 26, 0.98) 100%),
-    var(--tex-stone) center / 240px repeat;
-  border: 2.5px solid var(--gold-mid);
-  box-shadow:
-    0 26px 70px rgba(0, 0, 0, 0.92),
-    0 0 0 6px var(--iron-dark),
-    0 0 0 8px var(--stone-hi),
-    inset 0 0 36px rgba(0, 0, 0, 0.82);
-  text-align: center;
-  animation: gate-rise 0.34s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.pause-keystone {
-  width: 62px;
-  height: 62px;
-  margin: -34px auto 0;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: #141220;
-  border: 2px solid var(--gold-bright);
-  box-shadow: 0 0 0 4px var(--iron-dark), 0 0 20px rgba(255, 162, 54, 0.38);
-  position: relative;
-  z-index: 6;
-}
-.pause-keystone .icon-d20 {
-  width: 48px;
-  height: 48px;
-}
-
-.pause-banner {
-  position: relative;
-  margin: -8px -6px 16px;
-  padding: 20px 18px 26px;
-  background:
-    linear-gradient(180deg, rgba(16, 4, 6, 0.45) 0%, rgba(130, 22, 26, 0.26) 50%, rgba(26, 6, 8, 0.56) 100%),
-    var(--tex-crimson) center / 180px repeat;
-  clip-path: polygon(0 0, 100% 0, 98% 82%, 82% 94%, 66% 85%, 50% 100%, 34% 85%, 18% 94%, 2% 82%);
-  box-shadow: inset 0 3px 0 var(--gold-mid);
-  filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.75));
-}
-
-.pause-banner h1 {
-  margin: 0;
-  font-family: var(--font-ornate);
-  font-size: 32px;
-  font-weight: 900;
-  letter-spacing: 0.05em;
-  background: linear-gradient(180deg, #fff4cc 0%, #eab95c 62%, #a86c1e 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  filter: drop-shadow(0 3px 0 #26090b) drop-shadow(0 4px 10px rgba(0, 0, 0, 0.8));
-}
-
-.pause-meta-line {
-  margin-top: 4px;
-  font-family: var(--font-carved);
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: #f3d7bd;
-}
-
-.pause-torch {
-  position: absolute;
-  top: 146px;
-  width: 34px;
-  height: 62px;
-  pointer-events: none;
-  filter: drop-shadow(0 0 14px rgba(255, 146, 36, 0.75));
-}
-.pause-torch.left { left: 10px; }
-.pause-torch.right { right: 10px; }
-.pause-torch .torch-svg {
-  width: 100%;
-  height: 100%;
-}
-
-.pause-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  max-width: 348px;
-  margin: 4px auto 0;
-  position: relative;
-  z-index: 3;
-}
-
-.pause-controls-wrap {
-  margin-top: 14px;
-}
-.pause-controls-wrap.collapsed {
+.controls-wrap.collapsed {
   display: none;
 }
+.keys-grid {
+  display: grid;
+  gap: 8px;
+  text-align: left;
+}
+.key-item {
+  display: grid;
+  grid-template-columns: 150px 1fr;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--fs-sm);
+  color: var(--text);
+}
+.key-item .keys {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* Pause */
+.pause-menu {
+  width: min(340px, 100%);
+  gap: 14px;
+}
+.menu-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--gold-hi);
+}
+.pause-actions {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  width: 100%;
+}
+.pause-actions .controls-toggle {
+  margin-top: 4px;
+}
+.menu-seal {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  opacity: 0.75;
+}
+.menu-seal code {
+  font-family: var(--font-mono);
+}
 
 /* ============================================================================
-   VICTORY & MIDNIGHT GAME OVER — ILLUMINATED TABLETOP CHRONICLE (#reveal)
+   Reveal — victory / midnight game over
    ============================================================================ */
 
 #reveal {
@@ -1649,382 +719,184 @@ body:has(#held-item:empty) #belt {
   z-index: 30;
   display: none;
   place-items: center;
-  padding: 16px;
+  padding: 20px;
   overflow-y: auto;
-  background:
-    radial-gradient(circle at 50% 35%, rgba(255, 162, 54, 0.16) 0%, transparent 48%),
-    radial-gradient(circle at 50% 45%, rgba(12, 20, 36, 0.72) 0%, rgba(5, 8, 16, 0.96) 100%);
-  cursor: var(--cursor-default);
+  background: rgba(6, 9, 16, 0.88);
 }
 #reveal.visible {
   display: grid;
-  animation: veil-in 0.4s ease;
+  animation: fade-in 0.4s ease;
 }
 #reveal.is-lost {
-  background:
-    radial-gradient(circle at 50% 30%, rgba(176, 32, 32, 0.28) 0%, transparent 50%),
-    radial-gradient(circle at 50% 45%, rgba(44, 8, 12, 0.78) 0%, rgba(8, 3, 5, 0.97) 100%);
+  background: radial-gradient(circle at 50% 40%, rgba(60, 10, 14, 0.88), rgba(8, 3, 5, 0.96));
 }
 
-.chronicle-altar {
-  position: relative;
-  width: min(940px, calc(100vw - 28px));
-  padding: 14px;
+.reveal-sheet {
+  width: min(900px, 100%);
+  padding: 28px 32px 22px;
+  color: var(--ink);
   background:
-    linear-gradient(160deg, rgba(32, 38, 50, 0.94) 0%, rgba(14, 17, 26, 0.98) 100%),
-    var(--tex-stone) center / 240px repeat;
-  border: 2.5px solid var(--gold-mid);
-  box-shadow:
-    0 28px 80px rgba(0, 0, 0, 0.94),
-    0 0 0 6px var(--iron-dark),
-    0 0 42px rgba(255, 156, 42, 0.18);
-  animation: gate-rise 0.42s cubic-bezier(0.22, 1, 0.36, 1);
-}
-#reveal.is-lost .chronicle-altar {
-  border-color: var(--crimson-hi);
-  box-shadow: 0 28px 80px rgba(18, 2, 4, 0.96), 0 0 0 6px var(--iron-dark), 0 0 48px rgba(207, 61, 60, 0.34);
-}
-
-.chronicle-sheet {
-  position: relative;
-  padding: 18px 24px 16px;
-  background:
-    radial-gradient(ellipse at 50% 18%, rgba(255, 240, 204, 0.18) 0%, rgba(84, 48, 18, 0.36) 100%),
+    linear-gradient(rgba(244, 228, 194, 0.78), rgba(226, 200, 152, 0.82)),
     var(--tex-parchment) center / cover no-repeat;
-  border: 2px solid var(--crimson-mid);
-  box-shadow:
-    inset 0 0 0 4px rgba(215, 165, 76, 0.45),
-    inset 0 0 44px rgba(68, 36, 12, 0.48);
-  color: var(--ink-black);
+  border-radius: 4px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.85);
+  animation: rise-in 0.4s ease;
+}
+
+.reveal-sheet header {
   text-align: center;
+  margin-bottom: 22px;
 }
-
-.chronicle-header {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 5px;
-  margin-bottom: 10px;
-}
-
-.chronicle-crest {
-  width: 50px;
-  height: 50px;
-  border-radius: 50%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: radial-gradient(circle at 35% 30%, var(--emerald-hi), var(--emerald-deep));
-  border: 2.5px solid var(--gold-bright);
-  color: #f0fff8;
-  font-size: 26px;
-  box-shadow: 0 0 0 4px var(--iron-dark), 0 0 20px rgba(72, 199, 142, 0.5);
-}
-#reveal.is-lost .chronicle-crest {
-  background: radial-gradient(circle at 35% 30%, var(--crimson-hi), var(--crimson-deep));
-  border-color: #f5a49a;
-  box-shadow: 0 0 0 4px var(--iron-dark), 0 0 22px rgba(207, 61, 60, 0.55);
-}
-
 #reveal h2 {
-  margin: 2px 0 0;
-  font-family: var(--font-ornate);
-  font-size: clamp(22px, 2.8vw, 32px);
-  font-weight: 900;
-  line-height: 1.12;
-  color: #154e37;
-  text-shadow: 0 1px 0 rgba(255, 245, 220, 0.85);
-}
-#reveal h2.lost {
-  color: #7d1519;
-}
-
-/* 3 Tabletop Character-Sheet Stat Medallions (Time D20, Stones, Brewed/Drunk) */
-.rpg-stat-bar {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin: 4px 0 6px;
-}
-
-.rpg-stat-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 14px 5px 10px;
-  background: linear-gradient(180deg, rgba(28, 22, 18, 0.9), rgba(16, 12, 10, 0.95));
-  border: 1.5px solid var(--gold-mid);
-  clip-path: polygon(8px 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 8px 100%, 0 50%);
-  color: var(--ink-ivory);
-  font-size: 12px;
+  margin: 0 0 6px;
+  font-family: var(--font-display);
+  font-size: var(--fs-lg);
   font-weight: 700;
+  color: #1f5a3e;
 }
-.rpg-stat-chip .ui-icon {
-  font-size: 17px;
-  color: var(--gold-bright);
+#reveal.is-lost h2 {
+  color: #8e1d22;
 }
-.rpg-stat-chip strong {
-  font-family: var(--font-carved);
-  font-size: 13px;
-  color: var(--gold-bright);
+.reveal-stats {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--ink-muted);
 }
 
-/* Two-Column Illuminated Chronicle Body */
-.ledger-columns {
+.reveal-body {
   display: grid;
-  grid-template-columns: minmax(0, 1.32fr) minmax(0, 0.98fr);
-  gap: 14px;
-  align-items: start;
+  grid-template-columns: 1.6fr 1fr;
+  gap: 32px;
   text-align: left;
-  margin-top: 8px;
 }
-
-.ledger-panel {
-  padding: 10px 14px;
-  background: rgba(249, 236, 206, 0.62);
-  border: 1.5px solid rgba(142, 29, 34, 0.45);
-  box-shadow: inset 0 0 0 2px rgba(215, 165, 76, 0.25), inset 0 2px 10px rgba(74, 42, 16, 0.14);
-}
-
 #reveal h3 {
-  margin: 0 0 7px;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-family: var(--font-carved);
-  font-size: 13.5px;
-  font-weight: 800;
+  margin: 0 0 10px;
+  font-family: var(--font-display);
+  font-size: var(--fs-sm);
+  font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #5e1418;
-  border-bottom: 1.5px solid rgba(142, 29, 34, 0.32);
-  padding-bottom: 4px;
+  color: var(--ink-muted);
 }
-#reveal h3 .ui-icon {
-  color: var(--gold-deep);
-  font-size: 15px;
+#reveal aside h3 ~ details {
+  margin-top: 20px;
 }
 
 #reveal table {
   width: 100%;
   border-collapse: collapse;
-  font-family: var(--font-chronicle);
-  font-size: 14px;
+  font-family: var(--font-text);
+  font-size: var(--fs-md);
 }
-#reveal th, #reveal td {
-  padding: 3.5px 6px;
+#reveal th,
+#reveal td {
+  padding: 4px 6px;
 }
 #reveal thead th {
-  font-family: var(--font-carved);
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--ink-sepia);
+  font-family: var(--font-ui);
+  font-size: var(--fs-xs);
+  font-weight: 700;
   text-align: center;
-  border-bottom: 1px solid rgba(110, 68, 30, 0.35);
+  color: var(--ink-muted);
+  border-bottom: 1px solid rgba(42, 29, 18, 0.25);
 }
-#reveal thead th:first-child {
-  text-align: left;
-}
-#reveal tbody tr {
-  border-bottom: 1px dashed rgba(110, 68, 30, 0.26);
-}
-#reveal tbody tr:last-child {
-  border-bottom: none;
-}
+#reveal thead th:first-child,
 #reveal tbody th {
   text-align: left;
-  padding-left: 2px;
+}
+#reveal tbody tr + tr {
+  border-top: 1px solid rgba(42, 29, 18, 0.1);
+}
+#reveal tbody th {
+  font-weight: 600;
 }
 #reveal td {
   text-align: center;
-  font-family: var(--font-carved);
-  font-weight: 800;
-  font-size: 13px;
+  font-weight: 600;
 }
-#reveal .v0 { color: #194d78; }
-#reveal .v1 { color: #7e664d; }
-#reveal .v2 { color: #9c2419; }
+#reveal .v0 { color: #2d5f9a; }
+#reveal .v1 { color: rgba(42, 29, 18, 0.4); }
+#reveal .v2 { color: #9a2a2a; }
 
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 1px 8px 1px 6px;
-  font-family: var(--font-chronicle);
-  font-size: 13.5px;
-  font-weight: 700;
-  background: color-mix(in srgb, var(--c) 20%, #f5e5c2);
-  color: var(--ink-black);
-  border: 1px solid color-mix(in srgb, var(--c) 68%, #2e1b0f);
-  clip-path: polygon(5px 0, calc(100% - 5px) 0, 100% 50%, calc(100% - 5px) 100%, 5px 100%, 0 50%);
-}
 .chip::before {
   content: '';
-  width: 7px;
-  height: 7px;
-  transform: rotate(45deg);
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
   background: var(--c);
-  border: 1px solid rgba(30, 19, 11, 0.5);
-  flex-shrink: 0;
+  vertical-align: 1px;
 }
 
 #reveal .rule {
-  margin: 7px 0 0;
-  font-family: var(--font-chronicle);
+  margin: 12px 0 0;
+  font-family: var(--font-text);
+  font-size: var(--fs-sm);
   font-style: italic;
-  font-size: 12.5px;
-  line-height: 1.35;
-  color: var(--ink-sepia);
+  color: var(--ink-muted);
 }
 
-.ledger-side {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-/* Carved Stone-Lock Runestone Cards */
 #reveal .locks {
-  list-style: none;
-  padding: 0;
+  display: grid;
+  gap: 8px;
   margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-text);
+  font-size: var(--fs-md);
 }
 #reveal .locks li {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 6px 10px;
-  background:
-    linear-gradient(90deg, rgba(24, 30, 42, 0.9) 0%, rgba(16, 20, 29, 0.94) 100%),
-    var(--tex-stone) center / 140px repeat;
-  border: 1px solid var(--gold-deep);
-  clip-path: polygon(7px 0, calc(100% - 7px) 0, 100% 50%, calc(100% - 7px) 100%, 7px 100%, 0 50%);
-  font-size: 12.5px;
-  color: var(--ink-ivory);
+  gap: 8px;
 }
-#reveal .locks .lock-rune {
-  color: var(--rune-cyan);
-  font-size: 16px;
-  filter: drop-shadow(0 0 6px var(--rune-glow));
-}
-#reveal .locks .lock-spot {
-  font-family: var(--font-carved);
-  font-weight: 700;
-  color: var(--gold-bright);
-}
-#reveal .locks .lock-goal {
-  font-family: var(--font-chronicle);
-  font-size: 14px;
-  color: var(--ink-ivory);
+#reveal .locks .ui-icon {
+  color: #2a7f8c;
 }
 
-/* Sculpted Wax Seal Hash Proof */
-#reveal .seal {
-  margin: 0;
-  font-size: 11px;
-  line-height: 1.4;
-  color: var(--ink-sepia);
+#reveal .seal summary {
+  cursor: pointer;
+  color: var(--ink-muted);
+  font-size: var(--fs-sm);
+  list-style-position: outside;
 }
 #reveal .seal-row {
-  margin-bottom: 5px;
-}
-#reveal .seal-label {
-  display: block;
-  font-family: var(--font-carved);
-  font-size: 9.5px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--ink-faded);
+  display: grid;
+  gap: 2px;
+  margin-top: 10px;
+  font-size: var(--fs-xs);
+  color: var(--ink-muted);
 }
 #reveal code {
-  display: block;
-  margin-top: 1px;
-  padding: 3px 6px;
-  background: rgba(30, 19, 11, 0.09);
-  border-left: 2px solid var(--gold-deep);
-  font-family: var(--font-seal);
-  font-size: 10px;
-  color: var(--ink-black);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
   word-break: break-all;
+  color: var(--ink);
 }
-#reveal .verdict-badge {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 8px;
-  padding: 7px 10px;
-  font-family: var(--font-chronicle);
-  font-size: 13.5px;
-  font-weight: 700;
-  line-height: 1.25;
-}
-#reveal .verdict-badge .ui-icon {
-  font-size: 32px;
-  flex-shrink: 0;
-  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.4));
-}
-#reveal .ok {
-  background: rgba(21, 73, 54, 0.14);
-  border: 1.5px solid var(--emerald-mid);
-  color: var(--emerald-deep);
-}
-#reveal .ok .ui-icon { color: var(--emerald-mid); }
-#reveal .bad {
-  background: rgba(142, 29, 34, 0.15);
-  border: 1.5px solid var(--crimson-mid);
-  color: var(--crimson-deep);
-}
-#reveal .bad .ui-icon { color: var(--crimson-mid); }
-#reveal .warn {
-  background: rgba(140, 97, 34, 0.16);
-  border: 1.5px solid var(--gold-deep);
-  color: #5c3b0c;
-}
-#reveal .warn .ui-icon { color: var(--gold-deep); }
+#reveal .ok { color: #1f6a45; }
+#reveal .bad { color: #9a2a2a; }
+#reveal .warn { color: #8a5a12; }
 
 #reveal .restart {
-  margin: 12px auto 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 22px;
-  background:
-    linear-gradient(180deg, rgba(32, 38, 50, 0.95) 0%, rgba(14, 17, 26, 0.98) 100%),
-    var(--tex-stone) center / 160px repeat;
-  border-top: 1.5px solid var(--gold-bright);
-  border-bottom: 1.5px solid var(--gold-deep);
-  clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 12px 100%, 0 50%);
-  color: var(--ink-ivory);
-  font-family: var(--font-carved);
-  font-size: 11.5px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  filter: drop-shadow(0 5px 12px rgba(0, 0, 0, 0.6));
+  margin: 22px 0 0;
+  text-align: center;
+  font-size: var(--fs-sm);
+  color: var(--ink-muted);
 }
 #reveal #restart-count {
-  font-size: 15px;
-  font-weight: 800;
-  color: var(--gold-bright);
+  font-weight: 700;
+  color: var(--ink);
 }
 
-@media (max-width: 900px) {
-  .title-sanctum {
+@media (max-width: 760px) {
+  .reveal-body {
     grid-template-columns: 1fr;
-    gap: 16px;
   }
-  .guild-banner {
-    display: none;
+  .key-item {
+    grid-template-columns: 110px 1fr;
   }
-  .ledger-columns {
-    grid-template-columns: 1fr;
+  :root {
+    --fs-xl: 44px;
   }
 }
