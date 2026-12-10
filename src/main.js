@@ -19,6 +19,12 @@ import { GrimoirePages } from './grimoirePages.js';
 import { GameAudio } from './audio.js';
 import { QuestView, Monster } from './portalQuest.js';
 import { GAME_NAME } from '../shared/game.js';
+import { SessionWallet, injectedWallet, watchWalletPrompts } from './web3/session.js';
+import { FheHud } from './web3/fheHud.js';
+import { MockChain } from './web3/mockChain.js';
+import { PartyScene } from './lobby/partyScene.js';
+import { PartyClient } from './lobby/partyClient.js';
+import { normalizeCode, isCode } from '../shared/party.js';
 import {
   initOverlayUI,
   renderSeal,
@@ -133,12 +139,17 @@ scene.add(player);
 
 const fps = new PointerLockControls(camera, renderer.domElement);
 const overlay = document.getElementById('overlay');
+const params = new URLSearchParams(location.search);
+/** ?room=<name> skips the party lobby (dev, test tools); ?party=<code> joins a party. */
+const DIRECT_ROOM = params.get('room');
+const RELAY = import.meta.env.VITE_ROOM_URL ?? `ws://${location.hostname || 'localhost'}:8790`;
 const enterGame = () => {
+  if (!lobby.entered) return; // the lobby's buttons start the game
   fps.lock();
   audio.unlock(); // browsers start audio only after a gesture
   if (net) {
     net.name = playerName();
-    net.send({ t: 'hello', hue: net.hue, name: net.name });
+    net.hello();
   }
 };
 const overlayUI = initOverlayUI({
@@ -206,13 +217,34 @@ Promise.all([mushyPromise, bookPromise]).then(([mushyGltf, bookGltf]) => {
   showSpread(spread);
 });
 
-mushyPromise.then((gltf) => {
-  const kit = new ApprenticeKit(gltf);
-  const room = new URLSearchParams(location.search).get('room') ?? 'lobby';
-  const base = import.meta.env.VITE_ROOM_URL ?? `ws://${location.hostname || 'localhost'}:8790`;
-  const bots = Math.min(Math.max(Number(new URLSearchParams(location.search).get('bots')) || 0, 0), 2);
-  if (bots) demoBots = new DemoBots(`${base}/room/${room}`, bots); // ?bots=2: demo players (2 at most)
-  net = new Net(`${base}/room/${room}`, scene, (hue) => kit.create(hue), (text) => overlayUI.setPartyStatus(text), {
+const kitPromise = mushyPromise.then((gltf) => new ApprenticeKit(gltf));
+kitPromise.then((kit) => {
+  partyScene.setKit(kit);
+  scheduleCompile();
+  if (DIRECT_ROOM) startGame(DIRECT_ROOM);
+});
+
+/**
+ * Leave the lobby for the game room (launched party, or ?room=): the session key signs the
+ * room silently, and from here on no wallet is ever asked anything.
+ */
+async function startGame(room) {
+  if (lobby.entered) return;
+  lobby.entered = true;
+  const kit = await kitPromise;
+  lobby.handshake = await lobby.wallet.handshake(room);
+  lobby.party?.close();
+  lobby.party = null;
+  partyScene.clear();
+  document.body.classList.remove('in-lobby');
+  overlay.classList.remove('hidden'); // "Click to play": pointer lock needs the player's click
+  camera.rotation.set(0, 0, 0); // facing the cauldron from the spawn
+  fheHud.setSession(lobby.handshake);
+  watchWalletPrompts(() => fheHud.walletPrompt()); // any prompt from here on is a bug
+
+  const bots = Math.min(Math.max(Number(params.get('bots')) || 0, 0), 2);
+  if (bots) demoBots = new DemoBots(`${RELAY}/room/${room}`, bots); // ?bots=2: demo players (2 at most)
+  net = new Net(`${RELAY}/room/${room}`, scene, (hue) => kit.create(hue), (text) => overlayUI.setPartyStatus(text), {
     name: playerName(),
     onState: (remote, state) => lab.setRemoteHand(remote.id, remote.body, state.hand, state.potions, state.stone),
     onSnap: (msg) => setNight(msg.night),
@@ -222,6 +254,8 @@ mushyPromise.then((gltf) => {
     },
     onMessage: receive,
   });
+  net.hue = lobby.hue;
+  net.session = lobby.handshake;
   // Own body on its own layer: only the sun's shadow camera sees it
   localBody = kit.create(net.hue);
   localBody.model.position.z = -BODY_OFFSET;
@@ -230,7 +264,7 @@ mushyPromise.then((gltf) => {
   });
   player.add(localBody.model);
   scheduleCompile();
-});
+}
 
 /** Put pages (2s, 2s + 1) on the open grimoire. */
 function setPage(mesh, i) {
@@ -252,7 +286,11 @@ function refreshHeld() {
 
 /** Game messages from the server (net.js handles presence and snapshots). */
 function receive(msg) {
+  mockChain.observe(msg);
   switch (msg.t) {
+    case 'fhe':
+      fheHud.receive(msg);
+      break;
     case 'welcome':
       lab.myId = msg.id;
       effectMs = msg.effectMs;
@@ -269,6 +307,7 @@ function receive(msg) {
       if (msg.commitment !== commitment) {
         commitment = msg.commitment;
         renderSeal(hud.seal, commitment);
+        fheHud.setSeal(commitment);
       }
       break;
     case 'inventory': {
@@ -679,6 +718,7 @@ function aimedTeammate() {
 window.addEventListener('keydown', (e) => {
   keys.add(e.code);
   if (e.repeat || !active()) return;
+  if (e.code === 'KeyI') fheHud.toggle();
   if (e.code === 'KeyN') verbs.book();
   if (viewmodel?.bookOpen) return; // hands busy with the grimoire
   if (e.code === 'KeyE') verbs.use();
@@ -833,6 +873,179 @@ function playerName() {
 nameInput.addEventListener('click', (e) => e.stopPropagation()); // typing a name doesn't start the game
 nameInput.addEventListener('keydown', (e) => e.stopPropagation());
 
+// --- Lobby: session wallet, then the forest without a single wallet pop-up ----------------------
+const fheHud = new FheHud(
+  { pill: document.getElementById('fhe-pill'), drawer: document.getElementById('fhe-drawer'), status: document.getElementById('fhe-status') },
+  new THREE.Vector3(CAULDRON[0], 1.45, CAULDRON[2]),
+);
+const mockChain = new MockChain(
+  (msg) => fheHud.receive(msg),
+  (id) => (id === lab.myId ? net?.name || 'You' : net?.remotes.get(id)?.name),
+);
+const partyScene = new PartyScene(scene);
+const lobby = {
+  wallet: new SessionWallet(),
+  hue: Math.random() * Math.PI * 2,
+  /** Signed `session` for the relay (shared/session.js). */
+  handshake: null,
+  entered: false,
+  /** @type {PartyClient | null} */
+  party: null,
+  view: null,
+  el: Object.fromEntries(
+    ['create', 'join', 'code', 'start', 'room', 'codeBig', 'members', 'ready', 'launch', 'wait', 'error', 'session', 'connect', 'invite'].map((k) => [
+      k,
+      document.getElementById(`party-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`),
+    ]),
+  ),
+};
+const shortAddr = (a) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+const PARTY_ERRORS = {
+  unknown: 'No party with that code. Check it with your friend.',
+  full: 'That party is full (8 players).',
+  'not-host': 'Only the host can launch the game.',
+  'not-ready': 'Everyone has to be ready first.',
+};
+
+function renderSession() {
+  const w = lobby.wallet;
+  lobby.el.session.innerHTML = w.owner
+    ? `Wallet <code>${esc(shortAddr(w.owner))}</code> vouches for session <code>${esc(shortAddr(w.address))}</code>`
+    : `Session key <code>${esc(shortAddr(w.address))}</code> · made for you, gas paid by the room`;
+  lobby.el.connect.hidden = !!w.owner;
+}
+
+/** Party view from the relay: panel + the lineup. */
+function renderParty(view) {
+  lobby.view = view;
+  if (view.room) {
+    startGame(view.room);
+    return;
+  }
+  const me = view.members.find((m) => m.id === view.you);
+  const host = view.host === view.you;
+  lobby.el.start.hidden = true;
+  lobby.el.room.hidden = false;
+  lobby.el.codeBig.textContent = view.code;
+  lobby.el.members.innerHTML = view.members
+    .map(
+      (m) => `<li class="${m.ready || m.id === view.host ? 'ready' : ''}" style="--c: hsl(${Math.round((m.hue / (Math.PI * 2)) * 360)}, 86%, 72%)">
+        <span class="dot"></span><b>${esc(m.name)}</b>${m.id === view.you ? ' <i>(you)</i>' : ''}
+        ${m.wallet ? `<code>${esc(shortAddr(m.wallet))}</code>` : ''}
+        <span class="state">${m.id === view.host ? 'host' : m.ready ? 'ready' : 'not ready'}</span></li>`,
+    )
+    .join('');
+  lobby.el.ready.hidden = host;
+  lobby.el.ready.textContent = me?.ready ? 'Not ready' : 'Ready!';
+  lobby.el.ready.classList.toggle('primary', !me?.ready);
+  const waiting = view.members.filter((m) => m.id !== view.host && !m.ready).length;
+  lobby.el.launch.hidden = !host;
+  lobby.el.launch.disabled = waiting > 0;
+  lobby.el.wait.textContent = host
+    ? waiting
+      ? `Waiting for ${waiting} player${waiting > 1 ? 's' : ''} to be ready…`
+      : view.members.length > 1
+        ? 'Everyone is ready!'
+        : 'Share the code, or launch alone.'
+    : 'The host launches the game when everyone is ready.';
+  partyScene.sync(view.members, view.host, view.you);
+}
+
+/** Before any party: the player stands alone in the clearing. */
+function renderSolo() {
+  partyScene.sync([{ id: 0, name: playerName() || 'You', hue: lobby.hue, ready: false }], null, 0);
+}
+
+function connectParty() {
+  lobby.party = new PartyClient(`${RELAY}/party`, {
+    onParty: renderParty,
+    onError: (reason) => {
+      lobby.el.error.textContent = PARTY_ERRORS[reason] ?? reason;
+      if (reason === 'unknown' && !lobby.view) history.replaceState(null, '', location.pathname);
+    },
+    onStatus: (online) => {
+      lobby.el.error.textContent = online ? '' : 'Reaching the relay…';
+      // The relay forgets a closed connection: rejoin the party we were in
+      if (online && lobby.view) joinParty(lobby.view.code);
+    },
+  });
+}
+
+async function profile() {
+  return { name: playerName(), hue: lobby.hue, session: await lobby.wallet.handshake('party') };
+}
+async function joinParty(code) {
+  lobby.el.error.textContent = '';
+  lobby.party.send('join', { code, ...(await profile()) });
+}
+
+lobby.el.create.addEventListener('click', async () => {
+  lobby.el.error.textContent = '';
+  lobby.party.send('create', await profile());
+});
+lobby.el.join.addEventListener('click', () => {
+  const code = normalizeCode(lobby.el.code.value);
+  if (!isCode(code)) {
+    lobby.el.error.textContent = 'A party code has 5 letters or digits.';
+    return;
+  }
+  joinParty(code);
+});
+lobby.el.code.addEventListener('keydown', (e) => {
+  if (e.code === 'Enter') lobby.el.join.click();
+});
+lobby.el.ready.addEventListener('click', () => {
+  const me = lobby.view?.members.find((m) => m.id === lobby.view.you);
+  lobby.party.send('ready', { ready: !me?.ready });
+});
+lobby.el.launch.addEventListener('click', () => lobby.party.send('start'));
+lobby.el.invite.addEventListener('click', async () => {
+  const url = `${location.origin}${location.pathname}?party=${lobby.view?.code ?? ''}`;
+  try {
+    await navigator.clipboard.writeText(url);
+    lobby.el.invite.textContent = 'Link copied!';
+  } catch {
+    lobby.el.invite.textContent = url;
+  }
+  setTimeout(() => (lobby.el.invite.textContent = 'Copy invite link'), 2500);
+});
+if (!injectedWallet()) {
+  lobby.el.connect.disabled = true;
+  lobby.el.connect.title = 'No browser wallet found: you play with your session key';
+}
+lobby.el.connect.addEventListener('click', async () => {
+  lobby.el.error.textContent = '';
+  lobby.el.connect.disabled = true;
+  lobby.el.connect.textContent = 'Check your wallet…';
+  try {
+    await lobby.wallet.connect(); // the only wallet prompts of the game, here in the lobby
+    renderSession();
+    if (lobby.view) lobby.party.send('profile', { session: await lobby.wallet.handshake('party') });
+  } catch (err) {
+    lobby.el.error.textContent = err?.code === 4001 ? 'Signature declined. You can still play with your session key.' : `Wallet: ${err?.message ?? err}`;
+  }
+  lobby.el.connect.disabled = false;
+  lobby.el.connect.textContent = 'Connect wallet';
+});
+nameInput.addEventListener('change', () => {
+  if (lobby.view) lobby.party.send('profile', { name: playerName() });
+  else renderSolo();
+});
+
+renderSession();
+if (DIRECT_ROOM) {
+  document.body.classList.remove('in-lobby');
+} else {
+  overlay.classList.add('hidden');
+  renderSolo();
+  connectParty();
+  const code = normalizeCode(params.get('party') ?? '');
+  if (isCode(code)) {
+    lobby.el.code.value = code;
+    joinParty(code);
+  }
+}
+
 const chatLog = document.getElementById('chat-log');
 const chatInput = document.getElementById('chat-input');
 function pushChat(name, text) {
@@ -952,9 +1165,11 @@ window.addEventListener('resize', () => {
 
 const stats = new Stats(); // FPS counter, tucked subtly bottom-right
 stats.dom.classList.add('fps-stats');
+stats.dom.id = 'stats';
 document.body.appendChild(stats.dom);
 
 const timer = new THREE.Timer();
+let sealPulse = 0; // next "sealing" glow pulse over the cauldron while a brew waits for its block
 let devTimeScale = 1; // test hook: 0 freezes the game (not the rendering) for captures
 renderer.setAnimationLoop((t) => {
   timer.update(t);
@@ -992,6 +1207,13 @@ renderer.setAnimationLoop((t) => {
   }
 
   updateHud();
+  if (!lobby.entered) partyScene.update(dt, camera);
+  if (viewmodel) viewmodel.scene.visible = lobby.entered;
+  fheHud.update(camera, innerWidth, innerHeight);
+  if (fheHud.brewing && (sealPulse -= dt) <= 0) {
+    sealPulse = 1.1;
+    vfx.cauldronSealing(lab.brew.colour.value.getHex());
+  }
   net?.update(dt, localNetState);
   atmosphere.update(timer.getElapsed(), player.position, lab);
   // Ground pick-up tilts the view down for the length of the reach (not kept by the mouse look)
@@ -1022,6 +1244,8 @@ if (import.meta.env.DEV) {
     notebook,
     effect,
     net: () => net,
+    fheHud,
+    lobby,
     viewmodel: () => viewmodel,
     set timeScale(v) {
       devTimeScale = v;

@@ -191,6 +191,21 @@ export class VfxSystem {
     this.cauldron.triggerSplash(colorHex);
   }
 
+  /**
+   * One pulse of the "sealing" glow while a brew waits for its block: a slow cipher ring and a
+   * wisp of steam over the cauldron, called about once a second until the brew is sealed.
+   */
+  cauldronSealing(colorHex = 0xb388ff) {
+    const center = new THREE.Vector3(CAULDRON[0], BREW_SURFACE + 0.06, CAULDRON[2]);
+    const bright = new THREE.Color(colorHex).lerp(_white, 0.55).getHex();
+    this._spawnRing(center, bright, BREW_RADIUS * 0.5, BREW_RADIUS * 1.25, 1.1, 0.55, true);
+    for (let i = 0; i < 3; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const vel = new THREE.Vector3(Math.cos(a) * 0.12, 0.45 + Math.random() * 0.25, Math.sin(a) * 0.12);
+      this._spawnPuff(center.clone(), vel, bright, 0.04, 0.12, 1.2, 0.22);
+    }
+  }
+
   /** Magical brew-complete celebration burst above the cauldron. */
   cauldronBrewComplete(colorHex = 0xb388ff) {
     this.cauldron.triggerBrewComplete(colorHex);
