@@ -25,10 +25,20 @@ describe("published interface", function () {
     ]);
     const rows = game.profileSets()[0];
     expect(rows.map((r) => iface.unpackProfile(r))).to.deep.eq(rows.map((r) => unpack(game, r)));
-    expect(iface.lockValues(game.STONE_LOCKS as never)).to.deep.eq([0, 1, 2]);
-    expect(iface.revealedTable(rows, [0, 1, 2]).locks).to.deep.eq(
+    // The public stone rule is the game's: STONE_GOALS spells shared/grimoire.js STONE_LOCKS
+    expect(iface.revealedTable(rows).locks).to.deep.eq(
       game.STONE_SPOTS.map(({ id }) => ({ spot: id, goal: game.STONE_LOCKS[id] })),
     );
+    expect(iface.revealedTable(rows).table.map(({ id, ...p }) => [id, p])).to.deep.eq(
+      rows.map((r, i) => [iface.INGREDIENTS[i], unpack(game, r)]),
+    );
+    expect(iface.decodeEffect(game.pack({ size: 1, gravity: -2, speed: 0, instability: 0 }) & 0x7fff, 1)).to.deep.eq({
+      size: 1,
+      gravity: -2,
+      speed: 0,
+      backfire: false,
+    });
+    expect(iface.decodeEffect(1 << 15, 2).backfire).to.eq(true);
     expect(game.effectOf(iface.toGameSums({ size: 0, gravity: 0, speed: 0, backfire: true })).backfire).to.eq(true);
     expect(() => iface.ingredientIndexes(["bluecap", "nope"])).to.throw();
   });

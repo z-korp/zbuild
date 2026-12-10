@@ -1,7 +1,7 @@
 // Live end-to-end round against the deployed contract on Sepolia, through the Zama relayer:
-// createRoom -> brew -> drink -> publicDecrypt -> finalizeDrink -> askStone (-> finalizeStone)
-// -> revealGrimoire -> publicDecrypt -> finalizeReveal, then checks the drunk effect against the
-// revealed table. Records every tx hash in deployments/sepolia-smoke.json.
+// createRoom -> (brew -> drink -> publicDecrypt -> finalizeDrink) until a potion opens a stone
+// under the public rule (opensStone) -> revealGrimoire -> publicDecrypt -> finalizeReveal, then
+// checks every drunk effect against the revealed table. Records every tx hash in deployments/sepolia-smoke.json.
 //
 //   npm run smoke:sepolia
 import fs from "node:fs";
@@ -14,7 +14,7 @@ import { JsonRpcProvider, Log, Wallet } from "ethers";
 import hre from "hardhat";
 
 import { BlindBrewGrimoire__factory } from "../types";
-import { GOALS, lockValues, revealedTable, STONES } from "../src/blindBrewGrimoire";
+import { revealedTable, STONES } from "../src/blindBrewGrimoire";
 
 const deploymentsDir = path.join(__dirname, "..", "deployments");
 type Hex = `0x${string}`;
@@ -92,23 +92,10 @@ async function main() {
   const publicDecrypt = (label: string, handles: string[]) =>
     retry(label, () => zama.decryption.decryptPublicValues(handles as Hex[]));
 
-  // The level's lock map: island <- leap, ledge <- giant, burrow <- tiny.
-  const { encryptedValues, inputProof } = await zama.encrypt({
-    values: lockValues({ island: "leap", ledge: "giant", burrow: "tiny" }).map((v) => ({
-      type: "euint8",
-      value: BigInt(v),
-    })),
-    contractAddress: address,
-    userAddress: host.address as Hex,
-  });
-  const created = await send("createRoom", () =>
-    grimoire.createRoom([encryptedValues[0], encryptedValues[1], encryptedValues[2]], inputProof),
-  );
+  const created = await send("createRoom", () => grimoire.createRoom());
   const roomId: bigint = event(created, "RoomCreated").roomId;
 
-  // Brew and drink potions until one reaches a goal, then ask the stone locked by that goal, so the
-  // encrypted yes/no (askStone -> publicDecrypt -> finalizeStone) runs live and answers "yes".
-  const goalOf = { island: "leap", ledge: "giant", burrow: "tiny" } as const;
+  // Brew and drink potions until one opens a stone, so a round that could win is played live.
   const recipes = [
     [0, 1],
     [2, 3],
@@ -124,7 +111,7 @@ async function main() {
     [3, 7],
   ];
   const drunk: { recipe: number[]; effect: { size: bigint; gravity: bigint; speed: bigint; backfire: boolean } }[] = [];
-  let question: { stone: string; opens: boolean; viaDecryption: boolean } | undefined;
+  let opened: { stone: string; recipe: number[] } | undefined;
   for (const recipe of recipes) {
     const potionId: bigint = event(await send("brew", () => grimoire.brew(roomId, recipe)), "PotionBrewed").potionId;
     const effectHandle: string = event(
@@ -144,36 +131,27 @@ async function main() {
       `potion ${recipe}: size ${effect.size}, gravity ${effect.gravity}, speed ${effect.speed}, backfire ${effect.backfire}`,
     );
 
-    const mask = Number(await grimoire.goalMask(effect)); // pure function, no state read
-    const stone = STONES.findIndex((s) => mask & (1 << GOALS.indexOf(goalOf[s])));
-    if (stone < 0) continue;
-    const asked = await send("askStone", () => grimoire.askStone(roomId, potionId, stone));
-    const { questionId, answerHandle } = event(asked, "StoneAsked");
-    const dec = await publicDecrypt("publicDecrypt", [answerHandle]);
-    const opens: boolean = event(
-      await send("finalizeStone", () =>
-        grimoire.finalizeStone(roomId, questionId, dec.abiEncodedClearValues, dec.decryptionProof),
-      ),
-      "StoneAnswered",
-    ).opens;
-    question = { stone: STONES[stone], opens, viaDecryption: true };
-    console.log(`stone ${STONES[stone]} opens: ${opens}`);
-    if (!opens) throw new Error("the stone locked by a reached goal should open");
-    break;
+    // Public rule, a pure function (no state read): which stones this proven effect opens
+    for (let stone = 0; stone < STONES.length && !opened; stone++)
+      if (await grimoire.opensStone(stone, effect)) opened = { stone: STONES[stone], recipe };
+    if (opened) {
+      console.log(`potion ${recipe} opens the ${opened.stone}`);
+      break;
+    }
   }
-  if (!question) console.warn("no potion reached a goal in this run: askStone not exercised");
+  if (!opened) console.warn("no potion opened a stone in this run");
 
   const handles: string[] = [
     ...event(await send("revealGrimoire", () => grimoire.revealGrimoire(roomId)), "RevealRequested").handles,
   ];
   const revealDec = await publicDecrypt("publicDecrypt", handles);
-  const { table, locks } = event(
+  const { table } = event(
     await send("finalizeReveal", () =>
       grimoire.finalizeReveal(roomId, revealDec.abiEncodedClearValues, revealDec.decryptionProof),
     ),
     "GrimoireRevealed",
   );
-  const revealed = revealedTable(table, locks);
+  const revealed = revealedTable(table);
 
   // Every effect released during the round must follow from the revealed table.
   for (const { recipe, effect } of drunk) {
@@ -186,9 +164,9 @@ async function main() {
           [sum("size"), sum("gravity"), sum("speed")].join() === [effect.size, effect.gravity, effect.speed].join();
     if (!ok) throw new Error(`potion ${recipe} does not match the revealed table`);
   }
-  console.log(`revealed locks ${JSON.stringify(revealed.locks)}; all ${drunk.length} effects match the revealed table`);
+  console.log(`all ${drunk.length} effects match the revealed table`);
 
-  const out = { address, roomId: Number(roomId), steps, potions: drunk, question, revealed };
+  const out = { address, roomId: Number(roomId), steps, potions: drunk, opened, revealed };
   fs.writeFileSync(
     path.join(deploymentsDir, "sepolia-smoke.json"),
     JSON.stringify(out, (_k, v) => (typeof v === "bigint" ? Number(v) : v), 2) + "\n",

@@ -13,7 +13,7 @@
     "named-parameters-mapping": "warn",
     "no-console": "off",
     "not-rely-on-time": "off",
-    "use-natspec": "off",
+    "use-natspec": "error",
     "gas-strict-inequalities": "off",
     "gas-increment-by-one": "off",
     "gas-indexed-events": "off"

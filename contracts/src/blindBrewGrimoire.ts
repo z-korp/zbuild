@@ -1,33 +1,28 @@
-// Interface of BlindBrewGrimoire.sol for the game server's adapter (issue #4).
+// Interface of BlindBrewGrimoire.sol for the game server's adapter (server/fhevmGrimoire.js).
 //
 // ABI: contracts/abi/BlindBrewGrimoire.json (generated, checked by test/abi.ts).
 // This file has no imports and only erasable TypeScript, so Node >= 22.18 can import it
 // directly (type stripping) and so can any bundler.
 //
-// How server/grimoire.js maps onto the contract (host = the game server's wallet):
+// How shared/grimoire.js maps onto the contract (host = the game server's wallet):
 //
-//   createGrimoire()  createRoom(locks, inputProof)            -> RoomCreated(roomId, host, tableHandles, lockHandles)
-//                     locks: encryptedLocks(STONE_LOCKS) with the relayer SDK's createEncryptedInput(address, host).add8 x3
-//                     commitment = the 11 handles (revealHandles(roomId))
+//   createGrimoire()  createRoom()                             -> RoomCreated(roomId, host, tableHandles)
+//                     commitment = the createRoom transaction; its 8 handles are revealHandles(roomId)
 //   mix(ingredients)  brew(roomId, ingredientIndexes)          -> PotionBrewed(roomId, potionId, ids, sumsHandle)
 //   discard(handle)   discard(roomId, potionId)                -> PotionDiscarded
 //   drink(handle)     drink(roomId, potionId)                  -> DrinkRequested(roomId, potionId, effectHandle)
 //                     relayer.publicDecrypt([effectHandle])    -> { abiEncodedClearValues, decryptionProof }
 //                     finalizeDrink(roomId, potionId, abiEncodedClearValues, decryptionProof)
 //                                                              -> PotionDrunk(roomId, potionId, size, gravity, speed, backfire)
-//                     effect for the game: server/grimoire.js effectOf({ size, gravity, speed, instability })
+//                     effect for the game: shared/grimoire.js effectOf({ size, gravity, speed, instability })
 //                     with instability = backfire ? UNSTABLE_AT : 0 (see toGameSums)
-//   unlocks(spot, fx) no potion active: false, no call (neutral reach opens nothing)
-//                     else askStone(roomId, potionId, STONES.indexOf(spot))
-//                       -> StoneAnswered(roomId, questionId, potionId, stone, opens) at once when the effect reaches no goal, or
-//                       -> StoneAsked(roomId, questionId, potionId, stone, answerHandle), then
-//                          relayer.publicDecrypt([answerHandle]) and finalizeStone(roomId, questionId, ...) -> StoneAnswered
-//                     answers depend only on (potion, stone): cache them per potion.
-//   reveal()          revealGrimoire(roomId)                   -> RevealRequested(roomId, handles[11])
+//   unlocks(spot, fx) public rule, no call: stone s opens with goal s (STONE_GOALS), from the proven
+//                     effect; the contract's opensStone(stone, effect) is the same rule
+//   reveal()          revealGrimoire(roomId)                   -> RevealRequested(roomId, handles[8])
 //                     relayer.publicDecrypt(handles)           (order matters: revealHandles(roomId))
 //                     finalizeReveal(roomId, abiEncodedClearValues, decryptionProof)
-//                                                              -> GrimoireRevealed(roomId, table[8], locks[3])
-//                     revealedTable(table, locks) gives the server/grimoire.js reveal() shape (minus salt).
+//                                                              -> GrimoireRevealed(roomId, table[8])
+//                     revealedTable(table) gives the shared/grimoire.js reveal() shape (minus salt).
 //
 // Every finalize* call is permissionless: the KMS proof is what the contract trusts.
 
@@ -44,13 +39,16 @@ export const INGREDIENTS = [
 ] as const;
 export type IngredientId = (typeof INGREDIENTS)[number];
 
-/** shared/level.js POTION_GOALS order: lock values are indexes here. */
+/** shared/level.js POTION_GOALS order: goal indexes. */
 export const GOALS = ["leap", "giant", "tiny"] as const;
 export type GoalId = (typeof GOALS)[number];
 
-/** shared/level.js STONE_SPOTS order: the `stone` argument is an index here. */
+/** shared/level.js STONE_SPOTS order: the `stone` argument of opensStone is an index here. */
 export const STONES = ["island", "ledge", "burrow"] as const;
 export type StoneId = (typeof STONES)[number];
+
+/** Public rule, the contract's opensStone(): stone STONES[s] opens with goal GOALS[STONE_GOALS[s]]. */
+export const STONE_GOALS = [0, 1, 2] as const;
 
 export const PROPERTIES = ["size", "gravity", "speed", "instability"] as const;
 export type Property = (typeof PROPERTIES)[number];
@@ -64,7 +62,6 @@ export const SEPOLIA_CHAIN_ID = 11155111;
 /** Contract enums (Solidity returns them as bigint). */
 export const RoomState = { None: 0, Active: 1, Revealing: 2, Revealed: 3 } as const;
 export const PotionState = { None: 0, Brewed: 1, Drinking: 2, Drunk: 3, Discarded: 4 } as const;
-export const QuestionState = { None: 0, Pending: 1, Answered: 2 } as const;
 
 /** A drunk potion's verified effect as the contract publishes it (PotionDrunk / potionInfo). */
 export type PotionEffect = { size: number; gravity: number; speed: number; backfire: boolean };
@@ -89,9 +86,17 @@ export function ingredientIndexes(recipe: readonly string[]): number[] {
   });
 }
 
-/** server/grimoire.js STONE_LOCKS ({ spot: goal }) to the 3 lock values createRoom encrypts. */
-export function lockValues(stoneLocks: Record<StoneId, GoalId>): number[] {
-  return STONES.map((s) => GOALS.indexOf(stoneLocks[s]));
+/** The contract's decodeEffect(packed, ingredientCount): 5 bits per field, offset by RANGE per ingredient. */
+export function decodeEffect(packed: number | bigint, ingredientCount: number | bigint): PotionEffect {
+  const v = Number(packed);
+  if (v & (1 << 15)) return { size: 0, gravity: 0, speed: 0, backfire: true };
+  const offset = RANGE * Number(ingredientCount);
+  return {
+    size: (v & 31) - offset,
+    gravity: ((v >> 5) & 31) - offset,
+    speed: ((v >> 10) & 31) - offset,
+    backfire: false,
+  };
 }
 
 /** Sums to feed server/grimoire.js effectOf(), which then yields the game effect exactly. */
@@ -109,10 +114,11 @@ export function unpackProfile(packed: number | bigint): IngredientProfile {
   return out;
 }
 
-/** GrimoireRevealed(table, locks) to server/grimoire.js reveal()'s { table, locks } shape (no salt on-chain). */
-export function revealedTable(table: readonly (number | bigint)[], locks: readonly (number | bigint)[]) {
+/** GrimoireRevealed(table) to shared/grimoire.js reveal()'s { table, locks } shape (no salt on chain).
+ * The locks are the public rule (STONE_GOALS), listed for the end-of-round screen. */
+export function revealedTable(table: readonly (number | bigint)[]) {
   return {
     table: INGREDIENTS.map((id, i) => ({ id, ...unpackProfile(table[i]) })),
-    locks: STONES.map((spot, s) => ({ spot, goal: GOALS[Number(locks[s])] })),
+    locks: STONES.map((spot, s) => ({ spot, goal: GOALS[STONE_GOALS[s]] })),
   };
 }

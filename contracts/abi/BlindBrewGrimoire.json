@@ -21,33 +21,7 @@
   },
   {
     "inputs": [],
-    "name": "NotRevealing",
-    "type": "error"
-  },
-  {
-    "inputs": [],
     "name": "RevealTooEarly",
-    "type": "error"
-  },
-  {
-    "inputs": [],
-    "name": "RoomNotActive",
-    "type": "error"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "bytes32",
-        "name": "handle",
-        "type": "bytes32"
-      },
-      {
-        "internalType": "address",
-        "name": "sender",
-        "type": "address"
-      }
-    ],
-    "name": "SenderNotAllowedToUseHandle",
     "type": "error"
   },
   {
@@ -69,12 +43,12 @@
   {
     "inputs": [
       {
-        "internalType": "enum BlindBrewGrimoire.QuestionState",
+        "internalType": "enum BlindBrewGrimoire.RoomState",
         "name": "state",
         "type": "uint8"
       }
     ],
-    "name": "WrongQuestionState",
+    "name": "WrongRoomState",
     "type": "error"
   },
   {
@@ -121,12 +95,6 @@
         "internalType": "uint32[8]",
         "name": "table",
         "type": "uint32[8]"
-      },
-      {
-        "indexed": false,
-        "internalType": "uint8[3]",
-        "name": "locks",
-        "type": "uint8[3]"
       }
     ],
     "name": "GrimoireRevealed",
@@ -255,9 +223,9 @@
       },
       {
         "indexed": false,
-        "internalType": "bytes32[11]",
+        "internalType": "bytes32[8]",
         "name": "handles",
-        "type": "bytes32[11]"
+        "type": "bytes32[8]"
       }
     ],
     "name": "RevealRequested",
@@ -283,89 +251,9 @@
         "internalType": "bytes32[8]",
         "name": "tableHandles",
         "type": "bytes32[8]"
-      },
-      {
-        "indexed": false,
-        "internalType": "bytes32[3]",
-        "name": "lockHandles",
-        "type": "bytes32[3]"
       }
     ],
     "name": "RoomCreated",
-    "type": "event"
-  },
-  {
-    "anonymous": false,
-    "inputs": [
-      {
-        "indexed": true,
-        "internalType": "uint256",
-        "name": "roomId",
-        "type": "uint256"
-      },
-      {
-        "indexed": true,
-        "internalType": "uint256",
-        "name": "questionId",
-        "type": "uint256"
-      },
-      {
-        "indexed": true,
-        "internalType": "uint256",
-        "name": "potionId",
-        "type": "uint256"
-      },
-      {
-        "indexed": false,
-        "internalType": "uint8",
-        "name": "stone",
-        "type": "uint8"
-      },
-      {
-        "indexed": false,
-        "internalType": "bool",
-        "name": "opens",
-        "type": "bool"
-      }
-    ],
-    "name": "StoneAnswered",
-    "type": "event"
-  },
-  {
-    "anonymous": false,
-    "inputs": [
-      {
-        "indexed": true,
-        "internalType": "uint256",
-        "name": "roomId",
-        "type": "uint256"
-      },
-      {
-        "indexed": true,
-        "internalType": "uint256",
-        "name": "questionId",
-        "type": "uint256"
-      },
-      {
-        "indexed": true,
-        "internalType": "uint256",
-        "name": "potionId",
-        "type": "uint256"
-      },
-      {
-        "indexed": false,
-        "internalType": "uint8",
-        "name": "stone",
-        "type": "uint8"
-      },
-      {
-        "indexed": false,
-        "internalType": "bytes32",
-        "name": "answerHandle",
-        "type": "bytes32"
-      }
-    ],
-    "name": "StoneAsked",
     "type": "event"
   },
   {
@@ -474,6 +362,19 @@
   },
   {
     "inputs": [],
+    "name": "PROFILE_SET_COUNT",
+    "outputs": [
+      {
+        "internalType": "uint8",
+        "name": "",
+        "type": "uint8"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
     "name": "RANGE",
     "outputs": [
       {
@@ -532,35 +433,6 @@
         "type": "uint256"
       },
       {
-        "internalType": "uint256",
-        "name": "potionId",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint8",
-        "name": "stone",
-        "type": "uint8"
-      }
-    ],
-    "name": "askStone",
-    "outputs": [
-      {
-        "internalType": "uint256",
-        "name": "questionId",
-        "type": "uint256"
-      }
-    ],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "uint256",
-        "name": "roomId",
-        "type": "uint256"
-      },
-      {
         "internalType": "uint8[]",
         "name": "ingredientIds",
         "type": "uint8[]"
@@ -591,18 +463,7 @@
     "type": "function"
   },
   {
-    "inputs": [
-      {
-        "internalType": "externalEuint8[3]",
-        "name": "locks",
-        "type": "bytes32[3]"
-      },
-      {
-        "internalType": "bytes",
-        "name": "inputProof",
-        "type": "bytes"
-      }
-    ],
+    "inputs": [],
     "name": "createRoom",
     "outputs": [
       {
@@ -750,34 +611,6 @@
   {
     "inputs": [
       {
-        "internalType": "uint256",
-        "name": "roomId",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint256",
-        "name": "questionId",
-        "type": "uint256"
-      },
-      {
-        "internalType": "bytes",
-        "name": "abiEncodedCleartexts",
-        "type": "bytes"
-      },
-      {
-        "internalType": "bytes",
-        "name": "decryptionProof",
-        "type": "bytes"
-      }
-    ],
-    "name": "finalizeStone",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
         "components": [
           {
             "internalType": "int8",
@@ -811,6 +644,52 @@
         "internalType": "uint8",
         "name": "mask",
         "type": "uint8"
+      }
+    ],
+    "stateMutability": "pure",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint8",
+        "name": "stone",
+        "type": "uint8"
+      },
+      {
+        "components": [
+          {
+            "internalType": "int8",
+            "name": "size",
+            "type": "int8"
+          },
+          {
+            "internalType": "int8",
+            "name": "gravity",
+            "type": "int8"
+          },
+          {
+            "internalType": "int8",
+            "name": "speed",
+            "type": "int8"
+          },
+          {
+            "internalType": "bool",
+            "name": "backfire",
+            "type": "bool"
+          }
+        ],
+        "internalType": "struct BlindBrewGrimoire.Effect",
+        "name": "effect",
+        "type": "tuple"
+      }
+    ],
+    "name": "opensStone",
+    "outputs": [
+      {
+        "internalType": "bool",
+        "name": "opens",
+        "type": "bool"
       }
     ],
     "stateMutability": "pure",
@@ -888,50 +767,6 @@
         "internalType": "uint256",
         "name": "roomId",
         "type": "uint256"
-      },
-      {
-        "internalType": "uint256",
-        "name": "questionId",
-        "type": "uint256"
-      }
-    ],
-    "name": "questionInfo",
-    "outputs": [
-      {
-        "internalType": "enum BlindBrewGrimoire.QuestionState",
-        "name": "state",
-        "type": "uint8"
-      },
-      {
-        "internalType": "uint8",
-        "name": "stone",
-        "type": "uint8"
-      },
-      {
-        "internalType": "uint32",
-        "name": "potionId",
-        "type": "uint32"
-      },
-      {
-        "internalType": "bytes32",
-        "name": "answerHandle",
-        "type": "bytes32"
-      },
-      {
-        "internalType": "bool",
-        "name": "opens",
-        "type": "bool"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "uint256",
-        "name": "roomId",
-        "type": "uint256"
       }
     ],
     "name": "revealGrimoire",
@@ -950,9 +785,9 @@
     "name": "revealHandles",
     "outputs": [
       {
-        "internalType": "bytes32[11]",
+        "internalType": "bytes32[8]",
         "name": "handles",
-        "type": "bytes32[11]"
+        "type": "bytes32[8]"
       }
     ],
     "stateMutability": "view",
@@ -972,11 +807,6 @@
         "internalType": "uint32[8]",
         "name": "table",
         "type": "uint32[8]"
-      },
-      {
-        "internalType": "uint8[3]",
-        "name": "locks",
-        "type": "uint8[3]"
       }
     ],
     "stateMutability": "view",
@@ -1023,11 +853,6 @@
       {
         "internalType": "uint32",
         "name": "potionCount",
-        "type": "uint32"
-      },
-      {
-        "internalType": "uint32",
-        "name": "questionCount",
         "type": "uint32"
       }
     ],
