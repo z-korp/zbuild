@@ -59,3 +59,10 @@ test('a pending FHEVM room completed by its roomId keeps the operations in fligh
   const local = reduce(reduce(emptyTelemetry(), { kind: 'room', mode: 'local' }, 0), { kind: 'op', id: 'b', op: 'brew', stage: 'sealed' }, 1);
   assert.deepEqual(reduce(local, { kind: 'room', mode: 'local' }, 2).ops, [], 'a local restart starts over');
 });
+
+test('normalize keeps a known progress step and drops an unknown one', () => {
+  const ev = (step) => normalize({ t: 'fhe', kind: 'op', id: 'd1', op: 'drink', stage: 'decrypting', step, tx: H('b') });
+  assert.equal(ev('proving').step, 'proving');
+  assert.equal(ev('mining').step, 'mining');
+  assert.equal(ev('<img src=x>').step, undefined);
+});

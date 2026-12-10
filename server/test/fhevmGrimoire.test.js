@@ -37,7 +37,22 @@ const sumsOf = (ids) => Object.fromEntries(PROPERTIES.map((p) => [p, ids.reduce(
  * the table and locks "encrypted" (only handles leave it) and decrypts a handle only once the
  * contract made it publicly decryptable, as the KMS would. Finalize calls check the proof.
  */
-function mockChain({ failDecrypts = 0 } = {}) {
+function mockChain(options) {
+  const chain = mockContract(options);
+  // Like server/sepoliaChain.js: a transaction's `progress` hears it is out, before its receipt
+  for (const name of ['createRoom', 'brew', 'drink', 'finalizeDrink', 'askStone', 'finalizeStone', 'revealGrimoire', 'finalizeReveal']) {
+    const call = chain[name];
+    chain[name] = async (...args) => {
+      const progress = typeof args.at(-1) === 'function' ? args.pop() : undefined;
+      const result = await call(...args);
+      progress?.({ tx: result.txHash });
+      return result;
+    };
+  }
+  return chain;
+}
+
+function mockContract({ failDecrypts = 0 } = {}) {
   const values = new Map(); // handle -> clear value
   const publicHandles = new Set();
   const rooms = new Map();
@@ -404,7 +419,9 @@ function checkEvents(events) {
     assert.ok(!SECRET.test(JSON.stringify(ev)), `no secret in ${JSON.stringify(ev)}`);
   }
 }
-const stagesOf = (events, op) => events.filter((e) => e.op === op).map((e) => e.stage);
+/** The stages an operation went through (a stage repeats while its step changes). */
+const stagesOf = (events, op) => events.filter((e) => e.op === op).map((e) => e.stage).filter((st, i, all) => st !== all[i - 1]);
+const stepsOf = (events, op) => events.filter((e) => e.op === op && e.step).map((e) => `${e.stage}:${e.step}`);
 
 test('telemetry: an FHEVM round reports each operation stage by stage, with handles, txs and proofs only', async () => {
   const chain = mockChain();
@@ -432,10 +449,19 @@ test('telemetry: an FHEVM round reports each operation stage by stage, with hand
   assert.deepEqual(stagesOf(events, 'drink'), ['pending', 'decrypting', 'verified']);
   assert.deepEqual(stagesOf(events, 'unlock'), ['pending', 'decrypting', 'verified']);
   assert.deepEqual(stagesOf(events, 'reveal'), ['pending', 'decrypting', 'verified']);
+  // Step by step, each transaction linked as soon as it is out
+  assert.deepEqual(stepsOf(events, 'brew'), ['pending:sending', 'pending:mining']);
+  const steps = ['pending:sending', 'pending:mining', 'decrypting:kms', 'decrypting:proving', 'decrypting:proving'];
+  assert.deepEqual(stepsOf(events, 'drink'), steps);
+  assert.deepEqual(stepsOf(events, 'unlock'), steps);
+  assert.deepEqual(stepsOf(events, 'reveal'), steps);
+  const drinkSteps = events.filter((e) => e.op === 'drink');
+  assert.equal(drinkSteps.find((e) => e.step === 'mining').tx, effect.chain.drinkTx);
+  assert.equal(drinkSteps.findLast((e) => e.step === 'proving').tx, effect.chain.finalizeTx);
   const brew = events.filter((e) => e.op === 'brew');
-  assert.equal(brew[0].id, brew[1].id, 'one id per operation');
-  assert.equal(brew[1].by, 'Ada');
-  assert.equal(brew[1].handle, g.potionInfo(p).handle);
+  assert.ok(brew.every((e) => e.id === brew[0].id), 'one id per operation');
+  assert.equal(brew.at(-1).by, 'Ada');
+  assert.equal(brew.at(-1).handle, g.potionInfo(p).handle);
   const drunk = events.filter((e) => e.op === 'drink').at(-1);
   assert.equal(drunk.tx, effect.chain.finalizeTx);
   assert.match(drunk.proof, /^0x[0-9a-f]{64}$/);

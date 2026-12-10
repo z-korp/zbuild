@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Interface } from 'ethers';
 import { ConfigurationError, RelayerRequestFailedError, RpcRateLimitError } from '@zama-fhe/sdk';
 import GRIMOIRE_ABI from '../../contracts/abi/BlindBrewGrimoire.json' with { type: 'json' };
-import { describeError, estimateGasPolicy, retryPolicy } from '../sepoliaChain.js';
+import { describeError, estimateGasPolicy, nonceRetryPolicy, retryPolicy } from '../sepoliaChain.js';
 
 const iface = new Interface(GRIMOIRE_ABI);
 
@@ -33,4 +33,11 @@ test('a transaction is sent again only when its gas estimation failed', () => {
   assert.equal(estimateGasPolicy({ code: 'CALL_EXCEPTION', action: 'estimateGas' }).retry, true);
   assert.equal(estimateGasPolicy({ code: 'CALL_EXCEPTION', action: 'sendTransaction' }).retry, false);
   assert.equal(estimateGasPolicy(new Error('nonce too low')).retry, false);
+});
+
+test('a transaction whose nonce another sender took is sent again with a fresh nonce', () => {
+  assert.equal(nonceRetryPolicy({ code: 'NONCE_EXPIRED' }).retry, true);
+  assert.equal(nonceRetryPolicy({ code: 'REPLACEMENT_UNDERPRICED' }).retry, true);
+  assert.equal(nonceRetryPolicy({ code: 'CALL_EXCEPTION' }).retry, false);
+  assert.equal(nonceRetryPolicy({ code: 'INSUFFICIENT_FUNDS' }).retry, false);
 });

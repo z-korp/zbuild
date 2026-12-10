@@ -19,6 +19,11 @@
 //       handle: the operation's ciphertext handle; tx: its latest transaction hash;
 //       proof:  digest of the KMS decryption proof checked on chain; result: 'yes' | 'no' for
 //       an unlock (the only bit a stone lock ever reveals).
+//       step:   where a pending or decrypting operation waits, for the HUD's progress line:
+//              'sending'  the relay prepares the transaction (gas estimate, nonce)
+//              'mining'   the transaction is out (tx), waiting for its block
+//              'kms'      waiting for the Zama KMS public decryption
+//              'proving'  the finalize transaction (tx) checks the KMS proof on chain
 //
 // Every field here is already public on chain. What must never travel in it: a recipe, an
 // ingredient's properties, a potion's sums, a stone's lock. `normalize` keeps only the fields
@@ -28,6 +33,7 @@ export const SEPOLIA = { chainId: 11155111, name: 'Sepolia', explorer: 'https://
 export const MODES = ['fhevm', 'local', 'mock'];
 export const OPS = ['createRoom', 'brew', 'drink', 'unlock', 'reveal'];
 export const STAGES = ['pending', 'sealed', 'decrypting', 'verified', 'failed'];
+export const STEPS = ['sending', 'mining', 'kms', 'proving'];
 /** Most recent operations kept for the inspector. */
 export const MAX_OPS = 24;
 
@@ -64,6 +70,7 @@ export function normalize(msg) {
       tx: hash(msg.tx),
       proof: hash(msg.proof),
       result: msg.result === 'yes' || msg.result === 'no' ? msg.result : undefined,
+      step: STEPS.includes(msg.step) ? msg.step : undefined,
     });
   }
   return null;

@@ -34,17 +34,21 @@ const proofDigest = (proof) => `0x${createHash('sha256').update(String(proof)).d
  * the transaction that made it public, and RPC calls fail transiently. `policy(err)` (the chain's
  * `retryPolicy`) may stop early on an error that retrying cannot fix (a revert, a bad config), or
  * set the delay the server asked for (a rate limit's Retry-After).
+ * `onRetry(err, attempt, delayMs)` hears each failure that is tried again (for the relay's log).
  * @param {{ tries?: number, delayMs?: number, wait?: (ms: number) => Promise<void>,
- *   policy?: (err: unknown) => { retry: boolean, delayMs?: number } }} [options]
+ *   policy?: (err: unknown) => { retry: boolean, delayMs?: number },
+ *   onRetry?: (err: unknown, attempt: number, delayMs: number) => void }} [options]
  */
-export async function retry(fn, { tries = 5, delayMs = 2000, wait = sleep, policy = () => ({ retry: true }) } = {}) {
+export async function retry(fn, { tries = 5, delayMs = 2000, wait = sleep, policy = () => ({ retry: true }), onRetry = () => {} } = {}) {
   for (let attempt = 1; ; attempt++) {
     try {
       return await fn();
     } catch (err) {
       const next = policy(err);
       if (attempt >= tries || !next.retry) throw err;
-      await wait(next.delayMs ?? delayMs * 2 ** (attempt - 1));
+      const ms = next.delayMs ?? delayMs * 2 ** (attempt - 1);
+      onRetry(err, attempt, ms);
+      await wait(ms);
     }
   }
 }
@@ -89,12 +93,19 @@ export function createFhevmGrimoire({ chain, onChange = () => {}, onTelemetry = 
   let revealing = null;
   let ops = 0;
 
-  const retrying = { policy: chain.retryPolicy, ...retryOptions };
+  const retrying = {
+    policy: chain.retryPolicy,
+    onRetry: (err, attempt, ms) => log.info?.(`[grimoire] retry ${attempt} in ${ms} ms: ${chain.describeError?.(err) ?? err?.message ?? err}`),
+    ...retryOptions,
+  };
   const fail = (what, err) => {
     status.error = `${what}: ${chain.describeError?.(err) ?? err?.shortMessage ?? err?.message ?? err}`;
     log.error(`[grimoire] ${status.error}`);
     onChange();
   };
+
+  /** A chain call's `progress`: its transaction is out, reported under `stageName` with its tx. */
+  const mining = (stage, stageName, step = 'mining') => ({ tx }) => stage(stageName, { step, tx });
 
   /** One telemetry operation: `stage(name, fields)` reports each of its stages under one id. */
   function operation(op, by) {
@@ -102,27 +113,33 @@ export function createFhevmGrimoire({ chain, onChange = () => {}, onTelemetry = 
     return (stage, fields) => onTelemetry({ kind: 'op', id, op, stage, by, ...fields });
   }
 
-  /** Public decryption with a proof (retried until the relayer has it), checked on chain by `finalize`. */
-  async function decryptAndFinalize(handles, finalize) {
+  /**
+   * Public decryption with a proof (retried until the relayer has it), checked on chain by
+   * `finalize(decrypted, progress)`. `stage` hears the proof's transaction on its way (the caller
+   * reported the 'kms' step with the handle).
+   */
+  async function decryptAndFinalize(handles, finalize, stage) {
     const decrypted = await retry(() => chain.publicDecrypt(handles), retrying);
-    return { ...(await finalize(decrypted)), proof: proofDigest(decrypted.decryptionProof) };
+    stage('decrypting', { step: 'proving' });
+    const done = await finalize(decrypted, mining(stage, 'decrypting', 'proving'));
+    return { ...done, proof: proofDigest(decrypted.decryptionProof) };
   }
 
   /** Ask the contract whether the drunk potion `potion` opens stone `stone`. */
   async function ask(potion, stone, by) {
     const stage = operation('unlock', by);
-    stage('pending');
+    stage('pending', { step: 'sending' });
     try {
       const roomId = await room;
       const { potionId } = await potion.brewed;
-      const asked = await chain.askStone(roomId, potionId, stone);
+      const asked = await chain.askStone(roomId, potionId, stone, mining(stage, 'pending'));
       if (asked.opens !== undefined) {
         // The effect reaches no goal: the contract answered in plain, no lock was read
         stage('verified', { tx: asked.txHash, result: asked.opens ? 'yes' : 'no' });
         return asked.opens;
       }
-      stage('decrypting', { handle: asked.handle, tx: asked.txHash });
-      const { opens, txHash, proof } = await decryptAndFinalize([asked.handle], (d) => chain.finalizeStone(roomId, asked.questionId, d));
+      stage('decrypting', { handle: asked.handle, tx: asked.txHash, step: 'kms' });
+      const { opens, txHash, proof } = await decryptAndFinalize([asked.handle], (d, progress) => chain.finalizeStone(roomId, asked.questionId, d, progress), stage);
       stage('verified', { tx: txHash, proof, result: opens ? 'yes' : 'no' });
       return opens;
     } catch (err) {
@@ -155,9 +172,9 @@ export function createFhevmGrimoire({ chain, onChange = () => {}, onTelemetry = 
       const ids = ingredientIndexes(ingredients);
       const potion = { state: 'brewing' };
       const stage = operation('brew', by);
-      stage('pending');
+      stage('pending', { step: 'sending' });
       potion.brewed = room
-        .then((roomId) => retry(() => chain.brew(roomId, ids), retrying))
+        .then((roomId) => retry(() => chain.brew(roomId, ids, mining(stage, 'pending')), retrying))
         .then((brewed) => {
           if (potion.state === 'brewing') potion.state = 'sealed';
           potion.handle = brewed.handle;
@@ -182,14 +199,14 @@ export function createFhevmGrimoire({ chain, onChange = () => {}, onTelemetry = 
       if (potion?.state !== 'brewing' && potion?.state !== 'sealed') return null;
       potion.state = 'decrypting';
       const stage = operation('drink', by);
-      stage('pending', { handle: potion.handle });
+      stage('pending', { handle: potion.handle, step: 'sending' });
       onChange();
       try {
         const roomId = await room;
         const { potionId } = await potion.brewed;
-        const drunk = await chain.drink(roomId, potionId);
-        stage('decrypting', { handle: drunk.handle, tx: drunk.txHash });
-        const { effect, txHash, proof } = await decryptAndFinalize([drunk.handle], (d) => chain.finalizeDrink(roomId, potionId, d));
+        const drunk = await chain.drink(roomId, potionId, mining(stage, 'pending'));
+        stage('decrypting', { handle: drunk.handle, tx: drunk.txHash, step: 'kms' });
+        const { effect, txHash, proof } = await decryptAndFinalize([drunk.handle], (d, progress) => chain.finalizeDrink(roomId, potionId, d, progress), stage);
         potion.state = 'drunk';
         stage('verified', { tx: txHash, proof });
         onChange();
@@ -252,14 +269,14 @@ export function createFhevmGrimoire({ chain, onChange = () => {}, onTelemetry = 
     reveal() {
       revealing ??= (async () => {
         const stage = operation('reveal');
-        stage('pending');
+        stage('pending', { step: 'sending' });
         try {
           const roomId = await room;
           // One batch, in the event's order (the proof is bound to it): 8 euint32 + 3 euint8 =
           // 280 bits, well within the relayer's 2048-bit limit per public decryption
-          const requested = await chain.revealGrimoire(roomId);
-          stage('decrypting', { handle: requested.handles[0], tx: requested.txHash });
-          const { table, locks, txHash, proof } = await decryptAndFinalize(requested.handles, (d) => chain.finalizeReveal(roomId, d));
+          const requested = await chain.revealGrimoire(roomId, mining(stage, 'pending'));
+          stage('decrypting', { handle: requested.handles[0], tx: requested.txHash, step: 'kms' });
+          const { table, locks, txHash, proof } = await decryptAndFinalize(requested.handles, (d, progress) => chain.finalizeReveal(roomId, d, progress), stage);
           stage('verified', { tx: txHash, proof });
           return {
             ...revealedTable(table, locks),

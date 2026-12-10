@@ -38,6 +38,13 @@ export function retryPolicy(err) {
 export const estimateGasPolicy = (err) => ({ retry: err?.action === 'estimateGas' });
 
 /**
+ * Retry policy for handing a transaction to the RPC: its nonce was already used, by another sender
+ * on the same wallet (a second relay, a script) or a transaction this relay lost track of. The
+ * nonce manager reads the nonce again before the retry; nothing was sent with this nonce.
+ */
+export const nonceRetryPolicy = (err) => ({ retry: err?.code === 'NONCE_EXPIRED' || err?.code === 'REPLACEMENT_UNDERPRICED' });
+
+/**
  * A readable failure for `chain.error`: the contract's custom error name (decoded with its ABI),
  * the Zama SDK error code, or the message.
  * @param {unknown} err
@@ -60,28 +67,57 @@ export function describeError(err, iface) {
 /**
  * @param {{ rpcUrl: string, privateKey: string, address: string, relayerApiKey?: string,
  *   confirmations?: number }} options
- * `confirmations`: blocks to wait per transaction, 2 so the next call's estimate sees its state.
+ * `confirmations`: blocks to wait per transaction. One: a stale load-balanced RPC that estimates the
+ * next call before it sees this block fails the estimation, which send() tries again (estimateGasPolicy).
+ * `log.info` gets one line per step of each transaction, with its timing (never a key).
  * `relayerApiKey`: the Zama relayer API key, sent as its x-api-key header (server side only).
  * @returns {Promise<import('./fhevmGrimoire.js').GrimoireChain>}
  */
-export async function connectSepolia({ rpcUrl, privateKey, address, relayerApiKey, confirmations = 2 }) {
+export async function connectSepolia({ rpcUrl, privateKey, address, relayerApiKey, confirmations = 1, log = console }) {
   const provider = new JsonRpcProvider(rpcUrl);
   const wallet = new Wallet(privateKey, provider);
   // One wallet serves every room: the nonce manager keeps their concurrent transactions in order
-  const contract = new Contract(address, GRIMOIRE_ABI, new NonceManager(wallet));
+  const signer = new NonceManager(wallet);
+  const contract = new Contract(address, GRIMOIRE_ABI, signer);
   const { chainId } = await provider.getNetwork();
   if (Number(chainId) !== sepolia.id) throw new Error(`SEPOLIA_RPC_URL is chain ${chainId}, not Sepolia (${sepolia.id})`);
   const fheChain = { ...sepolia, network: rpcUrl, ...(relayerApiKey && { auth: { __type: 'ApiKeyHeader', value: relayerApiKey } }) };
   const zama = new ZamaSDK(createConfig({ chains: [fheChain], provider, signer: wallet, relayers: { [sepolia.id]: node() } }));
 
 
-  async function send(method, ...args) {
+  // The relay's chain log: one line per step of each transaction (never a key or a secret value)
+  const say = (line) => log.info(`[chain] ${new Date().toISOString()} ${line}`);
+  const why = (err) => describeError(err, contract.interface);
+
+  /**
+   * Send `method(...args)` and wait for its receipt. `progress({ step: 'mining', tx })` fires once
+   * the transaction is out, so the HUD can link it while the block comes.
+   */
+  async function send(method, args, progress = () => {}) {
+    const started = Date.now();
     // Estimated apart, before the nonce manager hands out a nonce: a failed estimation inside
     // sendTransaction would leave a nonce gap that stalls every later transaction of the wallet
-    const gasLimit = await retry(() => contract[method].estimateGas(...args), { tries: 5, delayMs: 3000, policy: estimateGasPolicy });
-    const tx = await contract[method](...args, { gasLimit });
+    const gasLimit = await retry(() => contract[method].estimateGas(...args), {
+      tries: 5,
+      delayMs: 3000,
+      policy: estimateGasPolicy,
+      onRetry: (err, attempt, ms) => say(`${method} estimateGas failed (${why(err)}), retry ${attempt} in ${ms} ms`),
+    });
+    const tx = await retry(() => contract[method](...args, { gasLimit }), {
+      tries: 3,
+      delayMs: 1000,
+      policy: nonceRetryPolicy,
+      // Another sender used this wallet's nonce (a second relay, a script): read it again
+      onRetry: (err, attempt) => {
+        signer.reset();
+        say(`${method} nonce taken (${err.code}), nonce read again, retry ${attempt}`);
+      },
+    });
+    say(`${method} sent ${tx.hash} nonce ${tx.nonce}, estimated in ${Date.now() - started} ms`);
+    progress({ step: 'mining', tx: tx.hash });
     const receipt = await tx.wait(confirmations);
     if (receipt?.status !== 1) throw new Error(`${method} reverted (${tx.hash})`);
+    say(`${method} mined in block ${receipt.blockNumber}, ${confirmations} confirmations after ${Date.now() - started} ms`);
     return receipt;
   }
 
@@ -101,7 +137,7 @@ export async function connectSepolia({ rpcUrl, privateKey, address, relayerApiKe
     return args;
   }
 
-  const finalize = (method, ...args) => (d) => send(method, ...args, d.abiEncodedClearValues, d.decryptionProof);
+  const finalize = (method, args, d, progress) => send(method, [...args, d.abiEncodedClearValues, d.decryptionProof], progress);
 
   return {
     chainId: Number(chainId),
@@ -109,63 +145,70 @@ export async function connectSepolia({ rpcUrl, privateKey, address, relayerApiKe
     retryPolicy,
     describeError: (err) => describeError(err, contract.interface),
 
-    async createRoom() {
+    async createRoom(progress) {
+      const started = Date.now();
       // The stone locks are encrypted here, bound to the contract and the host wallet
       const { encryptedValues, inputProof } = await zama.encrypt({
         values: lockValues(STONE_LOCKS).map((v) => ({ type: 'euint8', value: BigInt(v) })),
         contractAddress: address,
         userAddress: wallet.address,
       });
-      const receipt = await send('createRoom', encryptedValues, inputProof);
+      say(`createRoom: stone locks encrypted by the relayer in ${Date.now() - started} ms`);
+      const receipt = await send('createRoom', [encryptedValues, inputProof], progress);
       const { roomId, tableHandles } = mustEvent(receipt, 'RoomCreated');
       return { roomId, handle: tableHandles[0], txHash: receipt.hash };
     },
 
-    async brew(roomId, ingredientIds) {
-      const receipt = await send('brew', roomId, ingredientIds);
+    async brew(roomId, ingredientIds, progress) {
+      const receipt = await send('brew', [roomId, ingredientIds], progress);
       const { potionId, sumsHandle } = mustEvent(receipt, 'PotionBrewed');
       return { potionId, handle: sumsHandle, txHash: receipt.hash };
     },
 
     async discard(roomId, potionId) {
-      return { txHash: (await send('discard', roomId, potionId)).hash };
+      return { txHash: (await send('discard', [roomId, potionId])).hash };
     },
 
-    async drink(roomId, potionId) {
-      const receipt = await send('drink', roomId, potionId);
+    async drink(roomId, potionId, progress) {
+      const receipt = await send('drink', [roomId, potionId], progress);
       return { handle: mustEvent(receipt, 'DrinkRequested').effectHandle, txHash: receipt.hash };
     },
 
-    async finalizeDrink(roomId, potionId, decrypted) {
-      const receipt = await finalize('finalizeDrink', roomId, potionId)(decrypted);
+    async finalizeDrink(roomId, potionId, decrypted, progress) {
+      const receipt = await finalize('finalizeDrink', [roomId, potionId], decrypted, progress);
       const { size, gravity, speed, backfire } = mustEvent(receipt, 'PotionDrunk');
       return { effect: { size: Number(size), gravity: Number(gravity), speed: Number(speed), backfire }, txHash: receipt.hash };
     },
 
-    async askStone(roomId, potionId, stone) {
-      const receipt = await send('askStone', roomId, potionId, stone);
+    async askStone(roomId, potionId, stone, progress) {
+      const receipt = await send('askStone', [roomId, potionId, stone], progress);
       const answered = event(receipt, 'StoneAnswered');
       if (answered) return { questionId: answered.questionId, opens: answered.opens, txHash: receipt.hash };
       const { questionId, answerHandle } = mustEvent(receipt, 'StoneAsked');
       return { questionId, handle: answerHandle, txHash: receipt.hash };
     },
 
-    async finalizeStone(roomId, questionId, decrypted) {
-      const receipt = await finalize('finalizeStone', roomId, questionId)(decrypted);
+    async finalizeStone(roomId, questionId, decrypted, progress) {
+      const receipt = await finalize('finalizeStone', [roomId, questionId], decrypted, progress);
       return { opens: mustEvent(receipt, 'StoneAnswered').opens, txHash: receipt.hash };
     },
 
-    async revealGrimoire(roomId) {
-      const receipt = await send('revealGrimoire', roomId);
+    async revealGrimoire(roomId, progress) {
+      const receipt = await send('revealGrimoire', [roomId], progress);
       return { handles: [...mustEvent(receipt, 'RevealRequested').handles], txHash: receipt.hash };
     },
 
-    async finalizeReveal(roomId, decrypted) {
-      const receipt = await finalize('finalizeReveal', roomId)(decrypted);
+    async finalizeReveal(roomId, decrypted, progress) {
+      const receipt = await finalize('finalizeReveal', [roomId], decrypted, progress);
       const { table, locks } = mustEvent(receipt, 'GrimoireRevealed');
       return { table: [...table], locks: [...locks], txHash: receipt.hash };
     },
 
-    publicDecrypt: (handles) => zama.decryption.decryptPublicValues(handles),
+    async publicDecrypt(handles) {
+      const started = Date.now();
+      const decrypted = await zama.decryption.decryptPublicValues(handles);
+      say(`publicDecrypt of ${handles.length} handle(s) in ${Date.now() - started} ms`);
+      return decrypted;
+    },
   };
 }
