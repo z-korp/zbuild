@@ -73,7 +73,7 @@ export const GRASS_QUALITY = {
 };
 const QUALITY_ORDER = ['off', 'low', 'high'];
 
-function mulberry32(seed) {
+export function mulberry32(seed) {
   let s = seed >>> 0;
   return () => {
     s = (s + 0x6d2b79f5) >>> 0;
@@ -131,7 +131,7 @@ function buildTuftGeometry(segments) {
 }
 
 /** Read an RGBA canvas once so placement uses exactly the masks painted on the ground. */
-function canvasSampler(tex, worldSpan) {
+export function canvasSampler(tex, worldSpan) {
   const img = tex.image;
   const data = img.getContext('2d').getImageData(0, 0, img.width, img.height).data;
   const size = img.width;
@@ -143,7 +143,7 @@ function canvasSampler(tex, worldSpan) {
 }
 
 /** Hard no-grass areas: colliders, perimeter trunks, stones, pickups, the acid pool, quest walls. */
-function buildExclusions() {
+export function buildExclusions() {
   const discs = [
     ...CYLINDERS.map((c) => ({ x: c.x, z: c.z, r: c.radius + 0.12 })),
     ...TREES.filter((t) => t.perimeter).map((t) => ({ x: t.x, z: t.z, r: (t.trunkRadius ?? 0.4) + 0.12 })),

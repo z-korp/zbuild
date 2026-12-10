@@ -31,6 +31,9 @@ import {
   reflect,
   exp,
   modelPosition,
+  select,
+  fwidth,
+  min,
 } from 'three/tsl';
 import { fx, hearthFlicker } from './beauty.js';
 
@@ -344,7 +347,15 @@ export function createForestGroundMaterial(trailTexture, detailTexture = null, w
   grass = mix(grass, cragSlate, cragMask.mul(0.76));
 
   // Packed-earth trails and clearing: world-space noise, no tiling (see pathDirtNode)
-  const path = pathDirtNode(x, z, mask.r);
+  // Packed-earth trails and clearing. `fx.slabs` picks the folio-style stone slabs, otherwise the
+  // soft painted dirt (both are built, the uniform only blends them, so toggling never recompiles).
+  const painted = pathDirtNode(x, z, mask.r);
+  const slabs = pathSlabsNode(x, z, mask.r, trailTexture, worldSpan);
+  const path = {
+    color: mix(painted.color, slabs.color, fx.slabs),
+    edge: mix(painted.edge, slabs.edge, fx.slabs),
+    moonSheen: mix(painted.moonSheen, slabs.moonSheen, fx.slabs),
+  };
   let ground = mix(grass, path.color, path.edge);
 
   // Dark damp mossy mud & pebbles around the tranquil pond bank
@@ -407,6 +418,99 @@ function pathDirtNode(x, z, trail) {
 
   const moonSheen = color(0x8a90a6).mul(packed.mul(0.07)).mul(edge);
   return { color: dirt, edge, moonSheen };
+}
+
+const hash21 = (c, k = vec2(127.1, 311.7)) => fract(sin(dot(c, k)).mul(43758.5453));
+
+/**
+ * 2D world-XZ Voronoi (3x3 neighbourhood, unrolled at build time). Returns the nearest and
+ * second-nearest site distances, the nearest site position and its integer cell id.
+ */
+function voronoi2(p) {
+  const base = floor(p);
+  let f1 = float(8);
+  let f2 = float(8);
+  let site = vec2(0);
+  let id = vec2(0);
+  for (let i = -1; i <= 1; i++) {
+    for (let j = -1; j <= 1; j++) {
+      const c = base.add(vec2(i, j));
+      const s = c.add(vec2(hash21(c), hash21(c, vec2(269.5, 183.3))).mul(0.7).add(0.15));
+      const d = length(p.sub(s));
+      const closer = d.lessThan(f1);
+      f2 = select(closer, f1, min(f2, d));
+      f1 = min(f1, d);
+      site = select(closer, s, site);
+      id = select(closer, c, id);
+    }
+  }
+  return { f1, f2, site, id };
+}
+
+/**
+ * Folio-2025 style path ground (Bruno Simon, MIT; simplified): the painted trail mask is the
+ * world-space splat, and a noise-gated Voronoi slab pattern lays flat stepping stones on the
+ * worn centre of the trails and a ring of flagstones round the cauldron. Each stone is gated
+ * by the mask sampled at its own site, so stones are whole or absent, never cut in half.
+ * Flat two-tone toon look (lit top, darker bevel on the side away from the moon), a crisp
+ * grass border and no fine grain.
+ */
+function pathSlabsNode(x, z, trail, trailTexture, worldSpan) {
+  const p = vec2(x, z);
+  const broad = mx_noise_float(p.mul(0.13)).mul(0.65).add(mx_noise_float(p.mul(0.31).add(vec2(9.1, 3.7))).mul(0.35));
+  const tint = mx_noise_float(p.mul(0.19).add(vec2(-13.0, 29.0))).mul(0.5).add(0.5);
+
+  // Crisp, slightly wavering grass border (a narrow band instead of the painted airbrush blur)
+  const edgeField = trail.add(broad.mul(0.08));
+  const edgeAA = fwidth(edgeField).max(0.004);
+  const edge = smoothstep(float(0.3).sub(edgeAA), float(0.3).add(edgeAA), edgeField);
+  const packed = smoothstep(0.5, 0.9, trail);
+
+  // Packed earth between the stones: two broad tones, nothing finer
+  let dirt = mix(color(0x7a604c), color(0x5b5064), smoothstep(0.4, 0.62, tint).mul(0.8));
+  dirt = mix(dirt, color(0x947556), smoothstep(0.1, 0.5, broad).mul(packed).mul(0.45));
+  // Thin darker band along the grass line, like a worn lip under the blades
+  const lip = float(1).sub(smoothstep(0.3, 0.42, edgeField));
+  dirt = mix(dirt, dirt.mul(color(0x6f7f78)), lip.mul(0.6));
+
+  // Slabs: ~0.85 m cells
+  const cellSize = 0.85;
+  const v = voronoi2(p.div(cellSize));
+  const siteW = v.site.mul(cellSize);
+  const siteTrail = texture(trailTexture, siteW.div(worldSpan).add(0.5)).r;
+  const roll = hash21(v.id, vec2(41.7, 289.3));
+  const sizeRoll = hash21(v.id, vec2(12.9, 78.2));
+  const dCauldron = length(siteW);
+  const hearthRing = smoothstep(1.55, 1.9, dCauldron).mul(smoothstep(4.6, 3.6, dCauldron));
+  // Trail stones are sparse stepping stones; the hearth ring is a denser flagstone apron
+  const trailDensity = smoothstep(0.5, 0.8, siteTrail).mul(0.68);
+  const density = max(trailDensity, hearthRing.mul(0.88)).mul(smoothstep(1.5, 1.7, dCauldron));
+  const present = step(roll, density);
+
+  // Rounded flagstone: inside the Voronoi cell with a gap, and inside a radius so corners round off
+  const radius = mix(float(0.36), float(0.46), sizeRoll).add(hearthRing.mul(0.08));
+  const gapField = v.f2.sub(v.f1).sub(0.16);
+  const roundField = radius.sub(v.f1);
+  const shape = min(gapField, roundField);
+  const aa = fwidth(shape).max(0.003);
+  const stone = smoothstep(aa.negate(), aa, shape).mul(present);
+  // Darker crevice shadow hugging each stone
+  const crevice = smoothstep(0.12, 0.0, shape.negate()).mul(present).mul(float(1).sub(stone));
+
+  // Two-tone toon stone: lit top, bevel band on the side facing away from the moon
+  const toSite = p.div(cellSize).sub(v.site);
+  const away = dot(toSite, vec2(0.6, 0.8)).mul(2.2).clamp(0.0, 1.0);
+  const bevel = smoothstep(0.13, 0.1, shape).mul(away);
+  const stoneTint = hash21(v.id, vec2(7.3, 157.1));
+  let stoneCol = mix(color(0x6f6d7a), color(0x7d746c), stoneTint);
+  stoneCol = mix(stoneCol, color(0x8a8fa0), smoothstep(0.7, 1.0, stoneTint).mul(0.45));
+  stoneCol = mix(stoneCol, stoneCol.mul(0.68), bevel);
+
+  let col = mix(dirt, dirt.mul(0.62), crevice.mul(0.8));
+  col = mix(col, stoneCol, stone);
+
+  const moonSheen = color(0x8a90a6).mul(packed.mul(0.05).add(stone.mul(float(1).sub(bevel)).mul(0.06))).mul(edge);
+  return { color: col, edge, moonSheen };
 }
 
 /**

@@ -15,6 +15,7 @@ export const EFFECTS = {
   glow: 'Glowing mushrooms on paths',
   motes: 'Dust motes + fireflies in moonbeams',
   reflect: 'Moon reflection on water',
+  slabs: 'Stone slab paths + fallen leaves (off = painted dirt)',
 };
 const DEFAULT_ON = Object.keys(EFFECTS);
 

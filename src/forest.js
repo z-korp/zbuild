@@ -33,6 +33,7 @@ import {
   rimLightNode,
 } from './materials.js';
 import { createGrassField } from './grass.js';
+import { createPathLeaves } from './pathLeaves.js';
 import { onToggle } from './beauty.js';
 import { addMoonbeamMotes } from './motes.js';
 
@@ -1219,6 +1220,7 @@ function addTrailPuddles(scene) {
 export function buildNightForest(scene, { grassQuality = 'high', onGrassQuality } = {}) {
   const { trailTex, detailTex } = buildGroundAndPond(scene);
   const grass = createGrassField(scene, { trailTex, detailTex, worldSpan: WORLD_SPAN, groundElevation, quality: grassQuality, onQuality: onGrassQuality });
+  createPathLeaves(scene, { trailTex, worldSpan: WORLD_SPAN, groundElevation });
   const cc0Group = new THREE.Group();
   cc0Group.name = 'cc0_forest';
   cc0Group.userData.ready = false;
