@@ -8,6 +8,8 @@ import { Viewmodel } from './viewmodel.js';
 import { buildWorld, collide } from './world.js';
 import { BREW_SURFACE, BREW_RADIUS, furnishLevel, setAssetCompileHook } from './assets.js';
 import { setupAtmosphere } from './atmosphere.js';
+import { fx, beautyApi } from './beauty.js';
+import { updateMotes } from './motes.js';
 import { Net } from './net.js';
 import { ApprenticeKit } from './apprentice.js';
 import { MUSHY_GLB_URL } from './mushy.js';
@@ -53,10 +55,22 @@ const bloomPass = bloom(worldColour, 0.28, 0.34, 1.04).setResolutionScale(0.25);
 const worldLit = worldColour.add(bloomPass);
 // Subtle filmic night balance: gentle vibrancy boost + soft edge vignette (center untouched)
 const luma = dot(worldLit.rgb, vec3(0.299, 0.587, 0.114));
-const gradedRgb = mix(vec3(luma, luma, luma), worldLit.rgb, float(1.07));
+const legacyRgb = mix(vec3(luma, luma, luma), worldLit.rgb, float(1.07));
 const vigDist = length(screenUV.sub(0.5).mul(vec2(1.12, 0.96)));
-const vignette = mix(float(0.84), float(1.0), smoothstep(0.76, 0.28, vigDist));
-const worldGraded = vec4(gradedRgb.mul(vignette), float(1.0));
+const legacyVignette = mix(float(0.84), float(1.0), smoothstep(0.76, 0.28, vigDist));
+// Beauty `grade` (linear HDR, before tone mapping): split toning, cool blue shadows and warm highlights
+// (the hearth pool is the only bright warm area, so warmth lands around the cauldron), a touch
+// more saturation, a faint blue black floor and a softer vignette.
+const shadowW = smoothstep(0.12, 0.0, luma);
+const highW = smoothstep(0.18, 0.9, luma);
+let beautyRgb = mix(vec3(luma, luma, luma), worldLit.rgb, float(1.14));
+// Gentle contrast around mid grey: deeper shadows, same highlights
+beautyRgb = beautyRgb.div(0.18).max(0).pow(1.1).mul(0.18);
+beautyRgb = beautyRgb.mul(mix(vec3(1.0), vec3(0.84, 0.94, 1.14), shadowW.mul(0.55)));
+beautyRgb = beautyRgb.mul(mix(vec3(1.0), vec3(1.08, 1.0, 0.88), highW.mul(0.4)));
+beautyRgb = beautyRgb.add(vec3(0.0015, 0.0025, 0.0055));
+const beautyVignette = mix(float(0.8), float(1.0), smoothstep(0.85, 0.25, vigDist));
+const worldGraded = vec4(mix(legacyRgb.mul(legacyVignette), beautyRgb.mul(beautyVignette), fx.grade), float(1.0));
 pipeline.outputNode = worldGraded;
 /** Composite the arms over the world once the viewmodel exists. */
 function addViewmodelPass(vm) {
@@ -824,6 +838,7 @@ renderer.setAnimationLoop((t) => {
   updateHud();
   net?.update(dt, localNetState);
   atmosphere.update(timer.getElapsed(), player.position, lab);
+  updateMotes(renderer, scene, dt);
   // Ground pick-up tilts the view down for the length of the reach (not kept by the mouse look)
   const tilt = viewmodel?.cameraPitch ?? 0;
   camera.rotation.x -= tilt;
@@ -851,6 +866,8 @@ if (import.meta.env.DEV) {
     effect,
     net: () => net,
     viewmodel: () => viewmodel,
+    beauty: beautyApi,
+    pipeline,
     set timeScale(v) {
       devTimeScale = v;
     },
