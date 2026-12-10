@@ -794,7 +794,7 @@ export class GrimoirePages {
         ctx.fillStyle = INK_SOFT;
         ctx.fillText('Match its rune on the standing stones', tx, y + 176);
       } else {
-        // Blurred / sealed encrypted lock strip (which potion opens this stone is SECRET!)
+        // Sealed strip until the stone is taken: the brew that opens it is still unknown to the players
         this._drawSealedCipherBar(ctx, gctx, tx, y + 106, innerW - 186, 46, `SEALED BREW · ${info.cipher}`);
         if (failedTries > 0) {
           ctx.font = `700 23px ${FONT_HAND}`;
@@ -1274,7 +1274,7 @@ export class GrimoirePages {
 
   /**
    * Blurred, smudged, shimmering violet encrypted cipher ink strip representing
-   * hidden/confidential FHE values (unknown ingredient properties, secret stone locks, undrunk potions).
+   * hidden/confidential FHE values (unknown ingredient properties, undrunk potions).
    */
   _drawSealedCipherBar(ctx, gctx, x, y, w, h, glyphText, compact = false) {
     ctx.save();

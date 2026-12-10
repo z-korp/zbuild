@@ -250,6 +250,8 @@ let viewmodel = null;
 const effect = { fx: NEUTRAL, until: 0 };
 let effectMs = 30_000;
 let commitment = null;
+/** What this browser saw of the round, for the end-of-round check on Sepolia (src/web3/verifyReveal.js). */
+let roundSeen = { drinks: [] };
 
 const charLoader = new GLTFLoader();
 const mushyPromise = charLoader.loadAsync(MUSHY_GLB_URL);
@@ -305,6 +307,7 @@ function teardownGameSession() {
   brewFx.clear();
   flying.clear();
   commitment = null;
+  roundSeen = { drinks: [] };
   endMidnight();
   hud.reveal.classList.remove('visible');
 }
@@ -441,8 +444,12 @@ function receive(msg) {
       quest.sync(msg);
       pages.setQuestState({ stones: msg.stones, sockets: msg.sockets, portalOpen: msg.portalOpen });
       setNight(msg.nightLeft, msg.nightMs);
-      if (msg.commitment !== commitment) {
+      // The seal is accepted once a round ('pending' until the chain has it): a relay cannot swap
+      // it mid-round for the one of another room; 'restart' clears it for the next round
+      if (msg.commitment !== commitment && (commitment === null || commitment === 'pending')) {
         commitment = msg.commitment;
+        // Seen from the start: the seal arrived in the round's first minute
+        if (commitment !== 'pending') roundSeen = { ...roundSeen, sealAt: Date.now(), fromStart: msg.nightLeft > msg.nightMs - 60_000 };
         pages.setCommitment(commitment);
         renderSeal(hud.seal, commitment);
         fheHud.setSeal(commitment);
@@ -475,11 +482,13 @@ function receive(msg) {
     case 'drank': {
       // Lands when the build-up has had its minimum time (at once if none is running)
       const thrown = flying.delete(msg.target);
+      // FHEVM relay: the chain potion id lets the reveal check this drink (src/web3/verifyReveal.js)
+      if (msg.effect?.chain?.potion != null) roundSeen.drinks.push({ potionId: msg.effect.chain.potion, effect: msg.effect });
       brewFx.resolve(msg.target, msg.effect, () => onDrank(msg, thrown));
       break;
     }
     case 'fizzled':
-      // The chain could not decrypt the drink (FHEVM relay, sent to the drinker)
+      // The chain could not decrypt the drink (FHEVM relay, broadcast with `target`)
       if (msg.target !== undefined) brewFx.cancel(msg.target);
       else brewFx.cancelBy(lab.myId);
       break;
@@ -515,14 +524,25 @@ function receive(msg) {
       else banner(`<b>${esc(msg.name)} went through the portal</b>`, 3);
       break;
     case 'midnight':
+      ended = msg;
       startMidnight(msg);
       break;
     case 'victory':
+      ended = msg;
       audio.blip('win');
-      showReveal(hud.reveal, msg, commitment, new Map(lab.ingredients.map((i) => [i.id, i])));
+      showReveal(hud.reveal, msg, commitment, new Map(lab.ingredients.map((i) => [i.id, i])), roundSeen);
       fps.unlock();
       break;
+    case 'revealed':
+      // FHEVM mode: the grimoire, decrypted on chain after the end was shown
+      if (!ended) break;
+      Object.assign(ended, { reveal: msg.reveal, revealing: false, restartIn: msg.restartIn });
+      if (ended.t === 'victory' || midnight?.shown) showReveal(hud.reveal, ended, commitment, new Map(lab.ingredients.map((i) => [i.id, i])), roundSeen);
+      break;
     case 'restart':
+      ended = null;
+      commitment = null;
+      roundSeen = { drinks: [] };
       hud.reveal.classList.remove('visible');
       endMidnight();
       player.position.fromArray(msg.spawn);
@@ -544,6 +564,8 @@ function receive(msg) {
   }
 }
 let ingredientNames = new Map();
+/** The round's end message (victory or midnight), completed by 'revealed' in FHEVM mode. */
+let ended = null;
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** Midnight: the monster strides in, then grabs every player in turn; game over. */
@@ -571,7 +593,7 @@ function showMidnightEnd() {
   if (!midnight || midnight.shown) return;
   midnight.shown = true;
   hud.midnight.classList.add('on');
-  showReveal(hud.reveal, midnight.msg, commitment, new Map(lab.ingredients.map((i) => [i.id, i])));
+  showReveal(hud.reveal, midnight.msg, commitment, new Map(lab.ingredients.map((i) => [i.id, i])), roundSeen);
   fps.unlock();
 }
 
@@ -1179,6 +1201,11 @@ function renderParty(view) {
   lobby.view = view;
   if (view.room) {
     startGame(view.room);
+    // The relay's wallet budget refused this party: say so, not only in the HUD's mode pill
+    if (view.chain?.mode === 'local' && view.chain.reason && lobby.chainNotice !== view.room) {
+      lobby.chainNotice = view.room;
+      setTimeout(() => banner(`<b>This round plays off chain</b><br>${esc(view.chain.reason)}: the grimoire is sealed in the relay.`, 8), 1500);
+    }
     return;
   }
   const me = view.members.find((m) => m.id === view.you);

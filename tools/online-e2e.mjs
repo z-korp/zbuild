@@ -179,7 +179,8 @@ const potion = (await lab(B)).potions.at(-1);
 await roomSocket(B, { t: 'pick', id: potion.id });
 await sleep(300);
 await roomSocket(B, { t: 'drink', slot: 0 });
-await A.waitForFunction((id) => window.__e2e.last.drank?.target === id, idB, { timeout: 10000 }).catch(() => fail('no drank'));
+// A FHEVM relay answers after the drink tx and the KMS decryption (~15-60 s on Sepolia)
+await A.waitForFunction((id) => window.__e2e.last.drank?.target === id, idB, { timeout: 90000 }).catch(() => fail('no drank'));
 console.log('drank', await ev(A, () => window.__e2e.last.drank));
 await sleep(800);
 await shot(A, '06-alice-sees-bob-drink');

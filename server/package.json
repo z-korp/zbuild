@@ -5,11 +5,16 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "start": "node index.js",
-    "test": "node --test"
+    "start": "node --experimental-strip-types --no-warnings=ExperimentalWarning --env-file-if-exists=.env index.js",
+    "test": "node --experimental-strip-types --no-warnings=ExperimentalWarning --test"
   },
   "dependencies": {
+    "@zama-fhe/sdk": "4.0.0-alpha.15",
+    "ethers": "^6.17.0",
     "viem": "2.58.6",
-    "ws": "^8.18.0"
+    "ws": "^8.23.1"
+  },
+  "overrides": {
+    "ws": "$ws"
   }
 }

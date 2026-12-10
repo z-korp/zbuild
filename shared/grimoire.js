@@ -4,10 +4,18 @@
 //   mix(ingredients)  -> opaque potion handle (the sums stay inside)
 //   drink(handle)     -> the effect, the only thing ever revealed during play
 //   unlocks(spot, fx) -> whether a potion effect opens a portal stone's challenge (yes/no only)
-//   reveal()          -> the table, the stone locks + salt, at the end, to check against the commitment
+//   reveal()          -> the table + salt, at the end, to check against the commitment
 //
 // Pure JavaScript (no Node-only imports) so both the WebSocket relay (server/) and the offline
 // local room (src/localRoom.js) run the exact same grimoire logic and SHA-256 commitment.
+//
+// Both grimoires report their public trail for the HUD (shared/fheTelemetry.js): fheRoom() is the
+// room event, `onTelemetry` receives each operation. Here the mode is 'local': nothing is on chain,
+// 'sealed' means kept in the relay and 'verified' means answered by the relay, checkable against
+// the SHA-256 commitment at the reveal. No secret goes in an event, only ids, stages and yes/no.
+//
+// server/fhevmGrimoire.js implements the same interface against BlindBrewGrimoire.sol on Sepolia.
+// There, drink() and reveal() wait for the Zama KMS and return a Promise: callers await both.
 
 import { reach, NEUTRAL } from './physics.js';
 import { POTION_GOALS, STONE_SPOTS } from './level.js';
@@ -195,48 +203,64 @@ export function drawTable(rng = defaultRng) {
 }
 
 /**
- * Secret: which potion goal opens which portal stone's challenge spot. The client never gets
- * this table; the server only answers "does this effect open that stone?" when a player tries
- * to take it. Under FHE this becomes an encrypted goal index per stone and an encrypted
- * comparison of the drinker's reach with the goal's threshold, decrypting only the boolean.
+ * Public rule: which potion goal opens which portal stone's challenge spot, matching the level
+ * geometry (the island needs a leap, the ledge a giant, the burrow a tiny drinker). It is not a
+ * secret: the secret is which ingredients brew which effect. On chain, BlindBrewGrimoire.opensStone
+ * states the same rule over the effect finalizeDrink proved.
  */
-export const STONE_LOCKS = { island: 'leap', ledge: 'giant', burrow: 'tiny' };
+export const STONE_RULE = { island: 'leap', ledge: 'giant', burrow: 'tiny' };
 const GOALS = new Map(POTION_GOALS.map((g) => [g.id, g]));
+
+/** The public stone rule as a list, for the end-of-round screen. */
+export const stoneRule = () => STONE_SPOTS.map(({ id }) => ({ spot: id, goal: STONE_RULE[id] }));
+
+/** Does a player under effect `fx` (null: no potion) open the challenge spot `spot`? */
+export function opensStone(spot, fx) {
+  const goal = GOALS.get(STONE_RULE[spot]);
+  return !!goal && goal.passes(reach(fx ?? NEUTRAL));
+}
 
 /** Commitment published at the start: sha256 of the canonical reveal document. */
 export const commit = (revealed) => sha256Hex(JSON.stringify(revealed));
 
 /**
- * @param {{ rng?: (n: number) => number, salt?: string, newHandle?: () => string }} [options]
+ * @param {{ rng?: (n: number) => number, salt?: string, newHandle?: () => string,
+ *   onTelemetry?: (event: object) => void }} [options]
  */
-export function createGrimoire({ rng = defaultRng, salt = randomHex(16), newHandle } = {}) {
+export function createGrimoire({ rng = defaultRng, salt = randomHex(16), newHandle, onTelemetry = () => {} } = {}) {
   const table = drawTable(rng);
   /** Canonical document: salt first, then ingredients in catalogue order, properties in order. */
   const revealed = {
     salt,
     table: INGREDIENTS.map(({ id }) => ({ id, ...Object.fromEntries(PROPERTIES.map((p) => [p, table[id][p]])) })),
-    locks: STONE_SPOTS.map(({ id }) => ({ spot: id, goal: STONE_LOCKS[id] })),
   };
   const commitment = commit(revealed);
   const potions = new Map(); // handle -> property sums
   const makeHandle = newHandle ?? (() => `p_${randomHex(8)}`);
+  let ops = 0;
+  const op = (name, stage, by, extra) => onTelemetry({ kind: 'op', id: `${name}-${++ops}`, op: name, stage, by, ...extra });
 
   return {
     commitment,
 
-    /** Brew: returns an opaque potion handle. Throws on an invalid recipe. */
-    mix(ingredients) {
+    /** The room event of the telemetry: a relay grimoire, nothing on chain. */
+    fheRoom: () => ({ kind: 'room', mode: 'local' }),
+
+    /** Brew: returns an opaque potion handle. Throws on an invalid recipe. `by`: brewer's name. */
+    mix(ingredients, by) {
       if (!isRecipe(ingredients)) throw new Error('invalid recipe');
       const handle = makeHandle();
       potions.set(handle, sumOf(table, ingredients));
+      op('brew', 'sealed', by);
       return handle;
     },
 
     /** Consume a potion and return its effect, or null for an unknown or already drunk handle. */
-    drink(handle) {
+    drink(handle, by) {
       const sums = potions.get(handle);
       if (!sums) return null;
       potions.delete(handle);
+      op('drink', 'verified', by);
       return effectOf(sums);
     },
 
@@ -246,13 +270,15 @@ export function createGrimoire({ rng = defaultRng, salt = randomHex(16), newHand
     },
 
     /** Does a player under effect `fx` (null: no potion) open the challenge spot `spot`? */
-    unlocks(spot, fx) {
-      const goal = GOALS.get(STONE_LOCKS[spot]);
-      return !!goal && goal.passes(reach(fx ?? NEUTRAL));
+    unlocks(spot, fx, by) {
+      const opens = opensStone(spot, fx);
+      if (fx) op('unlock', 'verified', by, { result: opens ? 'yes' : 'no' });
+      return opens;
     },
 
     /** End of game: the full secret, checkable against `commitment`. */
     reveal() {
+      op('reveal', 'verified');
       return structuredClone(revealed);
     },
   };

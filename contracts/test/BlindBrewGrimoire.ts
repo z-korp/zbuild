@@ -339,7 +339,7 @@ describe("BlindBrewGrimoire", function () {
     async function openers(roomId: bigint) {
       const found: (bigint | undefined)[] = [undefined, undefined, undefined];
       const shut: { potionId: bigint; stone: number }[] = [];
-      const goals = game.STONE_SPOTS.map(({ id }) => game.POTION_GOALS.find((g) => g.id === game.STONE_LOCKS[id])!);
+      const goals = game.STONE_SPOTS.map(({ id }) => game.POTION_GOALS.find((g) => g.id === game.STONE_RULE[id])!);
       const recipes = game.allRecipes().map((r) => r.map((id) => game.INGREDIENTS.findIndex((i) => i.id === id)));
       for (const ids of recipes) {
         if (found.every((p) => p !== undefined)) break;

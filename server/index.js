@@ -5,11 +5,22 @@
 import { WebSocketServer } from 'ws';
 import { Lab, NIGHT_MS } from './lab.js';
 import { INGREDIENTS, EFFECT_MS } from './grimoire.js';
+import { grimoireFactory } from './grimoireMode.js';
 import { SPAWN, inAcid } from '../shared/level.js';
 import { GAME_NAME } from '../shared/game.js';
 import { Parties } from './party.js';
+import { ChainBudget } from './chainBudget.js';
 import { verifySession } from './session.js';
 import { normalizeCode, isCode } from '../shared/party.js';
+import { normalize } from '../shared/fheTelemetry.js';
+
+// server/.env (see .env.example) also when the relay runs as plain `node index.js` (the VPS's
+// systemd unit); variables already set in the environment win
+try {
+  process.loadEnvFile(new URL('.env', import.meta.url));
+} catch (err) {
+  if (err.code !== 'ENOENT') throw err;
+}
 
 const PORT = Number(process.env.PORT ?? 8790);
 const HOST = process.env.HOST ?? '127.0.0.1';
@@ -22,6 +33,21 @@ const RESTART_MS = 25_000;
 const NIGHT = Number(process.env.NIGHT_MS) > 0 ? Number(process.env.NIGHT_MS) : NIGHT_MS;
 /** Test automation only (tools/portal-quest-captures.mjs): ZF_DEV=1 accepts 'dev' messages. Never in production. */
 const DEV = process.env.ZF_DEV === '1';
+/** GRIMOIRE_MODE=fhevm: the grimoire is BlindBrewGrimoire.sol on Sepolia; default: local sealed grimoire. */
+const makeGrimoire = await grimoireFactory(process.env);
+/** FHEVM mode: on-chain rooms at once, and on-chain rounds an hour (each spends the relay's wallet). */
+const chainBudget = new ChainBudget({
+  maxRooms: Number(process.env.MAX_CHAIN_ROOMS) > 0 ? Number(process.env.MAX_CHAIN_ROOMS) : 4,
+  perHour: Number(process.env.CHAIN_ROUNDS_PER_HOUR) > 0 ? Number(process.env.CHAIN_ROUNDS_PER_HOUR) : 20,
+  perLauncherPerHour: Number(process.env.CHAIN_ROUNDS_PER_LAUNCHER_PER_HOUR) > 0 ? Number(process.env.CHAIN_ROUNDS_PER_LAUNCHER_PER_HOUR) : 4,
+});
+/**
+ * A client's network address, for the per-launcher chain budget. Behind a reverse proxy every
+ * client has the proxy's address: TRUST_PROXY=1 takes the first X-Forwarded-For entry instead
+ * (only behind a proxy that sets it, or any client could claim any address).
+ */
+const clientAddress = (req) =>
+  (process.env.TRUST_PROXY === '1' && String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim()) || req.socket.remoteAddress || 'unknown';
 /** Upper-body actions a player shows others (one-shots, numbered so a repeat replays). */
 const ACTS = new Set(['grab', 'pickup', 'throw', 'drink', 'stir', 'punch', 'punchLeft', 'bookOpen', 'bookFlip', 'bookClose']);
 const ANIMS = new Set(['idle', 'walk', 'run', 'strafeLeftWalk', 'strafeRightWalk', 'strafeLeft', 'strafeRight', 'jump']);
@@ -74,6 +100,16 @@ function broadcast(room, msg, exceptId) {
 
 const labMessage = (room) => ({ t: 'lab', ...room.lab.public() });
 
+/**
+ * FHE telemetry for the HUD (shared/fheTelemetry.js). normalize() keeps only its public fields,
+ * so nothing secret leaves the relay even if a grimoire put more in an event.
+ */
+function fheMessage(event) {
+  const ev = normalize({ t: 'fhe', ...event });
+  return ev && { t: 'fhe', ...ev };
+}
+const fheRoomMessage = (room) => fheMessage(room.lab.grimoire.fheRoom());
+
 const spawnPoint = () => [
   +(SPAWN.minX + Math.random() * (SPAWN.maxX - SPAWN.minX)).toFixed(2),
   0,
@@ -91,6 +127,7 @@ function restart(room) {
     pl.p = spawnPoint();
     send(pl.ws, { t: 'restart', spawn: pl.p, commitment: room.lab.grimoire.commitment });
   }
+  broadcast(room, fheRoomMessage(room));
   broadcast(room, labMessage(room));
 }
 
@@ -109,7 +146,8 @@ function sendParty(party) {
   }
 }
 
-function partyConnection(ws) {
+function partyConnection(ws, req) {
+  const address = clientAddress(req);
   const id = nextId++;
   partySockets.set(id, ws);
   let budget = 20;
@@ -165,7 +203,15 @@ function partyConnection(ws) {
       case 'start': {
         const party = parties.start(id);
         if (typeof party === 'string') send(ws, { t: 'partyError', reason: party });
-        else sendParty(party);
+        else {
+          if (!party.chain) {
+            // Told in the lobby before anyone plays: on chain, or why not
+            party.launcher = address;
+            const refused = makeGrimoire.onChain ? chainBudget.refusal(party.room, address) : 'the relay runs the local grimoire';
+            party.chain = refused ? { mode: 'local', reason: refused } : { mode: 'fhevm' };
+          }
+          sendParty(party);
+        }
         break;
       }
     }
@@ -180,9 +226,44 @@ function partyConnection(ws) {
 const wss = new WebSocketServer({ host: HOST, port: PORT, maxPayload: MAX_MESSAGE_BYTES });
 
 wss.on('connection', (ws, req) => {
-  if (new URL(req.url ?? '/', 'http://x').pathname === '/party') return partyConnection(ws);
+  if (new URL(req.url ?? '/', 'http://x').pathname === '/party') return partyConnection(ws, req);
   const name = roomName(req.url ?? '/');
-  if (!rooms.has(name)) rooms.set(name, { players: new Map(), lab: new Lab(undefined, { nightMs: NIGHT }) });
+  if (!rooms.has(name)) {
+    // Only a room a party launched may spend the wallet; a direct link plays the local grimoire
+    const launch = parties.launchOf(name);
+    const created = { players: new Map(), launched: !!launch, launcher: launch?.launcher };
+    /** Whether this round plays on chain: the room's place under the cap and the hourly budget. */
+    const onChain = () => {
+      if (!makeGrimoire.onChain) return false;
+      if (created.launched && chainBudget.take(name, created.launcher)) return true;
+      const why = created.launched ? chainBudget.refusal(name, created.launcher) ?? 'chain budget spent' : 'not launched by a party';
+      console.log(`[grimoire] room ${name} plays the local grimoire: ${why}`);
+      return false;
+    };
+    // On-chain progress (room created, potion sealed, decrypting...) reaches every client
+    created.lab = new Lab(
+      () =>
+        makeGrimoire({
+          local: !onChain(),
+          onChange: () => broadcast(created, labMessage(created)),
+          onTelemetry: (event) => {
+            const msg = fheMessage(event);
+            if (msg) broadcast(created, msg);
+          },
+          // A mined finalize contradicted an early answer: take the effect or the stone back
+          onRevoked: (ev) => {
+            const players = [...created.players.values()];
+            for (const pl of created.lab.revoke(ev, players)) {
+              if (ev.kind === 'drink') send(pl.ws, { t: 'faded' });
+              send(pl.ws, { t: 'inventory', hand: pl.hand, belt: pl.belt, stone: pl.stone });
+            }
+            broadcast(created, labMessage(created));
+          },
+        }),
+      { nightMs: NIGHT },
+    );
+    rooms.set(name, created);
+  }
   const room = rooms.get(name);
   if (room.players.size >= MAX_PLAYERS_PER_ROOM) {
     send(ws, { t: 'full' });
@@ -221,6 +302,7 @@ wss.on('connection', (ws, req) => {
     effectMs: EFFECT_MS,
     players: [...room.players.values()].filter((o) => o !== pl).map(publicState),
   });
+  send(ws, fheRoomMessage(room));
   send(ws, labMessage(room));
   broadcast(room, { t: 'join', player: publicState(pl) }, pl.id);
 
@@ -294,24 +376,37 @@ wss.on('connection', (ws, req) => {
         break;
       case 'drink': {
         // Drink it yourself, or throw it at a teammate (target id) who drinks it on impact
+        // The potion leaves the satchel at once; its effect comes when the grimoire decrypts it
         const target = msg.target === undefined ? pl : room.players.get(msg.target);
-        const result = target && lab.drink(pl, target, slot(msg.slot));
-        if (result) {
-          inventory();
-          // 'drinking' starts the "taking effect" build-up on every client, 'drank' lands it
-          broadcast(room, { t: 'drinking', by: pl.id, target: target.id });
-          broadcast(room, { t: 'drank', by: pl.id, target: target.id, potion: result.id, effect: result.effect });
+        if (!target) break;
+        const before = pl.belt.length;
+        const drinking = lab.drink(pl, target, slot(msg.slot));
+        if (pl.belt.length === before) break;
+        inventory();
+        // 'drinking' starts the "taking effect" build-up on every client at once (the FHEVM
+        // grimoire answers after the drink tx and the KMS); 'drank' lands it, 'fizzled' fades it
+        broadcast(room, { t: 'drinking', by: pl.id, target: target.id });
+        changed();
+        drinking.then((result) => {
+          if (lab !== room.lab) return; // the room restarted meanwhile
+          if (result) broadcast(room, { t: 'drank', by: pl.id, target: target.id, potion: result.id, effect: result.effect });
+          else broadcast(room, { t: 'fizzled', by: pl.id, target: target.id }); // the chain could not decrypt it
           changed();
-        }
+        });
         break;
       }
       case 'takeStone': {
-        const took = Number.isInteger(msg.id) && lab.takeStone(pl, msg.id);
-        if (took === 'locked') send(ws, { t: 'locked', id: msg.id });
-        else if (took) {
-          inventory();
-          changed();
-        }
+        // The public stone rule on the taker's proven effect; in FHEVM mode the relay then records
+        // the stone on chain (openStone), where the contract checks the rule again
+        if (!Number.isInteger(msg.id)) break;
+        lab.takeStone(pl, msg.id).then((took) => {
+          if (lab !== room.lab) return; // the room restarted meanwhile
+          if (took === 'locked') send(ws, { t: 'locked', id: msg.id });
+          else if (took) {
+            inventory();
+            changed();
+          }
+        });
         break;
       }
       case 'placeStone':
@@ -383,7 +478,13 @@ wss.on('connection', (ws, req) => {
     room.lab.release(pl);
     broadcast(room, { t: 'leave', id: pl.id });
     changed();
-    if (room.players.size === 0) rooms.delete(name);
+    if (room.players.size === 0) {
+      // An abandoned round is revealed all the same: dropping a room never hides its grimoire
+      // (the contract's reveal timeout is the backstop if this relay dies first)
+      Promise.resolve(room.lab.grimoire.reveal()).catch(() => {});
+      rooms.delete(name);
+      chainBudget.release(name);
+    }
   });
 });
 
@@ -407,10 +508,26 @@ setInterval(() => {
     const midnight = victory ? null : room.lab.checkMidnight(now);
     const end = victory ? { t: 'victory', ...victory } : midnight ? { t: 'midnight', ...midnight, grabbed: players.map((pl) => pl.id) } : null;
     if (end) {
-      broadcast(room, { ...end, team: team.map((pl) => pl.name), restartIn: RESTART_MS });
-      setTimeout(() => {
-        if ([...rooms.values()].includes(room)) restart(room); // unless everyone left meanwhile
-      }, RESTART_MS);
+      const ended = { ...end, team: team.map((pl) => pl.name) };
+      const restartLater = () =>
+        setTimeout(() => {
+          if ([...rooms.values()].includes(room)) restart(room); // unless everyone left meanwhile
+        }, RESTART_MS);
+      if (typeof end.reveal?.then === 'function') {
+        // FHEVM mode: the end shows at once; the reveal follows once its public decryption is
+        // proven on chain (null if the chain failed), and the next night counts from there
+        broadcast(room, { ...ended, reveal: null, revealing: true, restartIn: null });
+        end.reveal.then(
+          (reveal) => reveal,
+          () => null,
+        ).then((reveal) => {
+          broadcast(room, { t: 'revealed', reveal, restartIn: RESTART_MS });
+          restartLater();
+        });
+      } else {
+        broadcast(room, { ...ended, restartIn: RESTART_MS });
+        restartLater();
+      }
     }
     broadcast(room, { t: 'snap', night: room.lab.nightLeft(now), players: players.map(publicState) });
     for (const pl of players) pl.budget = Math.min(pl.budget + MAX_MESSAGES_PER_SECOND / TICK_HZ, MAX_MESSAGES_PER_SECOND);

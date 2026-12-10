@@ -13,7 +13,9 @@ export {
   MAX_SOLUTION_SHARE,
   isFair,
   drawTable,
-  STONE_LOCKS,
+  STONE_RULE,
+  stoneRule,
+  opensStone,
   commit,
   createGrimoire,
 } from '../shared/grimoire.js';

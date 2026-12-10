@@ -75,10 +75,19 @@ async function sha256Hex(text) {
  * @param {object} msg server 'victory' message
  * @param {string | null} commitmentSeen commitment received when the game started
  * @param {Map<string, object>} ingredients public catalogue
+ * @param {import('./web3/verifyReveal.js').RoundSeen} [seen] what this browser saw of the round
  */
-export async function showReveal(el, msg, commitmentSeen, ingredients) {
-  const hash = await sha256Hex(JSON.stringify(msg.reveal));
-  renderRevealLedger(el, { msg, hash, commitmentSeen, ingredients });
+export async function showReveal(el, msg, commitmentSeen, ingredients, seen) {
+  const chain = msg.reveal?.chain;
+  const hash = chain || !msg.reveal ? null : await sha256Hex(JSON.stringify(msg.reveal));
+  renderRevealLedger(el, { msg, hash, commitmentSeen, ingredients, verified: chain ? 'checking' : null });
+  // FHEVM mode: the browser reads the chain itself rather than trusting the relay's strings
+  if (chain) {
+    const { verifyChainReveal } = await import('./web3/verifyReveal.js');
+    const verified = await verifyChainReveal(msg, commitmentSeen, seen);
+    if (msg.reveal?.chain === chain) renderRevealLedger(el, { msg, hash, commitmentSeen, ingredients, verified });
+  }
+  if (msg.restartIn == null) return; // still revealing: the countdown starts with the reveal
   const end = performance.now() + msg.restartIn;
   const tick = setInterval(() => {
     const left = Math.max(0, Math.round((end - performance.now()) / 1000));

@@ -202,8 +202,8 @@ function nearAnyForageSpot(x, z, minDist) {
 // --- Portal quest ---------------------------------------------------------------
 // A broken stone portal stands behind the cauldron, facing the spawn. Three portal stones are
 // hidden in three challenge spots that a plain apprentice cannot reach. Which potion goal
-// unlocks which stone is NOT here: it lives in the secret grimoire (server/grimoire.js), which
-// checks it when a stone is taken from its spot. The geometry below is only the obstacle course.
+// unlocks which stone is a public rule in shared/grimoire.js (STONE_RULE), checked against the
+// taker's drunk effect when a stone is taken from its spot. The geometry below is only the obstacle course.
 //
 // Every piece is a model in public/models/portal-quest/ (README.md there gives its numbers),
 // placed at (x, z) and turned by rotY about Y like a three.js Object3D. Colliders are written
