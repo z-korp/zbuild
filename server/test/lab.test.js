@@ -143,6 +143,21 @@ test('a fresh brew floats over the cauldron: public as fresh and ready, taken fr
   assert.equal(pub().fresh, false);
 });
 
+test("an FHEVM brew is not ready until its brew transaction is mined (potionInfo state 'brewing')", () => {
+  const states = new Map();
+  let n = 0;
+  const l = new Lab(() => {
+    const g = createGrimoire({ newHandle: () => `h${++n}` });
+    g.potionInfo = (handle) => ({ state: states.get(handle) ?? 'brewing', handle: null, tx: null });
+    return g;
+  });
+  const { id } = brewOne(l, player(1));
+  const pub = () => l.public().potions.find((p) => p.id === id);
+  assert.deepEqual([pub().fresh, pub().ready], [true, false]);
+  states.set(l.potions.get(id).handle, 'sealed');
+  assert.equal(pub().ready, true);
+});
+
 test('Night Forest is a foraging level with 4 natural ecological zones and 32 concentrated spots', () => {
   const l = lab();
   assert.equal(FORAGE_ZONES.length, 4);
