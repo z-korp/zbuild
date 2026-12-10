@@ -17,9 +17,10 @@ import { VfxSystem, effectPalette } from './vfx.js';
 import { Notebook, describeEffect, showReveal } from './notebook.js';
 import { GrimoirePages } from './grimoirePages.js';
 import { GameAudio } from './audio.js';
+import { QuestView, Monster } from './portalQuest.js';
 import { GAME_NAME } from '../shared/game.js';
 import { BASE, body, createJumpState, NEUTRAL, stepHorizontalVelocity, stepJump } from '../shared/physics.js';
-import { SPAWN, CAULDRON } from '../shared/level.js';
+import { SPAWN, CAULDRON, inAcid } from '../shared/level.js';
 
 // The game: a co-op alchemy party game in a moonlit Night Forest. A secret grimoire, drawn by
 // the server, gives every ingredient hidden properties; forage ingredients in the woods, bring
@@ -89,6 +90,19 @@ const pages = new GrimoirePages(); // the notebook, handwritten in the POV grimo
 const notebook = new Notebook(pages);
 let spread = 0; // open pages: (2 * spread, 2 * spread + 1)
 const audio = new GameAudio(camera);
+const quest = new QuestView(scene); // the broken portal, the 3 stone challenges, the stones
+const monster = new Monster(scene); // comes at midnight
+
+// --- Night clock ------------------------------------------------------------------
+/** The night runs from 22:00 to midnight over the server's night length. */
+const night = { ms: 11 * 60_000, deadline: performance.now() + 11 * 60_000, warned: false, nextStomp: 0, ended: false };
+function setNight(leftMs, totalMs = night.ms) {
+  if (!Number.isFinite(leftMs)) return;
+  night.ms = totalMs;
+  night.deadline = performance.now() + leftMs;
+}
+/** Midnight sequence: who the monster still has to grab, and whether it got the local player. */
+let midnight = null;
 
 // --- Movement -----------------------------------------------------------------
 /** Ground speed of each move (m/s), derived directly from shared/physics.js BASE speeds. */
@@ -179,7 +193,8 @@ mushyPromise.then((gltf) => {
   if (bots) demoBots = new DemoBots(`${base}/room/${room}`, bots); // ?bots=2: demo players (2 at most)
   net = new Net(`${base}/room/${room}`, scene, (hue) => kit.create(hue), (text) => (status.textContent = text), {
     name: playerName(),
-    onState: (remote, state) => lab.setRemoteHand(remote.id, remote.body, state.hand, state.potions),
+    onState: (remote, state) => lab.setRemoteHand(remote.id, remote.body, state.hand, state.potions, state.stone),
+    onSnap: (msg) => setNight(msg.night),
     onLeave: (remote) => {
       lab.remoteHeld.delete(remote.id);
       vfx.removePlayerEffect(remote.id);
@@ -228,6 +243,8 @@ function receive(msg) {
       break;
     case 'lab':
       lab.sync(msg);
+      quest.sync(msg);
+      setNight(msg.nightLeft, msg.nightMs);
       if (msg.commitment !== commitment) {
         commitment = msg.commitment;
         hud.seal.textContent = `Grimoire sealed · ${commitment.slice(0, 16)}…`;
@@ -235,9 +252,10 @@ function receive(msg) {
       break;
     case 'inventory': {
       const poured = lab.hand && !msg.hand && lab.nearCauldron(player.position);
-      const gained = (msg.hand && !lab.hand) || msg.belt.length > lab.belt.length;
-      audio.blip(poured ? 'pour' : gained ? 'pickup' : 'drop');
-      lab.setInventory(msg.hand, msg.belt);
+      const stone = msg.stone ?? null;
+      const gained = (msg.hand && !lab.hand) || msg.belt.length > lab.belt.length || (stone !== null && lab.stone === null);
+      if (!(lab.stone !== null && stone === null && quest.nearSocket(player.position, lab.stone))) audio.blip(poured ? 'pour' : gained ? 'pickup' : 'drop');
+      lab.setInventory(msg.hand, msg.belt, stone);
       // An action in progress swaps the hand's content at its key moment (release, grab)
       if (!viewmodel?.oneShot?.at) refreshHeld();
       renderBelt();
@@ -263,6 +281,21 @@ function receive(msg) {
       banner('<b>The effect wears off</b>', 2);
       break;
     }
+    case 'locked':
+      audio.blip('locked');
+      banner('<b>The stone will not budge.</b><br>This spot calls for a different potion.', 3);
+      break;
+    case 'socketed':
+      audio.blip(msg.open ? 'portal' : 'socket');
+      banner(msg.open ? '<b>The portal awakens!</b><br>Walk through it, all of you, before midnight.' : `<b>${esc(msg.by)} set a portal stone</b><br>${msg.count}/3`, 4);
+      break;
+    case 'through':
+      if (msg.id === lab.myId) banner('<b>You went through the portal!</b><br>Waiting for the others…', 5);
+      else banner(`<b>${esc(msg.name)} went through the portal</b>`, 3);
+      break;
+    case 'midnight':
+      startMidnight(msg);
+      break;
     case 'victory':
       audio.blip('win');
       showReveal(hud.reveal, msg, commitment, new Map(lab.ingredients.map((i) => [i.id, i])));
@@ -270,9 +303,10 @@ function receive(msg) {
       break;
     case 'restart':
       hud.reveal.classList.remove('visible');
+      endMidnight();
       player.position.fromArray(msg.spawn);
       setEffect(NEUTRAL, 0);
-      lab.setInventory(null, []);
+      lab.setInventory(null, [], null);
       refreshHeld();
       notebook.clear();
       renderBelt();
@@ -284,6 +318,74 @@ function receive(msg) {
   }
 }
 let ingredientNames = new Map();
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** Midnight: the monster strides in, then grabs every player in turn; game over. */
+function startMidnight(msg) {
+  night.ended = true;
+  audio.blip('roar');
+  banner('<b>MIDNIGHT</b><br>The portal is still broken…', 4);
+  const ids = msg.grabbed ?? [];
+  midnight = { msg, grabbedLocal: false, revealAt: performance.now() + (4.5 + 1.6 * ids.length + 1.5) * 1000 };
+  const targets = ids.map((id) => (id === lab.myId ? () => player.position : () => net?.remotes.get(id)?.root.position ?? player.position));
+  monster.attack(targets, (i) => {
+    audio.blip('grab');
+    const id = ids[i];
+    if (id === lab.myId) {
+      midnight.grabbedLocal = true;
+      midnight.revealAt = performance.now() + 1600;
+    } else {
+      const r = net?.remotes.get(id);
+      if (r) r.root.visible = false;
+    }
+  });
+}
+
+function showMidnightEnd() {
+  if (!midnight || midnight.shown) return;
+  midnight.shown = true;
+  hud.midnight.classList.add('on');
+  showReveal(hud.reveal, midnight.msg, commitment, new Map(lab.ingredients.map((i) => [i.id, i])));
+  fps.unlock();
+}
+
+function endMidnight() {
+  midnight = null;
+  night.ended = false;
+  night.warned = false;
+  monster.reset();
+  hud.midnight.classList.remove('on');
+  for (const r of net?.remotes.values() ?? []) r.root.visible = true;
+}
+
+/** Each frame: the last minute's footsteps, then the midnight sequence. */
+function updateNight(dt) {
+  const left = night.deadline - performance.now();
+  if (!night.ended && left < 60_000 && left > 0) {
+    monster.approach(1 - left / 60_000);
+    if (!night.warned) {
+      night.warned = true;
+      banner('<b>The ground trembles…</b><br>Something huge is coming from the north. Rebuild the portal!', 5);
+    }
+    const now = performance.now();
+    if (now > night.nextStomp) {
+      const k = 1 - left / 60_000;
+      audio.blip('stomp', 0.25 + 0.75 * k);
+      vfx.addTrauma(0.08 + 0.25 * k);
+      night.nextStomp = now + THREE.MathUtils.lerp(2600, 1100, k);
+    }
+  }
+  const shake = monster.update(dt);
+  if (!midnight) return;
+  if (shake > 0.4) vfx.addTrauma(shake * dt * 2);
+  if (midnight.grabbedLocal) {
+    // Carried up in the giant hand
+    player.position.lerp(monster.handPosition.clone().setY(monster.handPosition.y - 1.4), 1 - Math.exp(-4 * dt));
+    velocity.set(0, 0, 0);
+    verticalSpeed = 0;
+  }
+  if (performance.now() > midnight.revealAt) showMidnightEnd();
+}
 
 function positionOf(id) {
   if (id === lab.myId) return player.position.clone().setY(player.position.y + body(effect.fx).eye * 0.8);
@@ -338,6 +440,18 @@ const keys = new Set();
 const verbs = {
   /** E: context action (take an ingredient / pour it / pick up a potion / drop the ingredient). */
   use() {
+    if (lab.stone !== null) {
+      // Carrying a portal stone: set it in its hole in the arch (aimed at), or put it down
+      if (quest.aimedSocket(camera, player.position, lab.stone)) {
+        viewmodel?.act('throw', { at: refreshHeld });
+        net?.send({ t: 'placeStone' });
+      } else {
+        const p = ahead(0.8);
+        viewmodel?.act('pickup', { target: new THREE.Vector3(...p), at: refreshHeld });
+        net?.send({ t: 'dropStone', p });
+      }
+      return;
+    }
     if (lab.hand) {
       const heldId = lab.hand;
       const pouring = lab.nearCauldron(player.position);
@@ -354,6 +468,11 @@ const verbs = {
       });
       net?.send({ t: pouring ? 'pour' : 'discard' });
       return;
+    }
+    const stoneId = quest.aimedStone(camera, player.position);
+    if (stoneId !== null) {
+      viewmodel?.act('grab', { target: quest.stones[stoneId].root.position.clone(), at: refreshHeld });
+      return net?.send({ t: 'takeStone', id: stoneId });
     }
     const potion = lab.aimedPotion(camera, player.position);
     if (potion !== null) {
@@ -630,6 +749,7 @@ function updatePlayer(dt) {
     grounded = false; // walked off an edge
   }
   wasGrounded = grounded;
+  if (!midnight && inAcid([player.position.x, player.position.y, player.position.z])) fallInAcid();
 
   const speed = Math.hypot(velocity.x, velocity.z);
   airTime = grounded ? 0 : airTime + dt;
@@ -667,6 +787,15 @@ function updatePlayer(dt) {
 }
 let eye = body().eye;
 let airTime = 0;
+
+/** Touching the acid: a hiss, back to the clearing, and the stone carried floats home. */
+function fallInAcid() {
+  audio.blip('acid');
+  vfx.addTrauma(0.35, '#9dff5a', 0.6);
+  net?.send({ t: 'fell' });
+  verbs.home();
+  banner('<b>The acid burns!</b><br>Back to the clearing.', 3);
+}
 
 // --- Name & chat ---------------------------------------------------------------
 const nameInput = document.getElementById('name-input');
@@ -724,6 +853,8 @@ const hud = {
   belt: document.getElementById('belt'),
   crosshair: document.getElementById('crosshair'),
   vignette: document.getElementById('fx-vignette'),
+  clock: document.getElementById('hud-clock'),
+  midnight: document.getElementById('fx-midnight'),
 };
 let bannerTimer = null;
 function banner(html, seconds = 5) {
@@ -739,8 +870,14 @@ function updateHud() {
   const parts = [];
   if (!paused) {
     if (viewmodel?.bookOpen) parts.push('[click] turn the page · [N] close the grimoire');
-    else {
-      if (hand) {
+    else if (lab.stone !== null) {
+      if (quest.aimedSocket(camera, player.position, lab.stone)) parts.push('[E] set the stone in its hole');
+      else if (quest.nearSocket(player.position, lab.stone)) parts.push("Aim at the hole in the arch shaped like this stone · [E] put it down");
+      else parts.push('[E] put the stone down · carry it to its hole in the portal arch');
+    } else {
+      const stoneId = hand ? null : quest.aimedStone(camera, player.position);
+      if (stoneId !== null) parts.push('[E] take the portal stone');
+      else if (hand) {
         parts.push(lab.nearCauldron(player.position) ? `[E] pour ${ingredientNames.get(hand)} into the cauldron` : `[E] drop ${ingredientNames.get(hand)}`);
       } else {
         if (lab.aimedPotion(camera, player.position) !== null) parts.push(lab.belt.length < 3 ? '[E] pick up the potion' : 'satchel full');
@@ -759,6 +896,15 @@ function updateHud() {
   const text = parts.join('   ');
   if (hud.hint.textContent !== text) hud.hint.textContent = text;
   hud.hint.classList.toggle('low', !!viewmodel?.bookOpen); // under the open grimoire
+
+  // Night clock: 22:00 to midnight
+  const nightLeft = night.ended ? 0 : Math.max(0, night.deadline - performance.now());
+  const minutes = Math.round(120 * (1 - nightLeft / night.ms));
+  const clock = `${String(22 + Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`.replace('24:00', '00:00');
+  const s = Math.ceil(nightLeft / 1000);
+  const clockHtml = `<b>${clock}</b> · midnight in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}<span class="stones">${quest.open ? 'Portal open: walk through!' : `Portal stones ${quest.placed}/3`}</span>`;
+  if (hud.clock.dataset.html !== clockHtml) hud.clock.innerHTML = hud.clock.dataset.html = clockHtml;
+  hud.clock.classList.toggle('late', nightLeft < 60_000);
 
   const left = effect.until ? Math.max(0, Math.ceil((effect.until - performance.now()) / 1000)) : 0;
   const fxText = left ? `EFFECT · ${describeEffect({ ...effect.fx, backfire: false })} · ${left} s` : '';
@@ -794,6 +940,8 @@ renderer.setAnimationLoop((t) => {
   const speed = Math.hypot(velocity.x, velocity.z);
   updatePlayer(dt);
   lab.update(dt);
+  quest.update(dt);
+  updateNight(dt);
   demoBots?.update(dt);
   // 3D VFX: local + remote player effect auras, target highlight, and subtle vignette feedback
   vfx.updatePlayerEffect('local', player.position, effect.fx, speed, grounded, true, dt);
@@ -846,6 +994,8 @@ if (import.meta.env.DEV) {
     keys,
     verbs,
     lab,
+    quest,
+    monster,
     vfx,
     notebook,
     effect,

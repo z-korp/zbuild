@@ -42,6 +42,7 @@ const POV_HELD_FIT = {
   crimsonroot: { scale: 0.32, rotY: 0.2, x: 0.0, y: 0.0, z: 0.0 },
   grovehoney: { scale: 0.27, rotY: 0.2, x: 0.0, y: 0.0, z: 0.0 },
   pumpkin: { scale: 0.25, rotY: 0.2, x: 0.0, y: 0.006, z: 0.0 },
+  stone: { scale: 0.22, rotY: 0.4, x: 0.0, y: 0.06, z: 0.0 }, // portal stone, pivot at its centre (src/portalQuest.js)
 };
 
 /** Soft radial arcane glow texture for palm levitation (null-safe in headless Node tests). */

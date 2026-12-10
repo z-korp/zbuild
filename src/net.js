@@ -99,7 +99,7 @@ class RemotePlayer {
     // Upper body: replay a new action, hold what they carry in between
     if (this.actSeq !== undefined && state.actSeq !== this.actSeq && state.act) this.body.action(state.act);
     this.actSeq = state.actSeq;
-    this.body.setPose(state.book ? 'book' : state.hand ? 'ingredient' : state.potions ? 'potion' : null);
+    this.body.setPose(state.book ? 'book' : state.hand || state.stone != null ? 'ingredient' : state.potions ? 'potion' : null);
   }
 
   update(dt) {
@@ -131,7 +131,7 @@ export class Net {
    * @param {(hue: number) => import('./apprentice.js').Apprentice} spawn
    * @param {(status: string) => void} onStatus
    * @param {{ onJoin?: (r: RemotePlayer) => void, onLeave?: (r: RemotePlayer) => void,
-   *   onState?: (r: RemotePlayer, state: object) => void, onMessage?: (msg: object) => void, name?: string }} [events]
+   *   onState?: (r: RemotePlayer, state: object) => void, onMessage?: (msg: object) => void, onSnap?: (msg: object) => void, name?: string }} [events]
    */
   constructor(url, scene, spawn, onStatus, events = {}) {
     this.url = url;
@@ -176,6 +176,7 @@ export class Net {
       this.remove(msg.id);
     } else if (msg.t === 'snap') {
       for (const p of msg.players) if (p.id !== this.id) this.upsert(p);
+      this.events.onSnap?.(msg);
     } else if (msg.t === 'full') {
       this.onStatus('room full');
       return;

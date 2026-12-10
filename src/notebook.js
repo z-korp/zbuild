@@ -93,11 +93,18 @@ export async function showReveal(el, msg, commitmentSeen, ingredients) {
       return `<tr><th><span class="chip" style="--c:${esc(ing?.color ?? '#888')}">${esc(ing?.name ?? row.id)}</span></th>${props.map((p) => cell(row[p])).join('')}</tr>`;
     })
     .join('');
+  const LOCK_LABELS = { leap: 'a long leap', giant: 'a high reach', tiny: 'a tiny form' };
+  const SPOT_LABELS = { island: 'Acid island', ledge: 'Sheer ledge', burrow: 'Narrow burrow' };
+  const locks = (msg.reveal.locks ?? [])
+    .map((l) => `<li>${esc(SPOT_LABELS[l.spot] ?? l.spot)}: ${esc(LOCK_LABELS[l.goal] ?? l.goal)}</li>`)
+    .join('');
+  const lost = msg.t === 'midnight';
   const minutes = Math.floor(msg.ms / 60000);
   const seconds = Math.floor((msg.ms % 60000) / 1000);
   el.innerHTML = `
-    <h2>Escape complete!</h2>
-    <p>${esc(msg.team.join(', '))} · ${minutes} min ${String(seconds).padStart(2, '0')} s · ${msg.brews} potions brewed · ${msg.drinks} drunk</p>
+    <h2${lost ? ' class="lost"' : ''}>${lost ? 'Midnight. The monster devoured you all.' : 'The portal is open: you escaped the night!'}</h2>
+    <p>${esc(msg.team.join(', '))} · ${minutes} min ${String(seconds).padStart(2, '0')} s · ${msg.stones ?? 0}/3 portal stones · ${msg.brews} potions brewed · ${msg.drinks} drunk</p>
+    ${locks ? `<h3>What opened each stone</h3><ul class="locks">${locks}</ul>` : ''}
     <h3>The secret grimoire</h3>
     <table><tr><th></th>${props.map((p) => `<th>${PROPERTY_LABELS[p]}</th>`).join('')}</tr>${rows}</table>
     <p class="rule">A potion adds up its ingredients' properties · Size → scale 2^(S/3) · Gravity → ×(1 + 0.2 G) · Speed → ×(1 + 0.25 V) · Instability ≥ 3 → explosion</p>
