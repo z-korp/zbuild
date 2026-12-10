@@ -1,7 +1,8 @@
 // Live end-to-end round against the deployed contract on Sepolia, through the Zama relayer:
-// createRoom -> (brew -> drink -> publicDecrypt -> finalizeDrink) until a potion opens a stone
-// under the public rule (opensStone) -> revealGrimoire -> publicDecrypt -> finalizeReveal, then
-// checks every drunk effect against the revealed table. Records every tx hash in deployments/sepolia-smoke.json.
+// createRoom -> (brew -> drink -> publicDecrypt -> finalizeDrink, then openStone for every stone the
+// stored effect opens) until the three stones are open and the room is won (RoomWon) ->
+// revealGrimoire -> publicDecrypt -> finalizeReveal, then checks every drunk effect against the
+// revealed table. Records every tx hash in deployments/sepolia-smoke.json.
 //
 //   npm run smoke:sepolia
 import fs from "node:fs";
@@ -95,51 +96,45 @@ async function main() {
   const created = await send("createRoom", () => grimoire.createRoom());
   const roomId: bigint = event(created, "RoomCreated").roomId;
 
-  // Brew and drink potions until one opens a stone, so a round that could win is played live.
-  const recipes = [
-    [0, 1],
-    [2, 3],
-    [4, 5],
-    [6, 7],
-    [0, 2],
-    [1, 3],
-    [4, 6],
-    [5, 7],
-    [0, 4],
-    [1, 5],
-    [2, 6],
-    [3, 7],
-  ];
+  // Brew and drink potions, opening each stone with the first potion whose proven effect opens it,
+  // until the room is won: a whole winning round, decided on chain.
+  const recipes: number[][] = [];
+  for (let i = 0; i < 8; i++) for (let j = i; j < 8; j++) recipes.push([i, j]);
+  const MAX_POTIONS = 24;
   const drunk: { recipe: number[]; effect: { size: bigint; gravity: bigint; speed: bigint; backfire: boolean } }[] = [];
-  let opened: { stone: string; recipe: number[] } | undefined;
-  for (const recipe of recipes) {
+  const opened: { stone: string; potionId: number; recipe: number[] }[] = [];
+  let won = false;
+  for (const recipe of recipes.slice(0, MAX_POTIONS)) {
     const potionId: bigint = event(await send("brew", () => grimoire.brew(roomId, recipe)), "PotionBrewed").potionId;
     const effectHandle: string = event(
       await send("drink", () => grimoire.drink(roomId, potionId)),
       "DrinkRequested",
     ).effectHandle;
     const drinkDec = await publicDecrypt("publicDecrypt", [effectHandle]);
-    const e = event(
-      await send("finalizeDrink", () =>
-        grimoire.finalizeDrink(roomId, potionId, drinkDec.abiEncodedClearValues, drinkDec.decryptionProof),
-      ),
-      "PotionDrunk",
+    const finalized = await send("finalizeDrink", () =>
+      grimoire.finalizeDrink(roomId, potionId, drinkDec.abiEncodedClearValues, drinkDec.decryptionProof),
     );
+    const e = event(finalized, "PotionDrunk");
     const effect = { size: e.size, gravity: e.gravity, speed: e.speed, backfire: e.backfire };
     drunk.push({ recipe, effect });
+    // Views read at the finalize's own block, which a node one block behind still has
+    const at = { blockTag: finalized[0].blockNumber };
     console.log(
       `potion ${recipe}: size ${effect.size}, gravity ${effect.gravity}, speed ${effect.speed}, backfire ${effect.backfire}`,
     );
 
-    // Public rule, a pure function (no state read): which stones this proven effect opens
-    for (let stone = 0; stone < STONES.length && !opened; stone++)
-      if (await grimoire.opensStone(stone, effect)) opened = { stone: STONES[stone], recipe };
-    if (opened) {
-      console.log(`potion ${recipe} opens the ${opened.stone}`);
-      break;
+    for (let stone = 0; stone < STONES.length; stone++) {
+      if (opened.some((o) => o.stone === STONES[stone])) continue;
+      if (!(await grimoire.opensStone(roomId, potionId, stone, at))) continue;
+      const logs = await send("openStone", () => grimoire.openStone(roomId, potionId, stone));
+      event(logs, "StoneOpened");
+      opened.push({ stone: STONES[stone], potionId: Number(potionId), recipe });
+      console.log(`potion ${recipe} opens the ${STONES[stone]}`);
+      if (logs.some((l) => grimoire.interface.parseLog(l)?.name === "RoomWon")) won = true;
     }
+    if (won) break;
   }
-  if (!opened) console.warn("no potion opened a stone in this run");
+  console.log(won ? "room won on chain" : `room not won after ${drunk.length} potions`);
 
   const handles: string[] = [
     ...event(await send("revealGrimoire", () => grimoire.revealGrimoire(roomId)), "RevealRequested").handles,
@@ -166,7 +161,7 @@ async function main() {
   }
   console.log(`all ${drunk.length} effects match the revealed table`);
 
-  const out = { address, roomId: Number(roomId), steps, potions: drunk, opened, revealed };
+  const out = { address, roomId: Number(roomId), steps, potions: drunk, opened, won, revealed };
   fs.writeFileSync(
     path.join(deploymentsDir, "sepolia-smoke.json"),
     JSON.stringify(out, (_k, v) => (typeof v === "bigint" ? Number(v) : v), 2) + "\n",
