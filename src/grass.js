@@ -355,7 +355,8 @@ export function createGrassField(scene, { trailTex, detailTex, worldSpan, ground
       group.add(mesh);
       meshes[segments] = mesh;
     }
-    chunks.push({ box, n, meshes });
+    // [segments, mesh] pairs: the per-frame LOD loop walks them without allocating
+    chunks.push({ box, n, meshes, lods: Object.entries(meshes).map(([seg, mesh]) => [Number(seg), mesh]) });
     totalTufts += n;
   }
 
@@ -412,8 +413,8 @@ export function createGrassField(scene, { trailTex, detailTex, worldSpan, ground
       const keep = (1 - smooth(fullDist, maxDist, d)) * density;
       const count = Math.min(c.n, Math.ceil(c.n * keep));
       const lod = d > lodDist ? 1 : segments;
-      for (const [seg, mesh] of Object.entries(c.meshes)) {
-        const on = count > 0 && Number(seg) === lod;
+      for (const [seg, mesh] of c.lods) {
+        const on = count > 0 && seg === lod;
         mesh.visible = on;
         if (on) mesh.geometry.instanceCount = count;
       }

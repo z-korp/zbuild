@@ -11,6 +11,10 @@ import { stoneMesh } from './portalQuest.js';
 // ever knows what the server shows everyone: potions are identical mystery flasks.
 
 const PICK_RANGE = 2.4;
+// Scratch vectors for the per-frame aim tests (no allocation per call)
+const _camPos = new THREE.Vector3();
+const _camDir = new THREE.Vector3();
+const _toItem = new THREE.Vector3();
 
 /** Small mesh for an ingredient of the public catalogue. */
 export function ingredientMesh(ing) {
@@ -307,9 +311,9 @@ export class LabView {
    * Ensures ingredients only show their name/prompt when close and genuinely targeted.
    */
   aimedForage(camera, feet) {
-    const camPos = new THREE.Vector3();
-    const camDir = new THREE.Vector3();
-    const toItem = new THREE.Vector3();
+    const camPos = _camPos;
+    const camDir = _camDir;
+    const toItem = _toItem;
     camera.getWorldPosition(camPos);
     camera.getWorldDirection(camDir);
 
