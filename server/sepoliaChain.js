@@ -1,7 +1,7 @@
 // The Sepolia side of the FHEVM grimoire (server/fhevmGrimoire.js): BlindBrewGrimoire.sol through
-// ethers, and @zama-fhe/sdk for the encrypted stone locks and the public decryptions with a KMS
-// proof. Only loaded with GRIMOIRE_MODE=fhevm. The server wallet is every room's host: it pays the
-// gas, and its key stays in server/.env.
+// ethers, and @zama-fhe/sdk for the public decryptions with a KMS proof. Only loaded with
+// GRIMOIRE_MODE=fhevm. The server wallet is every room's host: it pays the gas, and its key stays
+// in server/.env.
 
 import { AbiCoder, Contract, JsonRpcProvider, NonceManager, Wallet } from 'ethers';
 import { isRetryable, retryAfterSeconds, ZamaError, ZamaSDK } from '@zama-fhe/sdk';
@@ -9,8 +9,7 @@ import { sepolia } from '@zama-fhe/sdk/chains';
 import { createConfig } from '@zama-fhe/sdk/ethers';
 import { node } from '@zama-fhe/sdk/node';
 import GRIMOIRE_ABI from '../contracts/abi/BlindBrewGrimoire.json' with { type: 'json' };
-import { lockValues } from '../contracts/src/blindBrewGrimoire.ts';
-import { STONE_LOCKS } from './grimoire.js';
+import { decodeEffect } from '../contracts/src/blindBrewGrimoire.ts';
 import { retry } from './retry.js';
 
 /** Failures that the same call cannot fix by trying again. */
@@ -31,24 +30,11 @@ export function retryPolicy(err) {
   return { retry: true, delayMs: seconds === undefined ? undefined : seconds * 1000 };
 }
 
-/** The contract's decodeEffect(packed, ingredientCount): 5 bits per field, offset by RANGE per ingredient. */
-export function decodeEffect(packed, ingredientCount) {
-  const v = Number(packed);
-  if (v & (1 << 15)) return { size: 0, gravity: 0, speed: 0, backfire: true };
-  const offset = 3 * Number(ingredientCount);
-  return { size: (v & 31) - offset, gravity: ((v >> 5) & 31) - offset, speed: ((v >> 10) & 31) - offset, backfire: false };
-}
-
 const toEffect = ({ size, gravity, speed, backfire }) => ({ size: Number(size), gravity: Number(gravity), speed: Number(speed), backfire });
 
 /** potionInfo(): the effect finalizeDrink stored, or null while the potion is not drunk. */
 export function storedEffect(info) {
   return info.state === 3n /* PotionState.Drunk */ ? toEffect(info.effect) : null;
-}
-
-/** questionInfo(): the answer finalizeStone stored, or null while the question is pending. */
-export function storedAnswer(question) {
-  return question.state === 2n /* QuestionState.Answered */ ? question.opens : null;
 }
 
 /** How long one transaction may stay unmined before it is sent again with higher fees, and how often. */
@@ -241,15 +227,7 @@ export async function connectSepolia({ rpcUrl, privateKey, address, relayerApiKe
     describeError: (err) => describeError(err, contract.interface),
 
     async createRoom(progress) {
-      const started = Date.now();
-      // The stone locks are encrypted here, bound to the contract and the host wallet
-      const { encryptedValues, inputProof } = await zama.encrypt({
-        values: lockValues(STONE_LOCKS).map((v) => ({ type: 'euint8', value: BigInt(v) })),
-        contractAddress: address,
-        userAddress: wallet.address,
-      });
-      say(`createRoom: stone locks encrypted by the relayer in ${Date.now() - started} ms`);
-      const receipt = await send('createRoom', [encryptedValues, inputProof], progress);
+      const receipt = await send('createRoom', [], progress);
       const { roomId, tableHandles } = mustEvent(receipt, 'RoomCreated');
       return { roomId, handle: tableHandles[0], txHash: receipt.hash };
     },
@@ -273,14 +251,13 @@ export async function connectSepolia({ rpcUrl, privateKey, address, relayerApiKe
      * `progress({ step: 'checked', effect })`: the contract accepted the KMS proof in simulation, and
      * `effect` is what this finalize will publish, decoded from the proven clear value.
      */
-    async finalizeDrink(roomId, potionId, decrypted, progress = () => {}) {
-      const count = contract.potionInfo(roomId, potionId).then((info) => info.ingredientCount);
-      count.catch(() => {}); // only needed once the proof is checked
+    /** `ingredientCount` from the brew decodes the proven effect early, with no view call that a lagging RPC could answer stale. */
+    async finalizeDrink(roomId, potionId, ingredientCount, decrypted, progress = () => {}) {
       const packed = AbiCoder.defaultAbiCoder().decode(['uint32'], decrypted.abiEncodedClearValues)[0];
       let receipt;
       try {
         receipt = await finalize('finalizeDrink', [roomId, potionId], decrypted, (p) =>
-          p.step === 'checked' ? count.then((n) => progress({ ...p, effect: decodeEffect(packed, n) }), () => {}) : progress(p),
+          progress(p.step === 'checked' ? { ...p, effect: decodeEffect(packed, ingredientCount) } : p),
         );
       } catch (err) {
         return finalizedBy('finalizeDrink', err, async () => {
@@ -291,29 +268,6 @@ export async function connectSepolia({ rpcUrl, privateKey, address, relayerApiKe
       return { effect: toEffect(mustEvent(receipt, 'PotionDrunk')), txHash: receipt.hash };
     },
 
-    async askStone(roomId, potionId, stone, progress) {
-      const receipt = await send('askStone', [roomId, potionId, stone], progress);
-      const answered = event(receipt, 'StoneAnswered');
-      if (answered) return { questionId: answered.questionId, opens: answered.opens, txHash: receipt.hash };
-      const { questionId, answerHandle } = mustEvent(receipt, 'StoneAsked');
-      return { questionId, handle: answerHandle, txHash: receipt.hash };
-    },
-
-    /** `progress({ step: 'checked', opens })`: the proven answer, accepted by the contract in simulation. */
-    async finalizeStone(roomId, questionId, decrypted, progress = () => {}) {
-      const opens = AbiCoder.defaultAbiCoder().decode(['bool'], decrypted.abiEncodedClearValues)[0];
-      let receipt;
-      try {
-        receipt = await finalize('finalizeStone', [roomId, questionId], decrypted, (p) => progress(p.step === 'checked' ? { ...p, opens } : p));
-      } catch (err) {
-        return finalizedBy('finalizeStone', err, async () => {
-          const opens = storedAnswer(await contract.questionInfo(roomId, questionId));
-          return opens === null ? null : { opens };
-        });
-      }
-      return { opens: mustEvent(receipt, 'StoneAnswered').opens, txHash: receipt.hash };
-    },
-
     async revealGrimoire(roomId, progress) {
       const receipt = await send('revealGrimoire', [roomId], progress);
       return { handles: [...mustEvent(receipt, 'RevealRequested').handles], txHash: receipt.hash };
@@ -321,8 +275,7 @@ export async function connectSepolia({ rpcUrl, privateKey, address, relayerApiKe
 
     async finalizeReveal(roomId, decrypted, progress) {
       const receipt = await finalize('finalizeReveal', [roomId], decrypted, progress);
-      const { table, locks } = mustEvent(receipt, 'GrimoireRevealed');
-      return { table: [...table], locks: [...locks], txHash: receipt.hash };
+      return { table: [...mustEvent(receipt, 'GrimoireRevealed').table], txHash: receipt.hash };
     },
 
     async publicDecrypt(handles) {

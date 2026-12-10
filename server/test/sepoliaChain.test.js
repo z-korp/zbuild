@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { Interface } from 'ethers';
 import { ConfigurationError, RelayerRequestFailedError, RpcRateLimitError } from '@zama-fhe/sdk';
 import GRIMOIRE_ABI from '../../contracts/abi/BlindBrewGrimoire.json' with { type: 'json' };
-import { bumpFee, decodeEffect, describeError, estimateGasPolicy, nonceRetryPolicy, retryPolicy, storedAnswer, storedEffect } from '../sepoliaChain.js';
+import { decodeEffect } from '../../contracts/src/blindBrewGrimoire.ts';
+import { bumpFee, describeError, estimateGasPolicy, nonceRetryPolicy, retryPolicy, storedEffect } from '../sepoliaChain.js';
 
 const iface = new Interface(GRIMOIRE_ABI);
 
@@ -53,8 +54,6 @@ test('a finalize mined first by another sender: the stored result counts, only o
   const effect = { size: 2n, gravity: -1n, speed: 0n, backfire: false };
   assert.deepEqual(storedEffect({ state: 3n, effect }), { size: 2, gravity: -1, speed: 0, backfire: false });
   assert.equal(storedEffect({ state: 2n, effect }), null, 'still drinking: no result yet');
-  assert.equal(storedAnswer({ state: 2n, opens: false }), false);
-  assert.equal(storedAnswer({ state: 1n, opens: false }), null, 'pending: no answer yet');
 });
 
 test('a transaction already sent is never retried: a second room or potion would follow', () => {
