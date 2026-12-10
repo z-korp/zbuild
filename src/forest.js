@@ -34,6 +34,7 @@ import {
 } from './materials.js';
 import { createGrassField } from './grass.js';
 import { createPathLeaves } from './pathLeaves.js';
+import { createGroundRelief } from './groundRelief.js';
 import { onToggle } from './beauty.js';
 import { addMoonbeamMotes } from './motes.js';
 
@@ -48,6 +49,10 @@ import { addMoonbeamMotes } from './motes.js';
 
 const WORLD_SPAN = 136;
 const loader = new GLTFLoader();
+let pathSurface = null;
+
+/** Visual relief is shallow and walkable; existing quest/prop colliders still take precedence. */
+export const walkableGroundHeight = (x, z) => pathSurface?.(x, z) ?? Math.max(0, groundElevation(x, z));
 
 function mulberry32(seed) {
   let s = seed >>> 0;
@@ -59,7 +64,7 @@ function mulberry32(seed) {
   };
 }
 
-/** Gentle perimeter hillslope + smooth recessed inner pond basin (flat y = 0 across playable woods). */
+/** Gentle perimeter hills, recessed pond and centimetre-scale undulation in the playable soil. */
 export function groundElevation(x, z) {
   const nx = (x - POND.x) / POND.rx;
   const nz = (z - POND.z) / POND.rz;
@@ -69,7 +74,14 @@ export function groundElevation(x, z) {
     return -0.22 * dip;
   }
   const r = Math.hypot(x, z);
-  if (r <= FOREST_RADIUS + 1.0) return 0;
+  if (r <= FOREST_RADIUS + 1.0) {
+    // Keep the hearth, pond shore and quest pieces at their authored heights. Small relief
+    // elsewhere breaks up the floor silhouette without creating obstacles or steep slopes.
+    const fade = THREE.MathUtils.smoothstep(r, 1.8, 3.2) * THREE.MathUtils.smoothstep(pr, 1.0, 1.3);
+    if (inQuestArea(x, z, 0.6)) return 0;
+    return fade * (0.032 * Math.sin(x * 1.15 + Math.sin(z * 0.8)) * Math.cos(z * 0.93)
+      + 0.016 * Math.sin(z * 2.4 - x * 1.7));
+  }
   const t = THREE.MathUtils.smoothstep(r, FOREST_RADIUS + 1.0, 48.0);
   const angle = Math.atan2(z, x);
   const ridge = 1.0 + Math.sin(angle * 5 + 0.6) * 0.28 + Math.cos(angle * 3 - 0.4) * 0.22;
@@ -281,14 +293,16 @@ function createGroundDetailTexture() {
 function buildGroundAndPond(scene) {
   const trailTex = createTrailTexture();
   const detailTex = createGroundDetailTexture();
-  const geo = new THREE.PlaneGeometry(WORLD_SPAN, WORLD_SPAN, 96, 96);
+  const relief = createGroundRelief(scene, { trailTex, worldSpan: WORLD_SPAN, groundElevation });
+  pathSurface = relief.surfaceHeight;
+  const geo = new THREE.PlaneGeometry(WORLD_SPAN, WORLD_SPAN, 272, 272);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     pos.setY(i, groundElevation(pos.getX(i), pos.getZ(i)));
   }
   geo.computeVertexNormals();
-  const floor = new THREE.Mesh(geo, createForestGroundMaterial(trailTex, detailTex, WORLD_SPAN));
+  const floor = new THREE.Mesh(geo, createForestGroundMaterial(trailTex, detailTex, WORLD_SPAN, relief));
   floor.name = 'forest_ground';
   floor.receiveShadow = true;
   floor.castShadow = false;
@@ -302,7 +316,7 @@ function buildGroundAndPond(scene) {
   pondWater.position.set(POND.x, 0.025, POND.z);
   pondWater.raycast = () => {};
   scene.add(pondWater);
-  return { trailTex, detailTex };
+  return { trailTex, detailTex, relief };
 }
 
 // --- Unified Quaternius + Kenney Night TSL Material Harmonizer ---------------
@@ -1206,7 +1220,14 @@ function addTrailPuddles(scene) {
     m.name = `beauty_puddle_${ti}`;
     m.rotation.set(-Math.PI / 2, 0, Math.atan2(bz - az, bx - ax));
     m.scale.set(sx, sz, 1);
-    m.position.set(ax, groundElevation(ax, az) + 0.012, az);
+    const py = Math.max(
+      groundElevation(ax, az),
+      groundElevation(ax + sx * 0.5, az),
+      groundElevation(ax - sx * 0.5, az),
+      groundElevation(ax, az + sz * 0.5),
+      groundElevation(ax, az - sz * 0.5)
+    );
+    m.position.set(ax, py + 0.012, az);
     m.renderOrder = 1;
     m.raycast = () => {};
     group.add(m);
@@ -1218,9 +1239,22 @@ function addTrailPuddles(scene) {
  * Build the complete CC0 Night Forest environment into `scene`.
  */
 export function buildNightForest(scene, { grassQuality = 'high', onGrassQuality } = {}) {
-  const { trailTex, detailTex } = buildGroundAndPond(scene);
-  const grass = createGrassField(scene, { trailTex, detailTex, worldSpan: WORLD_SPAN, groundElevation, quality: grassQuality, onQuality: onGrassQuality });
-  createPathLeaves(scene, { trailTex, worldSpan: WORLD_SPAN, groundElevation });
+  const { trailTex, detailTex, relief } = buildGroundAndPond(scene);
+  const grass = createGrassField(scene, {
+    trailTex,
+    detailTex,
+    worldSpan: WORLD_SPAN,
+    groundElevation,
+    onSlab: relief.onSlab,
+    quality: grassQuality,
+    onQuality: onGrassQuality,
+  });
+  createPathLeaves(scene, {
+    trailTex,
+    worldSpan: WORLD_SPAN,
+    groundElevation,
+    surfaceHeight: relief.surfaceHeight,
+  });
   const cc0Group = new THREE.Group();
   cc0Group.name = 'cc0_forest';
   cc0Group.userData.ready = false;
