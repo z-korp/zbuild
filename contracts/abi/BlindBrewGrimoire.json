@@ -26,6 +26,16 @@
   },
   {
     "inputs": [],
+    "name": "StoneAlreadyOpen",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "StoneStaysShut",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "UnknownRoom",
     "type": "error"
   },
@@ -257,6 +267,44 @@
     "type": "event"
   },
   {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "uint256",
+        "name": "roomId",
+        "type": "uint256"
+      }
+    ],
+    "name": "RoomWon",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "uint256",
+        "name": "roomId",
+        "type": "uint256"
+      },
+      {
+        "indexed": true,
+        "internalType": "uint8",
+        "name": "stone",
+        "type": "uint8"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "potionId",
+        "type": "uint256"
+      }
+    ],
+    "name": "StoneOpened",
+    "type": "event"
+  },
+  {
     "inputs": [],
     "name": "BACKFIRE_BIT",
     "outputs": [
@@ -264,19 +312,6 @@
         "internalType": "uint32",
         "name": "",
         "type": "uint32"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "GOAL_COUNT",
-    "outputs": [
-      {
-        "internalType": "uint8",
-        "name": "",
-        "type": "uint8"
       }
     ],
     "stateMutability": "view",
@@ -391,9 +426,9 @@
     "name": "REVEAL_TIMEOUT",
     "outputs": [
       {
-        "internalType": "uint64",
+        "internalType": "uint40",
         "name": "",
-        "type": "uint64"
+        "type": "uint40"
       }
     ],
     "stateMutability": "view",
@@ -473,52 +508,6 @@
       }
     ],
     "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "uint32",
-        "name": "packed",
-        "type": "uint32"
-      },
-      {
-        "internalType": "uint8",
-        "name": "ingredientCount",
-        "type": "uint8"
-      }
-    ],
-    "name": "decodeEffect",
-    "outputs": [
-      {
-        "components": [
-          {
-            "internalType": "int8",
-            "name": "size",
-            "type": "int8"
-          },
-          {
-            "internalType": "int8",
-            "name": "gravity",
-            "type": "int8"
-          },
-          {
-            "internalType": "int8",
-            "name": "speed",
-            "type": "int8"
-          },
-          {
-            "internalType": "bool",
-            "name": "backfire",
-            "type": "bool"
-          }
-        ],
-        "internalType": "struct BlindBrewGrimoire.Effect",
-        "name": "effect",
-        "type": "tuple"
-      }
-    ],
-    "stateMutability": "pure",
     "type": "function"
   },
   {
@@ -652,36 +641,42 @@
   {
     "inputs": [
       {
+        "internalType": "uint256",
+        "name": "roomId",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "potionId",
+        "type": "uint256"
+      },
+      {
         "internalType": "uint8",
         "name": "stone",
         "type": "uint8"
+      }
+    ],
+    "name": "openStone",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "roomId",
+        "type": "uint256"
       },
       {
-        "components": [
-          {
-            "internalType": "int8",
-            "name": "size",
-            "type": "int8"
-          },
-          {
-            "internalType": "int8",
-            "name": "gravity",
-            "type": "int8"
-          },
-          {
-            "internalType": "int8",
-            "name": "speed",
-            "type": "int8"
-          },
-          {
-            "internalType": "bool",
-            "name": "backfire",
-            "type": "bool"
-          }
-        ],
-        "internalType": "struct BlindBrewGrimoire.Effect",
-        "name": "effect",
-        "type": "tuple"
+        "internalType": "uint256",
+        "name": "potionId",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint8",
+        "name": "stone",
+        "type": "uint8"
       }
     ],
     "name": "opensStone",
@@ -692,7 +687,7 @@
         "type": "bool"
       }
     ],
-    "stateMutability": "pure",
+    "stateMutability": "view",
     "type": "function"
   },
   {
@@ -841,9 +836,9 @@
         "type": "address"
       },
       {
-        "internalType": "uint64",
+        "internalType": "uint40",
         "name": "createdAt",
-        "type": "uint64"
+        "type": "uint40"
       },
       {
         "internalType": "enum BlindBrewGrimoire.RoomState",
@@ -851,9 +846,19 @@
         "type": "uint8"
       },
       {
-        "internalType": "uint32",
+        "internalType": "uint16",
         "name": "potionCount",
-        "type": "uint32"
+        "type": "uint16"
+      },
+      {
+        "internalType": "uint8",
+        "name": "stonesOpened",
+        "type": "uint8"
+      },
+      {
+        "internalType": "bool",
+        "name": "won",
+        "type": "bool"
       }
     ],
     "stateMutability": "view",

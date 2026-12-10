@@ -26,9 +26,7 @@ describe("published interface", function () {
     const rows = game.profileSets()[0];
     expect(rows.map((r) => iface.unpackProfile(r))).to.deep.eq(rows.map((r) => unpack(game, r)));
     // The public stone rule is the game's: STONE_GOALS spells shared/grimoire.js STONE_LOCKS
-    expect(iface.revealedTable(rows).locks).to.deep.eq(
-      game.STONE_SPOTS.map(({ id }) => ({ spot: id, goal: game.STONE_LOCKS[id] })),
-    );
+    expect(iface.stoneRule()).to.deep.eq(game.STONE_SPOTS.map(({ id }) => ({ spot: id, goal: game.STONE_LOCKS[id] })));
     expect(iface.revealedTable(rows).table.map(({ id, ...p }) => [id, p])).to.deep.eq(
       rows.map((r, i) => [iface.INGREDIENTS[i], unpack(game, r)]),
     );

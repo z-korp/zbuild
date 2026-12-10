@@ -16,13 +16,15 @@
 //                                                              -> PotionDrunk(roomId, potionId, size, gravity, speed, backfire)
 //                     effect for the game: shared/grimoire.js effectOf({ size, gravity, speed, instability })
 //                     with instability = backfire ? UNSTABLE_AT : 0 (see toGameSums)
-//   unlocks(spot, fx) public rule, no call: stone s opens with goal s (STONE_GOALS), from the proven
-//                     effect; the contract's opensStone(stone, effect) is the same rule
+//   unlocks(spot, fx) public rule: stone s opens with goal s (STONE_GOALS), from the proven effect;
+//                     then openStone(roomId, potionId, s)      -> StoneOpened(roomId, s, potionId)
+//                     the contract checks the rule on the stored effect; the third stone also
+//                     emits RoomWon(roomId), and roomInfo(roomId) reports stonesOpened and won
 //   reveal()          revealGrimoire(roomId)                   -> RevealRequested(roomId, handles[8])
 //                     relayer.publicDecrypt(handles)           (order matters: revealHandles(roomId))
 //                     finalizeReveal(roomId, abiEncodedClearValues, decryptionProof)
 //                                                              -> GrimoireRevealed(roomId, table[8])
-//                     revealedTable(table) gives the shared/grimoire.js reveal() shape (minus salt).
+//                     revealedTable(table) gives the shared/grimoire.js reveal() table (no salt on chain).
 //
 // Every finalize* call is permissionless: the KMS proof is what the contract trusts.
 
@@ -43,11 +45,11 @@ export type IngredientId = (typeof INGREDIENTS)[number];
 export const GOALS = ["leap", "giant", "tiny"] as const;
 export type GoalId = (typeof GOALS)[number];
 
-/** shared/level.js STONE_SPOTS order: the `stone` argument of opensStone is an index here. */
+/** shared/level.js STONE_SPOTS order: the `stone` argument of openStone and opensStone is an index here. */
 export const STONES = ["island", "ledge", "burrow"] as const;
 export type StoneId = (typeof STONES)[number];
 
-/** Public rule, the contract's opensStone(): stone STONES[s] opens with goal GOALS[STONE_GOALS[s]]. */
+/** Public rule, the contract's openStone(): stone STONES[s] opens with goal GOALS[STONE_GOALS[s]]. */
 export const STONE_GOALS = [0, 1, 2] as const;
 
 export const PROPERTIES = ["size", "gravity", "speed", "instability"] as const;
@@ -86,7 +88,7 @@ export function ingredientIndexes(recipe: readonly string[]): number[] {
   });
 }
 
-/** The contract's decodeEffect(packed, ingredientCount): 5 bits per field, offset by RANGE per ingredient. */
+/** The contract's _decodeEffect(packed, ingredientCount): 5 bits per field, offset by RANGE per ingredient. */
 export function decodeEffect(packed: number | bigint, ingredientCount: number | bigint): PotionEffect {
   const v = Number(packed);
   if (v & (1 << 15)) return { size: 0, gravity: 0, speed: 0, backfire: true };
@@ -114,11 +116,12 @@ export function unpackProfile(packed: number | bigint): IngredientProfile {
   return out;
 }
 
-/** GrimoireRevealed(table) to shared/grimoire.js reveal()'s { table, locks } shape (no salt on chain).
- * The locks are the public rule (STONE_GOALS), listed for the end-of-round screen. */
+/** GrimoireRevealed(table) to shared/grimoire.js reveal()'s { table } shape (no salt on chain). */
 export function revealedTable(table: readonly (number | bigint)[]) {
-  return {
-    table: INGREDIENTS.map((id, i) => ({ id, ...unpackProfile(table[i]) })),
-    locks: STONES.map((spot, s) => ({ spot, goal: GOALS[STONE_GOALS[s]] })),
-  };
+  return { table: INGREDIENTS.map((id, i) => ({ id, ...unpackProfile(table[i]) })) };
+}
+
+/** The public stone rule as a list, for the end-of-round screen: which goal opens which stone. */
+export function stoneRule() {
+  return STONES.map((spot, s) => ({ spot, goal: GOALS[STONE_GOALS[s]] }));
 }

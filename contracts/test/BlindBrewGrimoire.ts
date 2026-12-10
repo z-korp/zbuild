@@ -36,6 +36,13 @@ describe("BlindBrewGrimoire", function () {
     address = await grimoire.getAddress();
   });
 
+  /** Zama's KMS verifier, at the address FHE.checkSignatures calls: a bad proof reverts with its errors. */
+  const kmsVerifierErrors = new ethers.Interface([
+    "error KMSInvalidSigner(address invalidSigner)",
+    "error EmptyDecryptionProof()",
+  ]);
+  const verifier = () => new ethers.Contract(address, kmsVerifierErrors, host);
+
   async function createRoom(from = host): Promise<bigint> {
     await (await grimoire.connect(from).createRoom()).wait();
     return grimoire.roomCount();
@@ -88,7 +95,6 @@ describe("BlindBrewGrimoire", function () {
       expect(await grimoire.UNSTABLE_AT()).to.eq(game.UNSTABLE_AT);
       expect(await grimoire.RANGE()).to.eq(game.RANGE);
       expect(await grimoire.STONE_COUNT()).to.eq(game.STONE_SPOTS.length);
-      expect(await grimoire.GOAL_COUNT()).to.eq(game.POTION_GOALS.length);
       expect(game.POTION_GOALS.map((g) => g.id)).to.deep.eq(["leap", "giant", "tiny"]);
       expect(game.STONE_SPOTS.map((s) => s.id)).to.deep.eq(Object.keys(STONE));
     });
@@ -98,30 +104,6 @@ describe("BlindBrewGrimoire", function () {
       expect(sets.length).to.eq(Number(await grimoire.PROFILE_SET_COUNT()));
       for (const set of sets) expect(game.isFair(toTable(game, set))).to.eq(true);
       expect(new Set(sets.map((s) => [...s].sort((a, b) => a - b).join())).size).to.eq(sets.length);
-    });
-
-    it("opensStone() is the game's public stone rule for every stable sum, stone and backfire", async function () {
-      const span = 3 * game.RANGE;
-      const spots = game.STONE_SPOTS.map(({ id }) => game.POTION_GOALS.find((g) => g.id === game.STONE_LOCKS[id])!);
-      const calls: Promise<void>[] = [];
-      for (let size = -span; size <= span; size += 2)
-        for (let gravity = -span; gravity <= span; gravity += 2)
-          for (let speed = -span; speed <= span; speed += 2) {
-            const fx = game.effectOf({ size, gravity, speed, instability: 0 });
-            spots.forEach((goal, stone) =>
-              calls.push(
-                grimoire.opensStone(stone, { size, gravity, speed, backfire: false }).then((opens) => {
-                  expect(opens, `stone ${stone}, sums ${size},${gravity},${speed}`).to.eq(goal.passes(game.reach(fx)));
-                }),
-              ),
-            );
-          }
-      await Promise.all(calls);
-      for (let stone = 0; stone < 3; stone++)
-        expect(await grimoire.opensStone(stone, { size: -9, gravity: -9, speed: 9, backfire: true })).to.eq(false);
-      await expect(
-        grimoire.opensStone(3, { size: 0, gravity: 0, speed: 0, backfire: false }),
-      ).to.be.revertedWithCustomError(grimoire, "InvalidStone");
     });
 
     it("goalMask() equals effectOf() -> reach() -> POTION_GOALS for every stable sum and backfire", async function () {
@@ -152,18 +134,36 @@ describe("BlindBrewGrimoire", function () {
       expect(game.isFair(toTable(game, rows))).to.eq(true);
     });
 
-    it("different rooms get different encrypted draws, from different sets", async function () {
-      this.timeout(120_000);
-      const sets = game.profileSets().map((s) => [...s].sort((a, b) => a - b).join());
-      const draws = new Set<string>();
-      const used = new Set<number>();
-      for (let i = 0; i < 6; i++) {
+    it("shuffles: over 30 rooms the draw is a real permutation of sets taken from all 32", async function () {
+      // A no-op or partial shuffle, or a set index using only some of its 5 bits, fails here.
+      this.timeout(600_000);
+      const sets = game.profileSets();
+      const sorted = sets.map((s) => [...s].sort((a, b) => a - b).join());
+      const ROOMS = 30;
+      const perms = new Set<string>();
+      const indexBits = [new Set<number>(), new Set<number>(), new Set<number>(), new Set<number>(), new Set<number>()];
+      const sources = Array.from({ length: 8 }, () => new Set<number>());
+      let identities = 0;
+      for (let r = 0; r < ROOMS; r++) {
         const { rows } = await revealAndFinalize(await createRoom());
-        draws.add(rows.join());
-        used.add(sets.indexOf([...rows].sort((a, b) => a - b).join()));
+        const index = sorted.indexOf([...rows].sort((a, b) => a - b).join());
+        expect(index, `room ${r}: not a permutation of a profile set`).to.be.greaterThanOrEqual(0);
+        indexBits.forEach((bits, b) => bits.add((index >> b) & 1));
+        // Where each position's row sits in the set's catalogue order (first unused match on repeats)
+        const left = [...sets[index]];
+        const perm = rows.map((row) => {
+          const at = left.indexOf(row);
+          left[at] = -1;
+          return at;
+        });
+        perm.forEach((from, pos) => sources[pos].add(from));
+        perms.add(`${index}:${perm.join()}`);
+        if (perm.every((from, pos) => from === pos)) identities++;
       }
-      expect(draws.size).to.be.greaterThan(1);
-      expect(used.size, "6 draws among 32 sets all on one set").to.be.greaterThan(1);
+      expect(identities, "rooms left in the set's catalogue order").to.be.lessThan(3);
+      expect(perms.size, "distinct draws").to.be.greaterThan(ROOMS - 3);
+      sources.forEach((from, pos) => expect(from.size, `position ${pos} draws from`).to.be.greaterThanOrEqual(4));
+      indexBits.forEach((bits, b) => expect(bits.size, `set index bit ${b} never varies`).to.eq(2));
     });
 
     it("emits the 8 ciphertext handles as the room's commitment, nothing in clear", async function () {
@@ -179,6 +179,8 @@ describe("BlindBrewGrimoire", function () {
       expect(info.host).to.eq(host.address);
       expect(info.state).to.eq(ROOM.Active);
       expect(info.potionCount).to.eq(0);
+      expect(info.stonesOpened).to.eq(0);
+      expect(info.won).to.eq(false);
     });
 
     it("stays inside the per-transaction HCU limits", async function () {
@@ -269,16 +271,134 @@ describe("BlindBrewGrimoire", function () {
       const real = BigInt(dec.abiEncodedClearValues);
       const forged = ethers.AbiCoder.defaultAbiCoder().encode(["uint32"], [real ^ 1n]);
       // A forged value, a damaged or an empty proof fail inside Zama's KMS verifier contract, which
-      // recovers the signers from the proof: the revert carries that contract's errors, not ours
-      await expect(grimoire.finalizeDrink(roomId, potionId, forged, dec.decryptionProof)).to.be.reverted;
+      // recovers the signers from the proof: the revert carries that contract's errors, not ours.
+      // A forged value or proof recovers some other address than a KMS signer.
+      await expect(grimoire.finalizeDrink(roomId, potionId, forged, dec.decryptionProof)).to.be.revertedWithCustomError(
+        verifier(),
+        "KMSInvalidSigner",
+      );
       const badProof = dec.decryptionProof.slice(0, -2) + (dec.decryptionProof.endsWith("00") ? "01" : "00");
-      await expect(grimoire.finalizeDrink(roomId, potionId, dec.abiEncodedClearValues, badProof)).to.be.reverted;
-      await expect(grimoire.finalizeDrink(roomId, potionId, dec.abiEncodedClearValues, "0x")).to.be.reverted;
+      await expect(
+        grimoire.finalizeDrink(roomId, potionId, dec.abiEncodedClearValues, badProof),
+      ).to.be.revertedWithCustomError(verifier(), "KMSInvalidSigner");
+      await expect(
+        grimoire.finalizeDrink(roomId, potionId, dec.abiEncodedClearValues, "0x"),
+      ).to.be.revertedWithCustomError(verifier(), "EmptyDecryptionProof");
 
       await (await grimoire.finalizeDrink(roomId, potionId, dec.abiEncodedClearValues, dec.decryptionProof)).wait();
       await expect(
         grimoire.finalizeDrink(roomId, potionId, dec.abiEncodedClearValues, dec.decryptionProof),
       ).to.be.revertedWithCustomError(grimoire, "WrongPotionState");
+    });
+  });
+
+  // ------------------------------------------------------------------ events
+
+  describe("events", function () {
+    it("every event carries the arguments the relay and the browser read", async function () {
+      const roomId = await createRoom();
+      const brewTx = await grimoire.brew(roomId, [4, 5, 4]);
+      const potionId = (await grimoire.roomInfo(roomId)).potionCount;
+      const { sumsHandle } = await grimoire.potionInfo(roomId, potionId);
+      await expect(brewTx).to.emit(grimoire, "PotionBrewed").withArgs(roomId, potionId, [4, 5, 4], sumsHandle);
+
+      const drinkTx = await grimoire.drink(roomId, potionId);
+      const { effectHandle } = await grimoire.potionInfo(roomId, potionId);
+      expect(effectHandle).to.not.eq(ethers.ZeroHash);
+      await expect(drinkTx).to.emit(grimoire, "DrinkRequested").withArgs(roomId, potionId, effectHandle);
+      const dec = await fhevm.publicDecrypt([effectHandle]);
+      const finalizeTx = await grimoire.finalizeDrink(roomId, potionId, dec.abiEncodedClearValues, dec.decryptionProof);
+      const e = (await grimoire.potionInfo(roomId, potionId)).effect;
+      await expect(finalizeTx)
+        .to.emit(grimoire, "PotionDrunk")
+        .withArgs(roomId, potionId, e.size, e.gravity, e.speed, e.backfire);
+
+      const shattered = await brew(roomId, [0, 1]);
+      await expect(grimoire.discard(roomId, shattered))
+        .to.emit(grimoire, "PotionDiscarded")
+        .withArgs(roomId, shattered);
+
+      const handles = [...(await grimoire.revealHandles(roomId))];
+      await expect(grimoire.revealGrimoire(roomId)).to.emit(grimoire, "RevealRequested").withArgs(roomId, handles);
+      const rev = await fhevm.publicDecrypt(handles);
+      const [table] = ethers.AbiCoder.defaultAbiCoder().decode(["uint32[8]"], rev.abiEncodedClearValues);
+      await expect(grimoire.finalizeReveal(roomId, rev.abiEncodedClearValues, rev.decryptionProof))
+        .to.emit(grimoire, "GrimoireRevealed")
+        .withArgs(roomId, [...table]);
+      expect((await grimoire.revealedGrimoire(roomId)).map(Number)).to.deep.eq([...table].map(Number));
+      // The released effect is the table's sums for that recipe
+      const sums = sumOf(game, toTable(game, [...table].map(Number)), [4, 5, 4]);
+      expect([e.size, e.gravity, e.speed, e.backfire]).to.deep.eq(expectedEffect(sums));
+    });
+  });
+
+  // ------------------------------------------------------------------ stones
+
+  describe("stones and victory", function () {
+    /** Brew and drink recipes until each stone has a potion that opens it per the game's rule. */
+    async function openers(roomId: bigint) {
+      const found: (bigint | undefined)[] = [undefined, undefined, undefined];
+      const shut: { potionId: bigint; stone: number }[] = [];
+      const goals = game.STONE_SPOTS.map(({ id }) => game.POTION_GOALS.find((g) => g.id === game.STONE_LOCKS[id])!);
+      const recipes = game.allRecipes().map((r) => r.map((id) => game.INGREDIENTS.findIndex((i) => i.id === id)));
+      for (const ids of recipes) {
+        if (found.every((p) => p !== undefined)) break;
+        const potionId = await brew(roomId, ids);
+        const effect = await drinkAndFinalize(roomId, potionId);
+        goals.forEach((goal, stone) => {
+          const opens = !effect.backfire && goal.passes(game.reach(jsEffect(effect)));
+          if (opens) found[stone] ??= potionId;
+          else shut.push({ potionId, stone });
+        });
+        for (let stone = 0; stone < 3; stone++) {
+          const opens = !effect.backfire && goals[stone].passes(game.reach(jsEffect(effect)));
+          expect(await grimoire.opensStone(roomId, potionId, stone), `potion ${potionId} stone ${stone}`).to.eq(opens);
+        }
+      }
+      expect(
+        found.every((p) => p !== undefined),
+        "a fair table opens every stone",
+      ).to.eq(true);
+      return { found: found as bigint[], shut };
+    }
+
+    it("openStone records a stone only for a drunk potion whose stored effect opens it, and the third wins", async function () {
+      this.timeout(600_000);
+      const roomId = await createRoom();
+      const { found, shut } = await openers(roomId);
+
+      const undrunk = await brew(roomId, [0, 1]);
+      await expect(grimoire.openStone(roomId, undrunk, 0))
+        .to.be.revertedWithCustomError(grimoire, "WrongPotionState")
+        .withArgs(POTION.Brewed);
+      expect(await grimoire.opensStone(roomId, undrunk, 0)).to.eq(false);
+      await expect(grimoire.openStone(roomId, found[0], 3)).to.be.revertedWithCustomError(grimoire, "InvalidStone");
+      await expect(grimoire.opensStone(roomId, found[0], 3)).to.be.revertedWithCustomError(grimoire, "InvalidStone");
+      if (shut.length)
+        await expect(grimoire.openStone(roomId, shut[0].potionId, shut[0].stone)).to.be.revertedWithCustomError(
+          grimoire,
+          "StoneStaysShut",
+        );
+      await expect(grimoire.connect(player).openStone(roomId, found[0], 0)).to.be.revertedWithCustomError(
+        grimoire,
+        "NotHost",
+      );
+
+      for (let stone = 0; stone < 3; stone++) {
+        const tx = grimoire.openStone(roomId, found[stone], stone);
+        await expect(tx).to.emit(grimoire, "StoneOpened").withArgs(roomId, stone, found[stone]);
+        if (stone < 2) await expect(tx).to.not.emit(grimoire, "RoomWon");
+        else await expect(tx).to.emit(grimoire, "RoomWon").withArgs(roomId);
+        const info = await grimoire.roomInfo(roomId);
+        expect(info.stonesOpened).to.eq((1 << (stone + 1)) - 1);
+        expect(info.won).to.eq(stone === 2);
+      }
+      await expect(grimoire.openStone(roomId, found[0], 0)).to.be.revertedWithCustomError(grimoire, "StoneAlreadyOpen");
+
+      await revealAndFinalize(roomId);
+      await expect(grimoire.openStone(roomId, found[0], 0))
+        .to.be.revertedWithCustomError(grimoire, "WrongRoomState")
+        .withArgs(ROOM.Revealed);
     });
   });
 
@@ -408,7 +528,10 @@ describe("BlindBrewGrimoire", function () {
       const flipped = coder.encode(["uint32[8]"], [[table[0] ^ 1n, ...table.slice(1)]]);
       // Rejected inside Zama's KMS verifier contract (its errors, not ours)
       for (const forged of [swapped, flipped])
-        await expect(grimoire.finalizeReveal(roomId, forged, dec.decryptionProof)).to.be.reverted;
+        await expect(grimoire.finalizeReveal(roomId, forged, dec.decryptionProof)).to.be.revertedWithCustomError(
+          verifier(),
+          "KMSInvalidSigner",
+        );
       await (await grimoire.finalizeReveal(roomId, dec.abiEncodedClearValues, dec.decryptionProof)).wait();
       expect((await grimoire.roomInfo(roomId)).state).to.eq(ROOM.Revealed);
       await expect(grimoire.finalizeReveal(roomId, dec.abiEncodedClearValues, dec.decryptionProof))

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.24;
+pragma solidity 0.8.27;
 
 import {FHE, ebool, euint8, euint16, euint32, euint256} from "@fhevm/solidity/lib/FHE.sol";
 import {ZamaEthereumConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
@@ -15,7 +15,9 @@ import {ZamaEthereumConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 ///
 /// Which potion goal opens which portal stone is a public rule (stone s opens with goal s), fixed by
 /// the level's geometry: the island needs a long leap, the ledge a high reach, the burrow a tiny
-/// form. Whether a drunk potion opens a stone follows from its proven effect (opensStone).
+/// form. The host records a stone with openStone, which checks that rule on the effect finalizeDrink
+/// stored for the taker's potion; once the three stones are open the room is won (RoomWon). The
+/// round's outcome is thus on chain, derived from proven effects only.
 ///
 /// During play the contract only releases, through Zama public decryption (KMS-signed, checked
 /// with FHE.checkSignatures), the effect of each drunk potion: its size, gravity and speed sums, or
@@ -34,8 +36,6 @@ contract BlindBrewGrimoire is ZamaEthereumConfig {
     uint8 public constant INGREDIENT_COUNT = 8;
     /// @notice Portal stones (shared/level.js STONE_SPOTS order: island, ledge, burrow).
     uint8 public constant STONE_COUNT = 3;
-    /// @notice Potion goals (shared/level.js POTION_GOALS order: leap, giant, tiny).
-    uint8 public constant GOAL_COUNT = 3;
     /// @notice Fewest ingredients in a potion.
     uint8 public constant MIN_INGREDIENTS = 2;
     /// @notice Most ingredients in a potion.
@@ -45,8 +45,8 @@ contract BlindBrewGrimoire is ZamaEthereumConfig {
     /// @notice A potion whose instability sum reaches this backfires.
     int8 public constant UNSTABLE_AT = 3;
     /// @notice Delay after createRoom from which anyone, not only the host, may reveal the room.
-    /// @dev Counted from creation, not from the last action: far longer than a round (11 minutes).
-    uint64 public constant REVEAL_TIMEOUT = 1 days;
+    /// @dev Counted from creation, not from the last action: well over a round (11 minutes).
+    uint40 public constant REVEAL_TIMEOUT = 1 hours;
     /// @notice Fair profile sets the table is drawn from (32 x 8! = 1 290 240 possible tables).
     uint8 public constant PROFILE_SET_COUNT = 32;
 
@@ -60,11 +60,18 @@ contract BlindBrewGrimoire is ZamaEthereumConfig {
     /// @notice Released effect of a backfiring potion: this bit alone, its sums hidden.
     uint32 public constant BACKFIRE_BIT = uint32(1) << 15;
 
+    /// Bits per property field in a packed row or sum.
     uint32 private constant FIELD_BITS = 5;
+    /// One property field.
     uint32 private constant FIELD_MASK = 31;
-    uint32 private constant SUMS_MASK = (uint32(1) << 15) - 1; // size, gravity, speed
+    /// The size, gravity and speed fields: what a stable drink releases.
+    uint32 private constant SUMS_MASK = (uint32(1) << 15) - 1;
+    /// Position of the instability field, never released during play.
     uint32 private constant INSTABILITY_SHIFT = 15;
+    /// The instability field.
     uint32 private constant INSTABILITY_MASK = FIELD_MASK << INSTABILITY_SHIFT;
+    /// Every stone open: the room is won.
+    uint8 private constant ALL_STONES = uint8((1 << STONE_COUNT) - 1);
     /// Bits per table row in a packed profile set (_profileSets): 8 rows x 32 bits = one uint256.
     uint8 private constant ROW_BITS = 32;
 
@@ -102,16 +109,18 @@ contract BlindBrewGrimoire is ZamaEthereumConfig {
         PotionState state;
         uint8 ingredientCount;
         euint32 sums; // packed property sums, offset by RANGE per ingredient
-        euint32 effect; // what drink() releases: masked sums, or BACKFIRE_BIT
-        Effect revealed;
+        euint32 effectHandle; // what drink() releases: masked sums, or BACKFIRE_BIT
+        Effect effect; // that value in clear, once finalizeDrink checked its proof
     }
 
-    /// @notice One room: its host, its encrypted table and, once revealed, the table in clear.
+    /// @notice One room: its host, its encrypted table, its opened stones and, once revealed, the
+    /// table in clear. The header (host to stonesOpened) fits one storage slot.
     struct Room {
         address host;
-        uint64 createdAt;
+        uint40 createdAt;
         RoomState state;
-        uint32 potionCount;
+        uint8 stonesOpened; // bit s: stone s was taken with a proven effect that opens it
+        uint16 potionCount;
         euint32[INGREDIENT_COUNT] table;
         uint32[INGREDIENT_COUNT] revealedTable;
     }
@@ -173,6 +182,16 @@ contract BlindBrewGrimoire is ZamaEthereumConfig {
     /// @param table Packed rows in catalogue order (see the encoding above).
     event GrimoireRevealed(uint256 indexed roomId, uint32[INGREDIENT_COUNT] table);
 
+    /// @notice A stone was taken by a drinker whose proven effect opens it.
+    /// @param roomId The room.
+    /// @param stone The stone (0 island, 1 ledge, 2 burrow).
+    /// @param potionId The drunk potion whose stored effect opened it.
+    event StoneOpened(uint256 indexed roomId, uint8 indexed stone, uint256 potionId);
+
+    /// @notice Every stone of the room is open: the round is won.
+    /// @param roomId The room.
+    event RoomWon(uint256 indexed roomId);
+
     // ---------------------------------------------------------------- errors
 
     /// @notice No room has this id.
@@ -191,6 +210,10 @@ contract BlindBrewGrimoire is ZamaEthereumConfig {
     error WrongPotionState(PotionState state);
     /// @notice Only the host may reveal before REVEAL_TIMEOUT.
     error RevealTooEarly();
+    /// @notice The potion's proven effect does not open this stone.
+    error StoneStaysShut();
+    /// @notice This stone was already opened in this room.
+    error StoneAlreadyOpen();
 
     // ---------------------------------------------------------------- modifiers
 
@@ -221,7 +244,7 @@ contract BlindBrewGrimoire is ZamaEthereumConfig {
         roomId = ++roomCount;
         Room storage room = _rooms[roomId];
         room.host = msg.sender;
-        room.createdAt = uint64(block.timestamp);
+        room.createdAt = uint40(block.timestamp);
         room.state = RoomState.Active;
 
         euint32[INGREDIENT_COUNT] memory table = _drawTable();
@@ -287,11 +310,12 @@ contract BlindBrewGrimoire is ZamaEthereumConfig {
         uint32 unstableAt = uint32(uint8(UNSTABLE_AT + RANGE * int8(potion.ingredientCount))) << INSTABILITY_SHIFT;
         ebool unstable = FHE.ge(FHE.and(potion.sums, INSTABILITY_MASK), unstableAt);
         euint32 effect = FHE.select(unstable, FHE.asEuint32(BACKFIRE_BIT), FHE.and(potion.sums, SUMS_MASK));
-        FHE.allowThis(effect);
+        // No allowThis: the handle is never an operand again, and the transient allowance of this
+        // call is all makePubliclyDecryptable needs.
         FHE.makePubliclyDecryptable(effect);
 
         potion.state = PotionState.Drinking;
-        potion.effect = effect;
+        potion.effectHandle = effect;
         emit DrinkRequested(roomId, potionId, euint32.unwrap(effect));
     }
 
@@ -310,14 +334,36 @@ contract BlindBrewGrimoire is ZamaEthereumConfig {
         Potion storage potion = _potions[roomId][potionId];
         if (potion.state != PotionState.Drinking) revert WrongPotionState(potion.state);
 
-        Effect memory effect = decodeEffect(abi.decode(abiEncodedCleartexts, (uint32)), potion.ingredientCount);
+        Effect memory effect = _decodeEffect(abi.decode(abiEncodedCleartexts, (uint32)), potion.ingredientCount);
         potion.state = PotionState.Drunk;
-        potion.revealed = effect;
+        potion.effect = effect;
         // Checked last (checks-effects-interactions): a bad proof reverts the whole call
         bytes32[] memory handles = new bytes32[](1);
-        handles[0] = euint32.unwrap(potion.effect);
+        handles[0] = euint32.unwrap(potion.effectHandle);
         FHE.checkSignatures(handles, abiEncodedCleartexts, decryptionProof);
         emit PotionDrunk(roomId, potionId, effect.size, effect.gravity, effect.speed, effect.backfire);
+    }
+
+    /// @notice Record that a player took a stone: allowed only if the stored, proven effect of the
+    /// potion they drank opens it (public rule, opensStone). The third stone wins the room.
+    /// @param roomId The room.
+    /// @param potionId The drunk potion whose effect the taker is under.
+    /// @param stone The stone (0 island, 1 ledge, 2 burrow).
+    function openStone(
+        uint256 roomId,
+        uint256 potionId,
+        uint8 stone
+    ) external onlyHost(roomId) inState(roomId, RoomState.Active) {
+        if (stone >= STONE_COUNT) revert InvalidStone();
+        Potion storage potion = _potions[roomId][potionId];
+        if (potion.state != PotionState.Drunk) revert WrongPotionState(potion.state);
+        if (goalMask(potion.effect) & (uint8(1) << stone) == 0) revert StoneStaysShut();
+        Room storage room = _rooms[roomId];
+        uint8 bit = uint8(1) << stone;
+        if (room.stonesOpened & bit != 0) revert StoneAlreadyOpen();
+        room.stonesOpened |= bit;
+        emit StoneOpened(roomId, stone, potionId);
+        if (room.stonesOpened == ALL_STONES) emit RoomWon(roomId);
     }
 
     /// @notice End the round: mark the whole table publicly decryptable. The host may do it at any
@@ -346,6 +392,7 @@ contract BlindBrewGrimoire is ZamaEthereumConfig {
         bytes calldata decryptionProof
     ) external inState(roomId, RoomState.Revealing) {
         Room storage room = _rooms[roomId];
+        // solc accepts only a literal length in abi.decode's type list: 8 is INGREDIENT_COUNT
         uint32[INGREDIENT_COUNT] memory table = abi.decode(abiEncodedCleartexts, (uint32[8]));
         room.state = RoomState.Revealed;
         room.revealedTable = table;
@@ -365,11 +412,17 @@ contract BlindBrewGrimoire is ZamaEthereumConfig {
     /// @return createdAt Block timestamp of createRoom.
     /// @return state Its state.
     /// @return potionCount Potions brewed so far (a fresh room has 0).
+    /// @return stonesOpened Bit s set once stone s was opened (openStone).
+    /// @return won Whether every stone is open.
     function roomInfo(
         uint256 roomId
-    ) external view returns (address host, uint64 createdAt, RoomState state, uint32 potionCount) {
+    )
+        external
+        view
+        returns (address host, uint40 createdAt, RoomState state, uint16 potionCount, uint8 stonesOpened, bool won)
+    {
         Room storage r = _rooms[roomId];
-        return (r.host, r.createdAt, r.state, r.potionCount);
+        return (r.host, r.createdAt, r.state, r.potionCount, r.stonesOpened, r.stonesOpened == ALL_STONES);
     }
 
     /// @notice The table's ciphertext handles in catalogue order: the room's commitment, and the
@@ -404,7 +457,7 @@ contract BlindBrewGrimoire is ZamaEthereumConfig {
         )
     {
         Potion storage p = _potions[roomId][potionId];
-        return (p.state, p.ingredientCount, euint32.unwrap(p.sums), euint32.unwrap(p.effect), p.revealed);
+        return (p.state, p.ingredientCount, euint32.unwrap(p.sums), euint32.unwrap(p.effectHandle), p.effect);
     }
 
     /// @notice The revealed table (packed rows, catalogue order); zero until finalizeReveal.
@@ -416,12 +469,9 @@ contract BlindBrewGrimoire is ZamaEthereumConfig {
 
     // ---------------------------------------------------------------- public rule helpers
 
-    /// @notice Decode a released effect: fields hold sum + RANGE per ingredient; BACKFIRE_BIT alone
-    /// means backfire.
-    /// @param packed The released value.
-    /// @param ingredientCount How many ingredients the potion holds.
-    /// @return effect The effect.
-    function decodeEffect(uint32 packed, uint8 ingredientCount) public pure returns (Effect memory effect) {
+    /// Decode a released effect: fields hold sum + RANGE per ingredient; BACKFIRE_BIT alone means
+    /// backfire. ingredientCount comes from brew(), so it is within [MIN_INGREDIENTS, MAX_INGREDIENTS].
+    function _decodeEffect(uint32 packed, uint8 ingredientCount) private pure returns (Effect memory effect) {
         if (packed & BACKFIRE_BIT != 0) return Effect(0, 0, 0, true);
         int8 offset = RANGE * int8(ingredientCount);
         effect.size = int8(uint8(packed & FIELD_MASK)) - offset;
@@ -449,14 +499,16 @@ contract BlindBrewGrimoire is ZamaEthereumConfig {
         if (16 * s <= 950) mask |= uint8(1) << GOAL_TINY;
     }
 
-    /// @notice Whether an effect opens a stone. Public rule: stone s opens with goal s (the island
-    /// with a long leap, the ledge with a high reach, the burrow with a tiny form).
+    /// @notice Whether a drunk potion's stored effect opens a stone. Public rule: stone s opens with
+    /// goal s (the island with a long leap, the ledge with a high reach, the burrow with a tiny form).
+    /// @param roomId The room.
+    /// @param potionId The potion; false until finalizeDrink stored its effect.
     /// @param stone The stone (0 island, 1 ledge, 2 burrow).
-    /// @param effect A drunk potion's effect.
-    /// @return opens Whether the drinker can take that stone.
-    function opensStone(uint8 stone, Effect calldata effect) external pure returns (bool opens) {
+    /// @return opens Whether its drinker can take that stone.
+    function opensStone(uint256 roomId, uint256 potionId, uint8 stone) external view returns (bool opens) {
         if (stone >= STONE_COUNT) revert InvalidStone();
-        return goalMask(effect) & (uint8(1) << stone) != 0;
+        Potion storage potion = _potions[roomId][potionId];
+        return potion.state == PotionState.Drunk && goalMask(potion.effect) & (uint8(1) << stone) != 0;
     }
 
     // ---------------------------------------------------------------- internals
@@ -543,6 +595,7 @@ contract BlindBrewGrimoire is ZamaEthereumConfig {
         return scales[uint256(int256(size) + RANGE)];
     }
 
+    /// v bounded to [lo, hi] (the game clamps each physics factor the same way).
     function _clamp(int256 v, int256 lo, int256 hi) private pure returns (int256) {
         return v < lo ? lo : (v > hi ? hi : v);
     }
