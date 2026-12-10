@@ -25,6 +25,17 @@ import { MockChain } from './web3/mockChain.js';
 import { PartyScene } from './lobby/partyScene.js';
 import { PartyClient } from './lobby/partyClient.js';
 import { normalizeCode, isCode } from '../shared/party.js';
+import {
+  initOverlayUI,
+  renderSeal,
+  renderClock,
+  renderHeldItem,
+  renderBeltSlots,
+  renderHint,
+  renderEffect,
+  showBanner,
+  pushChatLine,
+} from './ui/hud.js';
 import { BASE, body, createJumpState, NEUTRAL, stepHorizontalVelocity, stepJump } from '../shared/physics.js';
 import { SPAWN, CAULDRON, inAcid } from '../shared/level.js';
 
@@ -90,7 +101,7 @@ setAssetCompileHook(scheduleCompile);
 buildWorld(scene);
 furnishLevel(scene, { grid, floor });
 
-const vfx = new VfxSystem(scene);
+const vfx = new VfxSystem(scene, renderer);
 const lab = new LabView(scene, vfx);
 const pages = new GrimoirePages(); // the notebook, handwritten in the POV grimoire
 const notebook = new Notebook(pages);
@@ -132,7 +143,7 @@ const params = new URLSearchParams(location.search);
 /** ?room=<name> skips the party lobby (dev, test tools); ?party=<code> joins a party. */
 const DIRECT_ROOM = params.get('room');
 const RELAY = import.meta.env.VITE_ROOM_URL ?? `ws://${location.hostname || 'localhost'}:8790`;
-overlay.addEventListener('click', () => {
+const enterGame = () => {
   if (!lobby.entered) return; // the lobby's buttons start the game
   fps.lock();
   audio.unlock(); // browsers start audio only after a gesture
@@ -140,11 +151,22 @@ overlay.addEventListener('click', () => {
     net.name = playerName();
     net.hello();
   }
+};
+const overlayUI = initOverlayUI({
+  overlay,
+  onEnter: enterGame,
+  onReturnClearing: () => verbs.home(),
 });
-fps.addEventListener('lock', () => overlay.classList.add('hidden'));
+fps.addEventListener('lock', () => {
+  overlayUI.markEntered();
+  overlay.classList.add('hidden');
+});
 let chatting = false;
 fps.addEventListener('unlock', () => {
-  if (!chatting) overlay.classList.remove('hidden');
+  if (!chatting) {
+    overlayUI.onUnlock();
+    overlay.classList.remove('hidden');
+  }
   keys.clear(); // keyups can be lost while the pointer is released
 });
 /** Dev automation (window.__zf) drives the game without pointer lock. */
@@ -166,7 +188,7 @@ let commitment = null;
 
 const charLoader = new GLTFLoader();
 const mushyPromise = charLoader.loadAsync(MUSHY_GLB_URL);
-const bookPromise = charLoader.loadAsync('/models/apprenti_fp.glb?v=10f2fae');
+const bookPromise = charLoader.loadAsync('/models/apprenti_fp.glb?v=grimoire2');
 
 const localNetState = () => ({
   p: [player.position.x, player.position.y, player.position.z].map((v) => Math.round(v * 100) / 100),
@@ -220,10 +242,9 @@ async function startGame(room) {
   fheHud.setSession(lobby.handshake);
   watchWalletPrompts(() => fheHud.walletPrompt()); // any prompt from here on is a bug
 
-  const status = document.getElementById('net-status');
   const bots = Math.min(Math.max(Number(params.get('bots')) || 0, 0), 2);
   if (bots) demoBots = new DemoBots(`${RELAY}/room/${room}`, bots); // ?bots=2: demo players (2 at most)
-  net = new Net(`${RELAY}/room/${room}`, scene, (hue) => kit.create(hue), (text) => (status.textContent = text), {
+  net = new Net(`${RELAY}/room/${room}`, scene, (hue) => kit.create(hue), (text) => overlayUI.setPartyStatus(text), {
     name: playerName(),
     onState: (remote, state) => lab.setRemoteHand(remote.id, remote.body, state.hand, state.potions, state.stone),
     onSnap: (msg) => setNight(msg.night),
@@ -283,8 +304,11 @@ function receive(msg) {
       lab.sync(msg);
       quest.sync(msg);
       setNight(msg.nightLeft, msg.nightMs);
-      commitment = msg.commitment;
-      fheHud.setSeal(commitment);
+      if (msg.commitment !== commitment) {
+        commitment = msg.commitment;
+        renderSeal(hud.seal, commitment);
+        fheHud.setSeal(commitment);
+      }
       break;
     case 'inventory': {
       const poured = lab.hand && !msg.hand && lab.nearCauldron(player.position);
@@ -1025,11 +1049,7 @@ if (DIRECT_ROOM) {
 const chatLog = document.getElementById('chat-log');
 const chatInput = document.getElementById('chat-input');
 function pushChat(name, text) {
-  const line = document.createElement('div');
-  line.textContent = `${name}: ${text}`;
-  chatLog.append(line);
-  while (chatLog.children.length > 7) chatLog.firstChild.remove();
-  setTimeout(() => line.classList.add('old'), 12000);
+  pushChatLine(chatLog, name, text);
 }
 window.addEventListener('keydown', (e) => {
   if (e.code !== 'Enter' || !fps.isLocked) return;
@@ -1058,19 +1078,17 @@ const hud = {
   hint: document.getElementById('hud-hint'),
   banner: document.getElementById('hud-banner'),
   effect: document.getElementById('hud-effect'),
+  seal: document.getElementById('hud-seal'),
   reveal: document.getElementById('reveal'),
+  held: document.getElementById('held-item'),
   belt: document.getElementById('belt'),
   crosshair: document.getElementById('crosshair'),
   vignette: document.getElementById('fx-vignette'),
   clock: document.getElementById('hud-clock'),
   midnight: document.getElementById('fx-midnight'),
 };
-let bannerTimer = null;
 function banner(html, seconds = 5) {
-  hud.banner.innerHTML = html;
-  hud.banner.classList.add('visible');
-  clearTimeout(bannerTimer);
-  bannerTimer = setTimeout(() => hud.banner.classList.remove('visible'), seconds * 1000);
+  showBanner(hud.banner, html, seconds);
 }
 
 function updateHud() {
@@ -1102,33 +1120,40 @@ function updateHud() {
       }
     }
   }
-  const text = parts.join('   ');
-  if (hud.hint.textContent !== text) hud.hint.textContent = text;
-  hud.hint.classList.toggle('low', !!viewmodel?.bookOpen); // under the open grimoire
+  renderHint(hud.hint, parts, !!viewmodel?.bookOpen);
+  renderHeldItem(hud.held, { hand: lab.hand, stone: lab.stone, ingredients: notebook.ingredients });
 
   // Night clock: 22:00 to midnight
   const nightLeft = night.ended ? 0 : Math.max(0, night.deadline - performance.now());
-  const minutes = Math.round(120 * (1 - nightLeft / night.ms));
+  const progress = Math.max(0, Math.min(1, 1 - nightLeft / night.ms));
+  const minutes = Math.round(120 * progress);
   const clock = `${String(22 + Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`.replace('24:00', '00:00');
   const s = Math.ceil(nightLeft / 1000);
-  const clockHtml = `<b>${clock}</b> · midnight in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}<span class="stones">${quest.open ? 'Portal open: walk through!' : `Portal stones ${quest.placed}/3`}</span>`;
-  if (hud.clock.dataset.html !== clockHtml) hud.clock.innerHTML = hud.clock.dataset.html = clockHtml;
-  hud.clock.classList.toggle('late', nightLeft < 60_000);
+  const countdown = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  renderClock(hud.clock, {
+    clock,
+    countdown,
+    progress,
+    placed: quest.placed,
+    open: quest.open,
+    late: nightLeft < 60_000,
+  });
 
   const left = effect.until ? Math.max(0, Math.ceil((effect.until - performance.now()) / 1000)) : 0;
-  const fxText = left ? `EFFECT · ${describeEffect({ ...effect.fx, backfire: false })} · ${left} s` : '';
-  if (hud.effect.textContent !== fxText) hud.effect.textContent = fxText;
+  renderEffect(hud.effect, {
+    description: left ? describeEffect({ ...effect.fx, backfire: false }) : '',
+    seconds: left,
+  });
 }
 
 /** Satchel slots: the potion's recipe when this player brewed it, otherwise a mystery. */
 function renderBelt() {
-  hud.belt.innerHTML = lab.belt
-    .map((id, i) => {
-      const key = notebook.mine.get(id);
-      const label = key ? key.split('+').map((k) => ingredientNames.get(k) ?? k).join(' + ') : 'unknown potion';
-      return `<div class="slot${i === lab.selected ? ' sel' : ''}"><b>${i + 1}</b> ${label}</div>`;
-    })
-    .join('');
+  renderBeltSlots(hud.belt, {
+    belt: lab.belt,
+    selected: lab.selected,
+    mine: notebook.mine,
+    ingredientNames,
+  });
 }
 
 // --- Loop -------------------------------------------------------------------
@@ -1138,7 +1163,8 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-const stats = new Stats(); // FPS counter, top-left
+const stats = new Stats(); // FPS counter, tucked subtly bottom-right
+stats.dom.classList.add('fps-stats');
 stats.dom.id = 'stats';
 document.body.appendChild(stats.dom);
 
@@ -1236,6 +1262,14 @@ if (import.meta.env.DEV) {
     },
     look(yaw, pitch = 0) {
       camera.rotation.set(pitch, yaw, 0);
+    },
+    onEnterGame() {
+      overlayUI.markEntered();
+    },
+    showPause() {
+      overlayUI.markEntered();
+      overlayUI.onUnlock();
+      overlay.classList.remove('hidden');
     },
   };
 }

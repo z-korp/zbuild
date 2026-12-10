@@ -157,7 +157,7 @@ test('Viewmodel initializes sockets, grimoire pages, and pure spring IK (no Mixa
   assert.ok(vm.socket.userData.upright.potion, 'missing upright quaternion for potion');
   assert.equal(typeof vm.socket.userData.fitHeld, 'function', 'fitHeld hook must be registered on socket');
   assert.equal(Object.keys(vm.pageMaterials).length, 4, 'all 4 grimoire page materials must exist');
-  assert.equal(vm.bookMeshes.length, 5, 'Grimoire + 4 page meshes must exist');
+  assert.equal(vm.bookMeshes.length, 11, 'Grimoire parts (covers, corners, emblem, gem, clasp, page block, ribbon) + 4 page meshes must exist');
   const oldHands = vm.bookModel.getObjectByName('Apprenti_FP_Mains');
   assert.equal(oldHands?.visible, false, 'legacy Apprenti_FP_Mains must be hidden');
   assert.ok(vm.stirBowl.z < -0.25 && vm.stirBowl.y < -0.15, `stirBowl should sit ahead & below camera, got ${vm.stirBowl.toArray()}`);
@@ -508,14 +508,14 @@ test('Grimoire hands have ZERO skinned-vertex intersections across 100% of bookO
 
         pL.copy(v).applyMatrix4(invL);
         assert.equal(
-          pL.x >= -0.18 && pL.x <= -0.002 && pL.y >= 0 && pL.y <= 0.25 && pL.z >= -0.018 && pL.z <= 0.003,
+          pL.x >= -0.18 && pL.x <= -0.002 && pL.y >= 0 && pL.y <= 0.25 && pL.z >= -0.022 && pL.z <= 0.003,
           false,
           `${label} frame ${s}: hand vertex clipped CoverL at ${pL.toArray().map((n) => n.toFixed(3))}`
         );
 
         pR.copy(v).applyMatrix4(invR);
         assert.equal(
-          pR.x >= 0.002 && pR.x <= 0.18 && pR.y >= 0 && pR.y <= 0.25 && pR.z >= -0.018 && pR.z <= 0.003,
+          pR.x >= 0.002 && pR.x <= 0.18 && pR.y >= 0 && pR.y <= 0.25 && pR.z >= -0.022 && pR.z <= 0.003,
           false,
           `${label} frame ${s}: hand vertex clipped CoverR at ${pR.toArray().map((n) => n.toFixed(3))}`
         );
