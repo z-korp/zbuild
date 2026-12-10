@@ -1,0 +1,43 @@
+import { expect } from "chai";
+import { artifacts } from "hardhat";
+
+import committed from "../abi/BlindBrewGrimoire.json";
+import * as iface from "../src/blindBrewGrimoire";
+import { loadGame, unpack } from "./helpers/game";
+
+describe("published interface", function () {
+  it("abi/BlindBrewGrimoire.json matches the compiled contract (npx hardhat run scripts/export-abi.ts)", async function () {
+    const { abi } = await artifacts.readArtifact("BlindBrewGrimoire");
+    expect(committed).to.deep.eq(abi);
+  });
+
+  it("src/blindBrewGrimoire.ts indexes and rules match the game", async function () {
+    const game = await loadGame();
+    expect(iface.INGREDIENTS).to.deep.eq(game.INGREDIENTS.map((i) => i.id));
+    expect(iface.GOALS).to.deep.eq(game.POTION_GOALS.map((g) => g.id));
+    expect(iface.STONES).to.deep.eq(game.STONE_SPOTS.map((s) => s.id));
+    expect(iface.PROPERTIES).to.deep.eq(game.PROPERTIES);
+    expect([iface.MIN_INGREDIENTS, iface.MAX_INGREDIENTS, iface.RANGE, iface.UNSTABLE_AT]).to.deep.eq([
+      game.MIN_INGREDIENTS,
+      game.MAX_INGREDIENTS,
+      game.RANGE,
+      game.UNSTABLE_AT,
+    ]);
+    const rows = game.profileSets()[0];
+    expect(rows.map((r) => iface.unpackProfile(r))).to.deep.eq(rows.map((r) => unpack(game, r)));
+    // The public stone rule is the game's: STONE_GOALS spells shared/grimoire.js STONE_LOCKS
+    expect(iface.stoneRule()).to.deep.eq(game.STONE_SPOTS.map(({ id }) => ({ spot: id, goal: game.STONE_LOCKS[id] })));
+    expect(iface.revealedTable(rows).table.map(({ id, ...p }) => [id, p])).to.deep.eq(
+      rows.map((r, i) => [iface.INGREDIENTS[i], unpack(game, r)]),
+    );
+    expect(iface.decodeEffect(game.pack({ size: 1, gravity: -2, speed: 0, instability: 0 }) & 0x7fff, 1)).to.deep.eq({
+      size: 1,
+      gravity: -2,
+      speed: 0,
+      backfire: false,
+    });
+    expect(iface.decodeEffect(1 << 15, 2).backfire).to.eq(true);
+    expect(game.effectOf(iface.toGameSums({ size: 0, gravity: 0, speed: 0, backfire: true })).backfire).to.eq(true);
+    expect(() => iface.ingredientIndexes(["bluecap", "nope"])).to.throw();
+  });
+});
