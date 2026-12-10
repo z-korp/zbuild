@@ -2,15 +2,15 @@
   "rows": [
     {
       "spot": "logs-clearing",
-      "medianMs": 6.2
+      "medianMs": 6.3
     },
     {
       "spot": "undergrowth-stumps",
-      "medianMs": 5.7
+      "medianMs": 6.2
     },
     {
       "spot": "grove-log",
-      "medianMs": 5.2
+      "medianMs": 5.5
     }
   ],
   "errors": []
