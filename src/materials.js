@@ -139,28 +139,13 @@ export function createCauldronIronMaterial(hex = 0x1b1d28) {
   const underBounce = smoothstep(0.22, -0.78, normalWorld.y).mul(smoothstep(1.12, 0.04, positionWorld.y));
   const flicker = sin(time.mul(6.2)).mul(0.08).add(sin(time.mul(10.7)).mul(0.05)).add(0.95);
   const emberGlow = color(0xff7422).mul(underBounce).mul(flicker).mul(0.42);
-  mat.emissiveNode = rimLightNode(0.18, 3.1, 0xb8d8ff, 0x3b4860).add(emberGlow);
-  return mat;
-}
-
-/** Animated stylized toon flame material for the hearth fire (shared single shader, spatial phase). */
-export function createFlameMaterial(innerHex = 0xfff5b5, outerHex = 0xff6e1a) {
-  const mat = new THREE.MeshBasicNodeMaterial({
-    transparent: true,
-    opacity: 0.95,
-    side: THREE.DoubleSide,
-  });
-  const phase = positionLocal.x.mul(5.3).add(positionLocal.z.mul(7.1));
-  const t = time.mul(5.8).add(phase);
-  const h = positionLocal.y.div(0.45).clamp(0, 1);
-  const swayX = sin(t.mul(1.3).add(h.mul(4.0))).mul(0.05).mul(h);
-  const swayZ = cos(t.mul(1.1).add(h.mul(3.5))).mul(0.05).mul(h);
-  const stretch = sin(t.mul(1.9)).mul(0.08).add(1.0);
-  mat.positionNode = vec3(positionLocal.x.add(swayX), positionLocal.y.mul(stretch), positionLocal.z.add(swayZ));
-
-  const band = smoothstep(0.12, 0.85, h);
-  const c = mix(color(innerHex), color(outerHex), step(0.42, band).mul(0.65).add(band.mul(0.35)));
-  mat.colorNode = c.mul(sin(t.mul(2.1)).mul(0.08).add(1.08));
+  // Firelight licking up the belly from the hearth (src/hearthFire.js): a hard toon band up to the
+  // flickering flame height, then a soft warm fade above it
+  const fireTop = float(0.46).add(sin(time.mul(7.3)).mul(0.05)).add(sin(time.mul(12.1)).mul(0.03));
+  const sideFacing = smoothstep(0.6, -0.1, normalWorld.y);
+  const lickBand = step(positionWorld.y, fireTop).mul(0.32).add(smoothstep(fireTop.add(0.3), fireTop, positionWorld.y).mul(0.14));
+  const fireLick = color(0xff6a1c).mul(lickBand).mul(sideFacing).mul(flicker);
+  mat.emissiveNode = rimLightNode(0.18, 3.1, 0xb8d8ff, 0x3b4860).add(emberGlow).add(fireLick);
   return mat;
 }
 

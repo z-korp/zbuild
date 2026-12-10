@@ -42,9 +42,9 @@ import { BREW_RADIUS, BREW_SURFACE } from './assets.js';
 import { brewSurfaceHeight } from './liquids.js';
 
 // Stylized Peak-inspired TSL & WebGPU Compute VFX for the central alchemy cauldron:
-//   1. Sober, light stylized smoke: 14 soft cel-shaded GPU puffs gently rising and fading out
+//   1. Stylized toon steam puffs that billow, stretch, curl and dissolve through noise erosion
 //   2. Stylized soap-film surface bubbles (swell, wobble, pop) synced 1:1 with pop rings & GPU splash droplets
-//   3. Modest GPU-compute sparks, delicate hearth rim embers & light potion-tinted wisps
+//   3. Sparse GPU-compute magical sparkles (the hearth fire and its embers live in src/hearthFire.js)
 //   4. Soft potion-tinted glow bathing the forged-iron rim, mouth volume, and nearby clearing ground
 //   5. Choreographed potion-complete celebration burst (GPU star fountain + crisp dual arcane rings + soft spire)
 // All continuous particle simulation runs on the GPU via instancedArray compute shaders for steady 60+ FPS.
@@ -54,8 +54,7 @@ const BUBBLE_COUNT = 17;
 const DROPLET_PER_BUBBLE = 3;
 const POUR_DROPLETS = 16;
 const DROPLET_COUNT = BUBBLE_COUNT * DROPLET_PER_BUBBLE + POUR_DROPLETS; // 67
-const SPARK_COUNT = 28;
-const WISP_COUNT = 12;
+const SPARK_COUNT = 9; // sparse magical sparkles (the hearth embers live in src/hearthFire.js)
 const BURST_COUNT = 48;
 
 const _warmCream = new THREE.Color(0xfff1d6);
@@ -154,7 +153,6 @@ export class CauldronVfx {
     this._buildSurfaceBubbles();
     this._buildComputeDroplets();
     this._buildComputeSparks();
-    this._buildComputeWisps();
     this._buildRimAndGroundGlow();
     this._buildComputeBurst();
     this._buildBurstRingsAndSpire();
@@ -178,7 +176,7 @@ export class CauldronVfx {
   }
 
   // ============================================================================================
-  // 1. SOBER, LIGHT STYLIZED SMOKE (14 soft GPU puffs rising calmly and fading out cleanly)
+  // 1. STYLIZED STEAM PUFFS: billow, stretch, curl and dissolve through noise erosion
   // ============================================================================================
   _buildSteamBillows() {
     const mat = new THREE.SpriteNodeMaterial({
@@ -192,82 +190,78 @@ export class CauldronVfx {
     const h2 = hash(idx.mul(41.53).add(13.9));
     const h3 = hash(idx.mul(59.87).add(23.4));
 
-    const speed = float(0.14).add(h0.mul(0.06));
+    const speed = float(0.15).add(h0.mul(0.07));
     const phase = fract(this.uSteamTime.mul(speed).add(h1));
 
-    // Calm, restrained vertical rise that dissolves smoothly before crowding the portal arch
-    const height = float(1.02).add(this.uMurk.mul(0.28)).add(this.uBurst.mul(0.32));
-    const riseY = float(0.05).add(pow(phase, float(0.95)).mul(height));
+    // Rise fast off the brew, then slow down and spread as the puff cools
+    const height = float(1.05).add(this.uMurk.mul(0.25)).add(this.uBurst.mul(0.35));
+    const riseY = float(0.02).add(float(1.0).sub(pow(float(1.0).sub(phase), float(1.6))).mul(height));
 
-    const rStart = float(BREW_RADIUS * 0.12).add(h2.mul(BREW_RADIUS * 0.36));
-    const rEnd = float(0.18).add(h2.mul(0.14)).add(this.uMurk.mul(0.05));
+    const rStart = float(BREW_RADIUS * 0.1).add(h2.mul(BREW_RADIUS * 0.4));
+    const rEnd = float(0.1).add(h2.mul(0.14)).add(this.uMurk.mul(0.05));
     const rad = mix(rStart, rEnd, smoothstep(0.0, 0.9, phase)).mul(float(1.0).sub(this.uSwirl.mul(0.18)));
 
-    // Gentle organic drift (no frantic helix spinning)
-    const driftAngle = h3.mul(TWO_PI).add(phase.mul(float(0.65).add(this.uSwirl.mul(2.4)))).add(this.uTime.mul(0.12));
-    const breezeX = sin(phase.mul(2.8).sub(this.uTime.mul(0.65)).add(h0.mul(2.5))).mul(0.08).mul(phase);
-    const breezeZ = cos(phase.mul(2.4).sub(this.uTime.mul(0.55)).add(h1.mul(2.5))).mul(0.07).mul(phase);
+    // Curl: each puff drifts round on a slow spiral and gets pushed sideways by a breeze
+    const curlDir = select(h2.greaterThan(0.5), float(1.0), float(-1.0));
+    const driftAngle = h3.mul(TWO_PI).add(phase.mul(float(1.1).add(this.uSwirl.mul(2.4))).mul(curlDir)).add(this.uTime.mul(0.1));
+    const breezeX = sin(phase.mul(3.2).sub(this.uTime.mul(0.7)).add(h0.mul(6.0))).mul(0.1).mul(phase);
+    const breezeZ = cos(phase.mul(2.6).sub(this.uTime.mul(0.6)).add(h1.mul(6.0))).mul(0.08).mul(phase);
 
-    mat.positionNode = vec3(
-      cos(driftAngle).mul(rad).add(breezeX),
-      riseY,
-      sin(driftAngle).mul(rad).add(breezeZ)
-    );
+    mat.positionNode = vec3(cos(driftAngle).mul(rad).add(breezeX), riseY, sin(driftAngle).mul(rad).add(breezeZ));
 
-    // Modest, airy puffs that gently expand and fade out
-    const envIn = smoothstep(0.0, 0.18, phase);
-    const grow = mix(float(0.68), float(1.38), pow(phase, float(0.8)));
-    const baseSize = float(0.18).add(h0.mul(0.09)).add(this.uMurk.mul(0.03)).add(this.uBurst.mul(0.04));
-    const sz = baseSize.mul(envIn).mul(grow);
-    mat.scaleNode = vec2(sz.mul(1.08), sz.mul(0.96));
-
-    const rotDir = select(h2.greaterThan(0.5), float(1.0), float(-1.0));
-    mat.rotationNode = h3.mul(TWO_PI).add(phase.mul(0.55).mul(rotDir));
+    // Swell from a tight puff to a broad billow, stretched tall while it rises fast
+    const grow = mix(float(0.5), float(1.6), pow(phase, float(0.7)));
+    const baseSize = float(0.3).add(h0.mul(0.12)).add(this.uMurk.mul(0.05)).add(this.uBurst.mul(0.06));
+    const sz = baseSize.mul(grow).mul(smoothstep(0.0, 0.1, phase));
+    const stretch = mix(float(1.35), float(0.95), smoothstep(0.0, 0.6, phase));
+    mat.scaleNode = vec2(sz, sz.mul(stretch));
+    mat.rotationNode = h3.mul(0.6).sub(0.3).add(phase.mul(0.7).mul(curlDir));
 
     const vPhase = varying(phase, 'vBillowPhase');
     const vSeed = varying(vec3(h0, h1, h2), 'vBillowSeed');
     const vHeight = varying(riseY, 'vBillowHeight');
 
-    // Soft multi-lobe stylized puff silhouette with smooth dissipation
+    // --- Silhouette: a cluster of lobes, ruffled by scrolling noise and eaten away over its life
     const q = uv().sub(0.5).mul(2.0); // -1..1
-    const d0 = length(q.sub(vec2(0.0, -0.02))).sub(0.46);
-    const d1 = length(q.sub(vec2(-0.28, -0.06))).sub(0.32);
-    const d2 = length(q.sub(vec2(0.27, -0.04))).sub(0.31);
-    const d3 = length(q.sub(vec2(0.03, 0.22))).sub(0.31);
-    const cloudSdf = min(min(d0, d1), min(d2, d3));
+    const lobeA = length(q.sub(vec2(0.0, -0.1))).sub(0.48);
+    const lobeB = length(q.sub(vec2(-0.32, -0.18))).sub(0.33);
+    const lobeC = length(q.sub(vec2(0.31, -0.14))).sub(0.34);
+    const lobeD = length(q.sub(vec2(-0.1, 0.26))).sub(0.34);
+    const lobeE = length(q.sub(vec2(0.2, 0.3))).sub(0.27);
+    const cloud = min(min(min(lobeA, lobeB), min(lobeC, lobeD)), lobeE);
 
-    const nCoord = vec3(q.mul(2.0).add(vSeed.xy.mul(11.0)), this.uTime.mul(0.32).add(vSeed.z.mul(9.0)));
-    const ruffle = mx_noise_float(nCoord).mul(0.18);
-    const dissolveNoise = mx_noise_float(nCoord.mul(1.35).add(vec3(5.3, this.uTime.mul(-0.28), 2.1))).mul(0.5).add(0.5);
-    const perturbedSdf = cloudSdf.add(ruffle).add(smoothstep(0.38, 1.0, vPhase).mul(0.48));
+    const t = this.uTime;
+    const nBig = mx_noise_float(vec3(q.mul(1.6).add(vSeed.xy.mul(13.0)).sub(vec2(0.0, t.mul(0.35))), vSeed.z.mul(7.0).add(t.mul(0.2))));
+    const nSmall = mx_noise_float(vec3(q.mul(4.2).add(vSeed.yz.mul(9.0)).sub(vec2(0.0, t.mul(0.6))), t.mul(0.35)));
+    const billow = nBig.mul(0.16).add(nSmall.mul(0.07));
+    // Erosion: noise bites deeper as the puff ages until it frays into wisps and vanishes
+    const erode = smoothstep(0.35, 1.0, vPhase).mul(0.75);
+    const field = cloud.add(billow).add(erode.mul(nBig.mul(0.55).add(nSmall.mul(0.2)).add(0.5)));
 
-    // Softer feathered stylized edge + early smooth fade so steam stays light & uncluttered
-    const bodyMask = smoothstep(0.22, -0.22, perturbedSdf);
-    const wispErode = smoothstep(smoothstep(0.42, 0.96, vPhase).mul(0.75), smoothstep(0.42, 0.96, vPhase).mul(0.75).add(0.36), dissolveNoise);
-    const alphaEnv = smoothstep(0.0, 0.16, vPhase).mul(smoothstep(0.96, 0.36, vPhase));
-    const finalAlpha = bodyMask.mul(wispErode).mul(alphaEnv).mul(float(0.18).add(this.uMurk.mul(0.08)).add(this.uSwirl.mul(0.05)).add(this.uBurst.mul(0.08)));
+    const edge = 0.075;
+    const body = smoothstep(edge, -edge, field);
+    const alphaEnv = smoothstep(0.0, 0.12, vPhase).mul(smoothstep(1.0, 0.7, vPhase));
+    const density = float(0.34).add(this.uMurk.mul(0.12)).add(this.uSwirl.mul(0.06)).add(this.uBurst.mul(0.1));
 
-    // Subtle twilight-lit cloud tint with gentle brew under-glow
+    // --- Toon shading: lit top, shadowed belly, crisp bright rim where the puff thins out
     const brewVec = vec3(this.uBrewColor);
-    const brewVivid = mix(brewVec, vec3(1.0, 0.97, 0.92), 0.28);
+    const tint = float(0.35).add(this.uMurk.mul(0.4));
+    const shadowCol = mix(vec3(0.3, 0.36, 0.52), brewVec.mul(0.5).add(vec3(0.08, 0.1, 0.16)), tint);
+    const litCol = mix(vec3(0.72, 0.8, 0.94), mix(brewVec, vec3(0.9, 0.94, 0.98), 0.45), tint);
+    const rimCol = mix(vec3(0.95, 0.97, 1.0), mix(brewVec, vec3(1.0), 0.6), tint);
 
-    const upShade = clamp(q.y.mul(0.55).add(0.5).sub(ruffle.mul(0.5)), 0.0, 1.0);
-    const celBand = smoothstep(0.32, 0.62, upShade);
+    const light = q.y.mul(0.6).add(q.x.mul(-0.25)).sub(nBig.mul(0.5));
+    const litBand = step(0.0, light);
+    const rimBand = smoothstep(-0.13, -0.04, field).mul(step(-0.15, light));
+    let col = mix(shadowCol, litCol, litBand);
+    col = mix(col, rimCol, rimBand.mul(0.85));
+    // Potion glow on the underside while the puff is still close to the brew
+    const underGlow = smoothstep(0.1, -0.6, q.y).mul(smoothstep(0.9, 0.0, vHeight)).mul(float(0.3).add(this.uMurk.mul(0.35)));
+    col = col.add(mix(brewVec, vec3(1.0), 0.25).mul(underGlow));
 
-    const idleShadow = vec3(0.34, 0.42, 0.60);
-    const idleLit = vec3(0.68, 0.77, 0.93);
-    const brewShadow = mix(idleShadow, brewVec.mul(0.56).add(vec3(0.12, 0.14, 0.20)), float(0.32).add(this.uMurk.mul(0.42)));
-    const brewLit = mix(idleLit, mix(brewVivid, vec3(0.84, 0.90, 0.96), 0.38), float(0.28).add(this.uMurk.mul(0.44)));
-
-    let col = mix(brewShadow, brewLit, celBand);
-
-    const underBelly = smoothstep(0.32, -0.52, q.y).mul(smoothstep(1.1, 0.0, vHeight));
-    const underBoost = float(0.28).add(this.uMurk.mul(0.34)).add(this.uBurst.mul(0.32));
-    col = col.add(brewVivid.mul(underBelly).mul(underBoost));
-
-    // Keep comfortably below bloom threshold (1.04) so steam stays soft & sober
-    mat.colorNode = min(col, vec3(0.92, 0.94, 0.96));
-    mat.opacityNode = finalAlpha;
+    // Below the bloom threshold so steam stays soft
+    mat.colorNode = min(col, vec3(0.97));
+    mat.opacityNode = body.mul(alphaEnv).mul(density).mul(mix(float(1.0), float(0.6), erode));
 
     const sprite = new THREE.Sprite(mat);
     sprite.name = 'cauldron_steam_billows';
@@ -537,7 +531,7 @@ export class CauldronVfx {
   }
 
   // ============================================================================================
-  // 3A. MODEST GPU COMPUTE POTION SPARKS & WARM HEARTH EMBERS (Subtle glints, not noisy)
+  // 3. SPARSE GPU COMPUTE MAGICAL SPARKLES
   // ============================================================================================
   _buildComputeSparks() {
     const posLife = instancedArray(SPARK_COUNT, 'vec4'); // xyz = pos, w = life 0..1
@@ -550,10 +544,9 @@ export class CauldronVfx {
       const h1 = hash(idx.mul(29.73).add(7.9));
       const h2 = hash(idx.mul(47.21).add(15.1));
       const a = h0.mul(TWO_PI);
-      const isHearth = idx.greaterThanEqual(float(18));
-      const r = select(isHearth, float(0.48).add(h1.mul(0.18)), sqrt(h1).mul(BREW_RADIUS * 0.82));
+      const r = sqrt(h1).mul(BREW_RADIUS * 0.82);
       const startLife = h2;
-      const startY = startLife.mul(select(isHearth, float(1.1), float(1.35)));
+      const startY = startLife.mul(1.35);
       posLife.element(instanceIndex).assign(vec4(cos(a).mul(r), startY, sin(a).mul(r), startLife));
       velSeed.element(instanceIndex).assign(vec4(0, float(0.45).add(h0.mul(0.4)), 0, h1));
       colSize.element(instanceIndex).assign(vec4(1.0, 0.82, 0.48, float(0.03).add(h2.mul(0.022))));
@@ -565,15 +558,8 @@ export class CauldronVfx {
       const v = velSeed.element(instanceIndex);
       const c = colSize.element(instanceIndex);
 
-      const isHearth = idx.greaterThanEqual(float(18)); // 10 subtle warm hearth embers around the rim
-      const isTall = idx.greaterThanEqual(float(14)).and(idx.lessThan(float(18))); // 4 gentle higher embers
-
       const dt = this.uDt;
-      const lifeRate = select(
-        isTall,
-        float(0.24).add(v.w.mul(0.08)),
-        select(isHearth, float(0.46).add(v.w.mul(0.2)), float(0.48).add(v.w.mul(0.24)).mul(float(1.0).add(this.uSwirl.mul(0.45))))
-      );
+      const lifeRate = float(0.42).add(v.w.mul(0.2)).mul(float(1.0).add(this.uSwirl.mul(0.45)));
       p.w.addAssign(dt.mul(lifeRate));
 
       If(p.w.greaterThanEqual(1.0), () => {
@@ -583,28 +569,16 @@ export class CauldronVfx {
         const r2 = hash(tSeed.add(67.1));
         const a = r0.mul(TWO_PI);
 
-        If(isHearth, () => {
-          const rad = float(0.48).add(r1.mul(0.18));
-          p.xyz.assign(vec3(cos(a).mul(rad), float(-0.18).add(r2.mul(0.12)), sin(a).mul(rad)));
-          v.xyz.assign(vec3(cos(a).mul(0.06), float(0.52).add(r2.mul(0.34)), sin(a).mul(0.06)));
-          c.xyz.assign(mix(vec3(1.0, 0.58, 0.2), vec3(1.0, 0.86, 0.48), r1));
-          c.w.assign(float(0.026).add(r2.mul(0.018)));
-        }).Else(() => {
-          const rad = sqrt(r1).mul(BREW_RADIUS * 0.84);
-          p.xyz.assign(vec3(cos(a).mul(rad), 0.03, sin(a).mul(rad)));
-          const upSpd = select(
-            isTall,
-            float(0.85).add(r2.mul(0.45)),
-            float(0.48).add(r2.mul(0.48)).add(this.uMurk.mul(0.22)).add(this.uSwirl.mul(0.35))
-          );
-          v.xyz.assign(vec3(cos(a).mul(0.09), upSpd, sin(a).mul(0.09)));
+        const rad = sqrt(r1).mul(BREW_RADIUS * 0.84);
+        p.xyz.assign(vec3(cos(a).mul(rad), 0.03, sin(a).mul(rad)));
+        const upSpd = float(0.48).add(r2.mul(0.48)).add(this.uMurk.mul(0.22)).add(this.uSwirl.mul(0.35));
+        v.xyz.assign(vec3(cos(a).mul(0.09), upSpd, sin(a).mul(0.09)));
 
-          const brewVec = vec3(this.uBrewColor);
-          const idleCol = mix(vec3(1.0, 0.74, 0.38), vec3(0.84, 0.76, 1.0), r0);
-          const brewCol = mix(brewVec.mul(1.2), vec3(1.0, 0.96, 0.82), r2.mul(0.42));
-          c.xyz.assign(mix(idleCol, brewCol, clamp(this.uMurk.mul(1.2).add(this.uSwirl.mul(0.4)), 0.0, 1.0)));
-          c.w.assign(float(0.032).add(r2.mul(0.024)).add(this.uMurk.mul(0.01)));
-        });
+        const brewVec = vec3(this.uBrewColor);
+        const idleCol = mix(vec3(1.0, 0.74, 0.38), vec3(0.84, 0.76, 1.0), r0);
+        const brewCol = mix(brewVec.mul(1.2), vec3(1.0, 0.96, 0.82), r2.mul(0.42));
+        c.xyz.assign(mix(idleCol, brewCol, clamp(this.uMurk.mul(1.2).add(this.uSwirl.mul(0.4)), 0.0, 1.0)));
+        c.w.assign(float(0.032).add(r2.mul(0.024)).add(this.uMurk.mul(0.01)));
 
         p.w.assign(0.001);
         v.w.assign(r1);
@@ -663,112 +637,6 @@ export class CauldronVfx {
     const sprite = new THREE.Sprite(mat);
     sprite.name = 'cauldron_potion_sparks';
     sprite.count = SPARK_COUNT;
-    sprite.frustumCulled = false;
-    sprite.raycast = () => {};
-    this.root.add(sprite);
-  }
-
-  // ============================================================================================
-  // 3B. LIGHT GPU COMPUTE COLORED WISPS (12 delicate motes reflecting the potion being brewed)
-  // ============================================================================================
-  _buildComputeWisps() {
-    const posLife = instancedArray(WISP_COUNT, 'vec4'); // xyz = pos, w = life 0..1
-    const orbit = instancedArray(WISP_COUNT, 'vec4'); // x = angle, y = radius, z = speed, w = seed
-    const tintSize = instancedArray(WISP_COUNT, 'vec4'); // rgb = color, w = base size
-
-    const computeInit = Fn(() => {
-      const idx = float(instanceIndex);
-      const h0 = hash(idx.mul(19.7).add(4.1));
-      const h1 = hash(idx.mul(37.3).add(9.7));
-      const h2 = hash(idx.mul(53.9).add(17.3));
-      const angle = h0.mul(TWO_PI);
-      const rad = float(0.14).add(h1.mul(0.24));
-      const life = h2;
-      posLife.element(instanceIndex).assign(vec4(cos(angle).mul(rad), life.mul(1.15), sin(angle).mul(rad), life));
-      orbit.element(instanceIndex).assign(vec4(angle, rad, float(0.2).add(h0.mul(0.1)), h1));
-      tintSize.element(instanceIndex).assign(vec4(0.65, 0.45, 1.0, float(0.055).add(h2.mul(0.04))));
-    })().compute(WISP_COUNT);
-
-    const computeUpdate = Fn(() => {
-      const idx = float(instanceIndex);
-      const p = posLife.element(instanceIndex);
-      const o = orbit.element(instanceIndex);
-      const t = tintSize.element(instanceIndex);
-
-      const dt = this.uDt;
-      const rate = o.z.mul(float(0.85).add(this.uMurk.mul(0.28)).add(this.uSwirl.mul(0.75)));
-      p.w.addAssign(dt.mul(rate));
-
-      If(p.w.greaterThanEqual(1.0), () => {
-        const s = this.uTime.mul(2.3).add(idx.mul(23.1));
-        const r0 = hash(s);
-        const r1 = hash(s.add(17.9));
-        const r2 = hash(s.add(43.3));
-        o.x.assign(r0.mul(TWO_PI));
-        o.y.assign(float(0.14).add(r1.mul(0.24)));
-        o.z.assign(float(0.2).add(r2.mul(0.1)));
-        o.w.assign(r1);
-        p.w.assign(0.001);
-
-        const brewVec = vec3(this.uBrewColor);
-        const accVec = vec3(this.uAccentColor);
-        t.xyz.assign(mix(brewVec, accVec, r0.mul(0.5)));
-        t.w.assign(float(0.055).add(r2.mul(0.042)).add(this.uMurk.mul(0.018)));
-      });
-
-      const angVel = float(0.45).add(this.uMurk.mul(0.32)).add(this.uSwirl.mul(2.6));
-      o.x.addAssign(dt.mul(angVel));
-
-      const u = clamp(p.w, 0.0, 1.0);
-      const height = float(0.96).add(this.uMurk.mul(0.38)).add(this.uBurst.mul(0.32));
-      const radCurve = o.y.add(sin(u.mul(PI)).mul(0.14)).add(sin(this.uTime.mul(1.8).add(o.w.mul(15.0))).mul(0.03));
-      const yPos = float(0.06).add(pow(u, float(0.92)).mul(height));
-      p.xyz.assign(vec3(cos(o.x).mul(radCurve), yPos, sin(o.x).mul(radCurve)));
-    })().compute(WISP_COUNT);
-
-    this._computeInitNodes.push(computeInit);
-    this._computeUpdateNodes.push(computeUpdate);
-
-    const pAttr = posLife.toAttribute();
-    const oAttr = orbit.toAttribute();
-    const tAttr = tintSize.toAttribute();
-
-    const mat = new THREE.SpriteNodeMaterial({
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    });
-
-    const u = clamp(pAttr.w, 0.0, 1.0);
-    const env = smoothstep(0.0, 0.2, u).mul(smoothstep(1.0, 0.5, u));
-    // Very faint when idle, clearly colored when brewing
-    const brewVis = float(0.18).add(this.uMurk.mul(0.58)).add(this.uSwirl.mul(0.2));
-    const sz = tAttr.w.mul(float(0.7).add(env.mul(0.45)));
-
-    mat.positionNode = pAttr.xyz;
-    mat.scaleNode = vec2(sz.mul(0.82), sz.mul(1.22));
-    mat.rotationNode = sin(this.uTime.mul(1.6).add(oAttr.w.mul(13.0))).mul(0.24);
-
-    const vCol = varying(tAttr.xyz, 'vWispCol');
-    const vAlpha = varying(env.mul(brewVis), 'vWispAlpha');
-    const vSeed = varying(oAttr.w, 'vWispSeed');
-
-    const q = uv().sub(0.5).mul(2.0);
-    const tailSway = sin(q.y.mul(2.2).sub(this.uTime.mul(2.8)).add(vSeed.mul(12.0))).mul(0.1).mul(smoothstep(-0.3, 0.9, q.y));
-    const taper = mix(float(1.15), float(2.0), clamp(q.y.mul(0.5).add(0.5), 0.0, 1.0));
-    const wq = vec2(q.x.add(tailSway).mul(taper), q.y.add(0.12).mul(0.95));
-    const radial = length(wq);
-    const core = exp(radial.mul(-3.2));
-    const softHalo = exp(length(q).mul(-2.6)).mul(smoothstep(1.0, 0.52, length(q)));
-    const wispShape = clamp(core.mul(0.74).add(softHalo.mul(0.42)), 0.0, 1.0);
-
-    const liveCol = mix(vCol, vec3(this.uBrewColor), 0.45);
-    mat.colorNode = mix(liveCol.mul(1.12), vec3(1.0, 0.99, 0.95), core.mul(0.42)).mul(1.1);
-    mat.opacityNode = wispShape.mul(vAlpha).mul(0.54);
-
-    const sprite = new THREE.Sprite(mat);
-    sprite.name = 'cauldron_colored_wisps';
-    sprite.count = WISP_COUNT;
     sprite.frustumCulled = false;
     sprite.raycast = () => {};
     this.root.add(sprite);
@@ -1181,7 +1049,7 @@ export class CauldronVfx {
     this.uMurk.value = murk;
     this.uSwirl.value = swirl;
 
-    // Keep brew color vibrant & readable with a harmonious secondary accent for multi-tone wisps
+    // Keep brew color vibrant & readable with a harmonious secondary accent (bubble film shimmer)
     this.uBrewColor.value.copy(brewColor);
     const hsl = { h: 0, s: 0, l: 0 };
     brewColor.getHSL(hsl);
