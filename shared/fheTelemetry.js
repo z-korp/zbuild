@@ -11,14 +11,16 @@
 //   { t: 'fhe', kind: 'op', id, op, stage, by?, handle?, tx?, proof?, result? }
 //       One encrypted operation, sent again at each stage under the same `id`:
 //       op:    'brew' | 'drink' | 'unlock' | 'reveal'
-//       stage: 'pending'    transaction sent, waiting for the block (brew, drink, reveal)
+//       stage: 'pending'    transaction sent, waiting for the block (brew, drink, unlock, reveal)
 //              'sealed'     the ciphertext exists on chain (brew)
 //              'decrypting' public decryption requested from the Zama KMS (drink, reveal)
 //              'verified'   decrypted value and KMS proof checked on chain (finalize tx)
 //              'failed'
 //       handle: the operation's ciphertext handle; tx: its latest transaction hash;
-//       proof:  digest of the KMS decryption proof checked on chain; result: 'yes' | 'no' for
-//       an unlock, checked at once by the public stone rule on the drinker's proven effect.
+//       proof:  digest of the KMS decryption proof checked on chain; result: 'yes' for an unlock,
+//       a stone opened by the public rule on the taker's proven effect: in FHEVM mode it is then
+//       recorded on chain by openStone (its tx), where the contract checks the rule again; the
+//       local grimoire also reports 'no' answers, checked in the relay.
 //       step:   where a pending or decrypting operation waits, for the HUD's progress line:
 //              'sending'  the relay prepares the transaction (gas estimate, nonce)
 //              'mining'   the transaction is out (tx), waiting for its block

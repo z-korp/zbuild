@@ -1,8 +1,8 @@
 // One room's game: hands, cauldron, potions lying around, active effects, end of game. Nothing
 // here is secret: every hidden value lives in the grimoire (shared/grimoire.js), which this
 // module only reaches through mix() / drink() / unlocks() / reveal(). With the FHEVM grimoire
-// (server/fhevmGrimoire.js) drink(), unlocks() and reveal() are asynchronous: drink() and
-// takeStone() here await, and the end-of-game summary carries the reveal as a Promise for the
+// (server/fhevmGrimoire.js) drink() and reveal() are asynchronous: drink() and takeStone() here
+// await (unlocks() may be either), and the end-of-game summary carries the reveal as a Promise for the
 // relay to await.
 // Shared between the WebSocket relay (server/) and the offline local room (src/localRoom.js).
 
@@ -116,24 +116,21 @@ export class Lab {
   }
 
   /**
-   * The grimoire took back an answer it gave early (server/fhevmGrimoire.js `onRevoked`): the
-   * effect of potion `potion` is gone from whoever has it, and a stone that left spot `spot` on that
-   * potion's "yes" goes back home, out of its socket if it was set. Returns the players whose
-   * effect or carried stone changed.
-   * @param {{ kind: 'drink' | 'unlock', potion: string, spot?: string }} ev
+   * The grimoire took back an effect it gave early (server/fhevmGrimoire.js `onRevoked`): the
+   * effect of potion `potion` is gone from whoever has it, and every stone taken under it goes back
+   * home, out of its socket if it was set. Returns the players whose effect or carried stone changed.
+   * @param {{ kind: 'drink', potion: string }} ev
    * @param {LabPlayer[]} players
    */
   revoke(ev, players) {
     const changed = new Set();
-    if (ev.kind === 'drink') {
-      for (const pl of players) {
-        if (pl.fx?.potion !== ev.potion) continue;
-        pl.fx = null;
-        changed.add(pl);
-      }
+    for (const pl of players) {
+      if (pl.fx?.potion !== ev.potion) continue;
+      pl.fx = null;
+      changed.add(pl);
     }
     for (const stone of this.stones) {
-      if (stone.openedBy !== ev.potion || (ev.kind === 'unlock' && stone.spot !== ev.spot) || stone.at === 'home') continue;
+      if (stone.openedBy !== ev.potion || stone.at === 'home') continue;
       const holder = players.find((pl) => pl.id === stone.holder);
       if (holder) {
         holder.stone = null;

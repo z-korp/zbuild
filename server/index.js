@@ -31,7 +31,15 @@ const makeGrimoire = await grimoireFactory(process.env);
 const chainBudget = new ChainBudget({
   maxRooms: Number(process.env.MAX_CHAIN_ROOMS) > 0 ? Number(process.env.MAX_CHAIN_ROOMS) : 4,
   perHour: Number(process.env.CHAIN_ROUNDS_PER_HOUR) > 0 ? Number(process.env.CHAIN_ROUNDS_PER_HOUR) : 20,
+  perLauncherPerHour: Number(process.env.CHAIN_ROUNDS_PER_LAUNCHER_PER_HOUR) > 0 ? Number(process.env.CHAIN_ROUNDS_PER_LAUNCHER_PER_HOUR) : 4,
 });
+/**
+ * A client's network address, for the per-launcher chain budget. Behind a reverse proxy every
+ * client has the proxy's address: TRUST_PROXY=1 takes the first X-Forwarded-For entry instead
+ * (only behind a proxy that sets it, or any client could claim any address).
+ */
+const clientAddress = (req) =>
+  (process.env.TRUST_PROXY === '1' && String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim()) || req.socket.remoteAddress || 'unknown';
 /** Upper-body actions a player shows others (one-shots, numbered so a repeat replays). */
 const ACTS = new Set(['grab', 'pickup', 'throw', 'drink', 'stir', 'punch', 'punchLeft', 'bookOpen', 'bookFlip', 'bookClose']);
 const ANIMS = new Set(['idle', 'walk', 'run', 'strafeLeftWalk', 'strafeRightWalk', 'strafeLeft', 'strafeRight', 'jump']);
@@ -130,7 +138,8 @@ function sendParty(party) {
   }
 }
 
-function partyConnection(ws) {
+function partyConnection(ws, req) {
+  const address = clientAddress(req);
   const id = nextId++;
   partySockets.set(id, ws);
   let budget = 20;
@@ -186,7 +195,15 @@ function partyConnection(ws) {
       case 'start': {
         const party = parties.start(id);
         if (typeof party === 'string') send(ws, { t: 'partyError', reason: party });
-        else sendParty(party);
+        else {
+          if (!party.chain) {
+            // Told in the lobby before anyone plays: on chain, or why not
+            party.launcher = address;
+            const refused = makeGrimoire.onChain ? chainBudget.refusal(party.room, address) : 'the relay runs the local grimoire';
+            party.chain = refused ? { mode: 'local', reason: refused } : { mode: 'fhevm' };
+          }
+          sendParty(party);
+        }
         break;
       }
     }
@@ -201,16 +218,18 @@ function partyConnection(ws) {
 const wss = new WebSocketServer({ host: HOST, port: PORT, maxPayload: MAX_MESSAGE_BYTES });
 
 wss.on('connection', (ws, req) => {
-  if (new URL(req.url ?? '/', 'http://x').pathname === '/party') return partyConnection(ws);
+  if (new URL(req.url ?? '/', 'http://x').pathname === '/party') return partyConnection(ws, req);
   const name = roomName(req.url ?? '/');
   if (!rooms.has(name)) {
     // Only a room a party launched may spend the wallet; a direct link plays the local grimoire
-    const created = { players: new Map(), launched: parties.launched(name) };
+    const launch = parties.launchOf(name);
+    const created = { players: new Map(), launched: !!launch, launcher: launch?.launcher };
     /** Whether this round plays on chain: the room's place under the cap and the hourly budget. */
     const onChain = () => {
       if (!makeGrimoire.onChain) return false;
-      if (created.launched && chainBudget.take(name)) return true;
-      console.log(`[grimoire] room ${name} plays the local grimoire: ${created.launched ? 'chain budget spent' : 'not launched by a party'}`);
+      if (created.launched && chainBudget.take(name, created.launcher)) return true;
+      const why = created.launched ? chainBudget.refusal(name, created.launcher) ?? 'chain budget spent' : 'not launched by a party';
+      console.log(`[grimoire] room ${name} plays the local grimoire: ${why}`);
       return false;
     };
     // On-chain progress (room created, potion sealed, decrypting...) reaches every client
@@ -367,7 +386,8 @@ wss.on('connection', (ws, req) => {
         break;
       }
       case 'takeStone': {
-        // FHEVM mode: the contract answers "does this potion open this stone?" (yes/no only)
+        // The public stone rule on the taker's proven effect; in FHEVM mode the relay then records
+        // the stone on chain (openStone), where the contract checks the rule again
         if (!Number.isInteger(msg.id)) break;
         lab.takeStone(pl, msg.id).then((took) => {
           if (lab !== room.lab) return; // the room restarted meanwhile

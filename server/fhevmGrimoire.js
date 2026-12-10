@@ -6,7 +6,9 @@
 //   mix(ingredients)      -> brew(): an FHE.add over the table, kept as a ciphertext
 //   drink(handle)         -> drink() + Zama relayer public decryption + finalizeDrink(), which
 //                            checks the KMS proof on chain: only the potion's effect comes out
-//   unlocks(spot, fx)     -> the public stone rule (the contract's opensStone) on the proven effect
+//   unlocks(spot, fx)     -> the public stone rule on the proven effect, answered at once; the first
+//                            opening of each stone is then recorded on chain with openStone(), which
+//                            checks the same rule on the stored effect (the third one wins the room)
 //   reveal()              -> revealGrimoire() + public decryption + finalizeReveal(), at the end
 //
 // mix() answers at once with a local potion handle and brews in the background, so the game never
@@ -20,7 +22,7 @@
 //
 // Telemetry (shared/fheTelemetry.js): fheRoom() is the room event, `onTelemetry` receives every
 // stage of every operation, with only what is public on chain anyway: ciphertext handles,
-// transaction hashes, a digest of the KMS proof, and a stone's yes/no.
+// transaction hashes, a digest of the KMS proof, and which stone a proven effect opened.
 
 import { createHash, randomBytes } from 'node:crypto';
 import { retry } from './retry.js';
@@ -40,8 +42,9 @@ const proofDigest = (proof) => `0x${createHash('sha256').update(String(proof)).d
  *   discard(roomId: bigint, potionId: bigint): Promise<{ txHash: string }>,
  *   drink(roomId: bigint, potionId: bigint): Promise<{ handle: string, txHash: string }>,
  *   finalizeDrink(roomId: bigint, potionId: bigint, ingredientCount: number, decrypted: Decrypted): Promise<{ effect: PotionEffect, txHash: string | null }>,
+ *   openStone(roomId: bigint, potionId: bigint, stone: number): Promise<{ won: boolean, txHash: string }>,
  *   revealGrimoire(roomId: bigint): Promise<{ handles: string[], txHash: string }>,
- *   finalizeReveal(roomId: bigint, decrypted: Decrypted): Promise<{ table: (number | bigint)[], txHash: string }>,
+ *   finalizeReveal(roomId: bigint, decrypted: Decrypted): Promise<{ table: (number | bigint)[], txHash: string | null }>,
  *   publicDecrypt(handles: string[]): Promise<Decrypted>,
  *   retryPolicy?: (err: unknown) => { retry: boolean, delayMs?: number },
  *   describeError?: (err: unknown) => string,
@@ -62,7 +65,9 @@ const proofDigest = (proof) => `0x${createHash('sha256').update(String(proof)).d
  * `potion` (a local handle) no longer holds, nor the stones it opened.
  */
 export function createFhevmGrimoire({ chain, onChange = () => {}, onTelemetry = () => {}, onRevoked = () => {}, retryOptions, log = console }) {
-  const status = { roomId: null, handle: null, createTx: null, error: null };
+  const status = { roomId: null, handle: null, createTx: null, error: null, won: false };
+  /** Stones recorded on chain (openStone), by spot: the first opening of each. */
+  const stoneRecords = new Map();
   /** @type {Map<string, { state: 'brewing' | 'sealed' | 'decrypting' | 'drunk' | 'discarded' | 'failed', brewed: Promise<{ potionId: bigint }>, handle?: string, tx?: string }>} */
   const potions = new Map();
   let revealing = null;
@@ -112,7 +117,7 @@ export function createFhevmGrimoire({ chain, onChange = () => {}, onTelemetry = 
   const sameEffect = (a, b) => a.backfire === b.backfire && (a.backfire || (a.size === b.size && a.gravity === b.gravity && a.speed === b.speed));
 
   const grimoire = {
-    /** The room's createRoom transaction: it holds the sealed (encrypted) table and locks. */
+    /** The room's createRoom transaction: it holds the sealed (encrypted) table. */
     commitment: 'pending',
 
     /** The room event of the telemetry. */
@@ -218,15 +223,17 @@ export function createFhevmGrimoire({ chain, onChange = () => {}, onTelemetry = 
     },
 
     /**
-     * Does a player under effect `fx` open the challenge spot `spot`? A public rule (the contract's
-     * opensStone): stone s opens with goal s, from the drunk potion's effect, which the KMS proof
-     * already vouched for. No potion of this room, or one not drunk yet: false.
+     * Does a player under effect `fx` open the challenge spot `spot`? A public rule: stone s opens
+     * with goal s, from the drunk potion's effect, which the KMS proof already vouched for. No
+     * potion of this room, or one not drunk yet: false. The first opening of each stone is then
+     * recorded on chain (openStone), once that potion's finalize is mined: the contract checks the
+     * rule again on the effect it stored, and the third stone wins the room.
      */
     unlocks(spot, fx, by) {
       const potion = fx?.potion && potions.get(fx.potion);
       if (!STONES.includes(spot) || potion?.state !== 'drunk') return false;
       const opens = opensStone(spot, fx);
-      operation('unlock', by)('verified', { result: opens ? 'yes' : 'no' });
+      if (opens && !stoneRecords.has(spot)) stoneRecords.set(spot, recordStone(spot, potion, by));
       return opens;
     },
 
@@ -240,6 +247,8 @@ export function createFhevmGrimoire({ chain, onChange = () => {}, onTelemetry = 
         stage('pending', { step: 'sending' });
         try {
           const roomId = await room;
+          // Every proven effect and stone first: the round's outcome is on chain before it closes
+          await Promise.allSettled([...[...potions.values()].map((p) => p.verified), ...stoneRecords.values()].filter(Boolean));
           // One batch, in the event's order (the proof is bound to it): 8 euint32 = 256 bits,
           // well within the relayer's 2048-bit limit per public decryption
           const requested = await chain.revealGrimoire(roomId, mining(stage, 'pending'));
@@ -271,6 +280,7 @@ export function createFhevmGrimoire({ chain, onChange = () => {}, onTelemetry = 
         createTx: status.createTx,
         brewing: count('brewing'),
         decrypting: count('decrypting'),
+        won: status.won,
         error: status.error,
       };
     },
@@ -281,6 +291,26 @@ export function createFhevmGrimoire({ chain, onChange = () => {}, onTelemetry = 
       return potion ? { state: potion.state, handle: potion.handle ?? null, tx: potion.tx ?? null } : null;
     },
   };
+
+  /** openStone for `spot`, after `potion`'s finalize is mined; resolves when recorded or failed. */
+  async function recordStone(spot, potion, by) {
+    const stage = operation('unlock', by);
+    stage('pending', { step: 'sending', result: 'yes' });
+    try {
+      const [roomId, { potionId }] = await Promise.all([room, potion.brewed]);
+      await potion.verified; // the contract checks the rule on the stored effect: it must be stored
+      const { won, txHash } = await retry(
+        () => chain.openStone(roomId, potionId, STONES.indexOf(spot), mining(stage, 'pending')),
+        retrying,
+      );
+      stage('verified', { tx: txHash, result: 'yes' });
+      if (won) status.won = true;
+      onChange();
+    } catch (err) {
+      stage('failed');
+      fail('openStone', err);
+    }
+  }
 
   const room = retry(() => chain.createRoom(), retrying).then((created) => {
     status.roomId = created.roomId.toString();

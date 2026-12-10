@@ -12,13 +12,12 @@ import {
   opensStone,
   PROPERTIES,
   RANGE,
-  STONE_LOCKS,
-  stoneLocks,
+  STONE_RULE,
   UNSTABLE_AT,
 } from '../grimoire.js';
 import { Lab } from '../lab.js';
 import { CAULDRON, PORTAL, STONE_SPOTS } from '../../shared/level.js';
-import { GOALS, STONES } from '../../contracts/src/blindBrewGrimoire.ts';
+import { GOALS, STONES, toGameSums } from '../../contracts/src/blindBrewGrimoire.ts';
 import { normalize, reduce, emptyTelemetry } from '../../shared/fheTelemetry.js';
 
 /** Deterministic rng(n) in [0, n). */
@@ -50,7 +49,7 @@ function mockChain({ early = false, revert = new Set(), ...options } = {}) {
   chain.mined = () => gates.splice(0).forEach((open) => open());
   const checked = { finalizeDrink: (r) => ({ effect: r.effect }) };
   // Like server/sepoliaChain.js: a transaction's `progress` hears it is out, before its receipt
-  for (const name of ['createRoom', 'brew', 'drink', 'finalizeDrink', 'revealGrimoire', 'finalizeReveal']) {
+  for (const name of ['createRoom', 'brew', 'drink', 'finalizeDrink', 'openStone', 'revealGrimoire', 'finalizeReveal']) {
     const call = chain[name];
     chain[name] = async (...args) => {
       const progress = typeof args.at(-1) === 'function' ? args.pop() : undefined;
@@ -95,7 +94,7 @@ function mockContract({ failDecrypts = 0 } = {}) {
       calls.push('createRoom');
       const roomId = BigInt(rooms.size + 1);
       const rows = INGREDIENTS.map(({ id }) => handle(pack(TABLE[id])));
-      rooms.set(roomId, { rows, potions: [] });
+      rooms.set(roomId, { rows, potions: [], stones: new Set(), state: 'active' });
       return { roomId, handle: rows[0], txHash: tx() };
     },
     async brew(roomId, ids) {
@@ -125,8 +124,21 @@ function mockContract({ failDecrypts = 0 } = {}) {
       potion.state = 'drunk';
       return { effect: values.get(potion.effectHandle), txHash: tx() };
     },
+    async openStone(roomId, potionId, stone) {
+      calls.push(`openStone ${potionId} ${STONES[stone]}`);
+      const room = rooms.get(roomId);
+      const potion = room.potions[Number(potionId)];
+      if (room.state !== 'active') throw new Error('WrongRoomState');
+      if (potion?.state !== 'drunk') throw new Error('WrongPotionState');
+      // The contract's rule on the stored effect
+      if (!opensStone(STONES[stone], effectOf(toGameSums(values.get(potion.effectHandle))))) throw new Error('StoneStaysShut');
+      if (room.stones.has(stone)) throw new Error('StoneAlreadyOpen');
+      room.stones.add(stone);
+      return { won: room.stones.size === STONES.length, txHash: tx() };
+    },
     async revealGrimoire(roomId) {
       calls.push('revealGrimoire');
+      rooms.get(roomId).state = 'revealing';
       const { rows } = rooms.get(roomId);
       rows.forEach((h) => publicHandles.add(h));
       return { handles: [...rows], txHash: tx() };
@@ -311,15 +323,14 @@ test('discard marks the potion discarded on chain, never decrypted', async () =>
   assert.equal(chain.publicHandles.size, 0);
 });
 
-test('reveal decrypts the packed table with a proof checked on chain, once, and lists the public stone rule', async () => {
+test('reveal decrypts the packed table with a proof checked on chain, once', async () => {
   const chain = mockChain();
   const g = createFhevmGrimoire({ chain, ...fast });
   const [first, second] = [g.reveal(), g.reveal()];
   assert.equal(first, second);
   const revealed = await first;
   assert.deepEqual(revealed.table, INGREDIENTS.map(({ id }) => ({ id, ...TABLE[id] })));
-  assert.deepEqual(revealed.locks, stoneLocks());
-  assert.ok(revealed.locks.every((l) => GOALS.includes(l.goal)));
+  assert.equal(revealed.locks, undefined, 'the stone rule is public: not part of the reveal');
   assert.equal(revealed.chain.createTx, g.commitment);
   assert.match(revealed.chain.revealTx, /^0x/);
   assert.match(revealed.chain.finalizeTx, /^0x/);
@@ -408,6 +419,8 @@ test('telemetry: an FHEVM round reports each operation stage by stage, with hand
   assert.equal(g.unlocks(spot, fx, 'Ada'), true);
   await g.reveal();
   checkEvents(events);
+  const calls = chain.calls.filter((c) => /^(openStone|revealGrimoire)/.test(c));
+  assert.deepEqual(calls, [`openStone 0 ${spot}`, 'revealGrimoire'], 'the stone is on chain before the round closes');
 
   const room = events.find((e) => e.kind === 'room');
   assert.equal(room.tx, g.commitment);
@@ -415,13 +428,15 @@ test('telemetry: an FHEVM round reports each operation stage by stage, with hand
   assert.equal(room.roomId, '1');
   assert.deepEqual(stagesOf(events, 'brew'), ['pending', 'sealed']);
   assert.deepEqual(stagesOf(events, 'drink'), ['pending', 'decrypting', 'verified']);
-  assert.deepEqual(stagesOf(events, 'unlock'), ['verified'], 'a public rule: answered at once');
+  assert.deepEqual(stagesOf(events, 'unlock'), ['pending', 'verified'], 'recorded on chain by openStone');
   assert.deepEqual(stagesOf(events, 'reveal'), ['pending', 'decrypting', 'verified']);
   // Step by step, each transaction linked as soon as it is out
   assert.deepEqual(stepsOf(events, 'brew'), ['pending:sending', 'pending:mining']);
   const steps = ['pending:sending', 'pending:mining', 'decrypting:kms', 'decrypting:proving', 'decrypting:proving'];
   assert.deepEqual(stepsOf(events, 'drink'), steps);
   assert.deepEqual(stepsOf(events, 'reveal'), steps);
+  assert.deepEqual(stepsOf(events, 'unlock'), ['pending:sending', 'pending:mining']);
+  assert.match(events.filter((e) => e.op === 'unlock').at(-1).tx, /^0x/);
   const drinkSteps = events.filter((e) => e.op === 'drink');
   assert.equal(drinkSteps.find((e) => e.step === 'mining').tx, effect.chain.drinkTx);
   assert.equal(drinkSteps.findLast((e) => e.step === 'proving').tx, effect.chain.finalizeTx);
