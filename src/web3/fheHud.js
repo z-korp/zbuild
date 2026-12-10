@@ -11,14 +11,21 @@ import { normalize, reduce, emptyTelemetry, isPending, txUrl, addressUrl, short,
 
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-const OP_LABEL = { createRoom: 'Create room', brew: 'Brew', drink: 'Drink', unlock: 'Stone lock', reveal: 'Reveal grimoire' };
+const OP_LABEL = { createRoom: 'Create room', brew: 'Brew', drink: 'Drink', unlock: 'Stone opened', reveal: 'Reveal grimoire' };
 const STAGE_LABEL = { pending: 'sending', sealed: 'sealed', decrypting: 'decrypting', verified: 'verified', failed: 'failed' };
 /** What the status pill says while an operation waits on the chain. */
 const WAITING = {
   brew: 'Sealing encrypted brew on FHEVM…',
   drink: 'Decrypting effect via Zama KMS…',
-  unlock: 'Asking the sealed stone lock: yes or no…',
+  unlock: 'Recording the stone on chain…',
   reveal: 'Revealing the grimoire via Zama KMS…',
+};
+/** The step a pending operation is at (shared/fheTelemetry.js STEPS), for the progress line. */
+const STEP_LABEL = {
+  sending: 'preparing the transaction',
+  mining: 'waiting for its Sepolia block',
+  kms: 'Zama KMS decrypting',
+  proving: 'KMS proof checked, finalizing on chain',
 };
 const MODE_LABEL = { fhevm: `FHEVM · ${SEPOLIA.name}`, local: 'Sealed in relay', mock: 'Simulated chain' };
 
@@ -85,6 +92,10 @@ export class FheHud {
   update(camera, width, height) {
     const s = this.el.status;
     if (!s.classList.contains('on')) return;
+    // Seconds since the operation started: the chain is slow, the counter shows it is moving
+    const elapsed = s.querySelector('.elapsed');
+    const secs = `${Math.max(0, Math.floor((performance.now() - Number(s.dataset.started)) / 1000))} s`;
+    if (elapsed && elapsed.textContent !== secs) elapsed.textContent = secs;
     if (s.dataset.anchor !== 'cauldron') {
       s.style.transform = '';
       return;
@@ -113,7 +124,13 @@ export class FheHud {
     s.classList.toggle('on', !!current);
     if (current) {
       s.dataset.anchor = current.op === 'brew' ? 'cauldron' : 'bottom';
-      s.innerHTML = `<span class="spin"></span>${esc(WAITING[current.op] ?? 'Waiting for the chain…')}`;
+      s.dataset.started = String(current.started);
+      const url = current.step === 'mining' || current.step === 'proving' ? txUrl(room, current.tx) : null;
+      s.innerHTML =
+        `<span class="spin"></span><b>${esc(WAITING[current.op] ?? 'Waiting for the chain…')}</b>` +
+        (current.step ? `<span class="step">${esc(STEP_LABEL[current.step])}</span>` : '') +
+        (url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(short(current.tx))} ↗</a>` : '') +
+        `<span class="elapsed"></span>`;
     }
 
     // Inspector
@@ -124,7 +141,7 @@ export class FheHud {
       .map(
         (o) => `<li class="op st-${o.stage}">
           <div class="op-head"><b>${esc(OP_LABEL[o.op])}</b>${o.by ? ` <span class="by">${esc(o.by)}</span>` : ''}
-            <span class="stage">${esc(STAGE_LABEL[o.stage])}${o.result ? ` · ${o.result === 'yes' ? 'opens' : 'stays shut'}` : ''}</span></div>
+            <span class="stage">${esc(STAGE_LABEL[o.stage])}${isPending(o) && o.step ? ` · ${esc(STEP_LABEL[o.step])}` : ''}${o.result ? ` · ${o.result === 'yes' ? 'opens' : 'stays shut'}` : ''}</span></div>
           <div class="kv"><span>ciphertext</span>${hash(o.handle)}</div>
           <div class="kv"><span>tx</span>${tx(o.tx)}</div>
           ${o.proof ? `<div class="kv"><span>KMS proof</span>${hash(o.proof)}</div>` : ''}
@@ -145,7 +162,7 @@ export class FheHud {
         <div class="kv"><span>ciphertext</span>${hash(room?.handle)}</div>
         <div class="kv"><span>createRoom</span>${tx(room?.tx)}</div>
         ${this.seal ? `<div class="kv"><span>SHA-256 seal</span><code title="${esc(this.seal)}">${esc(short(this.seal, 10, 8))}</code></div>` : ''}
-        <p class="secret">8 ingredients × 4 properties and the 3 stone locks stay encrypted. Only a drunk potion's effect and a stone's yes/no are ever decrypted.</p>
+        <p class="secret">8 ingredients × 4 properties stay encrypted. Only a drunk potion's effect is ever decrypted; a stone opens by a public rule on that proven effect, which the contract checks again when it records the stone.</p>
       </section>
       <section>
         <h4>Session wallet</h4>

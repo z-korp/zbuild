@@ -8,7 +8,10 @@ export const STARTED_TTL_MS = 2 * 60 * 60_000;
 
 /**
  * @typedef {{ id: number, name: string, hue: number, ready: boolean, wallet: string | null }} Member
- * @typedef {{ code: string, host: number, members: Member[], room: string | null, startedAt: number }} Party
+ * @typedef {{ code: string, host: number, members: Member[], room: string | null, startedAt: number,
+ *   launcher?: string, chain?: { mode: 'fhevm' | 'local', reason?: string } }} Party
+ * `launcher`: the launching host's network address, for the per-launcher chain budget; `chain`: what
+ * the lobby tells the members about the on-chain play, set by server/index.js at launch.
  */
 
 export class Parties {
@@ -100,6 +103,17 @@ export class Parties {
     return party;
   }
 
+  /** Whether a party launched room `name` (only those may play on chain). */
+  launched(name) {
+    return this.launchOf(name) !== null;
+  }
+
+  /** The party that launched room `name`, or null. */
+  launchOf(name) {
+    for (const p of this.byCode.values()) if (p.room === name) return p;
+    return null;
+  }
+
   /** Forget launched parties nobody can still be joining. */
   sweep(now = Date.now()) {
     for (const [code, p] of this.byCode) if (p.room && !p.members.length && now - p.startedAt > STARTED_TTL_MS) this.byCode.delete(code);
@@ -113,6 +127,7 @@ export class Parties {
       you,
       host: party.host,
       room: party.room,
+      chain: party.chain ?? null,
       members: party.members.map(({ id, name, hue, ready, wallet }) => ({ id, name, hue, ready, wallet })),
     };
   }

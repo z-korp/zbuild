@@ -86,3 +86,12 @@ test('joining another party leaves the first one', () => {
   assert.deepEqual(a.members.map((m) => m.id), [1]);
   assert.deepEqual(b.members.map((m) => m.id), [2, 3]);
 });
+
+test('launched: only a room a party started', () => {
+  const parties = fresh();
+  const party = parties.create(member(1));
+  assert.equal(parties.launched('party-x-1'), false);
+  parties.start(1);
+  assert.ok(parties.launched(party.room));
+  assert.equal(parties.launched('lobby'), false);
+});

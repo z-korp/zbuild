@@ -1,0 +1,25 @@
+name: game
+
+# The relay (server/), the shared rules (shared/) and the browser's pure modules (tools/*.test.mjs),
+# the client build included: the contract has its own workflow (contracts.yml).
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix server
+      - run: npm test
+      - run: npm run build

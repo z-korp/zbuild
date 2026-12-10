@@ -26,7 +26,7 @@ export type Game = {
   allRecipes(): string[][];
   POTION_GOALS: { id: string; passes(r: unknown): boolean }[];
   STONE_SPOTS: { id: string }[];
-  STONE_LOCKS: Record<string, string>;
+  STONE_RULE: Record<string, string>;
   reach(fx?: { scale: number; gravity: number; speed: number }): unknown;
   NEUTRAL: { scale: number; gravity: number; speed: number };
   profileSets(): number[][];
