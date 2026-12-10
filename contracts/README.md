@@ -34,6 +34,12 @@ source of truth. No `@zama-fhe/relayer-sdk` (deprecated).
 - **Goal check.** `goalMask(effect)` is an integer transcription of `effectOf` -> `reach` -> `POTION_GOALS`; the tests
   compare it with the game's JS for all 6 859 stable sums.
 
+## Licence
+
+MIT, like the rest of the repository (`../LICENSE`). The Hardhat setup comes from Zama's
+fhevm-hardhat-template, whose BSD 3-Clause Clear licence is kept in
+[`LICENSE.fhevm-hardhat-template`](LICENSE.fhevm-hardhat-template).
+
 ## Interface
 
 - ABI: [`abi/BlindBrewGrimoire.json`](abi/BlindBrewGrimoire.json) (`npm run export-abi`; a test fails if it drifts).
