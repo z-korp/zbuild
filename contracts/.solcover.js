@@ -1,4 +1,4 @@
 module.exports = {
-  istanbulReporter: ["html", "lcov"],
+  istanbulReporter: ["html", "lcov", "text-summary"],
   skipFiles: ["test"],
 };
