@@ -127,6 +127,22 @@ test('dropping a potion leaves it on the floor; leaving drops it too', () => {
   assert.equal(l.potions.get(id).holder, null);
 });
 
+test('a fresh brew floats over the cauldron: public as fresh and ready, taken from anywhere around the rim', () => {
+  const l = lab();
+  const pl = player(1);
+  const { id } = brewOne(l, pl);
+  const pub = () => l.public().potions.find((p) => p.id === id);
+  assert.deepEqual([pub().fresh, pub().ready], [true, true]);
+  // Opposite side of the rim from its floor spot: 2.3 m from the centre
+  const p = l.potions.get(id).p;
+  const a = Math.atan2(p[2] - CAULDRON[2], p[0] - CAULDRON[0]) + Math.PI;
+  pl.p = [CAULDRON[0] + Math.cos(a) * 2.3, 0, CAULDRON[2] + Math.sin(a) * 2.3];
+  assert.ok(l.pick(pl, id));
+  assert.equal(pub().fresh, false, 'taken once, it is an ordinary potion');
+  assert.ok(l.drop(pl, [...pl.p]));
+  assert.equal(pub().fresh, false);
+});
+
 test('Night Forest is a foraging level with 4 natural ecological zones and 32 concentrated spots', () => {
   const l = lab();
   assert.equal(FORAGE_ZONES.length, 4);

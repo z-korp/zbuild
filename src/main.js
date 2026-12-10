@@ -18,6 +18,7 @@ import { DemoBots } from './bots.js';
 import { LabView } from './lab.js';
 import { VfxSystem, effectPalette } from './vfx.js';
 import { BrewFx, brewView } from './brewFx.js';
+import { BrewLoader } from './brewLoader.js';
 import { Notebook, describeEffect, showReveal } from './notebook.js';
 import { GrimoirePages } from './grimoirePages.js';
 import { GameAudio } from './audio.js';
@@ -157,6 +158,7 @@ furnishLevel(scene, { grid, floor });
 
 const vfx = new VfxSystem(scene, renderer);
 const brewFx = new BrewFx(scene, vfx, { onBeat: (level) => audio.blip('bubble', level) });
+const brewLoader = new BrewLoader(scene, vfx);
 const lab = new LabView(scene, vfx);
 const pages = new GrimoirePages(); // the illustrated POV grimoire
 const notebook = new Notebook(pages);
@@ -306,6 +308,7 @@ function teardownGameSession() {
   lab.remoteHeld.clear();
   brewFx.clear();
   flying.clear();
+  brewLoader.clear();
   commitment = null;
   roundSeen = { drinks: [] };
   endMidnight();
@@ -441,6 +444,7 @@ function receive(msg) {
       break;
     case 'lab':
       lab.sync(msg);
+      brewLoader.sync(lab.potions);
       quest.sync(msg);
       pages.setQuestState({ stones: msg.stones, sockets: msg.sockets, portalOpen: msg.portalOpen });
       setNight(msg.nightLeft, msg.nightMs);
@@ -549,6 +553,7 @@ function receive(msg) {
       setEffect(NEUTRAL, 0);
       brewFx.clear();
       flying.clear();
+      brewLoader.clear();
       lab.setInventory(null, [], null);
       refreshHeld();
       notebook.clear();
@@ -1511,6 +1516,7 @@ renderer.setAnimationLoop((t) => {
     viewmodel,
     remote: (id) => net?.remotes.get(id),
   });
+  brewLoader.update(dt, lab.potions);
   vfx.update(dt);
 
   // Crosshair & subtle effect/flash vignette feedback (hide crosshair dot while reading Grimoire)
@@ -1569,6 +1575,7 @@ if (import.meta.env.DEV) {
     monster,
     vfx,
     brewFx,
+    brewLoader,
     grass,
     notebook,
     pages,

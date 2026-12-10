@@ -232,8 +232,10 @@ export class LabView {
       }
       entry.state = state;
       if (state.holder === null) {
-        entry.root.position.fromArray(state.p);
-        if (entry.root.parent !== this.scene) this.scene.add(entry.root);
+        // A fresh brew is placed by src/brewLoader.js (over the cauldron, maybe in its clip group)
+        if (!state.fresh) entry.root.position.fromArray(state.p);
+        const home = entry.home ?? this.scene;
+        if (entry.root.parent !== home) home.add(entry.root);
       } else if (state.id !== this.deferHidePotion || state.holder !== this.myId) {
         entry.root.removeFromParent();
       }
@@ -357,8 +359,8 @@ export class LabView {
     const hit = new THREE.Vector3();
     let best = null;
     let bestD = Infinity;
-    for (const { state, root } of this.potions.values()) {
-      if (state.holder !== null) continue;
+    for (const { state, root, loading } of this.potions.values()) {
+      if (state.holder !== null || loading) continue; // a brew still materializing cannot be taken
       const flat = Math.hypot(feet.x - root.position.x, feet.z - root.position.z);
       if (flat > PICK_RANGE) continue;
       box.setFromObject(root).expandByScalar(0.25);
