@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three/webgpu';
 import { createSurfaceSampler } from '../src/groundRelief.js';
+import { groundDetail } from '../src/groundDetail.js';
 
 test('slab support matches raycast geometry through rotation, tilt and negative spatial cells', () => {
   const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.8, 0.18, 0.7).toNonIndexed(), new THREE.MeshBasicMaterial(), 2);
@@ -35,4 +36,32 @@ test('slab support matches raycast geometry through rotation, tilt and negative 
   assert.equal(pond(0, 0), 0, 'preserve the existing pond collision floor');
   mesh.geometry.dispose();
   mesh.material.dispose();
+});
+
+test('groundDetail grain and slope maps wrap seamlessly across both tile borders', () => {
+  const { grain, slopes } = groundDetail();
+  const size = grain.image.width;
+  const checkSeamless = (data, label) => {
+    let borderSum = 0;
+    let interiorSum = 0;
+    let maxBorder = 0;
+    for (let i = 0; i < size; i++) {
+      for (let ch = 0; ch < 3; ch++) {
+        // Horizontal wrap seam (x = 0 vs x = size - 1) vs interior step (x = 64 vs x = 65)
+        const hx = Math.abs(data[(i * size) * 4 + ch] - data[(i * size + size - 1) * 4 + ch]);
+        const hi = Math.abs(data[(i * size + 64) * 4 + ch] - data[(i * size + 65) * 4 + ch]);
+        // Vertical wrap seam (y = 0 vs y = size - 1) vs interior step (y = 64 vs y = 65)
+        const vx = Math.abs(data[i * 4 + ch] - data[((size - 1) * size + i) * 4 + ch]);
+        const vi = Math.abs(data[(64 * size + i) * 4 + ch] - data[(65 * size + i) * 4 + ch]);
+        borderSum += hx + vx;
+        interiorSum += hi + vi;
+        maxBorder = Math.max(maxBorder, hx, vx);
+      }
+    }
+    const ratio = borderSum / Math.max(1, interiorSum);
+    assert.ok(ratio < 1.35, `${label} border/interior gradient ratio ${ratio.toFixed(2)} indicates a tile seam`);
+    assert.ok(maxBorder < 48, `${label} max border jump ${maxBorder} indicates a discontinuity`);
+  };
+  checkSeamless(grain.image.data, 'grain');
+  checkSeamless(slopes.image.data, 'slopes');
 });

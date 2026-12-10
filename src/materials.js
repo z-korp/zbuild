@@ -316,13 +316,39 @@ export function createForestGroundMaterial(trailTexture, detailTexture = null, w
   const mask = texture(trailTexture, mapUV);
   const detail = detailTexture ? texture(detailTexture, mapUV) : vec3(1.0, 0.0, 0.0);
 
-  // Multi-scale painterly mottling: moss patches, pine-needle streaks, fine dirt pebbles
-  const p1 = sin(x.mul(0.32).add(cos(z.mul(0.28)))).mul(0.5).add(0.5);
-  const p2 = cos(z.mul(0.51).sub(sin(x.mul(0.45)))).mul(0.5).add(0.5);
-  const patch = p1.mul(0.58).add(p2.mul(0.42));
-  const fine = sin(x.mul(3.6).add(z.mul(2.8))).mul(cos(z.mul(4.1).sub(x.mul(3.2)))).mul(0.5).add(0.5);
-  const micro = sin(x.mul(8.3).sub(z.mul(7.1))).mul(cos(x.mul(6.7).add(z.mul(9.2)))).mul(0.5).add(0.5);
-  const needles = sin(x.mul(13.5).add(z.mul(5.2))).mul(0.5).add(0.5);
+  // Multi-scale organic mottling: world-space Perlin patches + rotated isotropic dual-octave detail.
+  // No sin(x)*cos(z) checkerboards or axis-aligned value-noise grids anywhere on the floor.
+  const worldXZ = vec2(x, z);
+  const patch = mx_noise_float(worldXZ.mul(0.20))
+    .mul(0.6)
+    .add(mx_noise_float(worldXZ.mul(0.47).add(vec2(17.3, -9.1))).mul(0.4))
+    .mul(0.5)
+    .add(0.5);
+
+  // Two rotated octaves at an irrational scale ratio (0.62 vs 2.15 ≈ 3.47x) break any repeat.
+  const { grain: detailMap, slopes: slopeMap } = groundDetail();
+  const c1 = float(0.9272), s1 = float(0.3746);   // +22°
+  const c2 = float(0.7986), s2 = float(-0.6018);  // -37°
+  const uvBroad = vec2(x.mul(c1).sub(z.mul(s1)), x.mul(s1).add(z.mul(c1))).mul(0.62);
+  const uvFine = vec2(x.mul(c2).sub(z.mul(s2)), x.mul(s2).add(z.mul(c2))).mul(2.15).add(vec2(0.37, 0.71));
+  const grainBroad = texture(detailMap, uvBroad);
+  const grainFine = texture(detailMap, uvFine);
+  const slopeBroadRaw = texture(slopeMap, uvBroad).rg.sub(0.5).mul(2.0);
+  const slopeFineRaw = texture(slopeMap, uvFine).rg.sub(0.5).mul(2.0);
+  // Rotate sampled (dH/du, dH/dv) slopes back into world XZ via R^T so lighting stays physically true
+  const slopeBroad = vec2(
+    slopeBroadRaw.x.mul(c1).add(slopeBroadRaw.y.mul(s1)),
+    slopeBroadRaw.y.mul(c1).sub(slopeBroadRaw.x.mul(s1))
+  );
+  const slopeFine = vec2(
+    slopeFineRaw.x.mul(c2).add(slopeFineRaw.y.mul(s2)),
+    slopeFineRaw.y.mul(c2).sub(slopeFineRaw.x.mul(s2))
+  );
+  const soilHeight = grainBroad.r.mul(0.56).add(grainFine.r.mul(0.44));
+  const soilSlope = slopeBroad.mul(0.56).add(slopeFine.mul(0.44));
+  const fine = grainBroad.r;
+  const micro = grainFine.r;
+  const needles = grainFine.b;
 
   const deepNeedles = color(0x1f3833);
   const forestMoss = color(0x2d5442);
@@ -332,19 +358,19 @@ export function createForestGroundMaterial(trailTexture, detailTexture = null, w
   let grass = mix(deepNeedles, forestMoss, smoothstep(0.3, 0.64, patch));
   grass = mix(grass, clearingGrass, smoothstep(0.64, 0.88, patch).mul(0.68));
   grass = mix(grass, gladeHighlight, mask.g.mul(0.78));
-  // Subtle pine-needle & painted moss-fleck grain
-  grass = grass.mul(mix(float(0.92), float(1.07), smoothstep(0.3, 0.75, fine.mul(0.65).add(needles.mul(0.35)))));
+  // Subtle organic moss-fleck grain
+  grass = grass.mul(mix(float(0.94), float(1.06), smoothstep(0.25, 0.75, fine.mul(0.6).add(needles.mul(0.4)))));
 
   // Fallen golden-russet leaves around the SE Ancient Elder Oak & maple/birch groves (detail.g)
   const leafCarpetA = color(0x6e4f36);
   const leafCarpetB = color(0x8a613a);
-  const leaves = mix(leafCarpetA, leafCarpetB, smoothstep(0.35, 0.78, micro));
-  const leafMask = smoothstep(0.14, 0.72, detail.g.add(fine.sub(0.5).mul(0.18)));
+  const leaves = mix(leafCarpetA, leafCarpetB, smoothstep(0.32, 0.74, micro.mul(0.65).add(fine.mul(0.35))));
+  const leafMask = smoothstep(0.14, 0.72, detail.g.add(fine.sub(0.5).mul(0.16)));
   grass = mix(grass, leaves, leafMask.mul(0.68));
 
   // Cool moonlit granite gravel in the NE Crag (detail.b)
-  const cragSlate = mix(color(0x4b5c74), color(0x627690), smoothstep(0.3, 0.78, micro));
-  const cragMask = smoothstep(0.16, 0.74, detail.b.add(fine.sub(0.5).mul(0.16)));
+  const cragSlate = mix(color(0x4b5c74), color(0x60748e), smoothstep(0.30, 0.74, micro.mul(0.55).add(fine.mul(0.45))));
+  const cragMask = smoothstep(0.16, 0.74, detail.b.add(fine.sub(0.5).mul(0.14)));
   grass = mix(grass, cragSlate, cragMask.mul(0.76));
 
   // The slabs are actual instanced meshes. This shader only supplies the soil below them;
@@ -360,7 +386,7 @@ export function createForestGroundMaterial(trailTexture, detailTexture = null, w
 
   // Dark damp mossy mud & pebbles around the tranquil pond bank
   const pondBank = smoothstep(0.14, 0.66, mask.b);
-  const dampShore = mix(color(0x183033), color(0x28474a), smoothstep(0.45, 0.85, fine));
+  const dampShore = mix(color(0x183033), color(0x28474a), smoothstep(0.35, 0.78, fine));
   ground = mix(ground, dampShore, pondBank.mul(0.78));
 
   // Baked contact AO from all 261 trees, 84 rocks, outcrops & cauldron (detail.r)
@@ -372,15 +398,9 @@ export function createForestGroundMaterial(trailTexture, detailTexture = null, w
     ground = ground.mul(mix(float(1), contact, fx.slabs));
   }
 
-  // Dual-octave seamless soil clods & grit with distance-independent mipmapped normal slopes
-  const { grain: detailMap, slopes: slopeMap } = groundDetail();
-  const grainBroad = texture(detailMap, vec2(x, z).mul(0.78));
-  const grainFine = texture(detailMap, vec2(x, z).mul(3.1).add(vec2(0.19, 0.63)));
-  const slopeBroad = texture(slopeMap, vec2(x, z).mul(0.78));
-  const slopeFine = texture(slopeMap, vec2(x, z).mul(3.1).add(vec2(0.19, 0.63)));
-  const soilHeight = grainBroad.r.mul(0.58).add(grainFine.r.mul(0.42));
-  const soilSlope = slopeBroad.rg.sub(0.5).mul(2.0).mul(0.58).add(slopeFine.rg.sub(0.5).mul(2.0).mul(0.42));
-  ground = ground.mul(mix(float(0.90), float(1.10), soilHeight));
+  // Tactile albedo & normal relief: crisp on packed-earth paths, gentler & velvety off-path
+  const albedoAmp = mix(float(0.055), float(0.10), path.edge);
+  ground = ground.mul(float(1.0).add(soilHeight.sub(0.5).mul(albedoAmp.mul(2.0))));
 
   // Warm flickering campfire hearth glow spilling onto the clearing earth
   const distCenter = length(vec2(x, z));
@@ -391,9 +411,10 @@ export function createForestGroundMaterial(trailTexture, detailTexture = null, w
   ground = ground.mul(1.28);
 
   mat.colorNode = ground;
-  const soilPertView = cameraViewMatrix.mul(vec4(soilSlope.x.mul(0.62), float(0), soilSlope.y.mul(0.62), float(0))).xyz;
+  const slopeStrength = mix(float(0.34), float(0.58), path.edge);
+  const soilPertView = cameraViewMatrix.mul(vec4(soilSlope.x.mul(slopeStrength), float(0), soilSlope.y.mul(slopeStrength), float(0))).xyz;
   mat.normalNode = normalView.add(soilPertView).normalize();
-  const soilRough = mix(float(0.56), float(0.95), grainBroad.b.mul(0.65).add(grainFine.r.mul(0.35)));
+  const soilRough = mix(float(0.58), float(0.95), grainBroad.b.mul(0.65).add(grainFine.r.mul(0.35)));
   mat.roughnessNode = soilRough.mul(mix(float(1.0), float(0.72), pondBank));
   const hearthEmissive = color(0xff7d2a).mul(smoothstep(6.2, 0.8, distCenter).mul(0.12).mul(firePulse));
   const shoreGlint = color(0x7ab4df).mul(pondBank.mul(0.04));
