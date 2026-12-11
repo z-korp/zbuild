@@ -30,6 +30,14 @@ const STONE_DROP_RANGE = 3;
 export const NIGHT_MS = 11 * 60_000;
 /** Potions a player can carry in their satchel, on top of one ingredient in hand. */
 export const BELT_SIZE = 3;
+/**
+ * Shortest brew (ms): the cauldron takes no ingredient for this long after a brew, even when the
+ * grimoire seals at once (src/brewLoader.js materializes the potion meanwhile). With the FHEVM
+ * grimoire it stays locked on until the potion is sealed on chain and any decryption of it is done.
+ */
+export const BREW_MS = 2_000;
+/** Ingredients lying on the ground at once; dropping one more takes the oldest away. */
+export const MAX_GROUND = 32;
 
 /**
  * @typedef {{ id: number, name: string, p: number[], hand: string | null, belt: number[],
@@ -54,6 +62,9 @@ export class Lab {
   reset(now = Date.now()) {
     this.grimoire = this.makeGrimoire();
     this.cauldron = []; // ingredient ids, public: everyone sees what goes in
+    this.brewing = null; // { handle, until }: the last brew, while it locks the cauldron
+    this.ground = new Map(); // id -> { id, ingredient, p }: ingredients dropped on the ground
+    this.nextGround = 1;
     this.potions = new Map(); // id -> { id, handle, p, holder }
     this.regrowing = new Map(); // forage spot index -> timestamp (ms) when it grows back
     this.nextPotion = 1;
@@ -76,6 +87,8 @@ export class Lab {
     return {
       commitment: this.grimoire.commitment,
       cauldron: this.cauldron,
+      brewing: this.brewBusy(now), // the cauldron takes no ingredient while true
+      ground: [...this.ground.values()],
       // chain: FHEVM status; fresh: never taken since brewed, it floats over the cauldron
       // (src/brewLoader.js); ready: sealed (at once locally; FHEVM: its brew is mined)
       potions: [...this.potions.values()].map(({ id, p, holder, fresh, handle }) => {
@@ -223,27 +236,51 @@ export class Lab {
     return true;
   }
 
-  pour(pl) {
+  /**
+   * Whether the last brew still locks the cauldron: for BREW_MS, then while the grimoire has not
+   * sealed its potion or is decrypting it (FHEVM: brew and drink transactions, KMS proof).
+   */
+  brewBusy(now = Date.now()) {
+    const b = this.brewing;
+    if (!b) return false;
+    if (now < b.until) return true;
+    const state = this.grimoire.potionInfo?.(b.handle)?.state;
+    if (state === 'brewing' || state === 'decrypting') return true;
+    return this.grimoire.ready ? !this.grimoire.ready(b.handle) : false;
+  }
+
+  /** Clear the lock of a brew that has settled; returns true when the cauldron just unlocked. */
+  brewSettled(now = Date.now()) {
+    if (!this.brewing || this.brewBusy(now)) return false;
+    this.brewing = null;
+    return true;
+  }
+
+  /** Pour the ingredient in hand into the cauldron; 'busy' while a brew locks it. */
+  pour(pl, now = Date.now()) {
     if (!pl.hand || !near(pl.p, CAULDRON, CAULDRON_RANGE) || this.cauldron.length >= MAX_INGREDIENTS) return false;
+    if (this.brewBusy(now)) return 'busy';
     this.cauldron.push(pl.hand);
     pl.hand = null;
     return true;
   }
 
-  empty(pl) {
-    if (!this.cauldron.length || !near(pl.p, CAULDRON, CAULDRON_RANGE)) return false;
+  empty(pl, now = Date.now()) {
+    if (!this.cauldron.length || !near(pl.p, CAULDRON, CAULDRON_RANGE) || this.brewBusy(now)) return false;
     this.cauldron = [];
     return true;
   }
 
   /** Brew the cauldron's contents. Returns { id, recipe } for the brewer's notebook, or null. */
-  brew(pl) {
-    if (!isRecipe(this.cauldron) || !near(pl.p, CAULDRON, CAULDRON_RANGE)) return null;
+  brew(pl, now = Date.now()) {
+    if (!isRecipe(this.cauldron) || !near(pl.p, CAULDRON, CAULDRON_RANGE) || this.brewBusy(now)) return null;
     const recipe = this.cauldron;
     const id = this.nextPotion++;
     const angle = Math.random() * Math.PI * 2;
     const p = [CAULDRON[0] + Math.cos(angle) * 0.95, 0, CAULDRON[2] + Math.sin(angle) * 0.95];
-    this.potions.set(id, { id, handle: this.grimoire.mix(recipe, pl.name), p, holder: null, fresh: true });
+    const handle = this.grimoire.mix(recipe, pl.name);
+    this.potions.set(id, { id, handle, p, holder: null, fresh: true });
+    this.brewing = { handle, until: now + BREW_MS };
     this.cauldron = [];
     this.brews += 1;
     return { id, recipe };
@@ -260,10 +297,28 @@ export class Lab {
     return true;
   }
 
-  /** Discard the ingredient in hand. */
-  discard(pl) {
+  /**
+   * Drop the ingredient in hand at `p` (in reach, else at the player's feet): it stays there for
+   * anyone to pick up again, unless it falls in the acid, which dissolves it.
+   */
+  discard(pl, p = pl.p) {
     if (!pl.hand) return false;
+    const at = p && near(pl.p, p, STONE_DROP_RANGE) ? p : pl.p;
+    if (!inAcid([at[0], 0, at[2]])) {
+      const id = this.nextGround++;
+      this.ground.set(id, { id, ingredient: pl.hand, p: [at[0], Math.max(0, at[1] ?? 0), at[2]] });
+      if (this.ground.size > MAX_GROUND) this.ground.delete(this.ground.keys().next().value);
+    }
     pl.hand = null;
+    return true;
+  }
+
+  /** Pick up ingredient `id` lying on the ground, hands free and within reach. */
+  gather(pl, id) {
+    const item = this.ground.get(id);
+    if (this.over || !item || pl.hand || pl.stone != null || !near(pl.p, item.p, PICK_RANGE)) return false;
+    this.ground.delete(id);
+    pl.hand = item.ingredient;
     return true;
   }
 
@@ -302,9 +357,9 @@ export class Lab {
     return { id: potion.id, effect };
   }
 
-  /** Player left: their potions fall where they stood. */
+  /** Player left: their ingredient and potions fall where they stood. */
   release(pl) {
-    pl.hand = null;
+    this.discard(pl);
     while (pl.belt.length) this.drop(pl, pl.p);
     if (pl.stone != null) this.dropStone(pl, pl.p);
   }

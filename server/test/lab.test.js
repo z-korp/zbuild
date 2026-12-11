@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Lab } from '../lab.js';
+import { BREW_MS, MAX_GROUND } from '../../shared/lab.js';
 import { createGrimoire, EFFECT_MS, stoneRule } from '../grimoire.js';
 import { CAULDRON, FORAGE_SPOTS, FORAGE_ZONES, FORAGE_RESPAWN_MS, FOREST_RADIUS, STONE_SPOTS, PORTAL, ACID } from '../../shared/level.js';
 
@@ -17,9 +18,9 @@ function brewOne(l, pl, now = 100_000) {
     pl.p = [...FORAGE_SPOTS[i].pos];
     assert.ok(l.take(pl, i, now));
     pl.p = [...CAULDRON];
-    assert.ok(l.pour(pl));
+    assert.ok(l.pour(pl, now));
   }
-  return l.brew(pl);
+  return l.brew(pl, now);
 }
 
 test('ingredients come from nearby forest spots, vanish briefly, and softly regrow', () => {
@@ -328,4 +329,101 @@ test('an effect lasts EFFECT_MS from when the grimoire answers, and not at all a
   l2.finish(Date.now());
   assert.equal(await drinking, null, 'the round ended while the grimoire answered');
   assert.equal(p2.fx, null);
+});
+
+test('the cauldron refuses ingredients while a brew is in progress, for every player', () => {
+  const l = lab();
+  const brewer = player(1);
+  const t = 100_000;
+  brewOne(l, brewer, t);
+  assert.equal(l.public(t).brewing, true, 'everyone sees the cauldron brewing');
+  const mate = player(2, [...FORAGE_SPOTS[2].pos]);
+  assert.ok(l.take(mate, 2, t));
+  mate.p = [...CAULDRON];
+  assert.equal(l.pour(mate, t + BREW_MS - 1), 'busy');
+  assert.ok(mate.hand, 'the ingredient stays in hand');
+  assert.deepEqual(l.cauldron, []);
+  assert.equal(l.brewSettled(t + BREW_MS - 1), false);
+  assert.equal(l.brewSettled(t + BREW_MS), true, 'the relay tick hears the cauldron unlock once');
+  assert.equal(l.brewSettled(t + BREW_MS), false);
+  assert.equal(l.public(t + BREW_MS).brewing, false);
+  assert.equal(l.pour(mate, t + BREW_MS), true);
+  assert.equal(l.cauldron.length, 1);
+});
+
+test('the cauldron stays locked while the grimoire seals the potion, then while it is decrypted', () => {
+  // A grimoire that seals and decrypts later (like server/fhevmGrimoire.js)
+  const states = new Map();
+  const l = new Lab(() => {
+    const g = createGrimoire({ newHandle: () => 'h1' });
+    const mix = g.mix.bind(g);
+    g.mix = (...args) => {
+      const h = mix(...args);
+      states.set(h, 'brewing');
+      return h;
+    };
+    g.potionInfo = (h) => (states.has(h) ? { state: states.get(h) } : null);
+    return g;
+  });
+  const pl = player(1);
+  const t = 100_000;
+  brewOne(l, pl, t);
+  const later = t + BREW_MS * 10;
+  assert.equal(l.public(later).brewing, true, 'still sealing on chain');
+  states.set('h1', 'sealed');
+  assert.equal(l.public(later).brewing, false);
+  states.set('h1', 'decrypting');
+  assert.equal(l.public(later).brewing, true, 'decrypting its drink');
+  states.set('h1', 'drunk');
+  assert.equal(l.brewSettled(later), true);
+});
+
+test('a dropped ingredient stays on the ground for anyone to pick up again', () => {
+  const l = lab();
+  const pl = player(1, [...FORAGE_SPOTS[0].pos]);
+  assert.ok(l.take(pl, 0, 1000));
+  const ingredient = pl.hand;
+  const at = [pl.p[0] + 1, 0, pl.p[2]];
+  assert.ok(l.discard(pl, at));
+  assert.equal(pl.hand, null);
+  const [item] = l.public(1000).ground;
+  assert.deepEqual(item, { id: item.id, ingredient, p: at }, 'every player sees it where it was put down');
+
+  const far = player(2, [pl.p[0] + 20, 0, pl.p[2]]);
+  assert.equal(l.gather(far, item.id), false, 'out of reach');
+  const mate = player(3, [...at]);
+  mate.hand = 'bluecap';
+  assert.equal(l.gather(mate, item.id), false, 'hands full');
+  mate.hand = null;
+  assert.equal(l.gather(mate, item.id), true);
+  assert.equal(mate.hand, ingredient);
+  assert.deepEqual(l.public(1000).ground, []);
+  assert.equal(l.gather(pl, item.id), false, 'already taken');
+});
+
+test('a dropped ingredient lands at the feet when aimed out of reach, dissolves in the acid, and a leaver drops theirs', () => {
+  const l = lab();
+  const pl = player(1, [0, 0, 0]);
+  pl.hand = 'bluecap';
+  assert.ok(l.discard(pl, [50, 0, 50]));
+  assert.deepEqual(l.public().ground[0].p, [0, 0, 0]);
+
+  const swimmer = player(2, [ACID.x + (ACID.radius + STONE_SPOTS[0].radius) / 2, 0, ACID.z]);
+  swimmer.hand = 'moonfin';
+  const before = l.ground.size;
+  assert.ok(l.discard(swimmer, swimmer.p));
+  assert.equal(l.ground.size, before, 'gone in the acid');
+
+  const leaver = player(3, [2, 0, 2]);
+  leaver.hand = 'amethyst';
+  l.release(leaver);
+  assert.ok(l.public().ground.some((g) => g.ingredient === 'amethyst'));
+
+  for (let k = 0; k < MAX_GROUND + 5; k++) {
+    pl.hand = 'bluecap';
+    l.discard(pl);
+  }
+  assert.equal(l.ground.size, MAX_GROUND, 'the ground keeps the latest drops only');
+  l.reset();
+  assert.equal(l.ground.size, 0);
 });

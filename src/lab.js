@@ -106,24 +106,31 @@ export class LabView {
     this.shelves = new THREE.Group();
     this.forageItems = [];
     this.picked = new Set();
+    this.ground = new Map(); // dropped ingredient id -> { state, mesh }
+    this.brewing = false; // a brew in progress locks the cauldron (server rule)
     this.deferHideForage = null; // forage spot index kept visible until reach contact `at`
     this.deferHidePotion = null; // potion id kept on floor until reach contact `at`
+    this.deferHideGround = null; // dropped ingredient id kept on the ground until reach contact `at`
     scene.add(this.shelves);
     this.buildCauldron();
   }
 
   /** Keep a locally picked ground item visible until the POV reach hits its contact frame `at`. */
-  deferPickup({ forage = null, potion = null } = {}) {
+  deferPickup({ forage = null, potion = null, ground = null } = {}) {
     this.deferHideForage = forage;
     this.deferHidePotion = potion;
+    this.deferHideGround = ground;
   }
 
   /** Hide the deferred ground item on the exact contact frame `at` when it enters Mushy's hand. */
   commitPickup() {
     const fi = this.deferHideForage;
     const pi = this.deferHidePotion;
+    const gi = this.deferHideGround;
     this.deferHideForage = null;
     this.deferHidePotion = null;
+    this.deferHideGround = null;
+    if (gi !== null && this.ground.get(gi)?.gone) this._removeGroundMesh(gi);
     if (fi !== null && this.picked.has(fi)) {
       const entry = this.forageItems[fi];
       if (entry) {
@@ -211,6 +218,36 @@ export class LabView {
       this.contents.add(m);
     });
 
+    this.brewing = !!msg.brewing;
+
+    // Ingredients dropped on the ground: everyone sees them, anyone can pick them up again
+    const lying = new Set();
+    for (const state of msg.ground ?? []) {
+      lying.add(state.id);
+      let entry = this.ground.get(state.id);
+      if (!entry) {
+        const ing = this.byId.get(state.ingredient);
+        if (!ing) continue; // catalogue not there yet: next sync
+        const mesh = ingredientMesh(ing);
+        mesh.scale.setScalar(0.9);
+        mesh.rotation.y = (state.id * 2.399) % (Math.PI * 2);
+        this.scene.add(mesh);
+        entry = { state, mesh };
+        this.ground.set(state.id, entry);
+      }
+      entry.state = state;
+      entry.mesh.position.fromArray(state.p);
+    }
+    for (const id of [...this.ground.keys()]) {
+      if (lying.has(id)) continue;
+      // Picked up by this player: it leaves the ground on the reach's contact frame (commitPickup)
+      if (id === this.deferHideGround) {
+        this.ground.get(id).gone = true;
+        continue;
+      }
+      this._removeGroundMesh(id);
+    }
+
     // Forage spots currently regrowing after being gathered
     this.picked = new Set(msg.picked ?? []);
     for (const entry of this.forageItems) {
@@ -246,6 +283,34 @@ export class LabView {
         this.potions.delete(id);
       }
     }
+  }
+
+  _removeGroundMesh(id) {
+    this.ground.get(id)?.mesh.removeFromParent();
+    this.ground.delete(id);
+  }
+
+  /** Dropped ingredient under the crosshair (or the closest at the feet) within reach, or null. */
+  aimedGround(camera, feet) {
+    const ray = new THREE.Ray();
+    camera.getWorldPosition(ray.origin);
+    camera.getWorldDirection(ray.direction);
+    const box = new THREE.Box3();
+    const hit = new THREE.Vector3();
+    let best = null;
+    let bestD = Infinity;
+    for (const { state, mesh, gone } of this.ground.values()) {
+      if (gone) continue;
+      const flat = Math.hypot(feet.x - mesh.position.x, feet.z - mesh.position.z);
+      if (flat > PICK_RANGE) continue;
+      box.setFromObject(mesh).expandByScalar(0.25);
+      const d = ray.intersectBox(box, hit) ? 0 : flat;
+      if (d < bestD) {
+        bestD = d;
+        best = state;
+      }
+    }
+    return best;
   }
 
   /** The local player's inventory (server 'inventory' message): an ingredient, satchel potions. */

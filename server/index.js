@@ -340,12 +340,16 @@ wss.on('connection', (ws, req) => {
           changed();
         }
         break;
-      case 'pour':
-        if (lab.pour(pl)) {
+      case 'pour': {
+        const poured = lab.pour(pl);
+        // A brew in progress locks the cauldron: the pourer keeps the ingredient and is told why
+        if (poured === 'busy') send(ws, { t: 'busy' });
+        else if (poured) {
           inventory();
           changed();
         }
         break;
+      }
       case 'empty':
         if (lab.empty(pl)) changed();
         break;
@@ -366,7 +370,17 @@ wss.on('connection', (ws, req) => {
         }
         break;
       case 'discard':
-        if (lab.discard(pl)) inventory();
+        // The ingredient stays on the ground where it was put down, for anyone to pick up
+        if (lab.discard(pl, vec3(msg.p) ?? pl.p)) {
+          inventory();
+          changed();
+        }
+        break;
+      case 'gather':
+        if (Number.isInteger(msg.id) && lab.gather(pl, msg.id)) {
+          inventory();
+          changed();
+        }
         break;
       case 'drop':
         if (lab.drop(pl, vec3(msg.p) ?? pl.p, slot(msg.slot))) {
@@ -509,7 +523,8 @@ setInterval(() => {
   const now = Date.now();
   for (const room of rooms.values()) {
     const players = [...room.players.values()];
-    if (room.lab.regrow(now)) broadcast(room, labMessage(room));
+    const unlocked = room.lab.brewSettled(now); // the cauldron takes ingredients again
+    if (room.lab.regrow(now) || unlocked) broadcast(room, labMessage(room));
     for (const pl of room.lab.expire(players, now)) send(pl.ws, { t: 'faded' });
     for (const pl of players) {
       // Missed 'fell' (or a cheat): a stone never crosses the acid in a player's hands
