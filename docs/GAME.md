@@ -46,11 +46,11 @@ The relay checks both signatures (`server/session.js`) before showing a member's
   KMS proof (Sepolia Etherscan links once the room is on chain).
 
 The relay sends this telemetry as `{ t: 'fhe' }` messages, specified in `shared/fheTelemetry.js`
-(the interface the Sepolia adapter of issue #4 emits). Until the relay sends any, the client runs
+(the interface the FHEVM adapter, `server/fhevmGrimoire.js`, emits). Until the relay sends any, the client runs
 `src/web3/mockChain.js`, which derives the same events from the game messages with fake handles
 and chain-like delays, and the HUD says "Simulated chain" with no explorer links. The HUD only
-renders the fields `normalize()` lets through: never a recipe, an ingredient's properties or a
-stone's lock.
+renders the fields `normalize()` lets through: never an ingredient's properties or a potion's
+sums.
 
 Add `&bots=2` to the URL to fill the forest with two demo Mushies (two at most; bots driven by your
 page) that wander, forage, brew, pick up potions and drink them.
@@ -61,12 +61,14 @@ page) that wander, forage, brew, pick up potions and drink them.
   Speed and Instability between -3 and +3. It only publishes a seal (SHA-256 of the salted
   grimoire).
 - 2 or 3 ingredients in the cauldron make a potion. The client only gets a potion object,
-  never values. Only the brewer knows which recipe it holds.
+  never values. The recipe is not secret: everyone sees what goes into the cauldron, and it is
+  written in the brewer's notebook.
 - Drinking a potion (or being hit by a thrown one) reveals its effect: scale `2^(S/3)`,
   gravity `×(1 + 0.2 G)`, speed `×(1 + 0.25 V)` for 30 s; instability ≥ 3: explosion.
 - Level: the Night Forest, a clearing around the cauldron with four zones where the
   ingredients grow back after being picked. The draw guarantees recipes for a long leap, a
-  high reach and a tiny form, and no single potion does all three.
+  high reach and a tiny form, none of them too common, and that 10 % to 45 % of recipes explode
+  (`isFair` in `shared/grimoire.js`).
 - A private notebook per player, handwritten in the grimoire the apprentice takes out with N:
   their recipes and the effects they saw.
 - Goal: the stone portal behind the cauldron is missing 3 stones. Each is hidden in a
@@ -80,19 +82,23 @@ page) that wander, forage, brew, pick up potions and drink them.
 - Night clock: the night runs from 22:00 to midnight in 11 minutes (`NIGHT_MS` on the relay).
   In the last minute the ground shakes as something huge walks in from the north. At midnight,
   if the team has not gone through, the monster grabs every player: game over.
-- Which potion opens which stone is secret: `STONE_LOCKS` in `server/grimoire.js`. The server
-  only answers "this stone will not budge" or lets it come away (`unlocks(spot, fx)`), and the
-  table is part of the sealed grimoire and of the end-of-game reveal.
+- Which potion opens which stone is a public rule, fixed by the level: the island needs a long
+  leap, the ledge a high reach, the burrow a tiny form (`STONE_RULE` in `shared/grimoire.js`). The
+  secret is which ingredients brew that effect. The server checks the rule on the taker's current
+  effect (`unlocks(spot, fx)`) and either lets the stone come away or answers "this stone will
+  not budge". In FHEVM mode it checks it on the effect proven on chain, and records the stone with
+  `openStone`, which applies the same rule in the contract.
 - End (either way): the grimoire is revealed. Local mode: the client checks that its SHA-256
   equals the seal from the start. FHEVM mode: the browser reads Sepolia itself and checks the
-  room sealed at the start, its proven reveal and the table shown (`src/web3/verifyReveal.js`).
+  room sealed at the start, every effect it applied, the stones and the win shown, and the table
+  against the proven reveal (`src/web3/verifyReveal.js`).
 
 ## Where the secret lives
 
 | File | Role |
 |---|---|
 | `shared/grimoire.js` | Local mode, all hidden state: draw, `mix(ingredients) -> handle`, `drink(handle) -> effect`, `unlocks(spot, fx) -> yes/no`, `reveal()`, seal. Pure, randomness injected. Shared by the relay and the offline room (`src/localRoom.js`); `server/grimoire.js` re-exports it. |
-| `server/fhevmGrimoire.js`, `server/sepoliaChain.js` | FHEVM mode: the same interface against `BlindBrewGrimoire.sol` on Sepolia (brew, drink, stone questions, reveal, each public decryption proven by the Zama KMS and checked on chain). |
+| `server/fhevmGrimoire.js`, `server/sepoliaChain.js` | FHEVM mode: the same interface against `BlindBrewGrimoire.sol` on Sepolia (brew, drink, `openStone`, reveal, each public decryption proven by the Zama KMS and checked on chain). |
 | `contracts/` | `BlindBrewGrimoire.sol`, its tests, deploy and smoke scripts; `shared/contract.js` holds the deployed address. |
 | `shared/lab.js` | A room's game (hands, foraging, cauldron, potions, effects, portal stones and sockets, night clock, end of game). No secret: goes through the grimoire. `server/lab.js` re-exports it. |
 | `src/portalQuest.js` | Portal, challenge spots, stones and the midnight monster, from the models in `public/models/portal-quest/` (`QUEST_MODELS`; credits and numbers in that folder). Colliders are in `shared/level.js`, written from the models' numbers. |
