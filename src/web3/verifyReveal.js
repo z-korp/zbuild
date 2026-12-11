@@ -48,9 +48,12 @@ const before = (a, b) => a.blockNumber < b.blockNumber || (a.blockNumber === b.b
  *   6. the room is Revealed (finalizeReveal passed the KMS proof check) and the table shown is the
  *      one the contract stored.
  * @param {object} end the end-of-round message (victory or midnight): reveal, stones, t
+ * @param {{ tries?: number, delayMs?: number }} [lag] the relay sends the reveal once its
+ *   finalizeReveal is mined, but a load-balanced public RPC can answer from a node a block behind:
+ *   the room's state and table are read again, up to `tries` times, until the room shows Revealed
  * @returns {Promise<{ ok: true, effects: number, stones: number, won: boolean } | { ok: false, reason: string }>}
  */
-export async function verifyChainReveal(end, createTxSeen, seen = {}, publicClient = defaultClient()) {
+export async function verifyChainReveal(end, createTxSeen, seen = {}, publicClient = defaultClient(), { tries = 10, delayMs = 3000 } = {}) {
   const fail = (reason) => ({ ok: false, reason });
   const reveal = end?.reveal;
   const chain = reveal?.chain;
@@ -67,7 +70,7 @@ export async function verifyChainReveal(end, createTxSeen, seen = {}, publicClie
     const read = (functionName) => publicClient.readContract({ address, abi: GRIMOIRE_ABI, functionName, args: [roomId] });
     const events = (eventName) =>
       publicClient.getContractEvents({ address, abi: GRIMOIRE_ABI, eventName, args: { roomId }, fromBlock: receipt.blockNumber, toBlock: 'latest' });
-    const [info, handles, table, requested, drunk, opened, won] = await Promise.all([
+    let [info, handles, table, requested, drunk, opened, won] = await Promise.all([
       read('roomInfo'),
       read('revealHandles'),
       read('revealedGrimoire'),
@@ -104,6 +107,10 @@ export async function verifyChainReveal(end, createTxSeen, seen = {}, publicClie
     if (end.t === 'victory' && !won.length) return fail('a victory the contract never recorded (no RoomWon)');
 
     // 6. The table
+    for (let i = 1; i < tries && Number(info[2]) !== REVEALED; i++) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      [info, table] = await Promise.all([read('roomInfo'), read('revealedGrimoire')]);
+    }
     if (Number(info[2]) !== REVEALED) return fail('the room is not revealed on chain');
     if (JSON.stringify(revealedTable(table).table) !== JSON.stringify(reveal.table)) return fail('the grimoire shown differs from the one decrypted on chain');
     return { ok: true, effects: seenDrinks.length, stones: opened.length, won: won.length > 0 };
