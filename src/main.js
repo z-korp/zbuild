@@ -44,6 +44,7 @@ import {
   renderHint,
   renderEffect,
   renderGameOver,
+  celebrateVictory,
   showBanner,
   pushChatLine,
 } from './ui/hud.js';
@@ -200,7 +201,7 @@ spectre.ready.then(scheduleCompile);
 
 // --- Night clock ------------------------------------------------------------------
 /** The night runs from 22:00 to midnight over the server's night length. */
-const night = { ms: 11 * 60_000, deadline: performance.now() + 11 * 60_000, warned: false, nextStomp: 0, nextBeat: 0, ended: false };
+const night = { ms: 11 * 60_000, deadline: performance.now() + 11 * 60_000, warned: false, nextBeat: 0, beats: 0, ended: false };
 function setNight(leftMs, totalMs = night.ms) {
   if (!Number.isFinite(leftMs)) return;
   night.ms = totalMs;
@@ -612,6 +613,7 @@ function receive(msg) {
       audio.setMood('end');
       audio.blip('win');
       vfx.victoryBurst(PORTAL_CENTER);
+      celebrateVictory(); // in front of the reveal panel, which covers the 3D burst
       showReveal(hud.reveal, msg, commitment, new Map(lab.ingredients.map((i) => [i.id, i])), roundSeen);
       fps.unlock();
       break;
@@ -756,22 +758,22 @@ function updateNight(dt) {
   if (!night.ended && left > 0 && left < lastQuarter) {
     const k = 1 - left / lastQuarter;
     dread.value = 0.35 * k * k;
+    // One low pulse: the heartbeat, and in the last minute every other beat is the spectre's
+    // step instead, so the two never pile up off-beat
     if (now > night.nextBeat) {
-      audio.blip('heartbeat', 0.35 + 0.65 * k);
+      const stomping = left < lastMinute;
+      if (stomping && night.beats % 2 === 0) {
+        const s = 1 - left / lastMinute;
+        audio.blip('stomp', 0.25 + 0.75 * s);
+        vfx.addTrauma(0.08 + 0.25 * s);
+      } else audio.blip('heartbeat', 0.35 + 0.65 * k);
+      night.beats++;
       night.nextBeat = now + THREE.MathUtils.lerp(1500, 520, k);
     }
   }
-  if (!night.ended && left < lastMinute && left > 0) {
-    if (!night.warned) {
-      night.warned = true;
-      banner('<b>The ground trembles…</b><br>The spectre is almost here. Rebuild the portal!', 5);
-    }
-    if (now > night.nextStomp) {
-      const k = 1 - left / lastMinute;
-      audio.blip('stomp', 0.25 + 0.75 * k);
-      vfx.addTrauma(0.08 + 0.25 * k);
-      night.nextStomp = now + THREE.MathUtils.lerp(2600, 1100, k);
-    }
+  if (!night.ended && left < lastMinute && left > 0 && !night.warned) {
+    night.warned = true;
+    banner('<b>The ground trembles…</b><br>The spectre is almost here. Rebuild the portal!', 5);
   }
   if (!midnight) return;
   dread.value = Math.min(1, dread.value + dt / 1.6);
@@ -823,7 +825,7 @@ function onQuestChange({ placed, opened }) {
     const at = new THREE.Vector3(...PORTAL.sockets[id]);
     vfx.stoneSocketed(at, { near: player.position.distanceTo(at) < 8 });
   }
-  if (opened) vfx.portalOpening(PORTAL_CENTER, { near: player.position.distanceTo(PORTAL_CENTER) < 14 });
+  if (opened) vfx.portalOpening(PORTAL_CENTER, { distance: camera.getWorldPosition(new THREE.Vector3()).distanceTo(PORTAL_CENTER) });
 }
 
 function onDrinking(msg) {

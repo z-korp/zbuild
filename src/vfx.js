@@ -350,26 +350,34 @@ export class VfxSystem {
     if (near) this.addTrauma(0.15);
   }
 
-  /** The portal waking up: rings rushing out of the gate, a swirl of motes, a long cold flash. */
-  portalOpening(center, { near = false } = {}) {
+  /**
+   * The portal waking up: rings rushing out of the gate, a swirl of motes, a long cold flash.
+   * `distance` (camera to gate centre): close up, at a socket, the rings and the core flash would
+   * fill the screen, so they shrink and fade there.
+   */
+  portalOpening(center, { distance = 20 } = {}) {
+    const near = distance < 14;
+    const close = THREE.MathUtils.smoothstep(distance, 3, 10); // 0 at the arch, 1 from 10 m
     const facing = new THREE.Euler(Math.PI / 2, 0, 0);
-    for (let i = 0; i < 3; i++) this._spawnRing(center.clone().setZ(center.z + i * 0.4), i === 1 ? 0xd9ad5b : 0x9ff3ff, 0.4, 3.4 + i * 1.2, 0.9 + i * 0.35, 0.9, true, facing);
-    this._spawnCoreFlash(center, 0xffffff, 0x7fe0ee, 0.4, 2.6, 0.7);
-    for (let i = 0; i < 28; i++) {
+    for (let i = 0; i < 3; i++)
+      this._spawnRing(center.clone().setZ(center.z + i * 0.4), i === 1 ? 0xd9ad5b : 0x9ff3ff, 0.4, 3.4 + i * 1.2, 0.9 + i * 0.35, 0.12 + 0.78 * close, true, facing);
+    if (close > 0.4) this._spawnCoreFlash(center, 0xffffff, 0x7fe0ee, 0.4, 1.2 + 1.4 * close, 0.7);
+    const motes = Math.round(12 + 16 * close);
+    for (let i = 0; i < motes; i++) {
       const a = Math.random() * Math.PI * 2;
       const r = 1 + Math.random() * 1.6;
       const p = center.clone().add(new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, 0.2));
       const vel = new THREE.Vector3(-Math.sin(a) * 1.6, Math.cos(a) * 1.6 + 0.4, 1 + Math.random() * 1.5);
-      if (i % 3) this._spawnStar(p, vel, i % 2 ? 0x9ff3ff : 0xf3d592, 0.22 + Math.random() * 0.12, 1.1);
-      else this._spawnBubbleMote(p, vel.multiplyScalar(0.5), 0x7fe0ee, 0.08, 1.4);
+      if (i % 3) this._spawnStar(p, vel, i % 2 ? 0x9ff3ff : 0xf3d592, (0.22 + Math.random() * 0.12) * (0.5 + 0.5 * close), 1.1);
+      else if (close > 0.4) this._spawnBubbleMote(p, vel.multiplyScalar(0.5), 0x7fe0ee, 0.08, 1.4);
     }
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < (close > 0.4 ? 8 : 0); i++) {
       const a = (i / 8) * Math.PI * 2;
       const p = center.clone().add(new THREE.Vector3(Math.cos(a) * 2.4, -2.4 + Math.random() * 0.3, 0.4));
       this._spawnPuff(p, new THREE.Vector3(Math.cos(a) * 0.5, 0.6, 0.5), 0xbfe9f0, 0.12, 0.4, 1.3, 0.45);
     }
-    this._spawnLightFlash(center, 0x9ff3ff, 60, 22, 1.6);
-    this.addTrauma(near ? 0.4 : 0.2, '#7fe0ee', near ? 0.22 : 0.1);
+    this._spawnLightFlash(center, 0x9ff3ff, 25 + 35 * close, 22, 1.6);
+    this.addTrauma(near ? 0.3 : 0.2, '#7fe0ee', 0.05 + 0.07 * close);
   }
 
   /** Everyone home: a fountain of gold and rune-blue stars out of the open gate. */

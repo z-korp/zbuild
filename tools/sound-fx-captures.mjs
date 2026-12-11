@@ -115,6 +115,25 @@ await z(([x, zz]) => {
 }, [PORTAL.x, PORTAL.z]);
 await shot('4-portal-opening', 500);
 await sleep(2500);
+// The same, from the socket (QA: the wash must not white out the screen close up)
+await z(([x, zz]) => {
+  const zf = window.__zf;
+  zf.teleport(x - 2.6, 0, zz + 2.6);
+  const c = zf.camera.position;
+  zf.look(Math.atan2(-(x - c.x), -(zz - c.z)), 0.25);
+}, [PORTAL.x, PORTAL.z]);
+await sleep(800);
+await z(([x, zz]) => {
+  const zf = window.__zf;
+  const center = new zf.player.position.constructor(x, 3.2, zz + 0.3);
+  zf.vfx.portalOpening(center, { distance: zf.camera.getWorldPosition(center.clone()).distanceTo(center) });
+}, [PORTAL.x, PORTAL.z]);
+await shot('4b-portal-opening-at-socket', 500);
+await sleep(2000);
+await z(([x, zz]) => {
+  window.__zf.teleport(x, 0, zz + 9);
+  window.__zf.look(0, 0.12);
+}, [PORTAL.x, PORTAL.z]);
 await z(([x, zz]) => {
   const zf = window.__zf;
   zf.audio.setMood('end');
@@ -122,7 +141,17 @@ await z(([x, zz]) => {
   zf.vfx.victoryBurst(new zf.player.position.constructor(x, 3.2, zz + 0.3));
 }, [PORTAL.x, PORTAL.z]);
 await shot('5-victory', 600);
-await sleep(3000);
+// The victory screen: the burst plays above the reveal panel (stand-in panel, same element)
+await z(async () => {
+  const el = document.getElementById('reveal');
+  el.innerHTML = '<div class="reveal-sheet"><header><h2>The portal is open!</h2><p class="reveal-stats">Everyone made it home before midnight.</p></header></div>';
+  el.classList.add('visible');
+  (await import('/src/ui/hud.js')).celebrateVictory();
+  window.__zf.audio.blip('win');
+});
+await shot('5b-victory-reveal', 450);
+await sleep(2500);
+await z(() => document.getElementById('reveal').classList.remove('visible'));
 
 // Tension: the music's last stretch of the night, then midnight (the real sequence, via the dev
 // short night)

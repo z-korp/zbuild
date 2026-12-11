@@ -12,6 +12,15 @@ import * as THREE from 'three/webgpu';
 const SETTINGS_KEY = 'blind-brew.audio';
 /** A minor pentatonic, A3 to A5 (Hz). */
 const SCALE = [220, 261.63, 293.66, 329.63, 392, 440, 523.25, 587.33, 659.25, 783.99, 880];
+/**
+ * The theme, as [SCALE index, beats]: a rising call, its falling answer, then a variation that
+ * climbs to the high A and settles back home. Recognisable after a couple of rounds.
+ */
+const THEME = [
+  [[5, 1], [6, 1], [8, 2], [7, 1], [6, 3]],
+  [[5, 1], [6, 1], [4, 2], [3, 1], [5, 3]],
+  [[8, 1], [9, 1], [10, 2], [8, 1], [7, 1], [6, 1], [5, 4]],
+];
 
 function loadSettings() {
   try {
@@ -118,12 +127,21 @@ export class GameAudio {
 
   // --- Music ---------------------------------------------------------------------------------
 
-  /** 0 (calm) .. 1 (midnight): fades the tension layer in, quiets the crickets, quickens the pulse. */
+  /**
+   * 0 (calm) .. 1 (midnight): fades the tension layer in, quiets the crickets, drops the melody.
+   * Called every frame: the gain is only re-targeted when the value moves.
+   */
   setTension(k) {
-    this.tension = Math.min(Math.max(k, 0), 1);
+    const v = Math.min(Math.max(k, 0), 1);
+    if (Math.abs(v - this.tension) < 0.005 && this.music?.tensionSet) return;
+    this.tension = v;
+    this._applyTension();
+  }
+
+  _applyTension() {
     if (!this.music) return;
-    const t = this.ctx.currentTime;
-    this.music.tension.gain.setTargetAtTime(this.mood === 'play' ? this.tension * 0.9 : 0, t, 0.8);
+    this.music.tensionSet = true;
+    this.music.tension.gain.setTargetAtTime(this.mood === 'play' ? this.tension * 0.9 : 0, this.ctx.currentTime, 0.8);
   }
 
   /** 'play' brings the night back, 'end' fades the music out under the end stings. */
@@ -132,10 +150,10 @@ export class GameAudio {
     if (!this.music) return;
     const t = this.ctx.currentTime;
     this.music.bed.gain.setTargetAtTime(mood === 'play' ? 1 : 0, t, mood === 'play' ? 1.5 : 0.6);
-    this.setTension(this.tension);
+    this._applyTension();
   }
 
-  /** The bed's sustained layers, built once; the scheduled ones (crickets, owl, melody, pulse) run in `update`. */
+  /** The bed's sustained layers, built once; the scheduled ones (crickets, owl, melody) run in `update`. */
   _startMusic() {
     if (this.music || this.ctx.state !== 'running') return;
     const ctx = this.ctx;
@@ -232,11 +250,11 @@ export class GameAudio {
     g1.connect(growlFilter);
     g1.start(t);
 
-    this.music = { bed, tension, echo, next: { cricket: t + 1, owl: t + 9, melody: t + 3, pulse: t + 0.5 }, pulseStep: 0 };
-    this.setTension(this.tension);
+    this.music = { bed, tension, echo, next: { cricket: t + 1, owl: t + 9, melody: t + 3 }, phrase: 0, tensionSet: false };
+    this._applyTension();
   }
 
-  /** Each frame: schedules the next crickets, owl calls, melody phrases and tension pulses. */
+  /** Each frame: schedules the next crickets, owl calls, and melody phrases. The low pulse of the last stretch is the heartbeat (src/main.js), not the music. */
   update() {
     const m = this.music;
     if (!m || this.ctx.state !== 'running') return;
@@ -286,32 +304,25 @@ export class GameAudio {
       m.next.owl = t + 15 + Math.random() * 20;
     }
 
-    // Melody: a sparse music-box phrase; lower, slower and fewer notes as tension rises
+    // Melody: the game's music-box theme, a call and its answer, then a wandering variation.
+    // An octave lower and slower as midnight nears.
     while (m.next.melody < ahead) {
       const t = m.next.melody;
-      const notes = 3 + Math.floor(Math.random() * 3);
-      let idx = 3 + Math.floor(Math.random() * 6);
-      for (let i = 0; i < notes; i++) {
-        idx = Math.min(Math.max(idx + Math.floor(Math.random() * 5) - 2, 0), SCALE.length - 1);
-        const f = SCALE[idx] * (k > 0.5 ? 0.5 : 1);
-        const at = t + i * (0.55 + Math.random() * 0.3);
-        voice('sine', f, f, at, 2.2, 0.03 * (1 - 0.6 * k), { pan: Math.random() * 0.6 - 0.3 }).connect(m.echo);
-        voice('triangle', f * 2, f * 2, at, 0.6, 0.006, { pan: 0 });
+      const phrase = THEME[m.phrase % THEME.length];
+      const beat = 0.5 * (1 + 0.5 * k);
+      const down = k > 0.5 ? 0.5 : 1;
+      let at = t;
+      for (const [idx, beats] of phrase) {
+        const f = SCALE[idx] * down;
+        voice('sine', f, f, at, 2.2, 0.032 * (1 - 0.5 * k), { pan: Math.random() * 0.4 - 0.2 }).connect(m.echo);
+        voice('triangle', f * 2, f * 2, at, 0.6, 0.006);
+        at += beats * beat;
       }
-      m.next.melody = t + notes * 0.7 + 6 + Math.random() * 8;
+      m.phrase++;
+      // Rests between phrases: short inside a call and answer, long after the variation
+      m.next.melody = at + (m.phrase % THEME.length === 0 ? 7 + Math.random() * 6 : 1.2);
     }
 
-    // Tension pulse: A1 / B♭1 throbbing faster as midnight nears
-    while (m.next.pulse < ahead) {
-      const t = m.next.pulse;
-      if (k > 0.02) {
-        const f = m.pulseStep % 4 === 3 ? 58.27 : 55;
-        voice('sawtooth', f * 2, f * 1.9, t, 0.35, 0.06, { out: m.tension, attack: 0.02 });
-        voice('sine', f, f * 0.9, t, 0.4, 0.12, { out: m.tension, attack: 0.01 });
-      }
-      m.pulseStep++;
-      m.next.pulse = t + 60 / (60 + 80 * k);
-    }
   }
 
   /** Per-effect cue as a potion takes hold: the strongest of size, gravity and speed decides. */

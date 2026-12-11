@@ -1287,3 +1287,50 @@ body:has(#skin-reward.visible) #reveal {
 .sound-settings input[type='checkbox'] {
   accent-color: var(--gold);
 }
+
+/* Victory burst, above the reveal panel (src/ui/hud.js celebrateVictory) */
+.victory-burst {
+  position: fixed;
+  inset: 0;
+  z-index: 31;
+  pointer-events: none;
+  overflow: hidden;
+}
+.victory-burst::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 50%, rgba(243, 213, 146, 0.45), rgba(127, 224, 238, 0.12) 35%, transparent 65%);
+  animation: victory-glow 1.6s ease-out forwards;
+}
+.victory-burst span {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  background: var(--gold-hi);
+  clip-path: polygon(50% 0, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0 50%, 39% 39%);
+  filter: drop-shadow(0 0 6px rgba(243, 213, 146, 0.9));
+  opacity: 0;
+  animation: victory-star 1.9s cubic-bezier(0.15, 0.7, 0.3, 1) var(--d) forwards;
+}
+.victory-burst span.rune {
+  background: var(--rune);
+  filter: drop-shadow(0 0 6px rgba(127, 224, 238, 0.9));
+}
+@keyframes victory-star {
+  0% { opacity: 0; transform: translate(0, 0) scale(0.2) rotate(0deg); }
+  12% { opacity: 1; }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--x), var(--y)) scale(var(--s)) rotate(200deg); }
+}
+@keyframes victory-glow {
+  0% { opacity: 0; }
+  15% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .victory-burst span { animation-duration: 0.01s; }
+}
