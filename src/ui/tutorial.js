@@ -1,0 +1,309 @@
+import './tutorial.css';
+import { GRIMOIRE_CONTRACT } from '../../shared/contract.js';
+import { INGREDIENTS, MIN_INGREDIENTS, MAX_INGREDIENTS, UNSTABLE_AT } from '../../shared/grimoire.js';
+import { NIGHT_MS, BELT_SIZE } from '../../shared/lab.js';
+
+// The apprentice's primer: an open book shown over the title screen on a first visit, reopened
+// from the menus ("How to play"). Click the right page (or →) to turn forward, the left page (or ←)
+// to turn back; Esc or Skip closes it. Every technical claim on these pages is checked against
+// contracts/contracts/BlindBrewGrimoire.sol, server/fhevmGrimoire.js and shared/*.js: change them
+// together.
+
+const SEEN_KEY = 'blindbrew-tutorial-seen';
+const TURN_MS = 720;
+const ETHERSCAN = `https://sepolia.etherscan.io/address/${GRIMOIRE_CONTRACT.address}#code`;
+const shortAddr = (a) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+
+const kbd = (k) => `<kbd class="keycap">${k}</kbd>`;
+const ink = (id) => {
+  const i = INGREDIENTS.find((x) => x.id === id);
+  return `<span class="tut-ing" style="--c:${i.color}">${i.name}</span>`;
+};
+
+/** Mushy skins shown in chapter III: cap, spots, stem (sRGB). */
+const SKINS = [
+  ['Toadstool', '#e62626', '#f2f2f2', '#ffb050'],
+  ['Bluecap', '#2f6fe0', '#ffd84a', '#f0dcb4'],
+  ['Violet', '#8a3fd8', '#a6f06e', '#e2cdf2'],
+  ['Golden', '#f5b915', '#fff6cf', '#d08a30'],
+  ['Shadow', '#23283a', '#3fe8cc', '#93a3ae'],
+  ['Bubblegum', '#ff6fb4', '#ffffff', '#ffd5e8'],
+  ['Moss', '#3d9a3a', '#eef7b4', '#b98a52'],
+  ['Ember', '#ff7417', '#4a1c08', '#ffd27a'],
+];
+
+const mushroom = ([name, cap, spots, stem]) => `
+  <figure class="tut-skin">
+    <svg viewBox="0 0 64 64" aria-hidden="true">
+      <path d="M22 36 Q20 52 24 56 L40 56 Q44 52 42 36 Z" fill="${stem}" stroke="#2a1d12" stroke-width="2"/>
+      <circle cx="28" cy="45" r="1.8" fill="#2a1d12"/><circle cx="36" cy="45" r="1.8" fill="#2a1d12"/>
+      <path d="M6 38 Q8 10 32 8 Q56 10 58 38 Q32 44 6 38 Z" fill="${cap}" stroke="#2a1d12" stroke-width="2"/>
+      <circle cx="20" cy="26" r="4" fill="${spots}"/><circle cx="34" cy="18" r="4.5" fill="${spots}"/>
+      <circle cx="46" cy="29" r="3.5" fill="${spots}"/><circle cx="30" cy="32" r="2.5" fill="${spots}"/>
+    </svg>
+    <figcaption>${name}</figcaption>
+  </figure>`;
+
+const nightMinutes = Math.round(NIGHT_MS / 60_000);
+
+/** The pages, in reading order; `chapter` names the tab a page belongs to. */
+const PAGES = [
+  {
+    chapter: null,
+    html: `
+      <div class="tut-cover">
+        <div class="tut-eyebrow">Blind Brew</div>
+        <h1>The Apprentice's Primer</h1>
+        <div class="tut-rule"></div>
+        <ol class="tut-toc">
+          <li><span>I</span> The sealed grimoire</li>
+          <li><span>II</span> How to brew your way out</li>
+          <li><span>III</span> Rewards</li>
+        </ol>
+        <p class="tut-howto">Click the right page or press ${kbd('→')} to turn it.<br>Left page or ${kbd('←')} to go back.<br>${kbd('Esc')} or <em>Skip</em> closes the book; it waits in the menu under <em>How to play</em>.</p>
+      </div>`,
+  },
+  {
+    chapter: 'I',
+    html: `
+      <div class="tut-chapter">Chapter I</div>
+      <h2>The sealed grimoire</h2>
+      <p class="tut-drop">The old masters sealed their recipe book so no apprentice could peek. Ours is sealed for real: by <strong>Zama's FHEVM</strong>, fully homomorphic encryption, in a contract on the <strong>Ethereum Sepolia</strong> testnet. Encrypted numbers can be added and compared there without ever being opened.</p>
+      <p>Each night the contract writes a fresh grimoire from <strong>encrypted randomness</strong>: it draws one of 32 fair recipe tables and shuffles which ingredient gets which row, all under the seal.</p>
+      <p>${INGREDIENTS.length} ingredients, four hidden runes each: <em>size</em>, <em>gravity</em>, <em>speed</em> and <em>instability</em>.</p>`,
+  },
+  {
+    chapter: 'I',
+    html: `
+      <h2>The oracle only answers for what you drink</h2>
+      <p>No wallet holds a key to the table: not yours, not the game server's, not ours. When you brew, the contract adds the sealed runes of the ingredients without opening them. <strong>What went into the cauldron is public; what it does is not.</strong></p>
+      <p>When a potion is drunk, and only then, the contract lets Zama's key-management network (the <strong>KMS</strong>) decrypt that potion's effect: its size, gravity and speed, or just <em>backfire</em>. Never an ingredient's own runes, never the instability.</p>
+      <p>The KMS signs its answer, and the contract checks those signatures before it records the effect.</p>`,
+  },
+  {
+    chapter: 'I',
+    html: `
+      <h2>Written in stone</h2>
+      <p>The contract records the first taking of each portal stone, and checks that the drinker's proven effect really opens it. When all three are taken, the contract marks the room <strong>won</strong>.</p>
+      <p>When the night ends, the seal is lifted: the whole table is decrypted and published on-chain, so anyone can check every effect against it. Your browser then reads the room, each effect you saw and each stone again from Sepolia itself, and flags any lie from the server.</p>
+      <p class="tut-small">A game that does not play on Sepolia (solo without a wallet, or a relay without a chain) uses a grimoire kept by the relay, sealed by a SHA-256 commitment checked at the end. The pill at the top of the screen says which seal you play under.</p>
+      <a class="tut-link" href="${ETHERSCAN}" target="_blank" rel="noopener">BlindBrewGrimoire on Etherscan · ${shortAddr(GRIMOIRE_CONTRACT.address)}</a>`,
+  },
+  {
+    chapter: 'II',
+    html: `
+      <div class="tut-chapter">Chapter II</div>
+      <h2>The night forest</h2>
+      <p class="tut-drop">You are a Mushy, a mushroom apprentice of the clearing. The stone portal beside the cauldron has lost its three rune stones, and the master is nowhere to be found.</p>
+      <p>From ten o'clock to midnight (about ${nightMinutes} minutes) a giant <strong>spectre</strong> walks in from the north woods, closer and bigger every minute. At midnight it takes whoever is still in the clearing.</p>
+      <p>Your one way out: find the stones, set them back in the portal, and walk through it together before the clock strikes twelve.</p>`,
+  },
+  {
+    chapter: 'II',
+    html: `
+      <h2>Gather, brew, drink</h2>
+      <ol class="tut-steps">
+        <li><strong>Gather.</strong> ${INGREDIENTS.length} ingredients grow in the four corners of the woods: ${INGREDIENTS.map((i) => ink(i.id)).join(', ')}. ${kbd('E')} picks one up.</li>
+        <li><strong>Brew.</strong> Pour ${MIN_INGREDIENTS} or ${MAX_INGREDIENTS} into the cauldron with ${kbd('E')} (the same one twice is allowed), then ${kbd('R')}. ${kbd('X')} empties the pot.</li>
+        <li><strong>Drink.</strong> You carry up to ${BELT_SIZE} potions. ${kbd('1–3')} selects one, a click drinks it, ${kbd('G')} throws it at a teammate. You may grow or shrink, float or run fast for a while. Too much instability (${UNSTABLE_AT} or more) and it <em>backfires</em>.</li>
+      </ol>
+      <p class="tut-small">Every recipe and the effect it gave is written in your in-game grimoire (${kbd('N')}): the party learns the sealed table one drink at a time.</p>`,
+  },
+  {
+    chapter: 'II',
+    html: `
+      <h2>The three hidden stones</h2>
+      <ul class="tut-stones">
+        <li><span class="rune" style="--c:#4ea8e8"></span><strong>Acid Island</strong>, west: a rock in a pool of acid. Needs a <em>long leap</em>.</li>
+        <li><span class="rune" style="--c:#7cc636"></span><strong>Sheer Ledge</strong>, east: on top of a crag too high to climb. Needs a <em>high reach</em>.</li>
+        <li><span class="rune" style="--c:#d94898"></span><strong>Narrow Burrow</strong>, south: at the end of a low tunnel. Needs a <em>tiny form</em>.</li>
+      </ul>
+      <p>A stone only leaves its spot for someone whose potion effect fits it. Carry it home with ${kbd('E')} and set it in its socket in the portal (${kbd('E')} again). ${kbd('Q')} sets it down.</p>
+      <p><strong>Win:</strong> all three stones set, the portal opens, everyone walks through. <strong>Lose:</strong> midnight strikes first.</p>`,
+  },
+  {
+    chapter: 'II',
+    html: `
+      <h2>Controls</h2>
+      <dl class="tut-keys">
+        <dt>${kbd('W')}${kbd('A')}${kbd('S')}${kbd('D')} ${kbd('Shift')} ${kbd('Space')}</dt><dd>Walk, run, jump</dd>
+        <dt>${kbd('E')}</dt><dd>Gather, pour, take or set a stone</dd>
+        <dt>${kbd('R')} ${kbd('X')}</dt><dd>Brew / empty the cauldron</dd>
+        <dt>${kbd('1–3')} Click</dt><dd>Select / drink a potion</dd>
+        <dt>${kbd('G')} ${kbd('Q')}</dt><dd>Throw at a teammate / set down</dd>
+        <dt>${kbd('N')}</dt><dd>Your grimoire of brews</dd>
+        <dt>${kbd('K')}</dt><dd>Back to the clearing</dd>
+        <dt>${kbd('Enter')}</dt><dd>Chat with the party</dd>
+        <dt>${kbd('I')}</dt><dd>Encrypted state (on-chain games)</dd>
+        <dt>${kbd('Esc')}</dt><dd>Pause menu</dd>
+      </dl>`,
+  },
+  {
+    chapter: 'III',
+    html: `
+      <div class="tut-chapter">Chapter III</div>
+      <h2>Rewards</h2>
+      <p class="tut-drop">Apprentices who beat the spectre are remembered. Win a night and you will earn a random Mushy skin, minted to your wallet as an NFT.</p>
+      <div class="tut-skins">${SKINS.map(mushroom).join('')}</div>
+      <p class="tut-small tut-soon">The skin NFT is on its way: until it ships, you pick your skin in the party lobby.</p>`,
+  },
+  {
+    chapter: 'III',
+    html: `
+      <div class="tut-end">
+        <h2>The clock is ticking</h2>
+        <p>Gather. Brew. Drink. Learn. Climb, leap, shrink. Bring the stones home.</p>
+        <p>The seal keeps the recipes from everyone, so the only way to know is to taste.</p>
+        <button type="button" class="btn btn-primary" data-tut="close">Into the forest</button>
+      </div>`,
+  },
+];
+
+const SPREADS = Math.ceil(PAGES.length / 2);
+const pageHtml = (i) => (PAGES[i] ? `${PAGES[i].html}<div class="tut-folio">${i + 1}</div>` : '');
+
+/**
+ * Build the primer. It opens by itself on a first visit once the boot screen is gone (not under
+ * automation, so the capture scripts keep a clear screen, unless the URL says ?tutorial=1), and
+ * `open()` reopens it.
+ * @param {{ onClose?: () => void }} [opts]
+ */
+export function initTutorial({ onClose } = {}) {
+  const root = document.createElement('div');
+  root.id = 'tutorial';
+  root.hidden = true;
+  root.setAttribute('role', 'dialog');
+  root.setAttribute('aria-modal', 'true');
+  root.setAttribute('aria-label', "The Apprentice's Primer");
+  root.innerHTML = `
+    <div class="tut-book">
+      <section class="tut-page left" aria-live="polite"></section>
+      <section class="tut-page right" aria-live="polite"></section>
+      <div class="tut-leaf" hidden><div class="tut-face front"></div><div class="tut-face back"></div></div>
+    </div>
+    <nav class="tut-nav">
+      <button type="button" class="btn-link" data-tut="prev" aria-label="Previous page">‹ Back</button>
+      <div class="tut-tabs">
+        ${['I', 'II', 'III'].map((c) => `<button type="button" class="btn-link" data-tut="chapter" data-chapter="${c}">${c}</button>`).join('')}
+      </div>
+      <button type="button" class="btn-link" data-tut="next" aria-label="Next page">Next ›</button>
+      <button type="button" class="btn-link tut-skip" data-tut="close">Skip</button>
+    </nav>`;
+  document.body.append(root);
+
+  const $ = (s) => root.querySelector(s);
+  const left = $('.tut-page.left');
+  const right = $('.tut-page.right');
+  const leaf = $('.tut-leaf');
+  const front = $('.tut-face.front');
+  const back = $('.tut-face.back');
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  let spread = 0;
+  let turning = false;
+
+  function render() {
+    left.innerHTML = pageHtml(spread * 2);
+    right.innerHTML = pageHtml(spread * 2 + 1);
+    $('[data-tut="prev"]').disabled = spread === 0;
+    $('[data-tut="next"]').disabled = spread === SPREADS - 1;
+    const chapters = new Set([PAGES[spread * 2]?.chapter, PAGES[spread * 2 + 1]?.chapter]);
+    root.querySelectorAll('[data-tut="chapter"]').forEach((b) => b.classList.toggle('on', chapters.has(b.dataset.chapter)));
+  }
+
+  /** Turn to spread `to`: one leaf flips over the spine, whatever the distance. */
+  function turnTo(to) {
+    to = Math.max(0, Math.min(SPREADS - 1, to));
+    if (turning || to === spread) return;
+    if (reduced.matches) {
+      spread = to;
+      return render();
+    }
+    turning = true;
+    const forward = to > spread;
+    // The leaf carries the page being turned on its front and the page it uncovers on its back;
+    // under it, the side it leaves already shows the destination spread.
+    front.innerHTML = pageHtml(forward ? spread * 2 + 1 : spread * 2);
+    back.innerHTML = pageHtml(forward ? to * 2 : to * 2 + 1);
+    (forward ? right : left).innerHTML = pageHtml(forward ? to * 2 + 1 : to * 2);
+    leaf.className = `tut-leaf ${forward ? 'fwd' : 'bwd'}`;
+    leaf.hidden = false;
+    leaf.getBoundingClientRect(); // start from the flat pose
+    leaf.classList.add('turn');
+    setTimeout(() => {
+      spread = to;
+      leaf.hidden = true;
+      leaf.className = 'tut-leaf';
+      turning = false;
+      render();
+    }, TURN_MS);
+  }
+
+  const isOpen = () => !root.hidden;
+
+  function open(at = 0) {
+    spread = at;
+    render();
+    root.hidden = false;
+    document.body.classList.add('tutorial-open');
+    $('[data-tut="next"]').focus({ preventScroll: true });
+  }
+
+  function close() {
+    if (!isOpen()) return;
+    root.hidden = true;
+    document.body.classList.remove('tutorial-open');
+    try {
+      localStorage.setItem(SEEN_KEY, '1');
+    } catch {
+      /* private mode: it shows again next time */
+    }
+    onClose?.();
+  }
+
+  root.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const btn = e.target.closest('[data-tut]');
+    if (btn) {
+      const what = btn.dataset.tut;
+      if (what === 'close') close();
+      else if (what === 'next') turnTo(spread + 1);
+      else if (what === 'prev') turnTo(spread - 1);
+      else if (what === 'chapter') turnTo(Math.floor(PAGES.findIndex((p) => p.chapter === btn.dataset.chapter) / 2));
+      return;
+    }
+    if (e.target.closest('a')) return;
+    if (e.target.closest('.tut-page.right')) turnTo(spread + 1);
+    else if (e.target.closest('.tut-page.left')) turnTo(spread - 1);
+  });
+
+  // While the book is open it owns the keyboard: the game's own keys (N, E, Enter...) wait
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (!isOpen()) return;
+      e.stopImmediatePropagation(); // Tab, Enter and Space keep their default action on the buttons
+      const to = { ArrowRight: spread + 1, PageDown: spread + 1, ArrowLeft: spread - 1, PageUp: spread - 1, Home: 0, End: SPREADS - 1 }[e.code];
+      if (to !== undefined) turnTo(to);
+      else if (e.code === 'Escape') close();
+      else return;
+      e.preventDefault();
+    },
+    true
+  );
+
+  // First visit: open once the boot screen has faded
+  const params = new URLSearchParams(location.search);
+  let seen = false;
+  try {
+    seen = localStorage.getItem(SEEN_KEY) === '1';
+  } catch {
+    /* no storage: treat as a first visit */
+  }
+  const auto = params.get('tutorial') === '1' || (!seen && !navigator.webdriver && params.get('tutorial') !== '0');
+  if (auto) {
+    if (window.bootScreen?.active) window.addEventListener('bootdone', () => open(), { once: true });
+    else open();
+  }
+
+  return { open, close, isOpen };
+}

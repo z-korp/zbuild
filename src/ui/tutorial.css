@@ -1,0 +1,351 @@
+/* The apprentice's primer (src/ui/tutorial.js): an open grimoire over the menus, one leaf turning
+   over the spine in 3D on each page turn. */
+
+#tutorial {
+  --tut-w: min(94vw, 1120px, 142vh);
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 14px;
+  padding: 16px;
+  background: radial-gradient(ellipse at 50% 45%, rgba(6, 9, 16, 0.62) 0%, rgba(4, 6, 12, 0.94) 100%);
+  animation: fade-in 0.35s ease;
+}
+#tutorial[hidden] {
+  display: none;
+}
+
+.tut-book {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: var(--tut-w);
+  aspect-ratio: 1.46;
+  padding: calc(var(--tut-w) * 0.018);
+  border-radius: 10px;
+  /* The leather cover peeking out around the pages */
+  background: linear-gradient(90deg, #3a1d12, #5a2e1a 48%, #241008 50%, #5a2e1a 52%, #3a1d12);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.75), inset 0 0 0 2px rgba(217, 173, 91, 0.35);
+  perspective: calc(var(--tut-w) * 2.2);
+  animation: rise-in 0.45s ease;
+}
+
+.tut-page,
+.tut-face {
+  position: relative;
+  overflow: hidden;
+  padding: 5.2% 7% 7%;
+  color: var(--ink);
+  font-family: var(--font-text);
+  font-size: clamp(13px, calc(var(--tut-w) * 0.0158), 18px);
+  line-height: 1.48;
+  background:
+    linear-gradient(90deg, rgba(60, 35, 12, 0) 82%, rgba(60, 35, 12, 0.28) 100%),
+    radial-gradient(ellipse at 50% 40%, rgba(255, 246, 220, 0.55), rgba(0, 0, 0, 0) 70%),
+    url('/textures/grimoire/parchment_base.webp') center / cover,
+    #e9d7ad;
+  cursor: pointer;
+  user-select: none;
+}
+.tut-page.left,
+.tut-face.back {
+  border-radius: 6px 0 0 6px;
+}
+.tut-page.right,
+.tut-face.front {
+  border-radius: 0 6px 6px 0;
+  background:
+    linear-gradient(270deg, rgba(60, 35, 12, 0) 82%, rgba(60, 35, 12, 0.28) 100%),
+    radial-gradient(ellipse at 50% 40%, rgba(255, 246, 220, 0.55), rgba(0, 0, 0, 0) 70%),
+    url('/textures/grimoire/parchment_base.webp') center / cover,
+    #e9d7ad;
+}
+
+/* The turning leaf: over the right page going forward (hinged on its left edge), over the left
+   page going back (hinged on its right edge). Its back face is the page it uncovers. */
+.tut-leaf {
+  position: absolute;
+  top: calc(var(--tut-w) * 0.018);
+  bottom: calc(var(--tut-w) * 0.018);
+  width: calc(50% - var(--tut-w) * 0.018);
+  transform-style: preserve-3d;
+  transition: transform 0.72s cubic-bezier(0.45, 0.05, 0.3, 1);
+  pointer-events: none;
+}
+.tut-leaf.fwd {
+  left: 50%;
+  transform-origin: 0 50%;
+}
+.tut-leaf.bwd {
+  right: 50%;
+  transform-origin: 100% 50%;
+}
+.tut-leaf.fwd.turn {
+  transform: rotateY(-180deg);
+}
+.tut-leaf.bwd.turn {
+  transform: rotateY(180deg);
+}
+.tut-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  box-shadow: 0 0 24px rgba(0, 0, 0, 0.35);
+}
+.tut-face.back {
+  transform: rotateY(180deg);
+}
+/* Going back, the leaf's front is a left page and its back a right page */
+.tut-leaf.bwd .tut-face.front {
+  border-radius: 6px 0 0 6px;
+}
+.tut-leaf.bwd .tut-face.back {
+  border-radius: 0 6px 6px 0;
+}
+
+/* Page content */
+.tut-page h1,
+.tut-page h2,
+.tut-face h1,
+.tut-face h2 {
+  margin: 0 0 0.6em;
+  font-family: var(--font-display);
+  font-weight: 700;
+  line-height: 1.15;
+  color: #5a1a0c;
+}
+#tutorial h1 {
+  font-size: 2.3em;
+  letter-spacing: 0.03em;
+}
+#tutorial h2 {
+  font-size: 1.45em;
+}
+#tutorial p {
+  margin: 0 0 0.7em;
+}
+#tutorial strong {
+  color: #3d1570;
+}
+.tut-chapter,
+.tut-eyebrow {
+  margin-bottom: 0.3em;
+  font-family: var(--font-display);
+  font-size: 0.78em;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: #7a4f0a;
+}
+.tut-drop::first-letter {
+  float: left;
+  margin: 0.06em 0.08em 0 0;
+  font-family: var(--font-display);
+  font-size: 3.1em;
+  line-height: 0.82;
+  color: #8f1712;
+}
+.tut-small {
+  font-size: 0.86em;
+  color: var(--ink-muted);
+}
+.tut-folio {
+  position: absolute;
+  bottom: 3.2%;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-family: var(--font-display);
+  font-size: 0.8em;
+  color: rgba(42, 29, 18, 0.55);
+}
+#tutorial .keycap {
+  color: var(--ink);
+  background: rgba(255, 250, 235, 0.6);
+  border-color: rgba(42, 29, 18, 0.45);
+  box-shadow: 0 1px 0 rgba(42, 29, 18, 0.45);
+}
+
+.tut-cover {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  height: 100%;
+  text-align: center;
+}
+.tut-rule {
+  width: 60%;
+  height: 1px;
+  margin: 0.2em 0 1.2em;
+  background: linear-gradient(90deg, transparent, #7a4f0a, transparent);
+}
+.tut-toc {
+  margin: 0 0 1.6em;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-display);
+  font-size: 0.95em;
+  line-height: 2;
+}
+.tut-toc span {
+  display: inline-block;
+  width: 2.2em;
+  color: #8f1712;
+}
+.tut-howto {
+  font-size: 0.88em;
+  color: var(--ink-muted);
+}
+
+.tut-steps {
+  margin: 0 0 0.6em;
+  padding-left: 1.3em;
+}
+.tut-steps li {
+  margin-bottom: 0.55em;
+}
+.tut-ing {
+  white-space: nowrap;
+  font-weight: 600;
+  text-decoration: underline 2px var(--c);
+  text-underline-offset: 2px;
+}
+
+.tut-stones {
+  margin: 0 0 0.8em;
+  padding: 0;
+  list-style: none;
+}
+.tut-stones li {
+  position: relative;
+  padding-left: 1.4em;
+  margin-bottom: 0.55em;
+}
+.tut-stones .rune {
+  position: absolute;
+  left: 0.1em;
+  top: 0.45em;
+  width: 0.8em;
+  height: 0.8em;
+  transform: rotate(45deg);
+  background: var(--c);
+  box-shadow: 0 0 8px var(--c);
+}
+
+.tut-keys {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.42em 1em;
+  margin: 0;
+  align-items: center;
+}
+.tut-keys dt {
+  display: flex;
+  gap: 3px;
+  justify-content: flex-end;
+  white-space: nowrap;
+}
+.tut-keys dd {
+  margin: 0;
+}
+
+.tut-skins {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.2em 0.4em;
+  margin: 0.4em 0 0.6em;
+}
+.tut-skin {
+  margin: 0;
+  text-align: center;
+}
+.tut-skin svg {
+  width: 78%;
+  filter: drop-shadow(0 2px 2px rgba(42, 29, 18, 0.35));
+}
+.tut-skin figcaption {
+  font-family: var(--font-display);
+  font-size: 0.72em;
+}
+.tut-soon {
+  font-style: italic;
+}
+
+.tut-link {
+  display: inline-block;
+  margin-top: 0.2em;
+  font-family: var(--font-display);
+  font-size: 0.82em;
+  font-weight: 600;
+  color: #0d5248;
+}
+
+.tut-end {
+  display: grid;
+  align-content: center;
+  height: 100%;
+  text-align: center;
+}
+.tut-end .btn {
+  width: auto;
+  margin: 0.6em auto 0;
+  padding: 12px 28px;
+}
+
+/* Under the book */
+.tut-nav {
+  display: flex;
+  gap: 22px;
+  align-items: center;
+  font-family: var(--font-display);
+}
+.tut-nav .btn-link {
+  font-family: var(--font-display);
+  font-size: var(--fs-sm);
+  letter-spacing: 0.08em;
+  color: var(--text);
+  text-decoration: none;
+}
+.tut-nav .btn-link:hover,
+.tut-nav .btn-link:focus-visible {
+  color: var(--gold-hi);
+  outline: none;
+}
+.tut-nav .btn-link:disabled {
+  opacity: 0.3;
+  pointer-events: none;
+}
+.tut-tabs {
+  display: flex;
+  gap: 14px;
+}
+.tut-tabs .btn-link {
+  min-width: 2.2em;
+  padding: 2px 8px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+}
+.tut-tabs .btn-link.on {
+  color: var(--gold-hi);
+  border-color: var(--line);
+}
+.tut-nav .tut-skip {
+  margin-left: 18px;
+  color: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tut-leaf {
+    transition: none;
+  }
+}
+
+/* Title menu: How to play beside Controls */
+.menu-links {
+  display: flex;
+  gap: 18px;
+  justify-content: center;
+}

@@ -328,6 +328,7 @@
             clearTimeout(watchdog);
             el.classList.add('done');
             document.body.classList.remove('booting');
+            window.dispatchEvent(new Event('bootdone'));
             setTimeout(() => {
               running = false;
               el.remove();
@@ -426,7 +427,10 @@
             <button type="submit" class="btn">Join with code</button>
           </form>
         </div>
-        <button type="button" class="btn-link controls-toggle" data-action="toggle-controls">Controls</button>
+        <div class="menu-links">
+          <button type="button" class="btn-link" data-action="tutorial">How to play</button>
+          <button type="button" class="btn-link controls-toggle" data-action="toggle-controls">Controls</button>
+        </div>
         <div class="controls-wrap collapsed">
           <div class="keys-grid">
             <div class="key-item"><span class="keys"><kbd class="keycap">WASD</kbd><kbd class="keycap">Shift</kbd><kbd class="keycap">Space</kbd></span><span>Move, run &amp; jump</span></div>
@@ -449,6 +453,7 @@
           <button type="button" class="btn" data-action="clearing">Return to Clearing <kbd class="keycap">K</kbd></button>
           <button type="button" class="btn web3-only" data-action="copy-room">Copy Invite Link</button>
           <button type="button" class="btn local-only" data-action="open-web3-lobby">Multiplayer &amp; Web3 / FHE Lobby</button>
+          <button type="button" class="btn" data-action="tutorial">How to play</button>
           <button type="button" class="btn-link controls-toggle" data-action="toggle-controls">Controls</button>
         </div>
         <div class="controls-wrap collapsed">
