@@ -290,26 +290,34 @@ export class LabView {
     this.ground.delete(id);
   }
 
-  /** Dropped ingredient under the crosshair (or the closest at the feet) within reach, or null. */
-  aimedGround(camera, feet) {
+  /**
+   * What E picks up: the free potion or dropped ingredient the crosshair hits (the nearest along
+   * the ray), else the closest one at the feet, all within reach. { potion: id } | { ground: state } | null.
+   */
+  aimedPickup(camera, feet) {
     const ray = new THREE.Ray();
     camera.getWorldPosition(ray.origin);
     camera.getWorldDirection(ray.direction);
     const box = new THREE.Box3();
     const hit = new THREE.Vector3();
     let best = null;
-    let bestD = Infinity;
-    for (const { state, mesh, gone } of this.ground.values()) {
-      if (gone) continue;
-      const flat = Math.hypot(feet.x - mesh.position.x, feet.z - mesh.position.z);
-      if (flat > PICK_RANGE) continue;
-      box.setFromObject(mesh).expandByScalar(0.25);
-      const d = ray.intersectBox(box, hit) ? 0 : flat;
-      if (d < bestD) {
-        bestD = d;
-        best = state;
+    let bestScore = Infinity;
+    const consider = (object, pick) => {
+      const flat = Math.hypot(feet.x - object.position.x, feet.z - object.position.z);
+      if (flat > PICK_RANGE) return;
+      box.setFromObject(object).expandByScalar(0.25);
+      // Any crosshair hit beats any item merely nearby
+      const score = ray.intersectBox(box, hit) ? hit.distanceTo(ray.origin) : 1000 + flat;
+      if (score < bestScore) {
+        bestScore = score;
+        best = pick;
       }
+    };
+    for (const { state, root, loading } of this.potions.values()) {
+      if (state.holder !== null || loading) continue; // a brew still materializing cannot be taken
+      consider(root, { potion: state.id });
     }
+    for (const { state, mesh, gone } of this.ground.values()) if (!gone) consider(mesh, { ground: state });
     return best;
   }
 
@@ -413,29 +421,6 @@ export class LabView {
 
   nearCauldron(p) {
     return Math.hypot(p.x - CAULDRON[0], p.z - CAULDRON[2]) <= CAULDRON_RANGE;
-  }
-
-  /** Free potion under the crosshair (or at the feet) within reach, or null. */
-  aimedPotion(camera, feet) {
-    const ray = new THREE.Ray();
-    camera.getWorldPosition(ray.origin);
-    camera.getWorldDirection(ray.direction);
-    const box = new THREE.Box3();
-    const hit = new THREE.Vector3();
-    let best = null;
-    let bestD = Infinity;
-    for (const { state, root, loading } of this.potions.values()) {
-      if (state.holder !== null || loading) continue; // a brew still materializing cannot be taken
-      const flat = Math.hypot(feet.x - root.position.x, feet.z - root.position.z);
-      if (flat > PICK_RANGE) continue;
-      box.setFromObject(root).expandByScalar(0.25);
-      const d = ray.intersectBox(box, hit) ? 0 : flat; // aimed first, else the closest one
-      if (d < bestD) {
-        bestD = d;
-        best = state.id;
-      }
-    }
-    return best;
   }
 
   /** Toss an ingredient into the cauldron with a short colored trail and splash on landing. */
@@ -549,7 +534,7 @@ export class LabView {
   focusedTarget(camera, feet, aimedTeammateRoot = null) {
     // Never draw floating highlight rings/circles over the cauldron (only ground potions & teammates)
     if (this.hand || this.stone !== null) return null;
-    const potionId = this.aimedPotion(camera, feet);
+    const potionId = this.aimedPickup(camera, feet)?.potion ?? null;
     if (potionId !== null) {
       const entry = this.potions.get(potionId);
       if (entry) {

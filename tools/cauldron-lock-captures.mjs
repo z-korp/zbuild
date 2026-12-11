@@ -153,6 +153,28 @@ check((await hand(alice)) === dropped, `Alice picks up the ${dropped} Bob droppe
 check(await bob.evaluate(() => window.__zf.lab.ground.size === 0), 'it is gone from the ground for Bob too');
 await shot(alice, '06-alice-holds-it');
 
+// --- 4. At the cauldron, E takes what the crosshair aims at: the ingredient by the fresh potion --
+check(await alice.evaluate(() => [...window.__zf.lab.potions.values()].some((e) => e.state.holder === null)), "Alice's potion still floats over the cauldron");
+const rim = [cx + 1.5, 0, cz + 1.3];
+await at(alice, cx + 2.0, cz + 0.6, rim[0], 0, rim[2]);
+await sleep(400);
+await send(alice, { t: 'discard', p: rim });
+await sleep(800);
+const byPot = await alice.evaluate(() => [...window.__zf.lab.ground.values()][0]?.state.p);
+await at(alice, cx + 2.0, cz + 0.6, byPot[0], byPot[1] + 0.1, byPot[2]);
+await sleep(500);
+const aimedAt = await alice.evaluate(() => window.__zf.lab.aimedPickup(window.__zf.camera, window.__zf.player.position));
+check(!!aimedAt?.ground, 'crosshair on the ingredient: E targets the ingredient, not the potion next to it');
+await shot(alice, '07-alice-aims-ingredient-by-fresh-potion');
+await alice.evaluate(() => window.__zf.verbs.use());
+await sleep(1200);
+check((await hand(alice)) === dropped && (await alice.evaluate(() => window.__zf.lab.belt.length)) === 0, 'Alice picks up the ingredient and leaves the potion');
+await send(alice, { t: 'discard', p: [cx + 3.6, 0, cz + 1.6] }); // hands free again, the fish behind her
+await at(alice, cx + 2.0, cz + 0.6, cx, 1.6, cz);
+await sleep(900);
+check(!!(await alice.evaluate(() => window.__zf.lab.aimedPickup(window.__zf.camera, window.__zf.player.position)))?.potion, 'crosshair on the potion: E targets the potion');
+await shot(alice, '08-alice-aims-fresh-potion');
+
 for (const e of errors) console.log(e);
 await browser.close();
 const failed = checks.filter((ok) => !ok).length;

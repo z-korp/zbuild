@@ -855,7 +855,9 @@ const verbs = {
       viewmodel?.act('grab', { target: quest.stones[stoneId].root.position.clone(), at: refreshHeld });
       return net?.send({ t: 'takeStone', id: stoneId });
     }
-    const potion = lab.aimedPotion(camera, player.position);
+    // The potion or dropped ingredient under the crosshair, whichever it hits first
+    const pickup = lab.aimedPickup(camera, player.position);
+    const potion = pickup?.potion ?? null;
     if (potion !== null) {
       if (lab.belt.length < 3) {
         lab.deferPickup({ potion });
@@ -869,7 +871,7 @@ const verbs = {
       }
       return net?.send({ t: 'pick', id: potion });
     }
-    const dropped = lab.aimedGround(camera, player.position);
+    const dropped = pickup?.ground;
     if (dropped) {
       lab.deferPickup({ ground: dropped.id });
       viewmodel?.act('pickup', {
@@ -1576,9 +1578,10 @@ function updateHud() {
         if (!lab.nearCauldron(player.position)) parts.push(`[E] drop ${ingredientNames.get(hand)}`);
         else parts.push(lab.brewing ? 'The cauldron is brewing: wait for the potion' : `[E] pour ${ingredientNames.get(hand)} into the cauldron`);
       } else {
-        if (lab.aimedPotion(camera, player.position) !== null) parts.push(lab.belt.length < 3 ? '[E] pick up the potion' : 'satchel full');
+        const pickup = lab.aimedPickup(camera, player.position);
+        if (pickup?.potion != null) parts.push(lab.belt.length < 3 ? '[E] pick up the potion' : 'satchel full');
         else {
-          const dropped = lab.aimedGround(camera, player.position);
+          const dropped = pickup?.ground;
           const aimed = dropped ? null : lab.aimedForage(camera, player.position);
           if (dropped) parts.push(`[E] pick up ${ingredientNames.get(dropped.ingredient) ?? dropped.ingredient}`);
           else if (aimed) parts.push(`[E] take ${aimed.ing.name}`);
