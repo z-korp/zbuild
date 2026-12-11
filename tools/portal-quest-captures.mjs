@@ -133,17 +133,24 @@ async function takeStone(id) {
   return (await state()).stone;
 }
 
-/** Walk the carried stone to the portal, aim at its hole in the arch (stone N fits hole N), set it. */
-async function carryToSocket(id, aimShot = null) {
-  const a = PORTAL.sockets[id];
-  await page.evaluate(([x, z]) => window.__zf.teleport(x, 0, z), [a[0] + (id === 1 ? 0 : 0.4), a[2] + (id === 1 ? 2.6 : 2.2)]);
+/**
+ * Walk the carried stone into the portal's snap zone (5.5 m out, off to one side, no aiming at
+ * any hole) and press E: it snaps into its own hole (stone N fits hole N).
+ */
+async function carryToSocket(id, { promptShot = null, snapShot = null } = {}) {
+  await page.evaluate(([x, z]) => window.__zf.teleport(x, 0, z), [PORTAL.x + 2.2 - id * 2.2, PORTAL.z + 5.5]);
   await sleep(250); // the camera follows the player on the next frame
-  // Not aimed at the hole yet: E puts the stone down instead, so aim first
-  await lookAt(a[0], a[1], a[2]);
-  await sleep(500);
-  if (aimShot) await shot(aimShot);
+  await lookAt(PORTAL.x, 3.2, PORTAL.z);
+  await sleep(700);
+  if (promptShot) await shot(promptShot);
+  check(/set the stone in the portal/.test(await page.textContent('#hud-hint')), `stone ${id + 1}: snap prompt in the zone, no aiming`);
   await page.evaluate(() => window.__zf.verbs.use());
-  await sleep(1200);
+  if (snapShot) {
+    await page.waitForFunction((i) => !!window.__zf.quest.stones[i].snap, id, { timeout: 3000 }).catch(() => {});
+    await sleep(150);
+    await page.screenshot({ path: `${OUT}/${snapShot}.png` });
+  }
+  await sleep(1600);
 }
 
 /** The whole portal, from the clearing. */
@@ -190,7 +197,7 @@ await shot('04-carrying-stone');
 // Leap back out over the acid, still under the potion
 const back = await runAndJump([ACID.x - 1.0, island.height, 0], -west, `p.x >= ${ACID.x + island.radius - 0.15}`, `p.x >= ${edge + 0.4}`, { brakeAbove: 0 });
 check(back[0] > edge && (await state()).stone === 0, `leapt back over the acid with the stone (${back.map((v) => v.toFixed(2))})`);
-await carryToSocket(0, '04b-aim-at-hole');
+await carryToSocket(0, { promptShot: '04b-snap-prompt', snapShot: '04b2-snap-flying' });
 check((await state()).placed === 1, 'stone 1/3 set in its hole in the arch');
 await portalShot('04c-portal-1-stone');
 
@@ -213,6 +220,7 @@ await shot('05-ledge-giant');
 check((await takeStone(1)) === 1, 'ledge stone taken as a giant');
 await carryToSocket(1);
 check((await state()).placed === 2, 'stone 2/3 set in the portal');
+await portalShot('05c-portal-2-stones');
 
 // 5. Burrow: a plain apprentice does not fit; a tiny one walks in
 const burrow = STONE_SPOTS[2];
@@ -239,6 +247,7 @@ await lookAt(...burrow.stone);
 await shot('06-burrow-tiny');
 check((await takeStone(2)) === 2, 'burrow stone taken while tiny');
 await carryToSocket(2);
+await sleep(1500); // let the veil swell before the 3/3 shot
 await portalShot('06b-portal-3-stones');
 const opened = await state();
 check(opened.placed === 3 && opened.open, 'stone 3/3: the portal opens');

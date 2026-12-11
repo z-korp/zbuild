@@ -12,6 +12,44 @@ export class GameAudio {
     this.ctx = this.listener.context;
   }
 
+  /** The portal's low hum, held at `level` (0..1); it grows as stones wake the portal. */
+  portalHum(level) {
+    const ctx = this.ctx;
+    if (ctx.state !== 'running') return;
+    if (!this.hum) {
+      const gain = ctx.createGain(); // master: the level
+      gain.gain.value = 0;
+      const trem = ctx.createGain(); // slow swell, 0.75..1.25
+      const lfo = ctx.createOscillator();
+      const depth = ctx.createGain();
+      lfo.frequency.value = 0.35;
+      depth.gain.value = 0.25;
+      lfo.connect(depth).connect(trem.gain);
+      trem.connect(gain);
+      const voices = [
+        ['sine', 55, 1],
+        ['sine', 82.6, 0.5],
+        ['triangle', 110.4, 0.18],
+      ].map(([type, f, v]) => {
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.type = type;
+        o.frequency.value = f;
+        g.gain.value = v;
+        o.connect(g).connect(trem);
+        o.start();
+        return o;
+      });
+      lfo.start();
+      gain.connect(this.listener.getInput());
+      this.hum = { gain, voices, lfo, level: 0 };
+    }
+    // Only touch the graph when it changes enough to hear
+    if (Math.abs(level - this.hum.level) < 0.01) return;
+    this.hum.level = level;
+    this.hum.gain.gain.setTargetAtTime(0.09 * level, ctx.currentTime, 0.3);
+  }
+
   unlock() {
     if (this.ctx.state !== 'running') this.ctx.resume();
   }

@@ -235,7 +235,7 @@ export const QUEST_PIECES = { portal: PORTAL_PIECE, island: ISLAND_PIECE, ledge:
  * The portal (portal.glb): a 7.2 m stone arch with a 5.3 m wide gate. Its three sockets are
  * stone-shaped holes carved in the arch itself, facing the front (+Z): left pillar, keystone,
  * right pillar. Stone N fits socket N only; `sockets` are the anchors where a set stone's centre
- * goes (the keystone one, 6.9 m up, is set by levitation).
+ * goes. Nobody aims at a hole: a stone set anywhere near the gate snaps into its own hole.
  */
 export const PORTAL = {
   x: PORTAL_PIECE.x,
@@ -247,8 +247,13 @@ export const PORTAL = {
     [2.975, 1.35, 0.185],
   ].map((p) => placePoint(PORTAL_PIECE, p)),
 };
-/** How close (horizontal) a player must stand to a hole in the arch to set its stone. */
-export const SOCKET_RANGE = 3.4;
+/**
+ * How close (horizontal, from the middle of the gate) a player must stand to set a carried stone:
+ * a generous zone either side of the arch, from where the stone snaps into its own hole.
+ */
+export const PORTAL_SNAP_RANGE = 6.5;
+/** Feet `p` stand in the portal's snap zone. */
+export const nearPortal = (p) => Math.hypot(p[0] - PORTAL.x, p[2] - PORTAL.z) <= PORTAL_SNAP_RANGE;
 
 /**
  * Acid pool: sunk in the forest floor (no rim), 6 m of acid around a low mossy island (radius

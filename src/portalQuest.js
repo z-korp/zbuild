@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { color, float, length, mix, positionLocal, sin, smoothstep, time, uniform, vec2 } from 'three/tsl';
-import { PORTAL, SOCKET_RANGE, STONE_SPOTS, STONE_RANGE, QUEST_PIECES } from '../shared/level.js';
+import { color, float, fract, hash, instanceIndex, length, mix, positionLocal, sin, smoothstep, step, time, uniform, uv, vec2, vec3 } from 'three/tsl';
+import { PORTAL, STONE_SPOTS, STONE_RANGE, QUEST_PIECES, nearPortal } from '../shared/level.js';
 import { createQuaterniusBarkMaterial, createQuaterniusRockMaterial, toPeakToon } from './materials.js';
 import { buildAcidPool } from './acidPool.js';
 
@@ -120,6 +120,110 @@ function veilMaterial(open) {
   return m;
 }
 
+// --- The portal waking up -----------------------------------------------------------------
+// Each set stone glows hard in its hole and wakes its third of the arch: five runes along the
+// arch light in the stone's colour, motes rise from the gate, the veil starts to shimmer, and a
+// low hum grows. With 0/3 the runes are faint grey marks, so the missing stones show too.
+
+/** Colour of each stone (public/models/portal-quest/README.md): blue, green, pink. */
+const STONE_COLORS = [0x58b4ff, 0x63ff9c, 0xff70d2];
+/** Veil openness while the portal is still waking (per stone set); 1 once open. */
+const WAKE_VEIL = 0.13;
+const SNAP_S = 0.7;
+const tmpColor = new THREE.Color();
+
+let glowTex = null;
+/** Soft round glow (white, additive), shared by the halos. */
+function glowTexture() {
+  if (glowTex) return glowTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.25, 'rgba(255,255,255,0.55)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  glowTex = new THREE.CanvasTexture(c);
+  glowTex.colorSpace = THREE.SRGBColorSpace;
+  return glowTex;
+}
+
+/** Rune glyphs (strokes in a 64 px box), echoing the stones' own runes. */
+const GLYPHS = [
+  [[[32, 8], [56, 54], [8, 54], [32, 8]]], // triangle
+  [[[32, 56], [32, 8]], [[14, 26], [32, 8], [50, 26]]], // arrow
+  [[[8, 20], [24, 44], [40, 20], [56, 44]]], // zigzag
+  [[[32, 6], [32, 58]], [[14, 18], [50, 46]], [[50, 18], [14, 46]]], // star
+  [[[16, 8], [16, 56], [48, 40], [16, 24]]], // flag
+];
+const runeTex = [];
+function runeTexture(i) {
+  if (runeTex[i]) return runeTex[i];
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  g.strokeStyle = '#fff';
+  g.lineWidth = 6;
+  g.lineCap = g.lineJoin = 'round';
+  g.shadowColor = '#fff';
+  g.shadowBlur = 6;
+  for (const line of GLYPHS[i]) {
+    g.beginPath();
+    line.forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y)));
+    g.stroke();
+  }
+  runeTex[i] = new THREE.CanvasTexture(c);
+  runeTex[i].colorSpace = THREE.SRGBColorSpace;
+  return runeTex[i];
+}
+
+/** Additive camera-facing sprite. */
+function glowSprite(map, size) {
+  const m = new THREE.SpriteNodeMaterial({ map, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+  const s = new THREE.Sprite(m);
+  s.scale.setScalar(size);
+  s.renderOrder = 5;
+  s.raycast = () => {};
+  return s;
+}
+
+/**
+ * Where rune `i` of 15 sits on the arch (portal frame): up the left pillar, over the crown, down
+ * the right pillar, just proud of the stone. Runes 0-4 belong to socket 1, 5-9 to the keystone
+ * socket 2, 10-14 to socket 3.
+ */
+function runeSpot(i) {
+  if (i < 4) return [-3.12, 2.35 + i * 0.95, 0.72];
+  if (i > 10) return [3.12, 2.35 + (14 - i) * 0.95, 0.72];
+  const a = Math.PI * (1 - (i - 4) / 6); // 4..10 over the arch
+  return [Math.cos(a) * 3.12, 5.6 + Math.sin(a) * 1.45, 0.72];
+}
+
+/** Motes rising through the gate: instance i shows once `wake` (0..1) passes i / count. */
+function gateMotes(wake, count = 90) {
+  const m = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+  const i = float(instanceIndex);
+  const h = (k) => hash(i.add(k * 17.31));
+  const rise = fract(time.mul(h(1).mul(0.12).add(0.07)).add(h(2)));
+  const y = rise.mul(6.8).add(0.2);
+  const sway = sin(time.mul(h(3).mul(1.4).add(0.6)).add(h(4).mul(6.28))).mul(0.25);
+  m.positionNode = vec3(h(5).sub(0.5).mul(4.6).add(sway), y, h(6).sub(0.5).mul(1.2).add(0.2));
+  m.scaleNode = vec2(h(7).mul(0.05).add(0.04));
+  const shown = step(i.div(count), wake);
+  const fade = smoothstep(0.0, 0.12, rise).mul(smoothstep(1.0, 0.7, rise));
+  const disc = smoothstep(1.0, 0.0, length(uv().sub(0.5)).mul(2.0));
+  m.colorNode = mix(color(0x7a5cff), color(0x9ff3ff), h(8)).mul(2.2).mul(disc.mul(disc));
+  m.opacityNode = disc.mul(fade).mul(shown);
+  const s = new THREE.Sprite(m);
+  s.count = count;
+  s.frustumCulled = false;
+  s.renderOrder = 4;
+  s.raycast = () => {};
+  return s;
+}
+
 // --- Quest view -----------------------------------------------------------------------
 
 export class QuestView {
@@ -140,6 +244,29 @@ export class QuestView {
     this.light = new THREE.PointLight(0x9ff3ff, 0, 16, 1.6);
     this.light.position.set(0, 3.4, 1.4);
     this.portal.add(this.light);
+
+    // Waking up: one glow, light and five runes per hole, motes in the gate
+    this.wake = uniform(0); // eased placed / 3
+    this.holes = PORTAL.sockets.map((a, id) => {
+      const local = [a[0] - PORTAL.x, a[1], a[2] - PORTAL.z];
+      const halo = glowSprite(glowTexture(), 1.9);
+      halo.position.set(local[0], local[1], local[2] + 0.25);
+      const light = new THREE.PointLight(STONE_COLORS[id], 0, 7, 1.8);
+      light.position.set(local[0], local[1], local[2] + 0.8);
+      const runes = [0, 1, 2, 3, 4].map((k) => {
+        const r = glowSprite(runeTexture((id + k) % GLYPHS.length), 0.42);
+        r.position.fromArray(runeSpot(id * 5 + k));
+        this.portal.add(r);
+        return r;
+      });
+      this.portal.add(halo, light);
+      return { id, halo, light, runes, lit: 0, flash: 0, color: new THREE.Color(STONE_COLORS[id]) };
+    });
+    this.motes = gateMotes(this.wake);
+    this.portal.add(this.motes);
+    this.target = null; // hole a carried stone would snap into, pulsing while in the zone
+    /** World position of player `id`'s hands (main.js), where a set stone flies from. */
+    this.holderPosition = null;
     // Acid pool: built in code (src/acidPool.js), its rocks and island tree from the forest kit
     scene.add(buildAcidPool(), this.portal, mount(QUEST_MODELS.ledge, QUEST_PIECES.ledge), mount(QUEST_MODELS.tunnel, QUEST_PIECES.tunnel));
 
@@ -159,31 +286,34 @@ export class QuestView {
     for (const s of msg.stones) {
       const entry = this.stones[s.id];
       if (!entry) continue;
+      const prev = entry.state;
       entry.state = s;
       entry.root.visible = s.at !== 'held';
-      entry.root.position.fromArray(s.p);
+      if (s.at === 'socket' && prev.at !== 'socket') {
+        // Snap: the stone flies from its carrier's hands into its hole
+        const from = (prev.at === 'held' && this.holderPosition?.(prev.holder)) || entry.root.position.clone();
+        if (prev.at !== 'held' && !entry.root.visible) from.set(s.p[0], s.p[1] + 2, s.p[2] + 3);
+        entry.snap = { from, t: 0 };
+      }
+      if (!entry.snap) entry.root.position.fromArray(s.p);
     }
     this.sockets = msg.sockets;
     this.open = !!msg.portalOpen;
-    if (this.active) this.active.visible = this.open;
   }
 
   get placed() {
     return this.sockets.filter((s) => s !== null).length;
   }
 
-  /** Feet `p` stand close enough to the hole in the arch that fits stone `id`. */
-  nearSocket(p, id) {
-    const a = PORTAL.sockets[id];
-    return !!a && this.sockets[id] === null && Math.hypot(p.x - a[0], p.z - a[2]) <= SOCKET_RANGE - 0.2;
+  /** Feet `p` stand in the portal's snap zone with stone `id`, whose hole is free: E sets it. */
+  canSet(p, id) {
+    return id !== null && !!PORTAL.sockets[id] && this.sockets[id] === null && nearPortal([p.x, p.y, p.z]);
   }
 
-  /** Close enough, and the crosshair is on the hole that fits stone `id`. */
-  aimedSocket(camera, feet, id) {
-    if (!this.nearSocket(feet, id)) return false;
-    const eye = camera.getWorldPosition(new THREE.Vector3());
-    const dir = camera.getWorldDirection(new THREE.Vector3());
-    return new THREE.Vector3(...PORTAL.sockets[id]).sub(eye).normalize().dot(dir) > 0.94;
+  /** How loud the portal's hum is for a listener at `p` (0..1): grows with each stone, fades with distance. */
+  hum(p) {
+    const d = Math.hypot(p.x - PORTAL.x, p.z - PORTAL.z);
+    return this.wake.value * Math.max(0, 1 - d / 28) ** 1.5;
   }
 
   /** Free stone within reach and roughly under the crosshair, or null. */
@@ -207,7 +337,20 @@ export class QuestView {
 
   update(dt) {
     const t = performance.now() / 1000;
-    for (const { id, root, state } of this.stones) {
+    for (const entry of this.stones) {
+      const { id, root, state, snap } = entry;
+      if (snap) {
+        snap.t = Math.min(1, snap.t + dt / SNAP_S);
+        const k = 1 - (1 - snap.t) ** 3;
+        root.position.lerpVectors(snap.from, new THREE.Vector3(...state.p), k);
+        root.position.y += Math.sin(Math.PI * snap.t) * 1.1;
+        root.rotation.y = (1 - k) * 9;
+        if (snap.t >= 1) {
+          entry.snap = null;
+          this.holes[id].flash = 1; // set: a burst of light, then it keeps glowing
+        }
+        continue;
+      }
       if (state.at === 'socket') {
         root.rotation.y = 0; // sits in its stone-shaped hole, facing out like the hole
         continue;
@@ -216,8 +359,30 @@ export class QuestView {
       // Hovers above its spot (a dropped stone a little above the ground): easy to spot
       root.position.y = state.p[1] + (state.at === 'ground' ? 0.35 : 0.08) + Math.sin(t * 2 + id) * 0.06;
     }
+    const ease = 1 - Math.exp(-1.5 * dt);
+    const set = this.holes.filter((h) => this.sockets[h.id] !== null && !this.stones[h.id].snap).length;
+    this.wake.value += (set / 3 - this.wake.value) * ease;
     const u = this.openness;
-    u.value += ((this.open ? 1 : 0) - u.value) * (1 - Math.exp(-1.5 * dt));
-    this.light.intensity = 9 * u.value;
+    u.value += ((this.open ? 1 : set * WAKE_VEIL) - u.value) * ease;
+    if (this.active) this.active.visible = u.value > 0.01;
+    this.light.intensity = 9 * u.value + 4 * this.wake.value;
+    for (const h of this.holes) {
+      const on = this.sockets[h.id] !== null && !this.stones[h.id].snap;
+      h.lit += ((on ? 1 : 0) - h.lit) * (1 - Math.exp(-2.5 * dt));
+      h.flash = Math.max(0, h.flash - dt * 0.8);
+      const pulse = 0.85 + 0.15 * Math.sin(t * 3 + h.id * 2);
+      const aim = this.target === h.id ? 0.5 + 0.5 * Math.sin(t * 6) : 0;
+      const glow = h.lit * pulse * 2.2 + h.flash * 4 + aim * 0.9;
+      h.halo.material.color.copy(h.color).multiplyScalar(glow);
+      h.halo.scale.setScalar(1.5 + h.flash * 2.5 + aim * 0.5);
+      h.halo.visible = glow > 0.01;
+      h.light.intensity = h.lit * 6 * pulse + h.flash * 30 + aim * 2;
+      h.runes.forEach((r, k) => {
+        // Faint marks while asleep; lit one after the other as the stone goes in
+        const on = Math.min(1, Math.max(0, h.lit * 6 - k));
+        const shimmer = 0.8 + 0.2 * Math.sin(t * 2.4 + k * 1.3 + h.id);
+        r.material.color.setRGB(0.16, 0.17, 0.2).lerp(tmpColor.copy(h.color).multiplyScalar(2.4 * shimmer), on);
+      });
+    }
   }
 }

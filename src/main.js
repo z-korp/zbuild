@@ -189,6 +189,7 @@ let spread = 0; // open pages: (2 * spread, 2 * spread + 1)
 let jumpToNotes = false; // jumps to freshly inked notes next time the grimoire opens
 const audio = new GameAudio(camera);
 const quest = new QuestView(scene); // the broken portal, the 3 stone challenges, the stones
+quest.holderPosition = (id) => positionOf(id);
 const spectre = new Spectre(scene); // midnight: grabs and eats each player, in their own POV
 boot.require(spectre.ready);
 spectre.ready.then(scheduleCompile);
@@ -509,7 +510,7 @@ function receive(msg) {
       const poured = lab.hand && !msg.hand && lab.nearCauldron(player.position);
       const stone = msg.stone ?? null;
       const gained = (msg.hand && !lab.hand) || msg.belt.length > lab.belt.length || (stone !== null && lab.stone === null);
-      if (!(lab.stone !== null && stone === null && quest.nearSocket(player.position, lab.stone))) audio.blip(poured ? 'pour' : gained ? 'pickup' : 'drop');
+      if (!(lab.stone !== null && stone === null && quest.canSet(player.position, lab.stone))) audio.blip(poured ? 'pour' : gained ? 'pickup' : 'drop');
       lab.setInventory(msg.hand, msg.belt, stone);
       // An action in progress swaps the hand's content at its key moment (release, grab)
       if (!viewmodel?.oneShot?.at) refreshHeld();
@@ -811,8 +812,8 @@ const verbs = {
   /** E: context action (take an ingredient / pour it / pick up a potion / drop the ingredient). */
   use() {
     if (lab.stone !== null) {
-      // Carrying a portal stone: set it in its hole in the arch (aimed at), or put it down
-      if (quest.aimedSocket(camera, player.position, lab.stone)) {
+      // Carrying a portal stone: by the portal it snaps into its hole (no aiming), else put it down
+      if (quest.canSet(player.position, lab.stone)) {
         viewmodel?.act('throw', { at: refreshHeld });
         net?.send({ t: 'placeStone' });
       } else {
@@ -1537,9 +1538,8 @@ function updateHud() {
   if (!paused) {
     if (viewmodel?.bookOpen) parts.push('[LMB / →] next page · [RMB / ←] prev · [1–3] chapters · [N] close');
     else if (lab.stone !== null) {
-      if (quest.aimedSocket(camera, player.position, lab.stone)) parts.push('[E] set the stone in its hole');
-      else if (quest.nearSocket(player.position, lab.stone)) parts.push("Aim at the hole in the arch shaped like this stone · [E] put it down");
-      else parts.push('[E] put the stone down · carry it to its hole in the portal arch');
+      if (quest.canSet(player.position, lab.stone)) parts.push(`[E] set the stone in the portal (${quest.placed + 1} of 3)`);
+      else parts.push(`Carry it to the portal (${quest.placed} of 3 set) · [E] put it down`);
     } else {
       const stoneId = hand ? null : quest.aimedStone(camera, player.position);
       if (stoneId !== null) parts.push('[E] take the portal stone');
@@ -1624,7 +1624,9 @@ renderer.setAnimationLoop((t) => {
   const speed = Math.hypot(velocity.x, velocity.z);
   updatePlayer(dt);
   lab.update(dt);
+  quest.target = quest.canSet(player.position, lab.stone) ? lab.stone : null;
   quest.update(dt);
+  audio.portalHum(quest.hum(player.position));
   updateNight(dt);
   demoBots?.update(dt);
   // 3D VFX: local + remote player effect auras, target highlight, and subtle vignette feedback
