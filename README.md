@@ -98,8 +98,8 @@ marks with `FHE.makePubliclyDecryptable`: one effect per drink, and the whole ta
 **Entropy, honestly.** The table is one of 32 fair profile sets times 8! ways to assign profiles to
 ingredients: 1,290,240 tables, about 20.3 bits. That keeps every draw solvable and `createRoom`
 within Zama's HCU limits, and it is not meant to resist brute force: each drink publishes three
-exact sums, and a script that enumerates the tables narrows them to one after about nine random
-drinks (median over 40 tables). The point of FHE here is that nobody knows the table before play,
+exact sums, so a script that enumerates the 1,290,240 tables against the published effects can
+narrow them down after a handful of drinks. The point of FHE here is that nobody knows the table before play,
 and that every effect is proven when it is drunk.
 
 ## Fairness: what you can check
@@ -225,7 +225,7 @@ The live demo is the Vite build on Vercel (`.env.production` points it at the re
 ```sh
 npm test                           # game rules, relay, party, session keys, FHEVM adapter on a mock chain, reveal check
 cd contracts && npm ci && npm test # contract on the FHEVM mock, cross-checked with the game's JS
-npm run coverage --prefix contracts
+npm run coverage                   # in contracts/: solidity-coverage over the same suite
 ```
 
 The contract suite covers confidentiality (no ACL grant), forged KMS proofs, the shuffle and set
