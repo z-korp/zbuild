@@ -2,12 +2,12 @@ import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { color, float, length, mix, positionLocal, sin, smoothstep, time, uniform, vec2 } from 'three/tsl';
 import { PORTAL, SOCKET_RANGE, STONE_SPOTS, STONE_RANGE, QUEST_PIECES } from '../shared/level.js';
-import { TOON_GRADIENT, createQuaterniusBarkMaterial, createQuaterniusRockMaterial, rimLightNode, toPeakToon } from './materials.js';
+import { createQuaterniusBarkMaterial, createQuaterniusRockMaterial, toPeakToon } from './materials.js';
 import { buildAcidPool } from './acidPool.js';
 
 // The portal quest, client side: the stone portal behind the cauldron, the three challenge
-// spots (acid island, sheer ledge, narrow tunnel), the three portal stones, and the midnight
-// monster. Everything here is drawn from public state (shared/level.js and the server's 'lab'
+// spots (acid island, sheer ledge, narrow tunnel), and the three portal stones (the midnight
+// spectre is src/spectre.js). Everything here is drawn from public state (shared/level.js and the server's 'lab'
 // message); which potion opens which stone stays in the server's grimoire.
 //
 // Art: the Blender bot's models in public/models/portal-quest/ (see CREDITS.md and README.md
@@ -27,8 +27,6 @@ export const QUEST_MODELS = {
   island: { file: 'acid_island.glb' },
   ledge: { file: 'high_ledge.glb' },
   tunnel: { file: 'narrow_tunnel.glb' },
-  // Skull Devourer, Quaternius "Ultimate Monsters" (CC0 1.0), scaled up to a building
-  monster: { file: 'monster_placeholder.glb', height: 60, tint: 0x3a2f52 },
 };
 
 const loader = new GLTFLoader();
@@ -229,130 +227,4 @@ export class QuestView {
     u.value += ((this.open ? 1 : 0) - u.value) * (1 - Math.exp(-1.5 * dt));
     this.light.intensity = 9 * u.value;
   }
-}
-
-// --- Midnight monster ---------------------------------------------------------
-
-const MONSTER_HEIGHT = 62;
-
-/** A building-sized monster; arrives from the north, its giant hand grabs each player. */
-export class Monster {
-  /** @param {THREE.Scene} scene */
-  constructor(scene) {
-    this.scene = scene;
-    const g = new THREE.Group();
-    g.name = 'monster';
-    const skin = new THREE.MeshToonNodeMaterial({ color: 0x120d1c, gradientMap: TOON_GRADIENT });
-    skin.emissiveNode = rimLightNode(0.25, 2.5, 0x6d4bff, 0x2a1050);
-    const H = MONSTER_HEIGHT;
-    // One long arm: a stretched limb from the shoulder to a giant hand that does the grabbing
-    this.shoulder = new THREE.Vector3(H * 0.17, H * 0.74, 0);
-    this.arm = mesh(new THREE.CylinderGeometry(H * 0.035, H * 0.05, 1, 10), skin);
-    this.hand = new THREE.Group();
-    const palm = mesh(new THREE.SphereGeometry(H * 0.05, 14, 10), skin);
-    palm.scale.set(1.2, 0.6, 1);
-    this.hand.add(palm);
-    for (let i = 0; i < 4; i++) {
-      const f = mesh(new THREE.CapsuleGeometry(H * 0.009, H * 0.04, 4, 6), skin, (i - 1.5) * H * 0.022, -H * 0.03, H * 0.03);
-      f.rotation.x = 0.6;
-      this.hand.add(f);
-    }
-    scene.add(this.arm, this.hand);
-    this.arm.visible = this.hand.visible = false;
-    g.visible = false;
-    this.mixer = null;
-    this.clips = new Map();
-    this.group = g;
-    g.add(mount(QUEST_MODELS.monster, null, (gltf) => {
-      this.mixer = new THREE.AnimationMixer(gltf.scene);
-      for (const clip of gltf.animations) this.clips.set(clip.name.split('|').pop(), this.mixer.clipAction(clip));
-      this.play('Flying_Idle');
-    }));
-    scene.add(this.group);
-    this.state = null;
-  }
-
-  /** Loop the model's clip `name` (when the final model has one), cross-fading from the last. */
-  play(name, once = false) {
-    const next = this.clips.get(name);
-    if (!next || next === this.current) return;
-    next.reset().setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, Infinity).fadeIn(0.3).play();
-    next.clampWhenFinished = once;
-    this.current?.fadeOut(0.3);
-    this.current = next;
-  }
-
-  /** Far in the north, slowly walking in during the last minute of the night. */
-  approach(fraction) {
-    const g = this.group;
-    g.visible = true;
-    g.position.set(0, 0, -150 + 60 * fraction);
-    g.rotation.set(0, 0, 0);
-  }
-
-  /** Midnight: stride into the clearing, then grab each `target` (THREE.Object3D or getter) in turn. */
-  attack(targets, onGrab) {
-    this.state = { t: 0, targets, onGrab, next: 0 };
-    this.group.visible = true;
-  }
-
-  /** Returns camera shake strength (0..1) for this frame. */
-  update(dt) {
-    if (this.group.visible) this.mixer?.update(dt);
-    const s = this.state;
-    if (!s) return 0;
-    s.t += dt;
-    this.play(s.t < 4.5 ? 'Fast_Flying' : 'Punch');
-    const WALK = 4.5;
-    const g = this.group;
-    const walk = Math.min(s.t / WALK, 1);
-    g.position.z = THREE.MathUtils.lerp(-90, -32, walk);
-    g.position.y = Math.abs(Math.sin(s.t * 3)) * 1.5 * (1 - walk);
-    let shake = walk < 1 ? 0.5 + 0.5 * Math.abs(Math.sin(s.t * 3)) : 0.25;
-    const shoulder = g.localToWorld(this.shoulder.clone());
-    const rest = shoulder.clone().add(new THREE.Vector3(6, -20, 8));
-    let handAt = rest;
-    // After the walk: one grab every 1.6 s, the hand swoops down on the target and lifts it away
-    if (walk >= 1) {
-      const k = (s.t - WALK) / 1.6;
-      const i = Math.floor(k);
-      const phase = k - i;
-      const target = s.targets[i];
-      if (target) {
-        const pos = typeof target === 'function' ? target() : target;
-        const down = Math.min(phase / 0.5, 1);
-        const up = Math.max((phase - 0.6) / 0.4, 0);
-        handAt = rest.clone().lerp(pos.clone().setY(pos.y + 1.2), Math.sin(down * Math.PI * 0.5)).lerp(rest, up);
-        if (phase >= 0.5 && s.next === i) {
-          s.next += 1;
-          s.onGrab?.(i);
-          shake = 1;
-        }
-      }
-    }
-    this.hand.visible = this.arm.visible = true;
-    this.hand.position.copy(handAt);
-    this.hand.lookAt(shoulder);
-    this.arm.position.copy(shoulder).add(handAt).multiplyScalar(0.5);
-    this.arm.scale.set(1, shoulder.distanceTo(handAt), 1);
-    this.arm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), shoulder.clone().sub(handAt).normalize());
-    return shake;
-  }
-
-  /** Where the hand is (a grabbed player rides in it). */
-  get handPosition() {
-    return this.hand.position;
-  }
-
-  reset() {
-    this.state = null;
-    this.group.visible = this.arm.visible = this.hand.visible = false;
-  }
-}
-
-function mesh(geo, mat, x = 0, y = 0, z = 0) {
-  const m = new THREE.Mesh(geo, mat);
-  m.position.set(x, y, z);
-  m.castShadow = m.receiveShadow = true;
-  return m;
 }

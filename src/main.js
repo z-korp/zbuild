@@ -7,7 +7,7 @@ import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { Viewmodel } from './viewmodel.js';
 import { buildWorld, collide } from './world.js';
 import { BREW_SURFACE, BREW_RADIUS, furnishLevel, setAssetCompileHook } from './assets.js';
-import { setupAtmosphere } from './atmosphere.js';
+import { setupAtmosphere, dread } from './atmosphere.js';
 import { fx, beautyApi } from './beauty.js';
 import { updateMotes } from './motes.js';
 import { Net } from './net.js';
@@ -22,7 +22,8 @@ import { BrewLoader } from './brewLoader.js';
 import { Notebook, describeEffect, showReveal } from './notebook.js';
 import { GrimoirePages } from './grimoirePages.js';
 import { GameAudio } from './audio.js';
-import { QuestView, Monster } from './portalQuest.js';
+import { QuestView } from './portalQuest.js';
+import { Spectre, SPECTRE_BEATS } from './spectre.js';
 import { GAME_NAME } from '../shared/game.js';
 import { SessionWallet, injectedWallet, watchWalletPrompts } from './web3/session.js';
 import { FheHud } from './web3/fheHud.js';
@@ -39,6 +40,7 @@ import {
   renderBeltSlots,
   renderHint,
   renderEffect,
+  renderGameOver,
   showBanner,
   pushChatLine,
 } from './ui/hud.js';
@@ -112,11 +114,17 @@ const brewTint = brewView.amount.mul(smoothstep(0.22, 0.8, vigDist)).mul(brewPul
 const brewPop = brewView.pop.mul(smoothstep(0.1, 0.8, vigDist)).mul(0.4);
 const withBrew = (rgb) =>
   vec4(rgb.mul(brewTint.mul(0.45).oneMinus()).add(brewView.color.mul(brewTint.mul(0.75))).add(brewView.popColor.mul(brewPop)), float(1.0));
-pipeline.outputNode = withBrew(worldGraded.rgb);
+// Midnight dread (src/atmosphere.js): the frame drains to a cold, dark, desaturated violet and the
+// edges close in. Zero the rest of the night.
+const dreadLuma = dot(worldGraded.rgb, vec3(0.299, 0.587, 0.114));
+const dreadRgb = mix(vec3(dreadLuma), worldGraded.rgb, float(0.35)).mul(vec3(0.62, 0.58, 0.78));
+const dreadVignette = smoothstep(0.95, 0.2, vigDist);
+const worldDread = mix(worldGraded.rgb, dreadRgb.mul(dreadVignette), dread);
+pipeline.outputNode = withBrew(worldDread);
 /** Composite the arms over the world once the viewmodel exists. */
 function addViewmodelPass(vm) {
   const arms = pass(vm.scene, vm.camera).getTextureNode('output');
-  pipeline.outputNode = withBrew(mix(worldGraded.rgb, arms.rgb, arms.a));
+  pipeline.outputNode = withBrew(mix(worldDread, arms.rgb, arms.a));
   pipeline.needsUpdate = true;
 }
 
@@ -142,7 +150,12 @@ function warmScene() {
       culled.push(o);
     }
   });
+  // The midnight spectre is hidden all night: show it for the render list, so its skinned toon
+  // shaders are built at load and midnight does not hitch
+  const spectreShown = spectre.root.visible;
+  spectre.root.visible = true;
   const done = renderer.compileAsync(scene, camera);
+  spectre.root.visible = spectreShown;
   for (const o of culled) o.frustumCulled = true;
   return done;
 }
@@ -175,7 +188,9 @@ let spread = 0; // open pages: (2 * spread, 2 * spread + 1)
 let jumpToNotes = false; // jumps to freshly inked notes next time the grimoire opens
 const audio = new GameAudio(camera);
 const quest = new QuestView(scene); // the broken portal, the 3 stone challenges, the stones
-const monster = new Monster(scene); // comes at midnight
+const spectre = new Spectre(scene); // midnight: grabs and eats each player, in their own POV
+boot.require(spectre.ready);
+spectre.ready.then(scheduleCompile);
 
 // --- Night clock ------------------------------------------------------------------
 /** The night runs from 22:00 to midnight over the server's night length. */
@@ -185,8 +200,10 @@ function setNight(leftMs, totalMs = night.ms) {
   night.ms = totalMs;
   night.deadline = performance.now() + leftMs;
 }
-/** Midnight sequence: who the monster still has to grab, and whether it got the local player. */
+/** Midnight game over sequence in progress: { msg, beat, shown }. */
 let midnight = null;
+/** ?midnight=1 (review): every night strikes midnight a couple of seconds after it starts. */
+const DEBUG_MIDNIGHT = new URLSearchParams(location.search).get('midnight') === '1';
 
 // --- Movement -----------------------------------------------------------------
 /** Ground speed of each move (m/s), derived directly from shared/physics.js BASE speeds. */
@@ -237,10 +254,22 @@ const overlayUI = initOverlayUI({
 fps.addEventListener('lock', () => {
   overlayUI.markEntered();
   overlay.classList.add('hidden');
+  armDebugMidnight();
 });
+/** ?midnight=1: strike midnight 2.5 s into each night, once the player is in (review shortcut). */
+let debugMidnightArmed = false;
+function armDebugMidnight() {
+  if (!DEBUG_MIDNIGHT || debugMidnightArmed || night.ended) return;
+  debugMidnightArmed = true;
+  setTimeout(() => {
+    // A local night is in this tab; a relay accepts it only with ZF_DEV=1 (never in production)
+    if (localRoom) localRoom.lab.midnightAt = Date.now();
+    else net?.send({ t: 'dev', nightLeft: 0 });
+  }, 2500);
+}
 let chatting = false;
 fps.addEventListener('unlock', () => {
-  if (!chatting) {
+  if (!chatting && !midnight) {
     overlayUI.onUnlock();
     overlay.classList.remove('hidden');
   }
@@ -248,7 +277,7 @@ fps.addEventListener('unlock', () => {
 });
 /** Dev automation (window.__zf) drives the game without pointer lock. */
 let scripted = false;
-const active = () => fps.isLocked || scripted;
+const active = () => (fps.isLocked || scripted) && !midnight;
 
 let localBody = null; // full-body apprentice, seen only by the sun's shadow camera
 let net = null;
@@ -553,14 +582,21 @@ function receive(msg) {
       // FHEVM mode: the grimoire, decrypted on chain after the end was shown
       if (!ended) break;
       Object.assign(ended, { reveal: msg.reveal, revealing: false, restartIn: msg.restartIn });
-      if (ended.t === 'victory' || midnight?.shown) showReveal(hud.reveal, ended, commitment, new Map(lab.ingredients.map((i) => [i.id, i])), roundSeen);
+      if (ended.t === 'victory') showReveal(hud.reveal, ended, commitment, new Map(lab.ingredients.map((i) => [i.id, i])), roundSeen);
+      else if (midnight?.shown) renderGameOver(hud.gameover, { msg: ended, local: !web3Mode });
       break;
     case 'restart':
       ended = null;
       commitment = null;
       roundSeen = { drinks: [] };
       hud.reveal.classList.remove('visible');
+      if (midnight) {
+        camera.rotation.set(0, 0, 0); // the spectre left the head tilted at its mouth
+        if (!fps.isLocked) overlay.classList.remove('hidden'); // "Click to play" again
+      }
       endMidnight();
+      debugMidnightArmed = false;
+      if (fps.isLocked) armDebugMidnight();
       player.position.fromArray(msg.spawn);
       setEffect(NEUTRAL, 0);
       brewFx.clear();
@@ -585,52 +621,61 @@ let ingredientNames = new Map();
 let ended = null;
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-/** Midnight: the monster strides in, then grabs every player in turn; game over. */
+/**
+ * Midnight with the portal still broken: game over, in first person. Input locks, the HUD goes,
+ * the night drains dark and the fog closes in; a giant spectre rises in front of the camera,
+ * grabs it, brings it to its mouth and bites (src/spectre.js). Every client plays this for its
+ * own camera when the room's 'midnight' arrives; the other players simply vanish.
+ */
 function startMidnight(msg) {
   night.ended = true;
-  audio.blip('roar');
-  banner('<b>MIDNIGHT</b><br>The portal is still broken…', 4);
-  const ids = msg.grabbed ?? [];
-  midnight = { msg, grabbedLocal: false, revealAt: performance.now() + (4.5 + 1.6 * ids.length + 1.5) * 1000 };
-  const targets = ids.map((id) => (id === lab.myId ? () => player.position : () => net?.remotes.get(id)?.root.position ?? player.position));
-  monster.attack(targets, (i) => {
-    audio.blip('grab');
-    const id = ids[i];
-    if (id === lab.myId) {
-      midnight.grabbedLocal = true;
-      midnight.revealAt = performance.now() + 1600;
-    } else {
-      const r = net?.remotes.get(id);
-      if (r) r.root.visible = false;
-    }
-  });
+  keys.clear();
+  velocity.set(0, 0, 0);
+  fps.enabled = false; // the mouse no longer turns the head: the spectre has it
+  midnight = { msg, beat: 'rise', shown: false, blackAt: Infinity };
+  document.body.classList.add('midnight-seq');
+  hud.midnight.className = 'dread';
+  for (const r of net?.remotes.values() ?? []) r.root.visible = false;
+  if (localBody) localBody.model.visible = false; // its shadow would trail the flying camera
+  audio.blip('sting');
+  audio.blip('rumble');
+  vfx.addTrauma(0.35);
+  // The model loads with the boot screen; if it somehow is not there, go straight to the end
+  if (!spectre.start(camera)) midnight.blackAt = performance.now();
 }
 
 function showMidnightEnd() {
   if (!midnight || midnight.shown) return;
   midnight.shown = true;
-  hud.midnight.classList.add('on');
-  showReveal(hud.reveal, midnight.msg, commitment, new Map(lab.ingredients.map((i) => [i.id, i])), roundSeen);
-  fps.unlock();
+  renderGameOver(hud.gameover, { msg: midnight.msg, local: !web3Mode });
+  fps.enabled = true; // PointerLockControls ignores unlock() while disabled
+  fps.unlock(); // free the cursor for the buttons
 }
 
 function endMidnight() {
   midnight = null;
   night.ended = false;
   night.warned = false;
-  monster.reset();
-  hud.midnight.classList.remove('on');
+  spectre.reset();
+  dread.value = 0;
+  fps.enabled = true;
+  document.body.classList.remove('midnight-seq');
+  hud.midnight.className = '';
+  hud.gameover.classList.remove('visible');
+  if (localBody) localBody.model.visible = true;
   for (const r of net?.remotes.values() ?? []) r.root.visible = true;
 }
 
-/** Each frame: the last minute's footsteps, then the midnight sequence. */
+/** Camera shake offset of this frame (updatePlayer), re-applied when the spectre moves the camera. */
+const camShake = new THREE.Vector3();
+
+/** Each frame: the last minute's rumbles, then the midnight sequence. */
 function updateNight(dt) {
   const left = night.deadline - performance.now();
   if (!night.ended && left < 60_000 && left > 0) {
-    monster.approach(1 - left / 60_000);
     if (!night.warned) {
       night.warned = true;
-      banner('<b>The ground trembles…</b><br>Something huge is coming from the north. Rebuild the portal!', 5);
+      banner('<b>The ground trembles…</b><br>Something is waking in the dark. Rebuild the portal!', 5);
     }
     const now = performance.now();
     if (now > night.nextStomp) {
@@ -640,16 +685,33 @@ function updateNight(dt) {
       night.nextStomp = now + THREE.MathUtils.lerp(2600, 1100, k);
     }
   }
-  const shake = monster.update(dt);
   if (!midnight) return;
-  if (shake > 0.4) vfx.addTrauma(shake * dt * 2);
-  if (midnight.grabbedLocal) {
-    // Carried up in the giant hand
-    player.position.lerp(monster.handPosition.clone().setY(monster.handPosition.y - 1.4), 1 - Math.exp(-4 * dt));
-    velocity.set(0, 0, 0);
-    verticalSpeed = 0;
+  dread.value = Math.min(1, dread.value + dt / 1.6);
+  velocity.set(0, 0, 0);
+  const t = spectre.update(dt, camera);
+  const B = SPECTRE_BEATS;
+  if (t >= B.grab) camera.position.add(camShake);
+  if (midnight.beat === 'rise' && t >= B.grab) {
+    midnight.beat = 'grab';
+    audio.blip('grab');
+    vfx.addTrauma(0.95, '#2a0710', 0.35);
+  } else if (midnight.beat === 'grab' && t >= B.lift) {
+    midnight.beat = 'lift';
+    audio.blip('roar', 0.8);
+  } else if (midnight.beat === 'lift' && t >= B.bite) {
+    midnight.beat = 'bite';
+    audio.blip('bite');
+    vfx.addTrauma(1);
+    midnight.blackAt = performance.now();
   }
-  if (performance.now() > midnight.revealAt) showMidnightEnd();
+  // Rising: a low steady tremor; held: the hand's grip jolts the view
+  if (t >= 0 && t < B.grab) vfx.addTrauma(dt * 0.18);
+  else if (t >= B.grab && t < B.bite) vfx.addTrauma(dt * 0.45);
+  // Bite: snap to black (CSS), hold, then the game over screen
+  if (performance.now() >= midnight.blackAt) {
+    hud.midnight.className = 'black';
+    if (performance.now() >= midnight.blackAt + 1300) showMidnightEnd();
+  }
 }
 
 function positionOf(id) {
@@ -1001,7 +1063,7 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
 renderer.domElement.addEventListener('mousedown', (e) => {
-  if (!fps.isLocked) return;
+  if (!fps.isLocked || midnight) return;
   if (viewmodel?.bookOpen) {
     if (e.button === 0) verbs.flip(1);
     else if (e.button === 2) verbs.flip(-1);
@@ -1126,6 +1188,7 @@ function updatePlayer(dt) {
   camLandDip = THREE.MathUtils.clamp(camLandDip + camLandVel * dt, -0.14, 0.06);
   const sh = vfx.sampleShake(dt);
   shakeRoll = sh.roll;
+  camShake.set(sh.x, sh.y, sh.z);
   camera.position.set(
     player.position.x + sh.x,
     player.position.y + eye + camLandDip + sh.y,
@@ -1378,7 +1441,7 @@ function pushChat(name, text) {
   pushChatLine(chatLog, name, text);
 }
 window.addEventListener('keydown', (e) => {
-  if (e.code !== 'Enter' || !fps.isLocked) return;
+  if (e.code !== 'Enter' || !fps.isLocked || midnight) return;
   e.preventDefault();
   keys.clear();
   chatInput.classList.add('open');
@@ -1412,7 +1475,24 @@ const hud = {
   vignette: document.getElementById('fx-vignette'),
   clock: document.getElementById('hud-clock'),
   midnight: document.getElementById('fx-midnight'),
+  gameover: document.getElementById('gameover'),
 };
+
+// Game over buttons. Play again: a local night restarts at once; a shared room restarts on the
+// relay's timer, so the button only says when.
+hud.gameover.addEventListener('click', (e) => {
+  const action = e.target.closest('[data-action]')?.dataset.action;
+  if (action === 'grimoire' && ended)
+    showReveal(hud.reveal, ended, commitment, new Map(lab.ingredients.map((i) => [i.id, i])), roundSeen);
+  else if (action === 'again' && localRoom) {
+    localRoom.restart();
+    if (!scripted) fps.lock(); // straight back into the forest
+  }
+});
+// The grimoire opened from the game over closes with a click beside the sheet
+hud.reveal.addEventListener('click', (e) => {
+  if (e.target === hud.reveal && hud.gameover.classList.contains('visible')) hud.reveal.classList.remove('visible');
+});
 
 if (DIRECT_ROOM) {
   document.body.classList.remove('web2-local', 'in-lobby');
@@ -1562,7 +1642,7 @@ renderer.setAnimationLoop((t) => {
 
   updateHud();
   if (!lobby.entered) partyScene.update(dt, camera);
-  if (viewmodel) viewmodel.scene.visible = lobby.entered;
+  if (viewmodel) viewmodel.scene.visible = lobby.entered && !midnight;
   fheHud.update(camera, innerWidth, innerHeight);
   if (fheHud.brewing && (sealPulse -= dt) <= 0) {
     sealPulse = 1.1;
@@ -1600,7 +1680,9 @@ if (import.meta.env.DEV) {
     verbs,
     lab,
     quest,
-    monster,
+    spectre,
+    midnight: () => midnight,
+    armDebugMidnight,
     vfx,
     brewFx,
     brewLoader,

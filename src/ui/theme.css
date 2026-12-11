@@ -75,7 +75,8 @@ button {
 
 /* The HUD disappears whenever a menu or the reveal is on screen */
 body:has(#overlay:not(.hidden)) :is(.hud, #crosshair, #chat-log),
-body:has(#reveal.visible) :is(.hud, #crosshair, #chat-log) {
+body:has(#reveal.visible) :is(.hud, #crosshair, #chat-log),
+body.midnight-seq :is(.hud, #crosshair, #chat-log, #fx-vignette, #chat-input, #grass-quality) {
   display: none !important;
 }
 
@@ -137,17 +138,23 @@ body:has(#reveal.visible) :is(.hud, #crosshair, #chat-log) {
   background: radial-gradient(circle at 50% 50%, transparent 52%, var(--fx-color, rgba(255, 156, 42, 0.26)) 100%);
 }
 
+/* Midnight game over (src/main.js startMidnight): the edges close in, then black at the bite */
 #fx-midnight {
   position: fixed;
   inset: 0;
   pointer-events: none;
   opacity: 0;
   z-index: 25;
-  background: radial-gradient(circle at 50% 44%, rgba(100, 12, 18, 0.28), rgba(10, 3, 6, 0.95));
-  transition: opacity 1.1s ease;
+  background: radial-gradient(ellipse at 50% 46%, transparent 38%, rgba(18, 4, 10, 0.55) 72%, rgba(4, 1, 3, 0.96) 100%);
+  transition: opacity 1.6s ease;
 }
-#fx-midnight.on {
+#fx-midnight.dread {
   opacity: 1;
+}
+#fx-midnight.black {
+  opacity: 1;
+  background: #000;
+  transition: background 0.18s ease-in;
 }
 
 #crosshair {
@@ -707,6 +714,91 @@ body:has(#reveal.visible) :is(.hud, #crosshair, #chat-log) {
 }
 .menu-seal code {
   font-family: var(--font-mono);
+}
+
+/* ============================================================================
+   Game over — midnight, after the spectre's bite
+   ============================================================================ */
+
+#gameover {
+  position: fixed;
+  inset: 0;
+  z-index: 29;
+  display: none;
+  place-items: center;
+  padding: 20px;
+  background: #000;
+}
+#gameover.visible {
+  display: grid;
+}
+.gameover-card {
+  width: min(460px, 100%);
+  text-align: center;
+  color: var(--text);
+  animation: rise-in 0.9s ease both;
+}
+#gameover h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--danger);
+  text-shadow: 0 0 28px rgba(226, 87, 79, 0.35);
+}
+.gameover-sub {
+  margin: 8px 0 28px;
+  font-family: var(--font-text);
+  font-size: var(--fs-md);
+  color: var(--muted);
+}
+.gameover-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 0 0 30px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.gameover-stats div {
+  padding: 14px 8px;
+}
+.gameover-stats div + div {
+  border-left: 1px solid var(--line);
+}
+.gameover-stats dt {
+  font-size: var(--fs-xs);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.gameover-stats dd {
+  margin: 6px 0 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-lg);
+  color: var(--gold-hi);
+}
+.gameover-runes {
+  margin-right: 8px;
+  color: var(--muted);
+  opacity: 0.45;
+}
+.gameover-runes .rune.lit {
+  color: var(--rune);
+  opacity: 1;
+}
+.gameover-runes .rune.lit svg {
+  filter: drop-shadow(0 0 4px var(--rune));
+}
+.gameover-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.gameover-actions .btn-primary:disabled {
+  opacity: 0.7;
+  cursor: default;
 }
 
 /* ============================================================================
