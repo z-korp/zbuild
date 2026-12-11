@@ -2,7 +2,8 @@
    over the spine in 3D on each page turn. */
 
 #tutorial {
-  --tut-w: min(94vw, 1120px, 142vh);
+  /* The book (aspect 1.46) and its nav bar fit any viewport: 96px is the padding, gap and nav */
+  --tut-w: min(94vw, 1120px, calc((100dvh - 96px) * 1.46));
   position: fixed;
   inset: 0;
   z-index: 90;
@@ -40,7 +41,7 @@
   padding: 5.2% 7% 7%;
   color: var(--ink);
   font-family: var(--font-text);
-  font-size: clamp(13px, calc(var(--tut-w) * 0.0158), 18px);
+  font-size: clamp(11px, calc(var(--tut-w) * 0.0158), 18px);
   line-height: 1.48;
   background:
     linear-gradient(90deg, rgba(60, 35, 12, 0) 82%, rgba(60, 35, 12, 0.28) 100%),

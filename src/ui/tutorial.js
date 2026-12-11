@@ -69,7 +69,7 @@ const PAGES = [
       <div class="tut-chapter">Chapter I</div>
       <h2>The sealed grimoire</h2>
       <p class="tut-drop">The old masters sealed their recipe book so no apprentice could peek. Ours is sealed for real: by <strong>Zama's FHEVM</strong>, fully homomorphic encryption, in a contract on the <strong>Ethereum Sepolia</strong> testnet. Encrypted numbers can be added and compared there without ever being opened.</p>
-      <p>Each night the contract writes a fresh grimoire from <strong>encrypted randomness</strong>: it draws one of 32 fair recipe tables and shuffles which ingredient gets which row, all under the seal.</p>
+      <p>Each game the contract writes a fresh grimoire from <strong>encrypted randomness</strong>: it draws one of 32 fair recipe tables and shuffles which ingredient gets which row, all under the seal.</p>
       <p>${INGREDIENTS.length} ingredients, four hidden runes each: <em>size</em>, <em>gravity</em>, <em>speed</em> and <em>instability</em>.</p>`,
   },
   {
@@ -77,7 +77,7 @@ const PAGES = [
     html: `
       <h2>The oracle only answers for what you drink</h2>
       <p>No wallet holds a key to the table: not yours, not the game server's, not ours. When you brew, the contract adds the sealed runes of the ingredients without opening them. <strong>What went into the cauldron is public; what it does is not.</strong></p>
-      <p>When a potion is drunk, and only then, the contract lets Zama's key-management network (the <strong>KMS</strong>) decrypt that potion's effect: its size, gravity and speed, or just <em>backfire</em>. Never an ingredient's own runes, never the instability.</p>
+      <p>When a potion is drunk, and only then, the contract lets Zama's key-management network (the <strong>KMS</strong>) decrypt that potion's effect. A stable potion shows its size, gravity and speed; an unstable one shows only <em>backfire</em>. So each drink also tells whether the instability crossed the line, never its value, and never an ingredient's own runes.</p>
       <p>The KMS signs its answer, and the contract checks those signatures before it records the effect.</p>`,
   },
   {
@@ -85,8 +85,8 @@ const PAGES = [
     html: `
       <h2>Written in stone</h2>
       <p>The contract records the first taking of each portal stone, and checks that the drinker's proven effect really opens it. When all three are taken, the contract marks the room <strong>won</strong>.</p>
-      <p>When the night ends, the seal is lifted: the whole table is decrypted and published on-chain, so anyone can check every effect against it. Your browser then reads the room, each effect you saw and each stone again from Sepolia itself, and flags any lie from the server.</p>
-      <p class="tut-small">A game that does not play on Sepolia (solo without a wallet, or a relay without a chain) uses a grimoire kept by the relay, sealed by a SHA-256 commitment checked at the end. The pill at the top of the screen says which seal you play under.</p>
+      <p>When the game ends, through the portal or at midnight, the seal is lifted: the whole table, every rune of every ingredient, instability included, is decrypted and published on-chain, so anyone can check every effect against it. Your browser then reads the room, each effect you saw and each stone again from Sepolia itself, and flags any lie from the server.</p>
+      <p class="tut-small">A game that does not play on Sepolia keeps its grimoire where the room runs: in your own browser for a solo run, on the relay for a party without a chain. It is sealed by a SHA-256 commitment, published at the start and checked at the end. In a party, the pill at the top of the screen says which seal you play under.</p>
       <a class="tut-link" href="${ETHERSCAN}" target="_blank" rel="noopener">BlindBrewGrimoire on Etherscan · ${shortAddr(GRIMOIRE_CONTRACT.address)}</a>`,
   },
   {
@@ -145,7 +145,7 @@ const PAGES = [
       <h2>Rewards</h2>
       <p class="tut-drop">Apprentices who beat the spectre are remembered. Win a night and you will earn a random Mushy skin, minted to your wallet as an NFT.</p>
       <div class="tut-skins">${SKINS.map(mushroom).join('')}</div>
-      <p class="tut-small tut-soon">The skin NFT is on its way: until it ships, you pick your skin in the party lobby.</p>`,
+      <p class="tut-small tut-soon">The skin NFT is not minted yet: these are the skins it will draw from.</p>`,
   },
   {
     chapter: 'III',
