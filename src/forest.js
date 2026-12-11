@@ -32,6 +32,7 @@ import {
   TOON_GRADIENT,
   rimLightNode,
 } from './materials.js';
+import { acidPoolDressing } from './acidPool.js';
 import { createGrassField } from './grass.js';
 import { createPathLeaves } from './pathLeaves.js';
 import { createGroundRelief } from './groundRelief.js';
@@ -905,6 +906,9 @@ async function populateCc0Forest(group) {
     );
   }
 
+  // Portal quest: the acid pool's shore rocks, reeds and island tree, from this same kit
+  for (const { file, item, cast } of acidPoolDressing().props) push(file, item, cast);
+
   // Mount every bucket in parallel as GPU InstancedMeshes!
   const tasks = [];
   for (const { file, castShadow, items } of buckets.values()) {
@@ -1160,9 +1164,9 @@ async function addGlowMushrooms(scene) {
   group.name = 'beauty_glow_mushrooms';
   onToggle('glow', (on) => (group.visible = on));
   scene.add(group);
-  const spots = trailSidePoints(1.7, 3, 3).filter(
-    (p) => Math.hypot(p.x, p.z) > CLEARING_RADIUS - 2 && !FORAGE_SPOTS.some((s) => Math.hypot(p.x - s.pos[0], p.z - s.pos[2]) < 1.4)
-  );
+  const spots = trailSidePoints(1.7, 3, 3)
+    .filter((p) => Math.hypot(p.x, p.z) > CLEARING_RADIUS - 2 && !FORAGE_SPOTS.some((s) => Math.hypot(p.x - s.pos[0], p.z - s.pos[2]) < 1.4))
+    .concat(acidPoolDressing().glow);
   const { scene: root } = await loadForestGlb('mushroom_tanGroup.glb');
   root.updateMatrixWorld(true);
   const dummy = new THREE.Object3D();
@@ -1175,7 +1179,7 @@ async function addGlowMushrooms(scene) {
     inst.castShadow = false;
     inst.raycast = () => {};
     spots.forEach((p, i) => {
-      dummy.position.set(p.x, groundElevation(p.x, p.z), p.z);
+      dummy.position.set(p.x, p.y ?? groundElevation(p.x, p.z), p.z);
       dummy.rotation.set(0, i * 2.3, 0);
       dummy.scale.setScalar(0.85 + (i % 3) * 0.15);
       dummy.updateMatrix();
@@ -1189,7 +1193,7 @@ async function addGlowMushrooms(scene) {
   pools.renderOrder = 1;
   pools.raycast = () => {};
   spots.forEach((p, i) => {
-    dummy.position.set(p.x, groundElevation(p.x, p.z) + 0.015, p.z);
+    dummy.position.set(p.x, (p.y ?? groundElevation(p.x, p.z)) + 0.015, p.z);
     dummy.rotation.set(0, 0, 0);
     dummy.scale.setScalar(1.6);
     dummy.updateMatrix();

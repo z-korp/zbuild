@@ -19,7 +19,9 @@ await page.evaluate(() => {
   document.getElementById('overlay')?.classList.add('hidden');
   window.__zf.scripted = true;
 });
-await sleep(3000);
+// The boot screen stays up until assets and shader warm-up are done
+await page.waitForFunction(() => !document.body.classList.contains('booting'), null, { timeout: 90000 }).catch(() => {});
+await sleep(4000);
 const view = async (name, [x, y, z], [tx, ty, tz]) => {
   await page.evaluate(
     ([x, y, z, tx, ty, tz]) => {
@@ -40,7 +42,13 @@ const { x, z } = ACID;
 await view('acid-1-from-path', [x + 11, 0, z + 2], [x, 0, z]);
 await view('acid-2-shore', [x + 7.6, 0, z - 3], [x, 0.4, z]);
 await view('acid-3-island-close', [x + 4, 0.6, z + 1.5], [x, 0.6, z]);
-await view('acid-4-high', [x + 9, 5.5, z + 9], [x, 0, z]);
+await view('acid-4-high', [x + 7, 4.5, z + 4], [x, 0, z]);
+if (!process.argv.includes('--rocks')) {
+  await browser.close();
+  if (errors.length) console.log(errors.join('\n'));
+  console.log('done');
+  process.exit(0);
+}
 const l = QUEST_PIECES.ledge;
 await view('rocks-ledge', [l.x - 7, 0, l.z + 3], [l.x, 1.5, l.z]);
 const t = QUEST_PIECES.tunnel;
