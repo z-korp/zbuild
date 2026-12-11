@@ -454,6 +454,12 @@
             <button type="submit" class="btn">Join with code</button>
           </form>
         </div>
+        <fieldset class="sound-settings">
+          <legend>Sound</legend>
+          <label><span>Music</span><input type="range" name="music" min="0" max="100" step="1" aria-label="Music volume" /></label>
+          <label><span>Effects</span><input type="range" name="sfx" min="0" max="100" step="1" aria-label="Effects volume" /></label>
+          <label class="sound-mute"><input type="checkbox" name="muted" /><span>Mute all <kbd class="keycap">M</kbd></span></label>
+        </fieldset>
         <div class="menu-links">
           <button type="button" class="btn-link" data-action="tutorial">How to play</button>
           <button type="button" class="btn-link controls-toggle" data-action="toggle-controls">Controls</button>
@@ -466,6 +472,7 @@
             <div class="key-item"><span class="keys"><kbd class="keycap">1–3</kbd><kbd class="keycap">Click</kbd></span><span>Select &amp; drink potion</span></div>
             <div class="key-item"><span class="keys"><kbd class="keycap">G</kbd><kbd class="keycap">Q</kbd></span><span>Throw at ally / set down</span></div>
             <div class="key-item"><span class="keys"><kbd class="keycap">N</kbd><kbd class="keycap">K</kbd><kbd class="keycap">Enter</kbd></span><span>Grimoire / clearing / chat</span></div>
+            <div class="key-item"><span class="keys"><kbd class="keycap">M</kbd></span><span>Mute sound</span></div>
             <div class="key-item web3-only"><span class="keys"><kbd class="keycap">I</kbd></span><span>Encrypted state</span></div>
           </div>
         </div>
@@ -492,9 +499,16 @@
             <div class="key-item"><span class="keys"><kbd class="keycap">1–3</kbd><kbd class="keycap">Click</kbd></span><span>Select &amp; drink</span></div>
             <div class="key-item"><span class="keys"><kbd class="keycap">G</kbd><kbd class="keycap">Q</kbd></span><span>Throw / set down</span></div>
             <div class="key-item"><span class="keys"><kbd class="keycap">N</kbd><kbd class="keycap">Enter</kbd></span><span>Grimoire / chat</span></div>
+            <div class="key-item"><span class="keys"><kbd class="keycap">M</kbd></span><span>Mute sound</span></div>
             <div class="key-item web3-only"><span class="keys"><kbd class="keycap">I</kbd></span><span>Encrypted state</span></div>
           </div>
         </div>
+        <fieldset class="sound-settings">
+          <legend>Sound</legend>
+          <label><span>Music</span><input type="range" name="music" min="0" max="100" step="1" aria-label="Music volume" /></label>
+          <label><span>Effects</span><input type="range" name="sfx" min="0" max="100" step="1" aria-label="Effects volume" /></label>
+          <label class="sound-mute"><input type="checkbox" name="muted" /><span>Mute all <kbd class="keycap">M</kbd></span></label>
+        </fieldset>
         <div id="hud-seal" class="menu-seal"></div>
       </section>
     </div>

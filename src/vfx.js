@@ -331,6 +331,73 @@ export class VfxSystem {
     }
   }
 
+  // --- Portal quest & end of the night ---------------------------------------------------------
+
+  /** A rune stone clicking into its hole in the arch: a rune-blue ring, sparks and a flash. */
+  stoneSocketed(at, { near = false } = {}) {
+    const pos = at.clone();
+    const facing = new THREE.Euler(Math.PI / 2, 0, 0); // the arch faces +z
+    this._spawnRing(pos, 0x7fe0ee, 0.15, 1.3, 0.6, 0.95, true, facing);
+    this._spawnRing(pos, 0xd9ad5b, 0.1, 0.8, 0.45, 0.7, true, facing);
+    this._spawnCoreFlash(pos, 0xffffff, 0x7fe0ee, 0.1, 0.6, 0.3);
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2;
+      const vel = new THREE.Vector3(Math.cos(a) * 2.2, Math.sin(a) * 2.2 + 0.8, 0.6 + Math.random());
+      if (i % 2) this._spawnSpark(pos.clone(), vel, 0x9ff3ff, 0.06, 0.6, 3);
+      else this._spawnStar(pos.clone(), vel.multiplyScalar(0.6), 0xd9ad5b, 0.18, 0.6);
+    }
+    this._spawnLightFlash(pos, 0x7fe0ee, 18, 8, 0.6);
+    if (near) this.addTrauma(0.15);
+  }
+
+  /** The portal waking up: rings rushing out of the gate, a swirl of motes, a long cold flash. */
+  portalOpening(center, { near = false } = {}) {
+    const facing = new THREE.Euler(Math.PI / 2, 0, 0);
+    for (let i = 0; i < 3; i++) this._spawnRing(center.clone().setZ(center.z + i * 0.4), i === 1 ? 0xd9ad5b : 0x9ff3ff, 0.4, 3.4 + i * 1.2, 0.9 + i * 0.35, 0.9, true, facing);
+    this._spawnCoreFlash(center, 0xffffff, 0x7fe0ee, 0.4, 2.6, 0.7);
+    for (let i = 0; i < 28; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = 1 + Math.random() * 1.6;
+      const p = center.clone().add(new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, 0.2));
+      const vel = new THREE.Vector3(-Math.sin(a) * 1.6, Math.cos(a) * 1.6 + 0.4, 1 + Math.random() * 1.5);
+      if (i % 3) this._spawnStar(p, vel, i % 2 ? 0x9ff3ff : 0xf3d592, 0.22 + Math.random() * 0.12, 1.1);
+      else this._spawnBubbleMote(p, vel.multiplyScalar(0.5), 0x7fe0ee, 0.08, 1.4);
+    }
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const p = center.clone().add(new THREE.Vector3(Math.cos(a) * 2.4, -2.4 + Math.random() * 0.3, 0.4));
+      this._spawnPuff(p, new THREE.Vector3(Math.cos(a) * 0.5, 0.6, 0.5), 0xbfe9f0, 0.12, 0.4, 1.3, 0.45);
+    }
+    this._spawnLightFlash(center, 0x9ff3ff, 60, 22, 1.6);
+    this.addTrauma(near ? 0.4 : 0.2, '#7fe0ee', near ? 0.22 : 0.1);
+  }
+
+  /** Everyone home: a fountain of gold and rune-blue stars out of the open gate. */
+  victoryBurst(center) {
+    this._spawnRing(center, 0xf3d592, 0.4, 4.5, 1.2, 0.9, true, new THREE.Euler(Math.PI / 2, 0, 0));
+    for (let i = 0; i < 36; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 2 + Math.random() * 3;
+      const vel = new THREE.Vector3(Math.cos(a) * spd * 0.6, 3 + Math.random() * 3, Math.sin(a) * spd * 0.3 + 1.5);
+      this._spawnStar(center.clone(), vel, i % 2 ? 0xf3d592 : 0x9ff3ff, 0.24 + Math.random() * 0.14, 1.2);
+    }
+    this._spawnLightFlash(center, 0xf3d592, 50, 24, 1.8);
+    this.addTrauma(0.2, '#f3d592', 0.25);
+  }
+
+  /** Midnight: black smoke boiling up around the player as the spectre rises. */
+  midnightShroud(feet) {
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * Math.PI * 2 + Math.random() * 0.3;
+      const r = 1.6 + Math.random() * 1.6;
+      const p = feet.clone().add(new THREE.Vector3(Math.cos(a) * r, 0.1, Math.sin(a) * r));
+      const vel = new THREE.Vector3(-Math.cos(a) * 0.4, 0.9 + Math.random() * 0.9, -Math.sin(a) * 0.4);
+      this._spawnBlastPuff(p, vel, 0x2a0710, 0x0b0a12, 0.5 + Math.random() * 0.4, 2 + Math.random(), { delay: Math.random() * 0.6, buoyancy: 0.7, heat: 0 });
+    }
+    this._spawnRing(feet.clone().setY(feet.y + 0.1), 0x8a1020, 0.5, 6, 1.4, 0.8, true);
+    this.addTrauma(0.3, '#2a0710', 0.4);
+  }
+
   // --- Projectile & throw trail (flasks and poured ingredients) -------------------------------
 
   /**

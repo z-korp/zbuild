@@ -1,8 +1,27 @@
 import * as THREE from 'three/webgpu';
 
-// Synthesized sound (no audio files): short cues for the game's actions.
-// Browsers only start audio after a user gesture, so call `unlock()` from the click that locks
-// the pointer.
+// All the game's sound is synthesized at runtime with the Web Audio API: no audio files, so
+// nothing to license (see "Audio" in the README). Two buses, music and effects, each with its own
+// volume; M mutes both. Browsers only start audio after a user gesture, so call `unlock()` from a
+// click or key press.
+//
+// Music: a night-forest bed (wind, crickets, a distant owl, a low drone and a sparse music-box
+// melody in A minor), a tension layer that rises as midnight nears (`setTension`), and stings for
+// the win and the loss. Effects: `blip(kind)` short cues, `effect(fx)` one cue per potion effect.
+
+const SETTINGS_KEY = 'blind-brew.audio';
+/** A minor pentatonic, A3 to A5 (Hz). */
+const SCALE = [220, 261.63, 293.66, 329.63, 392, 440, 523.25, 587.33, 659.25, 783.99, 880];
+
+function loadSettings() {
+  try {
+    const s = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}');
+    const vol = (v, d) => (Number.isFinite(v) ? Math.min(Math.max(v, 0), 1) : d);
+    return { music: vol(s.music, 0.6), sfx: vol(s.sfx, 0.8), muted: !!s.muted };
+  } catch {
+    return { music: 0.6, sfx: 0.8, muted: false };
+  }
+}
 
 export class GameAudio {
   /** @param {THREE.Camera} camera */
@@ -10,6 +29,15 @@ export class GameAudio {
     this.listener = new THREE.AudioListener();
     camera.add(this.listener);
     this.ctx = this.listener.context;
+    this.settings = loadSettings();
+    this.musicBus = this.ctx.createGain();
+    this.sfxBus = this.ctx.createGain();
+    this.musicBus.connect(this.listener.getInput());
+    this.sfxBus.connect(this.listener.getInput());
+    this._applyVolumes(0);
+    this.music = null; // built on the first unlock
+    this.tension = 0;
+    this.mood = 'play'; // 'play' | 'end': the bed fades out once the round is over
   }
 
   /** The portal's low hum, held at `level` (0..1); it grows as stones wake the portal. */
@@ -51,12 +79,259 @@ export class GameAudio {
   }
 
   unlock() {
-    if (this.ctx.state !== 'running') this.ctx.resume();
+    if (this.ctx.state !== 'running') this.ctx.resume().then(() => this._startMusic());
+    else this._startMusic();
+  }
+
+  // --- Settings ------------------------------------------------------------------------------
+
+  /** Set a bus volume (0..1): `which` is 'music' or 'sfx'. Saved for the next visit. */
+  setVolume(which, v) {
+    this.settings[which] = Math.min(Math.max(v, 0), 1);
+    this._save();
+    this._applyVolumes();
+  }
+
+  /** Mute or unmute everything (M key); returns the new state. */
+  toggleMute() {
+    this.settings.muted = !this.settings.muted;
+    this._save();
+    this._applyVolumes();
+    return this.settings.muted;
+  }
+
+  _save() {
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(this.settings));
+    } catch {
+      // private mode: settings last for this visit only
+    }
+  }
+
+  _applyVolumes(ramp = 0.08) {
+    const t = this.ctx.currentTime;
+    const on = this.settings.muted ? 0 : 1;
+    // Squared: the sliders feel linear to the ear
+    this.musicBus.gain.setTargetAtTime(on * this.settings.music ** 2, t, ramp || 0.001);
+    this.sfxBus.gain.setTargetAtTime(on * this.settings.sfx ** 2, t, ramp || 0.001);
+  }
+
+  // --- Music ---------------------------------------------------------------------------------
+
+  /** 0 (calm) .. 1 (midnight): fades the tension layer in, quiets the crickets, quickens the pulse. */
+  setTension(k) {
+    this.tension = Math.min(Math.max(k, 0), 1);
+    if (!this.music) return;
+    const t = this.ctx.currentTime;
+    this.music.tension.gain.setTargetAtTime(this.mood === 'play' ? this.tension * 0.9 : 0, t, 0.8);
+  }
+
+  /** 'play' brings the night back, 'end' fades the music out under the end stings. */
+  setMood(mood) {
+    this.mood = mood;
+    if (!this.music) return;
+    const t = this.ctx.currentTime;
+    this.music.bed.gain.setTargetAtTime(mood === 'play' ? 1 : 0, t, mood === 'play' ? 1.5 : 0.6);
+    this.setTension(this.tension);
+  }
+
+  /** The bed's sustained layers, built once; the scheduled ones (crickets, owl, melody, pulse) run in `update`. */
+  _startMusic() {
+    if (this.music || this.ctx.state !== 'running') return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const bed = ctx.createGain();
+    bed.gain.setValueAtTime(0, t);
+    bed.gain.linearRampToValueAtTime(this.mood === 'play' ? 1 : 0, t + 4);
+    bed.connect(this.musicBus);
+    const tension = ctx.createGain();
+    tension.gain.value = 0;
+    tension.connect(bed);
+
+    // A soft echo shared by the melody and the owl: the forest's depth
+    const echo = ctx.createDelay(1);
+    echo.delayTime.value = 0.43;
+    const feedback = ctx.createGain();
+    feedback.gain.value = 0.42;
+    const echoTone = ctx.createBiquadFilter();
+    echoTone.type = 'lowpass';
+    echoTone.frequency.value = 1800;
+    echo.connect(echoTone).connect(feedback).connect(echo);
+    echoTone.connect(bed);
+
+    // Wind: looped noise through a slowly breathing low-pass
+    const noise = ctx.createBuffer(1, ctx.sampleRate * 4, ctx.sampleRate);
+    const data = noise.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < data.length; i++) {
+      last = last * 0.97 + (Math.random() * 2 - 1) * 0.03; // brown-ish
+      data[i] = last * 6;
+    }
+    const wind = ctx.createBufferSource();
+    wind.buffer = noise;
+    wind.loop = true;
+    const windFilter = ctx.createBiquadFilter();
+    windFilter.type = 'lowpass';
+    windFilter.frequency.value = 420;
+    const windLfo = ctx.createOscillator();
+    windLfo.frequency.value = 0.06;
+    const windDepth = ctx.createGain();
+    windDepth.gain.value = 260;
+    windLfo.connect(windDepth).connect(windFilter.frequency);
+    const windGain = ctx.createGain();
+    windGain.gain.value = 0.22;
+    wind.connect(windFilter).connect(windGain).connect(bed);
+    wind.start(t);
+    windLfo.start(t);
+
+    // Drone: an open fifth low in the dark, slowly swelling
+    const drone = ctx.createGain();
+    drone.gain.value = 0.035;
+    const droneFilter = ctx.createBiquadFilter();
+    droneFilter.type = 'lowpass';
+    droneFilter.frequency.value = 520;
+    droneFilter.connect(drone).connect(bed);
+    for (const [type, f, detune] of [
+      ['sine', 55, 0],
+      ['triangle', 82.41, -6],
+      ['triangle', 110, 5],
+    ]) {
+      const o = ctx.createOscillator();
+      o.type = type;
+      o.frequency.value = f;
+      o.detune.value = detune;
+      o.connect(droneFilter);
+      o.start(t);
+    }
+    const swell = ctx.createOscillator();
+    swell.frequency.value = 0.05;
+    const swellDepth = ctx.createGain();
+    swellDepth.gain.value = 0.015;
+    swell.connect(swellDepth).connect(drone.gain);
+    swell.start(t);
+
+    // Tension: a minor second high above, beating, over a low growl
+    const high = ctx.createGain();
+    high.gain.value = 0.018;
+    high.connect(tension);
+    for (const f of [880, 932.33]) {
+      const o = ctx.createOscillator();
+      o.frequency.value = f;
+      o.connect(high);
+      o.start(t);
+    }
+    const growlFilter = ctx.createBiquadFilter();
+    growlFilter.type = 'lowpass';
+    growlFilter.frequency.value = 180;
+    const growl = ctx.createGain();
+    growl.gain.value = 0.05;
+    growlFilter.connect(growl).connect(tension);
+    const g1 = ctx.createOscillator();
+    g1.type = 'sawtooth';
+    g1.frequency.value = 41.2;
+    g1.connect(growlFilter);
+    g1.start(t);
+
+    this.music = { bed, tension, echo, next: { cricket: t + 1, owl: t + 9, melody: t + 3, pulse: t + 0.5 }, pulseStep: 0 };
+    this.setTension(this.tension);
+  }
+
+  /** Each frame: schedules the next crickets, owl calls, melody phrases and tension pulses. */
+  update() {
+    const m = this.music;
+    if (!m || this.ctx.state !== 'running') return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const ahead = now + 0.2;
+    const k = this.tension;
+    // A tab in the background stalls the frames: never replay a backlog of missed notes
+    for (const key in m.next) if (m.next[key] < now - 1) m.next[key] = now + Math.random();
+
+    const voice = (type, f0, f1, start, dur, vol, { pan = 0, out = m.bed, attack = 0.01 } = {}) => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      const p = ctx.createStereoPanner();
+      o.type = type;
+      o.frequency.setValueAtTime(f0, start);
+      o.frequency.exponentialRampToValueAtTime(f1, start + dur);
+      g.gain.setValueAtTime(0.0001, start);
+      g.gain.exponentialRampToValueAtTime(vol, start + attack);
+      g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+      p.pan.value = pan;
+      o.connect(g).connect(p).connect(out);
+      o.start(start);
+      o.stop(start + dur + 0.05);
+      return p;
+    };
+
+    // Crickets: a quick triple chirp somewhere around; they fall silent as the spectre nears
+    while (m.next.cricket < ahead) {
+      const t = m.next.cricket;
+      if (Math.random() > k * 1.2) {
+        const f = 4300 + Math.random() * 500;
+        const pan = Math.random() * 1.6 - 0.8;
+        for (let i = 0; i < 3; i++) voice('sine', f, f * 0.98, t + i * 0.045, 0.03, 0.006, { pan, attack: 0.004 });
+      }
+      m.next.cricket = t + 0.18 + Math.random() * 0.5;
+    }
+
+    // Owl: hoo... hoo-hoo, far away, every 15-35 s
+    while (m.next.owl < ahead) {
+      const t = m.next.owl;
+      const pan = Math.random() * 1.4 - 0.7;
+      const base = 360 + Math.random() * 40;
+      [0, 0.75, 1.05].forEach((d, i) => {
+        voice('sine', base * (i ? 1.04 : 1), base * 0.9, t + d, i ? 0.28 : 0.5, 0.012, { pan, attack: 0.08 }).connect(m.echo);
+      });
+      m.next.owl = t + 15 + Math.random() * 20;
+    }
+
+    // Melody: a sparse music-box phrase; lower, slower and fewer notes as tension rises
+    while (m.next.melody < ahead) {
+      const t = m.next.melody;
+      const notes = 3 + Math.floor(Math.random() * 3);
+      let idx = 3 + Math.floor(Math.random() * 6);
+      for (let i = 0; i < notes; i++) {
+        idx = Math.min(Math.max(idx + Math.floor(Math.random() * 5) - 2, 0), SCALE.length - 1);
+        const f = SCALE[idx] * (k > 0.5 ? 0.5 : 1);
+        const at = t + i * (0.55 + Math.random() * 0.3);
+        voice('sine', f, f, at, 2.2, 0.03 * (1 - 0.6 * k), { pan: Math.random() * 0.6 - 0.3 }).connect(m.echo);
+        voice('triangle', f * 2, f * 2, at, 0.6, 0.006, { pan: 0 });
+      }
+      m.next.melody = t + notes * 0.7 + 6 + Math.random() * 8;
+    }
+
+    // Tension pulse: A1 / B♭1 throbbing faster as midnight nears
+    while (m.next.pulse < ahead) {
+      const t = m.next.pulse;
+      if (k > 0.02) {
+        const f = m.pulseStep % 4 === 3 ? 58.27 : 55;
+        voice('sawtooth', f * 2, f * 1.9, t, 0.35, 0.06, { out: m.tension, attack: 0.02 });
+        voice('sine', f, f * 0.9, t, 0.4, 0.12, { out: m.tension, attack: 0.01 });
+      }
+      m.pulseStep++;
+      m.next.pulse = t + 60 / (60 + 80 * k);
+    }
+  }
+
+  /** Per-effect cue as a potion takes hold: the strongest of size, gravity and speed decides. */
+  effect(fx) {
+    if (!fx || fx.backfire) return;
+    const dev = (v) => Math.abs(Math.log(v ?? 1));
+    const pick = [
+      ['scale', dev(fx.scale)],
+      ['gravity', dev(fx.gravity)],
+      ['speed', dev(fx.speed)],
+    ].sort((a, b) => b[1] - a[1])[0];
+    if (pick[1] < 0.01) return this.blip('fizzle');
+    const up = (fx[pick[0]] ?? 1) > 1;
+    this.blip({ scale: up ? 'giant' : 'tiny', gravity: up ? 'heavy' : 'floaty', speed: up ? 'fast' : 'slow' }[pick[0]]);
   }
 
   /**
-   * Short synthesized cue: 'pickup' | 'drop' | 'pour' | 'brew' | 'drink' | 'gulp' | 'bubble' | 'pop' | 'boom' | 'splash' | 'fade' | 'win'
-   * | 'socket' | 'portal' | 'locked' | 'acid' | 'stomp' | 'roar' | 'grab' | 'sting' | 'rumble' | 'bite' | 'heartbeat' | 'bookOpen' | 'bookClose' | 'pageFlip'.
+   * Short synthesized cue: 'pickup' | 'drop' | 'pour' | 'stir' | 'throw' | 'brew' | 'drink' | 'gulp' | 'bubble' | 'pop' | 'boom' | 'splash'
+   * | 'fade' | 'win' | 'lose' | 'socket' | 'portal' | 'locked' | 'acid' | 'stomp' | 'roar' | 'grab' | 'sting' | 'rumble' | 'bite'
+   * | 'heartbeat' | 'bookOpen' | 'bookClose' | 'pageFlip' | 'click' | 'giant' | 'tiny' | 'heavy' | 'floaty' | 'fast' | 'slow' | 'fizzle'.
    */
   blip(kind, level = 1) {
     const ctx = this.ctx;
@@ -78,7 +353,7 @@ export class GameAudio {
       g.gain.setValueAtTime(0.0001, t + start);
       g.gain.exponentialRampToValueAtTime(Math.max(vol * level, 0.0002), t + start + 0.03);
       g.gain.exponentialRampToValueAtTime(0.0001, t + start + dur);
-      src.connect(filter).connect(g).connect(this.listener.getInput());
+      src.connect(filter).connect(g).connect(this.sfxBus);
       src.start(t + start);
     };
     const tone = (type, f0, f1, start, dur, vol) => {
@@ -90,7 +365,7 @@ export class GameAudio {
       g.gain.setValueAtTime(0.0001, t + start);
       g.gain.exponentialRampToValueAtTime(Math.max(vol * level, 0.0002), t + start + 0.01);
       g.gain.exponentialRampToValueAtTime(0.0001, t + start + dur);
-      o.connect(g).connect(this.listener.getInput());
+      o.connect(g).connect(this.sfxBus);
       o.start(t + start);
       o.stop(t + start + dur + 0.05);
     };
@@ -185,8 +460,54 @@ export class GameAudio {
         rustle(0, 0.28, 2600, 500, 0.5);
         rustle(0.08, 0.22, 1400, 300, 0.4);
         break;
+      case 'stir':
+        // The ladle swirling the brew: a slosh going round, with a few bubbles
+        for (let i = 0; i < 3; i++) rustle(i * 0.45, 0.5, 260, 700, 0.22);
+        for (let i = 0; i < 7; i++) tone('sine', 220 + Math.random() * 260, 420 + Math.random() * 400, 0.1 + i * 0.18, 0.08, 0.05);
+        break;
+      case 'throw':
+        // A flask whooshing past
+        rustle(0, 0.32, 700, 2600, 0.3);
+        tone('sine', 520, 260, 0, 0.25, 0.04);
+        break;
+      case 'click':
+        tone('triangle', 1250, 900, 0, 0.05, 0.06);
+        break;
+      case 'giant':
+        tone('sawtooth', 220, 55, 0, 0.9, 0.12);
+        tone('sine', 110, 40, 0.1, 0.9, 0.2);
+        break;
+      case 'tiny':
+        tone('sine', 700, 2400, 0, 0.35, 0.08);
+        tone('triangle', 1400, 3200, 0.12, 0.25, 0.05);
+        break;
+      case 'floaty':
+        [523, 659, 784, 1046].forEach((f, i) => tone('sine', f, f * 1.5, i * 0.08, 0.6, 0.05));
+        break;
+      case 'heavy':
+        tone('square', 160, 60, 0, 0.45, 0.08);
+        tone('sine', 80, 30, 0.05, 0.6, 0.25);
+        break;
+      case 'fast':
+        [440, 554, 659, 880, 1108].forEach((f, i) => tone('triangle', f, f, i * 0.045, 0.1, 0.07));
+        break;
+      case 'slow':
+        tone('triangle', 330, 110, 0, 1, 0.09);
+        tone('sine', 165, 70, 0.1, 1, 0.08);
+        break;
+      case 'fizzle':
+        rustle(0, 0.5, 3000, 900, 0.12);
+        break;
+      case 'lose':
+        // The end of the night: a falling minor line over a low drone
+        tone('sawtooth', 55, 49, 0, 3.4, 0.12);
+        [440, 415.3, 349.2, 329.6].forEach((f, i) => tone('triangle', f, f * 0.995, i * 0.55, 1.2, 0.08));
+        break;
       case 'win':
+        // The portal's way home: a bright arpeggio landing on a full major chord
         [523, 659, 784, 1046].forEach((f, i) => tone('triangle', f, f, i * 0.15, 0.3, 0.12));
+        [262, 330, 392, 523, 659].forEach((f) => tone('sine', f, f, 0.6, 2.4, 0.06));
+        tone('triangle', 1568, 1568, 0.75, 1.6, 0.03);
         break;
       case 'bookOpen':
         rustle(0, 0.24, 900, 2100, 0.16);

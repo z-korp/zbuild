@@ -285,9 +285,15 @@ export class QuestView {
     this.synced = false; // first 'lab' message seen: later changes are live
   }
 
-  /** Public quest state from the server's 'lab' message. */
+  /**
+   * Public quest state from the server's 'lab' message. Returns what changed since the last one
+   * (`placed`: sockets just filled, `opened`: the portal just woke up), nothing on the first.
+   */
   sync(msg) {
-    if (!msg.stones) return;
+    const none = { placed: [], opened: false };
+    if (!msg.stones) return none;
+    const before = this.synced ? this.sockets : null;
+    const wasOpen = this.open;
     for (const s of msg.stones) {
       const entry = this.stones[s.id];
       if (!entry) continue;
@@ -306,6 +312,9 @@ export class QuestView {
     this.sockets = msg.sockets;
     this.open = !!msg.portalOpen;
     this.synced = true;
+    if (!before) return none;
+    const placed = this.sockets.flatMap((s, i) => (s !== null && before[i] === null ? [i] : []));
+    return { placed, opened: this.open && !wasOpen };
   }
 
   get placed() {

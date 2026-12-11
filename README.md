@@ -278,8 +278,12 @@ call on Sepolia and HCU per call are in [`contracts/README.md`](contracts/README
 - **Fonts:** Cinzel, Cinzel Decorative, EB Garamond, Alegreya Sans, Courier Prime and Kalam, all
   under the SIL Open Font License 1.1 ([`public/fonts/OFL.txt`](public/fonts/OFL.txt),
   [`public/fonts/CREDITS.md`](public/fonts/CREDITS.md)).
-- **Sound:** no music and no audio files. Every sound effect is synthesized at run time with the
-  Web Audio API (`src/audio.js`).
+- **Sound:** no audio files. All music and every sound effect are synthesized at run time with
+  the Web Audio API ([`src/audio.js`](src/audio.js)), original to this repository (MIT), so there
+  is nothing third-party to license. The music is a night-forest bed (wind, crickets, a distant
+  owl, a low drone, a music-box theme in A minor), a tension layer over the last 30% of the night,
+  and win and lose stings. Music / effects volumes and mute are in the title and pause menus; `M`
+  mutes everything.
 - **Libraries:** [three.js](https://threejs.org) (MIT), [viem](https://viem.sh) (MIT),
   [Vite](https://vite.dev) (MIT), and Zama's FHEVM libraries (`@fhevm/solidity`, `@zama-fhe/sdk`)
   under their own licences.
