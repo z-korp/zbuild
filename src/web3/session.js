@@ -4,6 +4,7 @@ import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { helloMessage, grantTypedData, SESSION_TTL_S } from '../../shared/session.js';
 
 const KEY = 'blindbrew-session-key';
+const GRANT_KEY = 'blindbrew-session-grant';
 
 /**
  * The tab's session key: kept in sessionStorage so a reload keeps the same identity, gone when
@@ -32,6 +33,11 @@ export class SessionWallet {
     this.owner = null;
     this.grant = null;
     this.expires = null;
+    // A reload keeps the wallet's grant too, for this same session key: no second signature
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(GRANT_KEY) ?? 'null');
+      if (saved?.session === this.address && saved.expires > Date.now() / 1000 + 60) Object.assign(this, { owner: saved.owner, grant: saved.grant, expires: saved.expires });
+    } catch {}
   }
 
   /**
@@ -54,6 +60,9 @@ export class SessionWallet {
     this.grant = await wallet.request({ method: 'eth_signTypedData_v4', params: [owner, payload] });
     this.owner = owner;
     this.expires = expires;
+    try {
+      sessionStorage.setItem(GRANT_KEY, JSON.stringify({ session: this.address, owner, grant: this.grant, expires }));
+    } catch {}
   }
 
   /** Signed `session` field of the hello message (silent: the session key signs). */

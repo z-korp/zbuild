@@ -29,6 +29,13 @@ While a potion brews (and, on chain, until it is sealed and any drink of it decr
 takes no ingredient: the relay refuses the pour and the player keeps it. An ingredient put down
 (E away from the cauldron) stays on the ground for anyone to pick up again.
 
+**Leaving and coming back.** A reload, a dropped network or a closed tab reopened from the same
+link (the address bar keeps `?party=<code>` or `?room=<name>`) puts you back in your seat: same
+apprentice, where you stood, with your held item, potions, portal stone and notebook. The relay
+keeps a seat 2 minutes (`SEAT_GRACE_MS`), then what you carried falls where you stood; a room
+everyone left keeps its round as long. A relay restart forgets every round: the players reconnect
+into a new one. The session key and the wallet's grant survive a reload, not a closed tab.
+
 ## Wallet without pop-ups
 
 Every tab makes an ephemeral **session key** (viem, kept in `sessionStorage`, no funds: the room
