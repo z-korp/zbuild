@@ -62,9 +62,10 @@ function createFogNode() {
     const luma = dot(output.rgb, vec3(0.2126, 0.7152, 0.0722));
     const desat = mix(output.rgb, vec3(luma), aerial.mul(0.4).mul(fx.fog));
     const night = vec4(mix(desat, c, f), output.a);
-    // Midnight: a thick, near-black violet wall from ~3 m, swallowing the clearing
+    // Midnight: a thick, dark violet haze from ~3 m, swallowing the clearing; light enough that
+    // the black spectre stands out against it
     const wall = smoothstep(3, 16, dist).mul(dread).mul(0.92);
-    return vec4(mix(night.rgb, color(0x06050c), wall), output.a);
+    return vec4(mix(night.rgb, color(0x2a2340), wall), output.a);
   })();
 }
 

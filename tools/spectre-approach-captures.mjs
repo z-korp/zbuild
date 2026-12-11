@@ -28,7 +28,7 @@ const browser = await chromium.launch({
 const ctx = await browser.newContext({ viewport: { width: 960, height: 540 } });
 
 /** Night clock times to capture (progress 0..1, shown as 22:00..00:00). */
-const TIMES = [0.03, 0.3, 0.55, 0.8, 0.95];
+const TIMES = [0.08, 0.3, 0.55, 0.8, 0.95];
 
 async function run(mode, url) {
   const page = await ctx.newPage();
@@ -53,7 +53,7 @@ async function run(mode, url) {
       window.__zf.teleport(0, 0, 5);
       window.__zf.look(0, 0.22);
     });
-    await sleep(120);
+    await sleep(400);
     seen.push(await page.evaluate(() => window.__zf.spectre.root.position.toArray().map((v) => +v.toFixed(1))));
     const file = `${OUT}/${mode}-${String(Math.round(at * 100)).padStart(2, '0')}.png`;
     await page.screenshot({ path: file });
