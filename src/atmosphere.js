@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { Fn, output, vec4, vec3, float, mix, dot, smoothstep, exp, max, positionWorld, positionView, cameraPosition, length, color } from 'three/tsl';
+import { Fn, uniform, output, vec4, vec3, float, mix, dot, smoothstep, exp, max, positionWorld, positionView, cameraPosition, length, color } from 'three/tsl';
 import { CAULDRON } from '../shared/level.js';
 import { createNightSkyDome, MOON_DIR } from './materials.js';
 import { fx, hearthPulse, onToggle } from './beauty.js';
@@ -33,6 +33,12 @@ function noise1(x) {
 const fbm1 = (x) => noise1(x) * 0.62 + noise1(x * 2.13 + 17.3) * 0.26 + noise1(x * 4.71 + 41.9) * 0.12;
 
 /**
+ * Midnight dread (0..1), raised by the game-over sequence (src/main.js): the fog closes in, dark
+ * and cold, a few metres around the player. A uniform, so it never recompiles a material.
+ */
+export const dread = uniform(0);
+
+/**
  * Scene fog. Legacy: linear range fog 15..62 m. Beauty: exponential aerial haze that fades the
  * far woods into the horizon sky colour and desaturates them, plus a thin ground mist that pools
  * in the first metre above the floor. `fx.fog` blends between both without recompiling.
@@ -55,7 +61,10 @@ function createFogNode() {
     // Aerial perspective: distant colours lose saturation before they reach the haze colour
     const luma = dot(output.rgb, vec3(0.2126, 0.7152, 0.0722));
     const desat = mix(output.rgb, vec3(luma), aerial.mul(0.4).mul(fx.fog));
-    return vec4(mix(desat, c, f), output.a);
+    const night = vec4(mix(desat, c, f), output.a);
+    // Midnight: a thick, near-black violet wall from ~3 m, swallowing the clearing
+    const wall = smoothstep(3, 16, dist).mul(dread).mul(0.92);
+    return vec4(mix(night.rgb, color(0x06050c), wall), output.a);
   })();
 }
 

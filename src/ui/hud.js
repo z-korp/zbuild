@@ -243,6 +243,44 @@ export function pushChatLine(chatLog, name, text) {
   setTimeout(() => line.classList.add('old'), 12000);
 }
 
+/**
+ * Midnight game over: a plain card over black, after the spectre's bite. Time of the night, the
+ * stones found, and Play again (a local night restarts at once; a room restarts on the relay's
+ * timer, so the button counts down instead). The grimoire stays one click away.
+ */
+let gameOverTick = null;
+export function renderGameOver(el, { msg, local }) {
+  if (!el) return;
+  const s = Math.floor((msg.ms ?? 0) / 1000);
+  const time = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  const found = Math.max(0, Math.min(3, msg.stones ?? 0));
+  const runes = [0, 1, 2].map((i) => `<span class="rune${i < found ? ' lit' : ''}">${ICONS.runeGlyph(i)}</span>`).join('');
+  const end = msg.restartIn == null ? null : performance.now() + msg.restartIn;
+  const wait = () => (end === null ? 'Next night once the grimoire is revealed' : `Next night in ${Math.max(0, Math.round((end - performance.now()) / 1000))} s`);
+  el.innerHTML = `
+    <div class="gameover-card" role="dialog" aria-labelledby="gameover-title">
+      <h2 id="gameover-title">Game Over</h2>
+      <p class="gameover-sub">Midnight struck before the portal opened. The spectre ate you.</p>
+      <dl class="gameover-stats">
+        <div><dt>Time</dt><dd>${esc(time)}</dd></div>
+        <div><dt>Stones found</dt><dd><span class="gameover-runes">${runes}</span>${found}/3</dd></div>
+      </dl>
+      <div class="gameover-actions">
+        ${local ? '<button class="btn btn-primary" data-action="again">Play again</button>' : `<button class="btn btn-primary" data-action="again" disabled>${esc(wait())}</button>`}
+        <button class="btn btn-link" data-action="grimoire">The unsealed grimoire</button>
+      </div>
+    </div>`;
+  el.classList.add('visible');
+  clearInterval(gameOverTick);
+  if (!local && end !== null) {
+    gameOverTick = setInterval(() => {
+      const btn = el.querySelector('[data-action="again"]');
+      if (!btn || !el.classList.contains('visible')) return clearInterval(gameOverTick);
+      btn.textContent = wait();
+    }, 500);
+  }
+}
+
 /** Victory / midnight game over: the unsealed grimoire, with the seal proof folded on demand. */
 export function renderRevealLedger(el, { msg, hash, commitmentSeen, ingredients, verified = null }) {
   const PROPERTY_LABELS = { size: 'Size', gravity: 'Gravity', speed: 'Speed', instability: 'Instability' };

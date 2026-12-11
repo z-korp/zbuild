@@ -1,7 +1,7 @@
 // Portal quest end to end, in a real browser against a real relay, with screenshots:
 // portal at spawn, acid island failed without a potion then done with a long-leap potion,
 // ledge (giant) and burrow (tiny) stones, portal activation, walking through (victory), and
-// the midnight monster (game over) in a second room.
+// the midnight spectre (game over) in a second room.
 //
 //   ZF_DEV=1 PORT=8891 node server/index.js &
 //   VITE_ROOM_URL=ws://127.0.0.1:8891 npx vite --port 5291 --strictPort &
@@ -271,16 +271,14 @@ await page.evaluate(() => {
   window.__zf.look(0, 0.5);
 });
 await sleep(5000);
-await shot('09-monster-approaching');
-await page.waitForFunction(() => window.__zf.monster.state?.t > 3.5, null, { timeout: 15000 });
-await shot('10-midnight-monster');
-await page.waitForFunction(() => window.__zf.monster.state?.next > 0, null, { timeout: 10000 });
-await sleep(400);
-await page.evaluate(() => window.__zf.look(0, 0.6));
+await shot('09-midnight-trembles');
+await page.waitForFunction(() => window.__zf.spectre.t > 1.5, null, { timeout: 15000 });
+await shot('10-midnight-spectre');
+await page.waitForFunction(() => window.__zf.spectre.t > 4.2, null, { timeout: 10000 });
 await shot('11-grabbed');
-await page.waitForFunction(() => document.getElementById('reveal').classList.contains('visible'), null, { timeout: 10000 });
-const lost = await page.evaluate(() => document.querySelector('#reveal h2')?.textContent ?? '');
-check(/midnight/i.test(lost), `midnight game over: "${lost}"`);
+await page.waitForFunction(() => document.getElementById('gameover').classList.contains('visible'), null, { timeout: 10000 });
+const lost = await page.evaluate(() => document.querySelector('#gameover h2')?.textContent ?? '');
+check(/game over/i.test(lost), `midnight game over: "${lost}"`);
 await shot('12-game-over');
 
 await browser.close();

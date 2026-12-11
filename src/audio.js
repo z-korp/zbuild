@@ -18,7 +18,7 @@ export class GameAudio {
 
   /**
    * Short synthesized cue: 'pickup' | 'drop' | 'pour' | 'brew' | 'drink' | 'gulp' | 'bubble' | 'pop' | 'boom' | 'splash' | 'fade' | 'win'
-   * | 'socket' | 'portal' | 'locked' | 'acid' | 'stomp' | 'roar' | 'grab' | 'bookOpen' | 'bookClose' | 'pageFlip'.
+   * | 'socket' | 'portal' | 'locked' | 'acid' | 'stomp' | 'roar' | 'grab' | 'sting' | 'rumble' | 'bite' | 'bookOpen' | 'bookClose' | 'pageFlip'.
    */
   blip(kind, level = 1) {
     const ctx = this.ctx;
@@ -123,6 +123,24 @@ export class GameAudio {
       case 'grab':
         tone('sawtooth', 400, 60, 0, 0.6, 0.25);
         tone('sine', 900, 200, 0.05, 0.4, 0.12);
+        break;
+      case 'sting':
+        // Midnight: a dissonant swell, a minor second over a low tritone
+        [110, 116.5, 155.6, 233].forEach((f, i) => tone(i % 2 ? 'sawtooth' : 'triangle', f, f * 0.94, 0.02 * i, 2.8, 0.09));
+        tone('sine', 880, 660, 0, 1.6, 0.05);
+        break;
+      case 'rumble':
+        // The spectre rising: a long sub rumble under breathy noise
+        tone('sine', 46, 30, 0, 3.2, 0.5);
+        tone('triangle', 70, 38, 0.1, 3, 0.18);
+        rustle(0, 3.2, 160, 60, 0.32);
+        break;
+      case 'bite':
+        // Jaws: a hard low slam with a wet crunch
+        tone('square', 160, 38, 0, 0.35, 0.4);
+        tone('sawtooth', 90, 30, 0, 0.6, 0.35);
+        rustle(0, 0.28, 2600, 500, 0.5);
+        rustle(0.08, 0.22, 1400, 300, 0.4);
         break;
       case 'win':
         [523, 659, 784, 1046].forEach((f, i) => tone('triangle', f, f, i * 0.15, 0.3, 0.12));
