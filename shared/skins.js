@@ -1,6 +1,8 @@
 // Mushy skins: the colours a player's mushroom wears, picked in the party lobby.
 // createMushyMaterial (src/mushy.js) swaps the texture's red cap, white spots and orange stem for
-// these; the peach face and hands and the black eyes stay as they are. Adding a skin is one line.
+// these; the peach face and hands and the black eyes stay as they are. Adding a skin is one line
+// at the end of the list: a skin's index is its id in the MushySkins NFT (contracts/), so never
+// reorder or remove one (the contract's owner then raises skinCount with setSkinCount).
 // `cap`, `spots` and `stem` are sRGB hex; the first skin wears the texture's own colours.
 
 export const SKINS = [
@@ -21,8 +23,10 @@ export const isSkin = (id) => SKINS.some((s) => s.id === id);
 /** The skin `id` names, or the default one. */
 export const skinOf = (id) => SKINS.find((s) => s.id === id) ?? SKINS[0];
 
-/** The first skin nobody in `taken` wears (cycling once all are worn). */
-export function freeSkin(taken) {
+/** A random skin nobody in `taken` wears (any skin once all are worn): each player starts different. */
+export function freeSkin(taken, random = Math.random) {
   const list = [...taken];
-  return (SKINS.find((s) => !list.includes(s.id)) ?? SKINS[list.length % SKINS.length]).id;
+  const free = SKINS.filter((s) => !list.includes(s.id));
+  const from = free.length ? free : SKINS;
+  return from[Math.floor(random() * from.length) % from.length].id;
 }

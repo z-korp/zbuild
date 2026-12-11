@@ -31,7 +31,8 @@ import { MockChain } from './web3/mockChain.js';
 import { PartyScene } from './lobby/partyScene.js';
 import { PartyClient } from './lobby/partyClient.js';
 import { normalizeCode, isCode } from '../shared/party.js';
-import { SKINS, DEFAULT_SKIN, isSkin, skinOf } from '../shared/skins.js';
+import { SKINS, DEFAULT_SKIN, isSkin, skinOf, freeSkin } from '../shared/skins.js';
+import { SkinRewardCard, readOwnedSkins } from './web3/skins.js';
 import { copyText } from './ui/clipboard.js';
 import {
   initOverlayUI,
@@ -438,7 +439,9 @@ async function startGame(room) {
   overlay.classList.remove('hidden'); // "Click to play": pointer lock needs the player's click
   camera.rotation.set(0, 0, 0); // facing the cauldron from the spawn
   fheHud.setSession(lobby.handshake);
-  watchWalletPrompts(() => fheHud.walletPrompt()); // any prompt from here on is a bug
+  lobby.gameRoom = room;
+  // Any prompt from here on is a bug, but for the wallet a winner connects to receive their skin
+  watchWalletPrompts(() => skinReward.expectingPrompt || fheHud.walletPrompt());
 
   const bots = Math.min(Math.max(Number(params.get('bots')) || 0, 0), 2);
   if (bots) demoBots = new DemoBots(`${RELAY}/room/${room}`, bots); // ?bots=2: demo players (2 at most)
@@ -630,6 +633,16 @@ function receive(msg) {
       break;
     case 'chat':
       pushChat(msg.name, msg.text);
+      break;
+    case 'skinOffer':
+      if (web3Mode) skinReward.offer(msg);
+      break;
+    case 'skin':
+      skinReward.update(msg);
+      if (msg.stage === 'revealed' && isSkin(msg.skin)) {
+        lobby.owned.add(msg.skin);
+        renderSkins();
+      }
       break;
   }
 }
@@ -1289,8 +1302,12 @@ const lobby = {
   /** Lazily created only when the player opts into online/web3 mode. */
   wallet: null,
   hue: Math.random() * Math.PI * 2,
-  /** Skin the player picked (kept in localStorage), else the one the party gave them; null before either. */
-  skin: storedSkin(),
+  /** Skin the player picked (kept in localStorage), else a random one until the party gives them a free one. */
+  skin: storedSkin() ?? freeSkin([]),
+  /** Skins the connected wallet holds as MushySkins NFTs (src/web3/skins.js). */
+  owned: new Set(),
+  /** The game room the session signed, for a skin claim at the end. */
+  gameRoom: null,
   /** Whether `skin` is the player's own pick: only then is it sent, else the party hands out a free one. */
   skinPicked: storedSkin() !== null,
   /** Signed `session` for the relay (shared/session.js). */
@@ -1326,8 +1343,21 @@ skinRow.innerHTML = SKINS.map(
 const skinName = document.getElementById('party-skin-name');
 function renderSkins() {
   const current = lobby.skin ?? DEFAULT_SKIN;
-  for (const b of skinRow.children) b.setAttribute('aria-checked', String(b.dataset.skin === current));
-  skinName.textContent = skinOf(current).name;
+  for (const b of skinRow.children) {
+    b.setAttribute('aria-checked', String(b.dataset.skin === current));
+    b.classList.toggle('owned', lobby.owned.has(b.dataset.skin));
+    b.title = `${skinOf(b.dataset.skin).name}${lobby.owned.has(b.dataset.skin) ? ' · you own this skin (NFT)' : ''}`;
+  }
+  skinName.textContent = `${skinOf(current).name}${lobby.owned.has(current) ? ' · owned' : ''}`;
+}
+/** Mark the skins `owner` holds as NFTs; with no owner, the wallet the browser already shares (no prompt). */
+async function refreshOwnedSkins(owner) {
+  try {
+    owner ??= (await injectedWallet()?.request({ method: 'eth_accounts' }))?.[0];
+  } catch {}
+  if (!owner) return;
+  lobby.owned = await readOwnedSkins(owner);
+  renderSkins();
 }
 skinRow.addEventListener('click', (e) => {
   const id = e.target.closest('[data-skin]')?.dataset.skin;
@@ -1343,6 +1373,12 @@ skinRow.addEventListener('click', (e) => {
   else renderSolo();
 });
 const shortAddr = (a) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+/** End of a round won on chain: the winner's Mushy skin NFT (src/web3/skins.js). */
+const skinReward = new SkinRewardCard(document.getElementById('skin-reward'), {
+  wallet: () => ensureWeb3Wallet(),
+  handshake: () => ensureWeb3Wallet().handshake(lobby.gameRoom),
+  send: (msg) => net?.send(msg),
+});
 const PARTY_ERRORS = {
   unknown: 'No party with that code. Check it with your friend.',
   full: 'That party is full (8 players).',
@@ -1456,6 +1492,7 @@ function openWeb3Lobby(joinCode = '') {
   overlay.classList.add('hidden');
   renderSession();
   renderSolo();
+  refreshOwnedSkins(lobby.wallet?.owner);
   if (!lobby.party) connectParty();
   if (isCode(joinCode)) {
     lobby.el.code.value = joinCode;
@@ -1517,6 +1554,7 @@ lobby.el.connect.addEventListener('click', async () => {
     const wallet = ensureWeb3Wallet();
     await wallet.connect(); // the only wallet prompts of the game, here in the lobby
     renderSession();
+    refreshOwnedSkins(wallet.owner);
     if (lobby.view) lobby.party.send('profile', { session: await wallet.handshake('party') });
   } catch (err) {
     lobby.el.error.textContent = err?.code === 4001 ? 'Signature declined. You can still play with your session key.' : `Wallet: ${err?.message ?? err}`;
@@ -1812,6 +1850,8 @@ if (import.meta.env.DEV) {
     startLocalGame,
     fheHud,
     lobby,
+    renderSkins,
+    skinReward,
     viewmodel: () => viewmodel,
     beauty: beautyApi,
     pipeline,

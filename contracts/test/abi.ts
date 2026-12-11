@@ -2,6 +2,7 @@ import { expect } from "chai";
 import { artifacts } from "hardhat";
 
 import committed from "../abi/BlindBrewGrimoire.json";
+import committedSkins from "../abi/MushySkins.json";
 import * as iface from "../src/blindBrewGrimoire";
 import { loadGame, unpack } from "./helpers/game";
 
@@ -9,6 +10,11 @@ describe("published interface", function () {
   it("abi/BlindBrewGrimoire.json matches the compiled contract (npx hardhat run scripts/export-abi.ts)", async function () {
     const { abi } = await artifacts.readArtifact("BlindBrewGrimoire");
     expect(committed).to.deep.eq(abi);
+  });
+
+  it("abi/MushySkins.json matches the compiled contract (npx hardhat run scripts/export-abi.ts)", async function () {
+    const { abi } = await artifacts.readArtifact("MushySkins");
+    expect(committedSkins).to.deep.eq(abi);
   });
 
   it("src/blindBrewGrimoire.ts indexes and rules match the game", async function () {

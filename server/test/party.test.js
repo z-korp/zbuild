@@ -102,17 +102,26 @@ test('skins: a member without a pick gets one nobody wears; a pick is kept, even
   const { code } = parties.create(member(1));
   parties.join(code, member(2));
   parties.join(code, member(3, { skin: 'toadstool' }));
-  const view = Parties.view(parties.of(1), 1);
-  assert.deepEqual(view.members.map((m) => m.skin), ['toadstool', 'bluecap', 'toadstool']);
+  const [a, b, c] = Parties.view(parties.of(1), 1).members.map((m) => m.skin);
+  assert.ok(isSkin(a) && isSkin(b) && a !== b);
+  assert.equal(c, 'toadstool');
   parties.update(2, { skin: 'golden' });
   parties.join(code, member(4));
-  assert.deepEqual(Parties.view(parties.of(1), 1).members.map((m) => m.skin), ['toadstool', 'golden', 'toadstool', 'bluecap']);
+  const skins = Parties.view(parties.of(1), 1).members.map((m) => m.skin);
+  assert.deepEqual(skins.slice(0, 3), [a, 'golden', 'toadstool']);
+  assert.ok(!skins.slice(0, 3).includes(skins[3]));
 });
 
-test('freeSkin: first unworn skin, cycling once every skin is worn', () => {
-  assert.equal(freeSkin([]), SKINS[0].id);
-  assert.equal(freeSkin([SKINS[0].id, SKINS[2].id]), SKINS[1].id);
-  assert.equal(freeSkin(SKINS.map((s) => s.id)), SKINS[0].id);
+test('freeSkin: a random unworn skin, any skin once every skin is worn', () => {
+  const ids = SKINS.map((s) => s.id);
+  assert.equal(freeSkin([], () => 0), ids[0]);
+  assert.equal(freeSkin([], () => 0.999), ids.at(-1));
+  assert.equal(freeSkin([ids[0], ids[2]], () => 0), ids[1]);
+  assert.equal(freeSkin([ids[0], ids[2]], () => 0.999), ids.at(-1));
+  assert.equal(freeSkin(ids.slice(1), () => 0.5), ids[0]);
+  assert.equal(freeSkin(ids, () => 0.999), ids.at(-1));
+  const seen = new Set(Array.from({ length: 400 }, () => freeSkin([])));
+  assert.equal(seen.size, SKINS.length, 'every skin can be the starting one');
   assert.ok(SKINS.every((s) => isSkin(s.id)) && !isSkin('nope') && !isSkin(undefined));
   assert.equal(new Set(SKINS.map((s) => s.id)).size, SKINS.length);
 });

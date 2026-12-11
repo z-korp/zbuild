@@ -14,6 +14,7 @@ import { verifySession } from './session.js';
 import { normalizeCode, isCode } from '../shared/party.js';
 import { isSkin, freeSkin } from '../shared/skins.js';
 import { normalize } from '../shared/fheTelemetry.js';
+import { createSkinRewards, createMockSkinRewards } from './skinRewards.js';
 
 // server/.env (see .env.example) also when the relay runs as plain `node index.js` (the VPS's
 // systemd unit); variables already set in the environment win
@@ -36,6 +37,15 @@ const NIGHT = Number(process.env.NIGHT_MS) > 0 ? Number(process.env.NIGHT_MS) : 
 const DEV = process.env.ZF_DEV === '1';
 /** GRIMOIRE_MODE=fhevm: the grimoire is BlindBrewGrimoire.sol on Sepolia; default: local sealed grimoire. */
 const makeGrimoire = await grimoireFactory(process.env);
+/**
+ * Mushy skin rewards (server/skinRewards.js): a MushySkins token per winner of a room won on chain,
+ * when the contract is deployed; with ZF_DEV=1 and no chain, a simulated draw for test automation.
+ */
+const skinRewards = makeGrimoire.chain?.skins
+  ? createSkinRewards({ chain: makeGrimoire.chain })
+  : DEV && !makeGrimoire.onChain
+    ? createMockSkinRewards()
+    : null;
 /** FHEVM mode: on-chain rooms at once, and on-chain rounds an hour (each spends the relay's wallet). */
 const chainBudget = new ChainBudget({
   maxRooms: Number(process.env.MAX_CHAIN_ROOMS) > 0 ? Number(process.env.MAX_CHAIN_ROOMS) : 4,
@@ -117,6 +127,21 @@ const spawnPoint = () => [
   0,
   +(SPAWN.minZ + Math.random() * (SPAWN.maxZ - SPAWN.minZ)).toFixed(2),
 ];
+
+/**
+ * After a victory: once the chain recorded the win (RoomWon), offer every player a skin. The offer
+ * outlives the restart: the room's win stays on chain, and a player may take time to connect a wallet.
+ */
+async function offerSkins(room) {
+  if (!skinRewards) return;
+  const grimoire = room.lab.grimoire;
+  const roomId = skinRewards.mode === 'mock' ? `mock-${Date.now()}` : await grimoire.wonRoom?.().catch(() => null);
+  if (roomId == null) return; // a local round, or the chain did not record the win: no NFT to back
+  room.reward = { roomId: String(roomId), team: new Set([...room.players.values()].filter((pl) => !pl.bot).map((pl) => pl.id)) };
+  for (const pl of room.players.values())
+    if (room.reward.team.has(pl.id))
+      send(pl.ws, { t: 'skinOffer', mode: skinRewards.mode, chainId: skinRewards.chainId, contract: skinRewards.contract, roomId: room.reward.roomId });
+}
 
 function restart(room) {
   room.lab.reset();
@@ -477,6 +502,11 @@ wss.on('connection', (ws, req) => {
           };
           g.ready = (handle) => Date.now() >= (readyAt.get(handle) ?? 0);
         }
+        if (msg.openPortal === true) {
+          // Skip the stone quest (tools/skin-nft-captures.mjs): every socket holds its stone
+          lab.sockets = lab.sockets.map((_, i) => i);
+          changed();
+        }
         if (finite(msg.nightMs, 1e8) && msg.nightMs >= 5000) {
           lab.setNightLength(msg.nightMs);
           changed();
@@ -501,6 +531,22 @@ wss.on('connection', (ws, req) => {
         if (msg.bot === true) pl.bot = true; // demo bot (?bots=N): never needed for the victory
         broadcast(room, { t: 'join', player: publicState(pl) }, pl.id);
         break;
+      case 'claimSkin': {
+        // A winner names the wallet that receives their skin: the session's owner, which signed the
+        // grant (shared/session.js). The session key alone is a burner gone with the tab: refused.
+        const reward = room.reward;
+        if (!skinRewards || !reward?.team.has(pl.id)) break;
+        verifySession(msg.session, name).then((s) => {
+          if (!s?.owner) return send(ws, { t: 'skin', stage: 'failed', reason: 'Connect a wallet to receive your skin.' });
+          skinRewards
+            .claim(reward.roomId, s.owner, (stage) => send(ws, { t: 'skin', owner: s.owner, ...stage }))
+            .catch((err) => {
+              console.error(`[skins] claim of ${s.owner} for room ${reward.roomId} failed: ${err?.shortMessage ?? err?.message ?? err}`);
+              send(ws, { t: 'skin', stage: 'failed', reason: 'The chain did not mint the skin. Try again.' });
+            });
+        });
+        break;
+      }
       case 'chat': {
         const text = typeof msg.text === 'string' ? msg.text.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 140) : '';
         if (text) broadcast(room, { t: 'chat', name: pl.name, text });
@@ -545,6 +591,7 @@ setInterval(() => {
     const midnight = victory ? null : room.lab.checkMidnight(now);
     const end = victory ? { t: 'victory', ...victory } : midnight ? { t: 'midnight', ...midnight, grabbed: players.map((pl) => pl.id) } : null;
     if (end) {
+      if (victory) offerSkins(room);
       const ended = { ...end, team: team.map((pl) => pl.name) };
       const restartLater = () =>
         setTimeout(() => {
