@@ -315,3 +315,21 @@ test('3P Mushy preserves embedded texture_25 baseColorTexture in SRGBColorSpace 
   assert.equal(mesh.material.map.colorSpace, THREE.SRGBColorSpace, '3P Mushy texture must use SRGBColorSpace');
   assert.equal(mesh.material.color.getHex(), 0xffffff, '3P Mushy base color multiplier must stay pure #ffffff');
 });
+
+test('Mushy eyes and mouth carry the faceInk mask, and nothing else does', async () => {
+  const gltf = await loadGlb('public/models/mushy_33anims.glb');
+  const kit = new ApprenticeKit(gltf);
+  const mesh = kit.create(0.4).model.getObjectByName('mesh_char_27');
+  const ink = mesh.geometry.getAttribute('faceInk');
+  assert.ok(ink, 'mesh_char_27 must carry the faceInk attribute');
+  const pos = mesh.geometry.getAttribute('position');
+  let count = 0;
+  for (let i = 0; i < ink.count; i++) {
+    if (!ink.getX(i)) continue;
+    count++;
+    // Face features sit at the top front of the stalk (raw Armature space: y forward, z down)
+    assert.ok(pos.getY(i) > 0.8 && pos.getZ(i) < -8.3 && pos.getZ(i) > -8.9, `faceInk vertex ${i} is off the face`);
+  }
+  assert.equal(count, 2 * 76 + 18 + 2 * 41, 'two eyes (76 vertices each) and a three-piece mouth');
+  assert.ok(mesh.material.colorNode && mesh.material.emissiveNode, 'Mushy material must mask colour and emissive');
+});
