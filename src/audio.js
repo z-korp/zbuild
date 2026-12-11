@@ -18,7 +18,7 @@ export class GameAudio {
 
   /**
    * Short synthesized cue: 'pickup' | 'drop' | 'pour' | 'brew' | 'drink' | 'gulp' | 'bubble' | 'pop' | 'boom' | 'splash' | 'fade' | 'win'
-   * | 'socket' | 'portal' | 'locked' | 'acid' | 'stomp' | 'roar' | 'grab' | 'sting' | 'rumble' | 'bite' | 'bookOpen' | 'bookClose' | 'pageFlip'.
+   * | 'socket' | 'portal' | 'locked' | 'acid' | 'stomp' | 'roar' | 'grab' | 'sting' | 'rumble' | 'bite' | 'heartbeat' | 'bookOpen' | 'bookClose' | 'pageFlip'.
    */
   blip(kind, level = 1) {
     const ctx = this.ctx;
@@ -134,6 +134,11 @@ export class GameAudio {
         tone('sine', 46, 30, 0, 3.2, 0.5);
         tone('triangle', 70, 38, 0.1, 3, 0.18);
         rustle(0, 3.2, 160, 60, 0.32);
+        break;
+      case 'heartbeat':
+        // Lub-dub, felt more than heard
+        tone('sine', 62, 38, 0, 0.16, 0.42);
+        tone('sine', 55, 34, 0.24, 0.2, 0.3);
         break;
       case 'bite':
         // Jaws: a hard low slam with a wet crunch

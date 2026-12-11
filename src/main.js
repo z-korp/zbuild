@@ -47,6 +47,7 @@ import {
 import { createBoot } from './ui/boot.js';
 import { BASE, body, createJumpState, NEUTRAL, stepHorizontalVelocity, stepJump } from '../shared/physics.js';
 import { SPAWN, CAULDRON, STONE_SPOTS, inAcid } from '../shared/level.js';
+import { NIGHT_MS } from '../shared/lab.js';
 
 // The game: a co-op alchemy party game in a moonlit Night Forest. A secret grimoire, drawn by
 // the server, gives every ingredient hidden properties; forage ingredients in the woods, bring
@@ -194,7 +195,7 @@ spectre.ready.then(scheduleCompile);
 
 // --- Night clock ------------------------------------------------------------------
 /** The night runs from 22:00 to midnight over the server's night length. */
-const night = { ms: 11 * 60_000, deadline: performance.now() + 11 * 60_000, warned: false, nextStomp: 0, ended: false };
+const night = { ms: 11 * 60_000, deadline: performance.now() + 11 * 60_000, warned: false, nextStomp: 0, nextBeat: 0, ended: false };
 function setNight(leftMs, totalMs = night.ms) {
   if (!Number.isFinite(leftMs)) return;
   night.ms = totalMs;
@@ -204,6 +205,8 @@ function setNight(leftMs, totalMs = night.ms) {
 let midnight = null;
 /** ?midnight=1 (review): every night strikes midnight a couple of seconds after it starts. */
 const DEBUG_MIDNIGHT = new URLSearchParams(location.search).get('midnight') === '1';
+/** ?clock=20x (review): the night runs that many times faster, to watch the spectre come in a minute. */
+const CLOCK_SCALE = Math.min(Math.max(parseFloat(new URLSearchParams(location.search).get('clock') ?? '') || 1, 1), 1000);
 
 // --- Movement -----------------------------------------------------------------
 /** Ground speed of each move (m/s), derived directly from shared/physics.js BASE speeds. */
@@ -389,7 +392,7 @@ async function startLocalGame() {
 
   const kit = await kitPromise;
   if (web3Mode) return; // user opted into the web3 lobby while assets loaded
-  localRoom = new LocalRoom({ dev: import.meta.env.DEV });
+  localRoom = new LocalRoom({ dev: import.meta.env.DEV, nightMs: NIGHT_MS / CLOCK_SCALE });
   const socketFactory = () => localRoom.connect();
   const bots = Math.min(Math.max(Number(params.get('bots')) || 0, 0), 2);
   if (bots) demoBots = new DemoBots('local://solo', bots, socketFactory);
@@ -475,6 +478,8 @@ function receive(msg) {
       if (msg.kind === 'op' && msg.op === 'drink' && msg.step) brewFx.setStep(msg.by, msg.step);
       break;
     case 'welcome':
+      // ?clock=Nx in a relay room: a relay started with ZF_DEV=1 shortens its night (others ignore it)
+      if (CLOCK_SCALE > 1 && !localRoom) net?.send({ t: 'dev', nightMs: NIGHT_MS / CLOCK_SCALE });
       lab.myId = msg.id;
       effectMs = msg.effectMs;
       lab.setIngredients(msg.ingredients);
@@ -574,6 +579,7 @@ function receive(msg) {
       break;
     case 'victory':
       ended = msg;
+      night.ended = true; // the spectre stops where it is, the heartbeat too
       audio.blip('win');
       showReveal(hud.reveal, msg, commitment, new Map(lab.ingredients.map((i) => [i.id, i])), roundSeen);
       fps.unlock();
@@ -671,15 +677,30 @@ const camShake = new THREE.Vector3();
 
 /** Each frame: the last minute's rumbles, then the midnight sequence. */
 function updateNight(dt) {
-  const left = night.deadline - performance.now();
-  if (!night.ended && left < 60_000 && left > 0) {
+  const now = performance.now();
+  const left = night.deadline - now;
+  // The spectre's place follows the night clock alone (the relay's), so a room sees it as one
+  const progress = night.ended ? 1 : Math.min(1, Math.max(0, 1 - left / night.ms));
+  spectre.approach(progress, dt, lobby.entered && !!net);
+  // Dread builds over the last quarter of the night: a heartbeat speeding up, the dark and the
+  // fog creeping in; the last ~minute adds the ground trembling under its steps
+  const lastQuarter = night.ms * 0.25;
+  const lastMinute = Math.min(60_000, night.ms * 0.09);
+  if (!night.ended && left > 0 && left < lastQuarter) {
+    const k = 1 - left / lastQuarter;
+    dread.value = 0.35 * k * k;
+    if (now > night.nextBeat) {
+      audio.blip('heartbeat', 0.35 + 0.65 * k);
+      night.nextBeat = now + THREE.MathUtils.lerp(1500, 520, k);
+    }
+  }
+  if (!night.ended && left < lastMinute && left > 0) {
     if (!night.warned) {
       night.warned = true;
-      banner('<b>The ground trembles…</b><br>Something is waking in the dark. Rebuild the portal!', 5);
+      banner('<b>The ground trembles…</b><br>The spectre is almost here. Rebuild the portal!', 5);
     }
-    const now = performance.now();
     if (now > night.nextStomp) {
-      const k = 1 - left / 60_000;
+      const k = 1 - left / lastMinute;
       audio.blip('stomp', 0.25 + 0.75 * k);
       vfx.addTrauma(0.08 + 0.25 * k);
       night.nextStomp = now + THREE.MathUtils.lerp(2600, 1100, k);
@@ -1682,6 +1703,7 @@ if (import.meta.env.DEV) {
     quest,
     spectre,
     midnight: () => midnight,
+    nightProgress: () => (night.ended ? 1 : Math.min(1, Math.max(0, 1 - (night.deadline - performance.now()) / night.ms))),
     armDebugMidnight,
     vfx,
     brewFx,

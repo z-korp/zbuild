@@ -459,6 +459,10 @@ wss.on('connection', (ws, req) => {
           };
           g.ready = (handle) => Date.now() >= (readyAt.get(handle) ?? 0);
         }
+        if (finite(msg.nightMs, 1e8) && msg.nightMs >= 5000) {
+          lab.setNightLength(msg.nightMs);
+          changed();
+        }
         if (finite(msg.nightLeft, 1e8)) {
           lab.midnightAt = Date.now() + msg.nightLeft;
           changed();
