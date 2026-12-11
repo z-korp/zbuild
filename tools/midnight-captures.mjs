@@ -83,7 +83,7 @@ async function run(mode, url) {
   if (mode === 'local') {
     await page.click('#gameover [data-action="again"]');
     await page.waitForFunction(() => !window.__zf.midnight() && !document.getElementById('gameover').classList.contains('visible'), null, { timeout: 10000 });
-    check(await page.evaluate(() => !document.body.classList.contains('midnight-seq') && !window.__zf.spectre.root.visible), 'local: Play again starts a new night');
+    check(await page.evaluate(() => !document.body.classList.contains('midnight-seq') && window.__zf.spectre.t < 0 && window.__zf.nightProgress() < 0.5), 'local: Play again starts a new night');
   }
   await page.close();
   return frames;

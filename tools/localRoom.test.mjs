@@ -129,3 +129,27 @@ test('LocalRoom supports bots alongside the local player without blocking victor
     room.close();
   }
 });
+
+test('dev nightMs (?clock=Nx) shortens the night, keeps its progress, and lasts into the next night', async () => {
+  const room = new LocalRoom({ dev: true, nightMs: 600_000 });
+  try {
+    const client = connectClient(room);
+    await client.flush();
+    const lab = room.lab;
+    const now = Date.now();
+    lab.midnightAt = now + 300_000; // half the night gone
+    client.send({ t: 'dev', nightMs: 30_000 });
+    await client.flush();
+    assert.equal(lab.nightMs, 30_000);
+    assert.ok(Math.abs(lab.nightLeft() - 15_000) < 200, `half of the short night left: ${lab.nightLeft()}`);
+    const sync = client.msgs.filter((m) => m.t === 'lab').at(-1);
+    assert.equal(sync.nightMs, 30_000, 'clients learn the new night length');
+    client.send({ t: 'dev', nightMs: 10 });
+    await client.flush();
+    assert.equal(lab.nightMs, 30_000, 'a night under 5 s is refused');
+    room.restart();
+    assert.ok(Math.abs(lab.nightLeft() - 30_000) < 200, 'the next night has the short length too');
+  } finally {
+    room.close();
+  }
+});

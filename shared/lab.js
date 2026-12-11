@@ -93,6 +93,16 @@ export class Lab {
     };
   }
 
+  /**
+   * Test hook (dev 'nightMs' message, ?clock=Nx): a night of `nightMs` from now on, keeping how far
+   * into the night the room already is. Later nights keep that length.
+   */
+  setNightLength(nightMs, now = Date.now()) {
+    const progress = 1 - this.nightLeft(now) / this.nightMs;
+    this.nightMs = nightMs;
+    this.midnightAt = now + nightMs * (1 - progress);
+  }
+
   /** Time left until midnight (ms). */
   nightLeft(now = Date.now()) {
     return Math.max(0, this.midnightAt - now);
