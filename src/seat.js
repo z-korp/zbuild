@@ -75,3 +75,20 @@ export function takeSeat(room, now = Date.now()) {
     },
   };
 }
+
+/**
+ * The address a game tab shows, so a reload or a reopened tab finds its round: the game room
+ * always (it outlives the lobby and a relay restart, where the party code is gone), and the party
+ * code when there is one (for the player's eyes). Lobby switches (?web3, ?lobby) go: the room
+ * leads straight back into the game. Other parameters (?bots, ?clock) stay.
+ * @param {string} href current location
+ * @param {string} room game room
+ * @param {string | null} [code] party code, if the round came from a party
+ */
+export function gameHref(href, room, code = null) {
+  const url = new URL(href);
+  for (const k of ['web3', 'lobby', 'party', 'room']) url.searchParams.delete(k);
+  if (code) url.searchParams.set('party', code);
+  url.searchParams.set('room', room);
+  return url.href;
+}

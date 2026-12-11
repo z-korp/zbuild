@@ -25,7 +25,7 @@ import { GameAudio } from './audio.js';
 import { QuestView } from './portalQuest.js';
 import { Spectre, SPECTRE_BEATS } from './spectre.js';
 import { GAME_NAME } from '../shared/game.js';
-import { takeSeat } from './seat.js';
+import { takeSeat, gameHref } from './seat.js';
 import { SessionWallet, injectedWallet, watchWalletPrompts } from './web3/session.js';
 import { FheHud } from './web3/fheHud.js';
 import { MockChain } from './web3/mockChain.js';
@@ -448,11 +448,8 @@ async function startGame(room) {
   const bots = Math.min(Math.max(Number(params.get('bots')) || 0, 0), 2);
   if (bots) demoBots = new DemoBots(`${RELAY}/room/${room}`, bots); // ?bots=2: demo players (2 at most)
   seat = takeSeat(room);
-  // The address bar leads back here: the party's code (its room outlives the lobby), else the room
-  const url = new URL(location.href);
-  for (const k of ['web3', 'lobby', 'party', 'room']) url.searchParams.delete(k);
-  url.searchParams.set(lobby.view?.code ? 'party' : 'room', lobby.view?.code ?? room);
-  history.replaceState(null, '', url);
+  // The address bar leads back here, even once the relay forgot the party (?room= wins at startup)
+  history.replaceState(null, '', gameHref(location.href, room, lobby.view?.code ?? (PARTY_CODE || null)));
   net = new Net(`${RELAY}/room/${room}`, scene, (hue) => kit.create(hue), (text) => overlayUI.setPartyStatus(text), {
     name: playerName(),
     seat: seat.token,
@@ -1381,7 +1378,7 @@ skinRow.addEventListener('click', (e) => {
 });
 const shortAddr = (a) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const PARTY_ERRORS = {
-  unknown: 'No party with that code. Check it with your friend.',
+  unknown: 'No party with that code: it may have ended, or the relay restarted. Check it with your friend, or create a new party.',
   full: 'That party is full (8 players).',
   'not-host': 'Only the host can launch the game.',
   'not-ready': 'Everyone has to be ready first.',
@@ -1460,7 +1457,14 @@ function connectParty() {
     onParty: renderParty,
     onError: (reason) => {
       lobby.el.error.textContent = PARTY_ERRORS[reason] ?? reason;
-      if (reason === 'unknown' && !lobby.view) history.replaceState(null, '', location.pathname);
+      if (reason === 'unknown' && !lobby.view) {
+        // A dead code (party over, relay restarted): drop it, stay in a lobby that can create or join
+        const url = new URL(location.href);
+        url.searchParams.delete('party');
+        url.searchParams.set('web3', '1');
+        history.replaceState(null, '', url);
+        lobby.el.code.value = '';
+      }
     },
     onStatus: (online) => {
       lobby.el.error.textContent = online ? '' : 'Reaching the relay…';

@@ -30,11 +30,12 @@ takes no ingredient: the relay refuses the pour and the player keeps it. An ingr
 (E away from the cauldron) stays on the ground for anyone to pick up again.
 
 **Leaving and coming back.** A reload, a dropped network or a closed tab reopened from the same
-link (the address bar keeps `?party=<code>` or `?room=<name>`) puts you back in your seat: same
+link (the address bar keeps the game room, `?room=<name>`, beside the party code) puts you back in your seat: same
 apprentice, where you stood, with your held item, potions, portal stone and notebook. The relay
 keeps a seat 2 minutes (`SEAT_GRACE_MS`), then what you carried falls where you stood; a room
 everyone left keeps its round as long. A relay restart forgets every round: the players reconnect
-into a new one. The session key and the wallet's grant survive a reload, not a closed tab.
+into a new one, and a reload finds that room even though the party code is gone (an old invite
+link says the party no longer exists and leaves a lobby that can create one). The session key and the wallet's grant survive a reload, not a closed tab.
 
 ## Wallet without pop-ups
 
