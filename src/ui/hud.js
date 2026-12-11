@@ -1,5 +1,7 @@
 import { ICONS } from './icons.js';
 import { stoneRule } from '../../shared/grimoire.js';
+import { normalizeCode, isCode } from '../../shared/party.js';
+import { copyText } from './clipboard.js';
 
 // Minimal fantasy HUD: one focal element at a time (the interaction prompt), everything else
 // small, frameless and contextual. Secondary info (controls, seal, room) lives in the menus.
@@ -22,7 +24,7 @@ export function showToast(message, durationMs = 2400) {
 }
 
 /** Wire the title / pause overlay: enter, resume, return to clearing, controls, invite, party status. */
-export function initOverlayUI({ overlay, onEnter, onReturnClearing, onOpenWeb3Lobby }) {
+export function initOverlayUI({ overlay, onEnter, onReturnClearing, onOpenWeb3Lobby, onJoinCode }) {
   const room = new URLSearchParams(location.search).get('room') ?? 'lobby';
   let hasEntered = false;
 
@@ -32,12 +34,8 @@ export function initOverlayUI({ overlay, onEnter, onReturnClearing, onOpenWeb3Lo
 
   const copyInvite = async (e) => {
     e?.stopPropagation();
-    try {
-      await navigator.clipboard.writeText(location.href);
-      showToast(`Invite link for #${room} copied`);
-    } catch {
-      showToast(`Share this URL to invite friends to #${room}`);
-    }
+    if (await copyText(location.href)) showToast(`Invite link for #${room} copied`);
+    else showToast(`Share this URL to invite friends to #${room}`);
   };
   overlay.querySelectorAll('[data-action="copy-room"]').forEach((btn) => btn.addEventListener('click', copyInvite));
   overlay.querySelectorAll('[data-action="open-web3-lobby"]').forEach((btn) =>
@@ -46,6 +44,24 @@ export function initOverlayUI({ overlay, onEnter, onReturnClearing, onOpenWeb3Lo
       onOpenWeb3Lobby?.();
     })
   );
+
+  // Title screen: join a friend's party by typing its code
+  const joinForm = overlay.querySelector('[data-action="join-code"]');
+  if (joinForm) {
+    const input = joinForm.elements.code;
+    input.addEventListener('keydown', (e) => e.stopPropagation()); // typing is not playing
+    input.addEventListener('input', () => input.removeAttribute('aria-invalid'));
+    joinForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const code = normalizeCode(input.value);
+      if (!isCode(code)) {
+        input.setAttribute('aria-invalid', 'true');
+        showToast('A party code has 5 letters or digits.');
+        return;
+      }
+      onJoinCode?.(code);
+    });
+  }
 
   const triggerEnter = (e) => {
     e?.stopPropagation();

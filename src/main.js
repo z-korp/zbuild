@@ -30,6 +30,7 @@ import { MockChain } from './web3/mockChain.js';
 import { PartyScene } from './lobby/partyScene.js';
 import { PartyClient } from './lobby/partyClient.js';
 import { normalizeCode, isCode } from '../shared/party.js';
+import { copyText } from './ui/clipboard.js';
 import {
   initOverlayUI,
   renderSeal,
@@ -231,6 +232,7 @@ const overlayUI = initOverlayUI({
   onEnter: enterGame,
   onReturnClearing: () => verbs.home(),
   onOpenWeb3Lobby: () => openWeb3Lobby(),
+  onJoinCode: (code) => openWeb3Lobby(code),
 });
 fps.addEventListener('lock', () => {
   overlayUI.markEntered();
@@ -1178,7 +1180,7 @@ const lobby = {
   party: null,
   view: null,
   el: Object.fromEntries(
-    ['create', 'join', 'code', 'start', 'room', 'codeBig', 'members', 'ready', 'launch', 'wait', 'error', 'session', 'connect', 'invite', 'local'].map((k) => [
+    ['create', 'join', 'code', 'start', 'room', 'codeBig', 'copyCode', 'invite', 'shareText', 'localHint', 'members', 'ready', 'launch', 'wait', 'error', 'session', 'connect', 'local'].map((k) => [
       k,
       document.getElementById(`party-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`),
     ]),
@@ -1325,16 +1327,29 @@ lobby.el.ready.addEventListener('click', () => {
   lobby.party.send('ready', { ready: !me?.ready });
 });
 lobby.el.launch.addEventListener('click', () => lobby.party.send('start'));
-lobby.el.invite.addEventListener('click', async () => {
-  const url = `${location.origin}${location.pathname}?party=${lobby.view?.code ?? ''}`;
-  try {
-    await navigator.clipboard.writeText(url);
-    lobby.el.invite.textContent = 'Link copied!';
-  } catch {
-    lobby.el.invite.textContent = url;
+/** Copy `text`, say "Copied!" on the button; if the browser refuses, show it selected to copy by hand. */
+async function shareFrom(button, text) {
+  const label = button.dataset.label ?? (button.dataset.label = button.textContent);
+  clearTimeout(button.copiedTimer);
+  const copied = await copyText(text);
+  lobby.el.shareText.hidden = copied;
+  if (copied) {
+    button.textContent = 'Copied!';
+    button.classList.add('copied');
+    button.copiedTimer = setTimeout(() => {
+      button.textContent = label;
+      button.classList.remove('copied');
+    }, 1800);
+  } else {
+    lobby.el.shareText.value = text;
+    lobby.el.shareText.focus();
+    lobby.el.shareText.select();
   }
-  setTimeout(() => (lobby.el.invite.textContent = 'Copy invite link'), 2500);
-});
+}
+lobby.el.copyCode.addEventListener('click', () => shareFrom(lobby.el.copyCode, lobby.view?.code ?? ''));
+lobby.el.invite.addEventListener('click', () => shareFrom(lobby.el.invite, `${location.origin}${location.pathname}?party=${lobby.view?.code ?? ''}`));
+// On this machine the party lives on a local relay: say so, friends elsewhere can't reach it
+lobby.el.localHint.hidden = !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 lobby.el.connect.addEventListener('click', async () => {
   lobby.el.error.textContent = '';
   lobby.el.connect.disabled = true;

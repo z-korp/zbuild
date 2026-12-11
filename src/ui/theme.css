@@ -900,3 +900,39 @@ body:has(#reveal.visible) :is(.hud, #crosshair, #chat-log) {
     --fs-xl: 44px;
   }
 }
+
+/* Title screen: join a friend's party by its code */
+.join-code {
+  display: flex;
+  gap: 8px;
+}
+.join-code input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-md);
+  letter-spacing: 0.3em;
+  text-align: center;
+  text-transform: uppercase;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  outline: none;
+}
+.join-code input::placeholder {
+  letter-spacing: 0.08em;
+  text-transform: none;
+  color: var(--muted);
+}
+.join-code input:focus {
+  border-color: var(--gold);
+}
+.join-code input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+.join-code .btn {
+  width: auto;
+  white-space: nowrap;
+}
