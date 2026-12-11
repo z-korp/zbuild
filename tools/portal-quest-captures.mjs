@@ -197,7 +197,7 @@ await shot('04-carrying-stone');
 // Leap back out over the acid, still under the potion
 const back = await runAndJump([ACID.x - 1.0, island.height, 0], -west, `p.x >= ${ACID.x + island.radius - 0.15}`, `p.x >= ${edge + 0.4}`, { brakeAbove: 0 });
 check(back[0] > edge && (await state()).stone === 0, `leapt back over the acid with the stone (${back.map((v) => v.toFixed(2))})`);
-await carryToSocket(0, { promptShot: '04b-snap-prompt', snapShot: '04b2-snap-flying' });
+await carryToSocket(0, { promptShot: '04b-snap-prompt', snapShot: '04b2-snap-flash' });
 check((await state()).placed === 1, 'stone 1/3 set in its hole in the arch');
 await portalShot('04c-portal-1-stone');
 

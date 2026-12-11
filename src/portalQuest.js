@@ -128,7 +128,7 @@ function veilMaterial(open) {
 /** Colour of each stone (public/models/portal-quest/README.md): blue, green, pink. */
 const STONE_COLORS = [0x58b4ff, 0x63ff9c, 0xff70d2];
 /** Veil openness while the portal is still waking (per stone set); 1 once open. */
-const WAKE_VEIL = 0.13;
+const WAKE_VEIL = 0.06;
 const SNAP_S = 0.7;
 const tmpColor = new THREE.Color();
 
@@ -190,15 +190,19 @@ function glowSprite(map, size) {
 }
 
 /**
- * Where rune `i` of 15 sits on the arch (portal frame): up the left pillar, over the crown, down
- * the right pillar, just proud of the stone. Runes 0-4 belong to socket 1, 5-9 to the keystone
- * socket 2, 10-14 to socket 3.
+ * Where rune `i` of 15 sits on the arch (portal frame), just proud of the stone, in path order:
+ * up the left pillar, round the ring of the arch (an oval over the capitals, through the keystone socket), one on the
+ * crown over the keystone, down the right pillar. Runes 0-4 belong to socket 1, 5-9 to the
+ * keystone socket 2, 10-14 to socket 3.
  */
+const RUNE_ANGLES = [170, 154, 138, 122, 106, null, 74, 58, 42, 26, 10]; // null: the crown
 function runeSpot(i) {
-  if (i < 4) return [-3.12, 2.35 + i * 0.95, 0.72];
-  if (i > 10) return [3.12, 2.35 + (14 - i) * 0.95, 0.72];
-  const a = Math.PI * (1 - (i - 4) / 6); // 4..10 over the arch
-  return [Math.cos(a) * 3.12, 5.6 + Math.sin(a) * 1.45, 0.72];
+  if (i < 2) return [-3.0, 2.4 + i * 0.9, 0.72];
+  if (i > 12) return [3.0, 2.4 + (14 - i) * 0.9, 0.72];
+  const deg = RUNE_ANGLES[i - 2];
+  if (deg === null) return [0, 8.25, 0.62];
+  const a = (deg * Math.PI) / 180;
+  return [Math.cos(a) * 2.95, 4.55 + Math.sin(a) * 2.3, 0.72];
 }
 
 /** Motes rising through the gate: instance i shows once `wake` (0..1) passes i / count. */
