@@ -1,7 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { clamp, float, length, pow, sin, time, uv, vec3 } from 'three/tsl';
-import { toPeakToon } from './materials.js';
+import { groundElevation } from './forest.js';
 
 // The giant spectre of the night. All night it drifts in from the far edge of the forest, high
 // over the treeline at first, then lower and bigger as midnight nears; where it is follows the
@@ -19,15 +18,16 @@ export const SPECTRE_URL = '/models/spectre-geant_grab_eat.glb';
 const SCALE = 10; // ~9.2 m tall; at this size the grab point is at eye height with the feet on the ground
 
 /**
- * The approach over the night (progress 0 at 22:00, 1 at midnight): from APPROACH.far metres
- * north of the cauldron, towering over the far treeline (farScale x the POV size, floating
- * APPROACH.hover metres up), down to APPROACH.near metres behind the portal, on the ground. It
- * sways from side to side across the north so that from the clearing it keeps showing through the
- * portal and the gaps of the woods. On screen it only ever grows: its size over its distance rises
- * all night (2x the POV size at 17 m reads ~2.3x bigger than 3.2x at 62 m), and at midnight it
- * rushes in to its POV size right in front of the camera.
+ * The approach over the night (progress 0 at 22:00, 1 at midnight), feet on the ground all the
+ * way: from APPROACH.far metres north of the cauldron, among the tall pines of the forest's edge,
+ * to APPROACH.near metres, right behind the portal. Its size is set so that, seen from the
+ * clearing, its upper body always clears the treeline between (measured on shared/level.js TREES:
+ * ~28 m tall at 40 m, ~22 m at 30 m, the clearing is open from ~22 m), so it is farScale x the POV
+ * size far away and nearScale x near. It sways across the north early on (sway, radians), then
+ * comes straight down the portal's axis. On screen it only ever grows (size over distance rises
+ * all night), and at midnight it rushes in to its POV size right in front of the camera.
  */
-export const APPROACH = { far: 62, near: 17, hover: 10, sway: 0.5, farScale: 3.2, nearScale: 2 };
+export const APPROACH = { far: 40, near: 15, sway: 0.35, farScale: 3, nearScale: 2 };
 /** Seconds the spectre takes at midnight to close the last distance to each camera. */
 const MERGE = 2.2;
 const CLIP = 'grab_eat';
@@ -47,17 +47,8 @@ const _w = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _m = new THREE.Matrix4();
 const _up = new THREE.Vector3(0, 1, 0);
-/** The eye glows, in model units (x SCALE), from the face point (_headPoint). */
-const EYE = { apart: 0.021, up: -0.005, ahead: 0.06, size: 0.05 };
-
-function eyeMaterial() {
-  const mat = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
-  const d = length(uv().sub(0.5).mul(2));
-  const pulse = sin(time.mul(1.7)).mul(0.15).add(0.85);
-  mat.colorNode = vec3(0.86, 0.8, 1.0);
-  mat.opacityNode = pow(clamp(float(1).sub(d), 0, 1), float(1.6)).mul(pulse);
-  return mat;
-}
+/** Noé's eye material glows through its own emissive colour, pushed so the bloom catches it far away. */
+const EYE_GLOW = 4;
 
 const smooth = (x) => x * x * (3 - 2 * x);
 
@@ -68,10 +59,10 @@ export function approachPose(progress, out = {}) {
   // Slow at first, then ever faster as midnight comes
   const k = Math.pow(p, 1.35);
   const distance = A.far + (A.near - A.far) * k;
-  const angle = Math.sin(p * Math.PI * 2.5) * A.sway * (1 - 0.6 * k); // radians off north
+  const angle = Math.sin(p * Math.PI * 2.5) * A.sway * (1 - k); // radians off north
   out.x = Math.sin(angle) * distance;
   out.z = -Math.cos(angle) * distance;
-  out.y = A.hover * (1 - smooth(Math.min(p / 0.85, 1)));
+  out.y = groundElevation(out.x, out.z);
   out.yaw = Math.atan2(-out.x, -out.z); // the model faces +Z: towards the clearing
   out.scale = A.farScale + (A.nearScale - A.farScale) * k;
   out.distance = distance;
@@ -108,9 +99,11 @@ export class Spectre {
     model.scale.setScalar(SCALE);
     model.traverse((o) => {
       if (!o.isMesh) return;
-      // Toon like the rest of the forest, with a cold violet rim so it reads out of the fog
-      o.material = toPeakToon(o.material, { rim: 0.42, rimWarm: 0xc9b8ff, rimCool: 0x7a5cff, warmStone: false, moonRim: 1.5 });
-      o.material.fog = false; // a dark silhouette that stays readable through the haze
+      // Noé's own materials (black body, yellow emissive eyes), as authored in Blender
+      for (const mat of Array.isArray(o.material) ? o.material : [o.material]) {
+        mat.fog = false; // a black silhouette that stays readable through the haze
+        if (mat.name === 'spectre_eyes') mat.emissiveIntensity = EYE_GLOW;
+      }
       o.castShadow = false; // on once it is near (approach)
       o.frustumCulled = false; // bind-pose bounds do not follow the animation
     });
@@ -132,16 +125,6 @@ export class Spectre {
     this.root.updateMatrixWorld(true);
     this.meshes = [];
     model.traverse((o) => o.isMesh && this.meshes.push(o));
-    // Two pale violet eyes glowing in the hood, so it reads from the far side of the woods
-    const face = this.root.worldToLocal(this._headPoint().clone());
-    this.eyes = new THREE.Group();
-    for (const side of [-1, 1]) {
-      const eye = new THREE.Sprite(eyeMaterial());
-      eye.position.set(face.x + side * EYE.apart * SCALE, face.y + EYE.up * SCALE, face.z + EYE.ahead * SCALE);
-      eye.scale.setScalar(EYE.size * SCALE);
-      this.eyes.add(eye);
-    }
-    this.root.add(this.eyes);
     return this;
   }
 
@@ -161,9 +144,9 @@ export class Spectre {
     this.time += dt;
     const pose = approachPose(progress, this.pose);
     const s = pose.scale;
-    const bob = Math.sin(this.time * 0.7) * 0.35 * s;
-    this.root.position.set(pose.x, pose.y + bob, pose.z);
-    this.root.rotation.set(Math.sin(this.time * 0.43) * 0.035, pose.yaw + Math.sin(this.time * 0.29) * 0.08, Math.sin(this.time * 0.37) * 0.05);
+    this.root.position.set(pose.x, pose.y, pose.z);
+    // Feet planted; the body leans and turns a little, slowly, as if breathing and looking around
+    this.root.rotation.set(Math.sin(this.time * 0.43) * 0.025, pose.yaw + Math.sin(this.time * 0.29) * 0.08, Math.sin(this.time * 0.37) * 0.02);
     this.root.scale.setScalar(s);
     // Shadows only once it is in the woods: far, it is out of the moon's shadow map anyway
     const shadows = pose.distance < 30;
@@ -180,12 +163,14 @@ export class Spectre {
   start(camera) {
     if (!this.action) return false;
     const wasThere = this.root.visible;
-    this.eyes.visible = false; // the clip moves the head: the hood's own eyes take over
     this.from.p.copy(this.root.position);
     this.from.q.copy(this.root.quaternion);
     this.from.s = this.root.scale.x;
     this.root.scale.setScalar(1);
-    camera.getWorldDirection(_v).setY(0);
+    // It comes from where it stands: straight at the player along that line (the camera turns to
+    // it), never through them. Without an approach (model just loaded), in front of the camera.
+    if (wasThere) _v.subVectors(this.from.p, camera.position).setY(0);
+    else camera.getWorldDirection(_v).setY(0);
     if (_v.lengthSq() < 1e-6) _v.set(0, 0, -1);
     _v.normalize();
     // The model faces +Z: turn it to face the camera, then put its POV point on the eye
@@ -258,7 +243,6 @@ export class Spectre {
     this.root.visible = false;
     this.root.scale.setScalar(1);
     if (!this.action) return;
-    this.eyes.visible = true;
     this.action.reset().play();
     this.mixer.setTime(0);
   }
