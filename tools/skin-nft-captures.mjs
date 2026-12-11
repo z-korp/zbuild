@@ -1,24 +1,35 @@
 // Mushy skin NFT reward (issue #44) in a real browser against a real relay, with screenshots:
 // the lobby with owned skins marked, a round won, the reward card, a wallet connected at the end,
 // the skin drawn and revealed. ZF_DEV=1 with the local grimoire gives simulated rewards (same
-// stages, no transaction); against GRIMOIRE_MODE=fhevm and a deployed MushySkins, the same
-// script mints on Sepolia (pass --chain: it then waits for real blocks).
+// stages, no transaction), and a dev hook opens the portal:
 //
 //   ZF_DEV=1 PORT=8893 node server/index.js &
 //   VITE_ROOM_URL=ws://127.0.0.1:8893 npx vite --port 5293 --strictPort &
 //   node tools/skin-nft-captures.mjs docs/captures-skin-nft http://localhost:5293 --headed
+//
+// --chain plays a real round on Sepolia: the page launches a party (only a launched room plays on
+// chain), a scripted teammate (a plain WebSocket client) brews, drinks and sets the three stones
+// through the relay, which proves each effect and records each stone on chain until RoomWon; then
+// both walk through the portal and the page claims its skin. Every transaction is the relay's.
+//
+//   GRIMOIRE_MODE=fhevm NIGHT_MS=3600000 PORT=8894 node server/index.js &   (server/.env: key, RPC)
+//   VITE_ROOM_URL=ws://127.0.0.1:8894 npx vite --port 5294 --strictPort &
+//   node tools/skin-nft-captures.mjs docs/captures-skin-nft-sepolia http://localhost:5294 --headed --chain ws://127.0.0.1:8894
 //
 // The browser wallet is a stand-in: it answers eth_requestAccounts and signs the session grant
 // with a throwaway key (never a funded one).
 import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
-import { PORTAL } from '../shared/level.js';
+import { CAULDRON, FORAGE_SPOTS, PORTAL, STONE_SPOTS } from '../shared/level.js';
+import { allRecipes, INGREDIENTS, opensStone } from '../shared/grimoire.js';
 
 const OUT = process.argv[2] ?? 'docs/captures-skin-nft';
 const GAME_URL = process.argv[3] ?? 'http://localhost:5293';
 const headed = process.argv.includes('--headed');
-const onChain = process.argv.includes('--chain');
+const chainAt = process.argv.indexOf('--chain');
+const onChain = chainAt > 0;
+const RELAY = onChain ? process.argv[chainAt + 1] : null;
 mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -58,6 +69,101 @@ await page.addInitScript(() => {
   };
 });
 
+/**
+ * The scripted teammate: brews every recipe in turn through the relay, drinks each potion, and
+ * whenever the proven effect opens a stone still on its spot (the public rule), takes it and sets
+ * it in its socket; then walks through the portal. Resolves once the three stones are set.
+ */
+function playOnChain(url) {
+  const ws = new WebSocket(url);
+  const waiters = [];
+  const me = { id: null, p: [...CAULDRON] };
+  const next = (pred, ms = 240000) =>
+    new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('teammate: timed out waiting for the relay')), ms);
+      waiters.push({ pred, resolve: (m) => (clearTimeout(t), resolve(m)) });
+    });
+  ws.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+    if (msg.t === 'welcome') me.id = msg.id;
+    for (const w of [...waiters]) if (w.pred(msg)) waiters.splice(waiters.indexOf(w), 1) && w.resolve(msg);
+  };
+  const send = (m) => ws.send(JSON.stringify(m));
+  const at = (p) => {
+    me.p = [...p];
+    send({ t: 'state', p: me.p, yaw: 0, pitch: 0, anim: 'idle' });
+  };
+  const sockets = new Set();
+  let brews = 0;
+  const take = async (ingredient) => {
+    const index = INGREDIENTS.findIndex((i) => i.id === ingredient);
+    for (const spot of FORAGE_SPOTS.filter((f) => f.ingredientIndex === index)) {
+      at(spot.pos);
+      await sleep(120);
+      send({ t: 'take', i: spot.index });
+      const inv = await next((m) => m.t === 'inventory', 1500).catch(() => null);
+      if (inv?.hand) return;
+    }
+    throw new Error(`teammate: no ${ingredient} to gather`);
+  };
+  return new Promise((resolve, reject) => {
+    ws.onerror = () => reject(new Error(`teammate: cannot reach ${url}`));
+    ws.onopen = async () => {
+      try {
+        await next((m) => m.t === 'welcome', 15000);
+        send({ t: 'hello', name: 'Brewer' });
+        // Pairs first; a recipe holding one that blew up (instability only adds up) is likely to as well
+        const blewUp = [];
+        const contains = (recipe, sub) => {
+          const left = [...recipe];
+          return sub.every((id) => left.includes(id) && left.splice(left.indexOf(id), 1));
+        };
+        const recipes = allRecipes().sort((a, b) => a.length - b.length);
+        for (const recipe of recipes) {
+          if (sockets.size === 3) break;
+          if (blewUp.some((sub) => contains(recipe, sub))) continue;
+          for (const ingredient of recipe) {
+            await take(ingredient);
+            at(CAULDRON);
+            await sleep(120);
+            send({ t: 'pour' });
+            await next((m) => m.t === 'inventory');
+          }
+          send({ t: 'brew' });
+          const { id } = await next((m) => m.t === 'brewed');
+          brews++;
+          send({ t: 'pick', id });
+          await next((m) => m.t === 'inventory');
+          send({ t: 'drink', slot: 0 });
+          const drunk = await next((m) => (m.t === 'drank' || m.t === 'fizzled') && m.target === me.id, 600000);
+          console.log(`  teammate: ${recipe.join('+')} -> ${drunk.t === 'drank' ? JSON.stringify(drunk.effect) : 'fizzled'}`);
+          if (drunk.t === 'drank' && drunk.effect.backfire) blewUp.push(recipe);
+          if (drunk.t !== 'drank' || drunk.effect.backfire) continue;
+          for (const [i, spot] of STONE_SPOTS.entries()) {
+            if (sockets.has(i) || !opensStone(spot.id, drunk.effect)) continue;
+            at(spot.stone);
+            await sleep(150);
+            send({ t: 'takeStone', id: i });
+            const took = await next((m) => (m.t === 'inventory' && m.stone === i) || (m.t === 'locked' && m.id === i), 120000);
+            if (took.t === 'locked') continue;
+            at(PORTAL.sockets[i]);
+            await sleep(150);
+            send({ t: 'placeStone' });
+            await next((m) => m.t === 'socketed');
+            sockets.add(i);
+            console.log(`  teammate: stone ${spot.id} set (${sockets.size}/3)`);
+          }
+        }
+        // Through the portal gate, then stay in the room until the end
+        at([PORTAL.x, 0, PORTAL.z]);
+        resolve({ stones: sockets.size, brews, ws });
+      } catch (err) {
+        reject(err);
+      }
+    };
+  });
+}
+
 const shot = async (name) => {
   await sleep(400);
   await page.screenshot({ path: `${OUT}/${name}.png` });
@@ -79,17 +185,30 @@ await page.click('#party-skins [data-skin="golden"]');
 check(/owned/.test(await page.textContent('#party-skin-name')), 'an owned skin says so under its name');
 await shot('01-lobby-owned-skins');
 
-// 2. A round: the portal opened by a dev hook, the player walks through it
-const room = `skin${Date.now().toString(36)}`;
-await page.goto(`${GAME_URL}/?room=${room}`);
+// 2. A round. Simulated: the portal opened by a dev hook. On chain: a launched party, the stones
+// set by a scripted teammate under potions proven on chain.
+let room = `skin${Date.now().toString(36)}`;
+if (onChain) {
+  await page.click('#party-create');
+  await page.waitForFunction(() => !!window.__zf.lobby.view?.code, null, { timeout: 15000 });
+  await page.click('#party-launch');
+  await page.waitForFunction(() => !!window.__zf.lobby.gameRoom, null, { timeout: 30000 });
+  room = await page.evaluate(() => window.__zf.lobby.gameRoom);
+  check(await page.evaluate(() => window.__zf.lobby.view?.chain?.mode === 'fhevm'), `the party plays on chain (room ${room})`);
+} else await page.goto(`${GAME_URL}/?room=${room}`);
 await page.waitForFunction(() => window.__zf?.lab?.ingredients?.length === 8 && !!window.__zf?.viewmodel?.(), null, { timeout: 60000 });
 await page.evaluate(() => {
   document.getElementById('overlay')?.classList.add('hidden');
   window.__zf.scripted = true;
 });
 await sleep(2500);
-await page.evaluate(() => window.__zf.net().send({ t: 'dev', openPortal: true }));
-await sleep(500);
+if (onChain) {
+  const log = await playOnChain(`${RELAY}/room/${room}`);
+  check(log.stones === 3, `three stones set under proven effects (${log.brews} potions brewed on chain)`);
+} else {
+  await page.evaluate(() => window.__zf.net().send({ t: 'dev', openPortal: true }));
+  await sleep(500);
+}
 await page.evaluate(([x, z]) => {
   const zf = window.__zf;
   zf.teleport(x + 1.5, 0, z + 2.5);

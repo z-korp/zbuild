@@ -5,7 +5,12 @@
 //
 // The grimoire address comes from deployments/sepolia.json, the skin count from shared/skins.js.
 // Writes deployments/sepolia-skins.json and ../shared/skinsContract.js (address + chain id; the ABI
-// is contracts/abi/MushySkins.json). The deployer is the contract's owner (setSkinCount).
+// is contracts/abi/MushySkins.json). The deployer is the contract's owner (setSkinCount, setMinter).
+//
+// Minters: the relay wallets that host rooms and mint their rewards. By default the deployer (the
+// local relay's wallet) and the live VPS relay; SKIN_MINTERS=0xA,0xB replaces the list. To allow
+// another relay later, the owner sends setMinter(relay, true):
+//   npx hardhat console --network sepolia, then (await ethers.getContractAt("MushySkins", addr)).setMinter(relay, true)
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -14,6 +19,8 @@ import hre, { ethers } from "hardhat";
 import { verifyOnEtherscan, verifyOnSourcify } from "./verify-sourcify";
 
 const CONFIRMATIONS = Number(process.env.CONFIRMATIONS ?? 5);
+/** The live relay's wallet (the VPS's GRIMOIRE_PRIVATE_KEY): it hosts the public game's rooms. */
+const LIVE_RELAY = "0xB14B608641dA8b58b0c41dA421185EC1c135BAe2";
 // TypeScript compiles `import()` to `require()` under commonjs; keep a real dynamic import.
 const importEsm = new Function("specifier", "return import(specifier)") as (s: string) => Promise<{ SKINS: unknown[] }>;
 
@@ -24,12 +31,26 @@ async function main() {
   const deployments = path.join(__dirname, "..", "deployments");
   const grimoire = JSON.parse(fs.readFileSync(path.join(deployments, `${hre.network.name}.json`), "utf8")).address;
   const { SKINS } = await importEsm(pathToFileURL(path.join(__dirname, "..", "..", "shared", "skins.js")).href);
-  const args = [grimoire, SKINS.length];
+  const minters = process.env.SKIN_MINTERS
+    ? process.env.SKIN_MINTERS.split(",").map((a) => ethers.getAddress(a.trim()))
+    : [...new Set([deployer.address, LIVE_RELAY].map((a) => ethers.getAddress(a)))];
+  const args: [string, number, string[]] = [grimoire, SKINS.length, minters];
   console.log(
     `network ${hre.network.name} (${chainId}), deployer ${deployer.address}, grimoire ${grimoire}, ${SKINS.length} skins`,
   );
 
-  const contract = await ethers.deployContract("MushySkins", args);
+  console.log(`minters ${minters.join(", ")}`);
+
+  // One deploy, sent only if the wallet can pay it at the current fees (with 20 % headroom)
+  const factory = await ethers.getContractFactory("MushySkins");
+  const gas = await ethers.provider.estimateGas(await factory.getDeployTransaction(...args));
+  const { maxFeePerGas, gasPrice } = await ethers.provider.getFeeData();
+  const cost = (gas * (maxFeePerGas ?? gasPrice ?? 0n) * 12n) / 10n;
+  const balance = await ethers.provider.getBalance(deployer.address);
+  console.log(`deploy gas ${gas}, at most ${ethers.formatEther(cost)} ETH, balance ${ethers.formatEther(balance)} ETH`);
+  if (cost > balance) throw new Error("the deployer cannot pay this deploy: nothing sent");
+
+  const contract = await factory.deploy(...args);
   const tx = contract.deploymentTransaction()!;
   console.log(`deploy tx ${tx.hash}`);
   const receipt = (await tx.wait(CONFIRMATIONS))!;
@@ -41,6 +62,7 @@ async function main() {
     address,
     grimoire,
     skinCount: SKINS.length,
+    minters,
     blockNumber: receipt.blockNumber,
     transactionHash: tx.hash,
     deployer: deployer.address,

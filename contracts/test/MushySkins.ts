@@ -26,7 +26,7 @@ describe("MushySkins", function () {
 
   async function deploy(skinCount = SKIN_COUNT, grimoire?: string): Promise<MushySkins> {
     const factory = (await ethers.getContractFactory("MushySkins")) as MushySkins__factory;
-    return factory.deploy(grimoire ?? (await rooms.getAddress()), skinCount);
+    return factory.deploy(grimoire ?? (await rooms.getAddress()), skinCount, [host.address]);
   }
 
   beforeEach(async function () {
@@ -88,7 +88,10 @@ describe("MushySkins", function () {
     }
   });
 
-  it("only the won room's host mints, once per winner, at most MAX_WINNERS_PER_ROOM", async function () {
+  it("only a minter that hosts the won room mints, once per winner, at most MAX_WINNERS_PER_ROOM", async function () {
+    await expect(skins.connect(player).mintSkin(WON, player.address)).to.be.revertedWithCustomError(skins, "NotMinter");
+    // A minter that does not host the room (another relay) cannot mint its rewards either
+    await (await skins.setMinter(player.address, true)).wait();
     await expect(skins.connect(player).mintSkin(WON, player.address)).to.be.revertedWithCustomError(
       skins,
       "NotRoomHost",
@@ -151,6 +154,25 @@ describe("MushySkins", function () {
     await expect(skins.tokenURI(9n)).to.be.revertedWithCustomError(skins, "ERC721NonexistentToken");
   });
 
+  it("the owner allows and revokes minters (the constructor's list first); nobody else can", async function () {
+    expect(await skins.minters(host.address)).to.eq(true);
+    expect(await skins.minters(other.address)).to.eq(false);
+    await expect(skins.connect(other).setMinter(other.address, true)).to.be.revertedWithCustomError(
+      skins,
+      "OwnableUnauthorizedAccount",
+    );
+    // The live relay hosts its own rooms with its own wallet: granted, it mints them
+    await (await rooms.setRoom(77n, other.address, true)).wait();
+    await expect(skins.setMinter(other.address, true)).to.emit(skins, "MinterSet").withArgs(other.address, true);
+    await (await skins.connect(other).mintSkin(77n, player.address)).wait();
+    expect(await skins.ownerOf(1n)).to.eq(player.address);
+    await expect(skins.setMinter(other.address, false)).to.emit(skins, "MinterSet").withArgs(other.address, false);
+    await expect(skins.connect(other).mintSkin(77n, other.address)).to.be.revertedWithCustomError(skins, "NotMinter");
+    const factory = (await ethers.getContractFactory("MushySkins")) as MushySkins__factory;
+    const two = await factory.deploy(await rooms.getAddress(), SKIN_COUNT, [host.address, other.address]);
+    expect([await two.minters(host.address), await two.minters(other.address)]).to.deep.eq([true, true]);
+  });
+
   it("the owner grows the skin list, never shrinks it; nobody else changes it", async function () {
     await expect(deploy(0)).to.be.revertedWithCustomError(skins, "InvalidSkinCount");
     await expect(skins.connect(player).setSkinCount(9)).to.be.revertedWithCustomError(
@@ -179,6 +201,7 @@ describe("MushySkins", function () {
     expect(await skins.GRIMOIRE()).to.eq(await grimoire.getAddress());
     await (await grimoire.createRoom()).wait();
     await expect(skins.mintSkin(1n, player.address)).to.be.revertedWithCustomError(skins, "RoomNotWon");
+    await (await skins.setMinter(player.address, true)).wait();
     await expect(skins.connect(player).mintSkin(1n, player.address)).to.be.revertedWithCustomError(
       skins,
       "NotRoomHost",

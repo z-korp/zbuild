@@ -34,8 +34,9 @@ interface IBlindBrewRooms {
 /// @notice ERC-721 reward of Blind Brew: one token per player of a room won on chain, each wearing a
 /// mushroom skin drawn at random by the FHEVM.
 /// @dev A room is won once BlindBrewGrimoire recorded its three stones (RoomWon), each from a potion
-/// whose effect was proven with a KMS signature: the win itself is on chain. That room's host (the
-/// game relay, which pays the gas) mints one token per winner with mintSkin. The skin is drawn
+/// whose effect was proven with a KMS signature: the win itself is on chain. That room's host mints
+/// one token per winner with mintSkin, if the owner made it a minter: the game relays (each hosts
+/// its own rooms and pays the gas), so a wallet that plays rooms by script cannot farm skins. The skin is drawn
 /// there from Zama's encrypted randomness, so neither the relay nor the player can pick it, and
 /// made publicly decryptable at once; revealSkin then publishes the clear value, checked against
 /// the KMS signatures with FHE.checkSignatures, so anyone can verify the draw.
@@ -63,6 +64,8 @@ contract MushySkins is ERC721Enumerable, Ownable, ZamaEthereumConfig {
     uint256 public minted;
 
     mapping(uint256 tokenId => Skin skin) private _skins;
+    /// @notice Wallets allowed to mint the rewards of the rooms they host (the game relays).
+    mapping(address relay => bool allowed) public minters;
     /// @notice Tokens minted for each room.
     mapping(uint256 roomId => uint8 count) public winnersOf;
     /// @notice Whether a winner already got a room's token.
@@ -80,10 +83,17 @@ contract MushySkins is ERC721Enumerable, Ownable, ZamaEthereumConfig {
     /// @param skin The skin id.
     event SkinRevealed(uint256 indexed tokenId, uint8 skin);
 
+    /// @notice A relay wallet was allowed or no longer allowed to mint.
+    /// @param relay The wallet.
+    /// @param allowed Whether it may mint.
+    event MinterSet(address indexed relay, bool allowed);
+
     /// @notice The skin list grew.
     /// @param skinCount The new number of skins.
     event SkinCountChanged(uint8 skinCount);
 
+    /// @notice The caller is not a minter (setMinter).
+    error NotMinter();
     /// @notice Only the won room's host may mint its rewards.
     error NotRoomHost();
     /// @notice The room is not won on chain.
@@ -102,10 +112,16 @@ contract MushySkins is ERC721Enumerable, Ownable, ZamaEthereumConfig {
     /// @notice Deploy against the game contract.
     /// @param grimoire_ BlindBrewGrimoire's address.
     /// @param skinCount_ How many skins the game has (shared/skins.js SKINS.length).
-    constructor(address grimoire_, uint8 skinCount_) ERC721("Blind Brew Mushy Skins", "MUSHY") Ownable(msg.sender) {
+    /// @param minters_ The relay wallets allowed to mint from the start.
+    constructor(
+        address grimoire_,
+        uint8 skinCount_,
+        address[] memory minters_
+    ) ERC721("Blind Brew Mushy Skins", "MUSHY") Ownable(msg.sender) {
         if (skinCount_ == 0) revert InvalidSkinCount();
         GRIMOIRE = IBlindBrewRooms(grimoire_);
         skinCount = skinCount_;
+        for (uint256 i = 0; i < minters_.length; i++) _setMinter(minters_[i], true);
     }
 
     /// @notice Mint one token for a winner of a room won on chain, its skin drawn in encrypted form.
@@ -113,6 +129,7 @@ contract MushySkins is ERC721Enumerable, Ownable, ZamaEthereumConfig {
     /// @param to The winner's wallet.
     /// @return tokenId The new token.
     function mintSkin(uint256 roomId, address to) external returns (uint256 tokenId) {
+        if (!minters[msg.sender]) revert NotMinter();
         (address host, , , , , bool won) = GRIMOIRE.roomInfo(roomId);
         if (msg.sender != host) revert NotRoomHost();
         if (!won) revert RoomNotWon();
@@ -149,6 +166,13 @@ contract MushySkins is ERC721Enumerable, Ownable, ZamaEthereumConfig {
         handles[0] = euint16.unwrap(s.draw);
         FHE.checkSignatures(handles, abiEncodedCleartexts, decryptionProof);
         emit SkinRevealed(tokenId, s.skin);
+    }
+
+    /// @notice Allow a relay wallet to mint the rewards of the rooms it hosts, or stop it.
+    /// @param relay The wallet.
+    /// @param allowed Whether it may mint.
+    function setMinter(address relay, bool allowed) external onlyOwner {
+        _setMinter(relay, allowed);
     }
 
     /// @notice Grow the skin list, when the game ships new skins. Earlier tokens keep their skin.
@@ -206,6 +230,14 @@ contract MushySkins is ERC721Enumerable, Ownable, ZamaEthereumConfig {
         );
         // solhint-enable quotes, gas-small-strings
         return string.concat("data:application/json;base64,", Base64.encode(json));
+    }
+
+    /// @notice Record a minter and emit MinterSet.
+    /// @param relay The wallet.
+    /// @param allowed Whether it may mint.
+    function _setMinter(address relay, bool allowed) private {
+        minters[relay] = allowed;
+        emit MinterSet(relay, allowed);
     }
 
     /// @notice ERC-165 support, as ERC721Enumerable declares it.
