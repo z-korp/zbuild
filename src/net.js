@@ -42,14 +42,14 @@ export function nameTag(name, hue) {
 class RemotePlayer {
   /**
    * @param {object} state first snapshot of this player
-   * @param {(hue: number) => import('./apprentice.js').Apprentice} spawn
+   * @param {(hue: number, skin?: string) => import('./apprentice.js').Apprentice} spawn
    * @param {THREE.Scene} scene
    */
   constructor(state, spawn, scene) {
     this.id = state.id;
     this.name = state.name;
     this.hue = state.hue ?? 0;
-    this.body = spawn(this.hue);
+    this.body = spawn(this.hue, state.skin);
     this.root = new THREE.Group(); // game position, yaw and potion scale; the model sits inside
     this.root.add(this.body.model);
     this.pitch = state.pitch ?? 0;
@@ -84,6 +84,7 @@ class RemotePlayer {
   apply(state) {
     this.name = state.name;
     if (state.hue !== undefined) this.hue = state.hue;
+    if (state.skin !== undefined) this.body.setSkin(state.skin);
     this.setNameTag(state.name, this.hue);
     this.target.fromArray(state.p);
 
@@ -136,7 +137,7 @@ export class Net {
   /**
    * @param {string} url wss://host/room/<name>
    * @param {THREE.Scene} scene
-   * @param {(hue: number) => import('./apprentice.js').Apprentice} spawn
+   * @param {(hue: number, skin?: string) => import('./apprentice.js').Apprentice} spawn
    * @param {(status: string) => void} onStatus
    * @param {{ onJoin?: (r: RemotePlayer) => void, onLeave?: (r: RemotePlayer) => void,
    *   onState?: (r: RemotePlayer, state: object) => void, onMessage?: (msg: object) => void, onSnap?: (msg: object) => void, name?: string }} [events]
@@ -155,6 +156,8 @@ export class Net {
     this.id = null;
     this.sendTimer = 0;
     this.hue = Math.random() * Math.PI * 2;
+    /** Skin id (shared/skins.js); null lets the room give a free one. */
+    this.skin = null;
     this.name = events.name ?? '';
     /** Signed session handshake (shared/session.js), set by the lobby. */
     this.session = null;
@@ -192,10 +195,10 @@ export class Net {
     this.id = null;
   }
 
-  /** Introduce the player: name, colour and, once the lobby signed it, the session wallet. */
+  /** Introduce the player: name, colour, skin and, once the lobby signed it, the session wallet. */
   hello(ws = this.ws) {
     if (ws?.readyState !== 1) return;
-    ws.send(JSON.stringify({ t: 'hello', hue: this.hue, name: this.name, ...(this.session ? { session: this.session } : {}) }));
+    ws.send(JSON.stringify({ t: 'hello', hue: this.hue, name: this.name, ...(this.skin ? { skin: this.skin } : {}), ...(this.session ? { session: this.session } : {}) }));
   }
 
   receive(msg) {

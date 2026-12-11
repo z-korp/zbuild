@@ -12,6 +12,7 @@ import { Parties } from './party.js';
 import { ChainBudget } from './chainBudget.js';
 import { verifySession } from './session.js';
 import { normalizeCode, isCode } from '../shared/party.js';
+import { isSkin, freeSkin } from '../shared/skins.js';
 import { normalize } from '../shared/fheTelemetry.js';
 
 // server/.env (see .env.example) also when the relay runs as plain `node index.js` (the VPS's
@@ -57,7 +58,7 @@ const rooms = new Map();
 let nextId = 1;
 
 /**
- * @typedef {import('./lab.js').LabPlayer & { ws: import('ws').WebSocket, hue: number, yaw: number, pitch: number,
+ * @typedef {import('./lab.js').LabPlayer & { ws: import('ws').WebSocket, hue: number, skin: string, yaw: number, pitch: number,
  *   anim: string, act: string | null, actSeq: number, book: boolean, back: boolean, budget: number,
  *   sessionChecked?: boolean, wallet?: string | null }} Player
  */
@@ -69,6 +70,7 @@ const publicState = (pl) => ({
   id: pl.id,
   name: pl.name,
   hue: pl.hue,
+  skin: pl.skin,
   p: pl.p,
   yaw: pl.yaw,
   pitch: pl.pitch,
@@ -159,6 +161,7 @@ function partyConnection(ws, req) {
     if (name || fallback) out.name = name || `Alchemist-${String(id).padStart(3, '0')}`;
     if (finite(msg.hue, 10)) out.hue = msg.hue;
     else if (fallback) out.hue = Math.random() * Math.PI * 2;
+    if (isSkin(msg.skin)) out.skin = msg.skin; // none: the party gives a free one (server/party.js)
     if (msg.session !== undefined) {
       const s = await verifySession(msg.session, 'party');
       out.wallet = s ? s.owner ?? s.address : null;
@@ -277,6 +280,7 @@ wss.on('connection', (ws, req) => {
     ws,
     name: `Alchemist-${String(nextId).padStart(3, '0')}`,
     hue: Math.random() * Math.PI * 2,
+    skin: freeSkin([...room.players.values()].map((p) => p.skin)), // until the hello names the lobby's pick
     p: spawnPoint(),
     yaw: 0,
     pitch: 0,
@@ -479,6 +483,7 @@ wss.on('connection', (ws, req) => {
           });
         }
         if (finite(msg.hue, 10)) pl.hue = msg.hue;
+        if (isSkin(msg.skin)) pl.skin = msg.skin;
         if (msg.bot === true) pl.bot = true; // demo bot (?bots=N): never needed for the victory
         broadcast(room, { t: 'join', player: publicState(pl) }, pl.id);
         break;

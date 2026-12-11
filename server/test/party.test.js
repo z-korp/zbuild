@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Parties, STARTED_TTL_MS } from '../party.js';
 import { CODE_ALPHABET, CODE_LENGTH, MAX_PARTY, isCode, normalizeCode } from '../../shared/party.js';
+import { SKINS, freeSkin, isSkin } from '../../shared/skins.js';
 
 const member = (id, extra = {}) => ({ id, name: `P${id}`, hue: 1, wallet: null, ...extra });
 const fresh = () => {
@@ -94,4 +95,24 @@ test('launched: only a room a party started', () => {
   parties.start(1);
   assert.ok(parties.launched(party.room));
   assert.equal(parties.launched('lobby'), false);
+});
+
+test('skins: a member without a pick gets one nobody wears; a pick is kept, even a shared one', () => {
+  const parties = fresh();
+  const { code } = parties.create(member(1));
+  parties.join(code, member(2));
+  parties.join(code, member(3, { skin: 'toadstool' }));
+  const view = Parties.view(parties.of(1), 1);
+  assert.deepEqual(view.members.map((m) => m.skin), ['toadstool', 'bluecap', 'toadstool']);
+  parties.update(2, { skin: 'golden' });
+  parties.join(code, member(4));
+  assert.deepEqual(Parties.view(parties.of(1), 1).members.map((m) => m.skin), ['toadstool', 'golden', 'toadstool', 'bluecap']);
+});
+
+test('freeSkin: first unworn skin, cycling once every skin is worn', () => {
+  assert.equal(freeSkin([]), SKINS[0].id);
+  assert.equal(freeSkin([SKINS[0].id, SKINS[2].id]), SKINS[1].id);
+  assert.equal(freeSkin(SKINS.map((s) => s.id)), SKINS[0].id);
+  assert.ok(SKINS.every((s) => isSkin(s.id)) && !isSkin('nope') && !isSkin(undefined));
+  assert.equal(new Set(SKINS.map((s) => s.id)).size, SKINS.length);
 });

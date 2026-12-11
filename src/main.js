@@ -31,6 +31,7 @@ import { MockChain } from './web3/mockChain.js';
 import { PartyScene } from './lobby/partyScene.js';
 import { PartyClient } from './lobby/partyClient.js';
 import { normalizeCode, isCode } from '../shared/party.js';
+import { SKINS, DEFAULT_SKIN, isSkin, skinOf } from '../shared/skins.js';
 import { copyText } from './ui/clipboard.js';
 import {
   initOverlayUI,
@@ -359,9 +360,9 @@ function teardownGameSession() {
   hud.reveal.classList.remove('visible');
 }
 
-function attachLocalBody(kit, hue) {
+function attachLocalBody(kit, hue, skin) {
   // Own body on its own layer: only the sun's shadow camera sees it
-  localBody = kit.create(hue);
+  localBody = kit.create(hue, skin);
   localBody.model.position.z = -BODY_OFFSET;
   localBody.model.traverse((o) => {
     o.layers.set(PLAYER_BODY_LAYER);
@@ -409,7 +410,8 @@ async function startLocalGame() {
     onMessage: receive,
   });
   net.hue = lobby.hue;
-  attachLocalBody(kit, net.hue);
+  net.skin = lobby.skin ?? DEFAULT_SKIN;
+  attachLocalBody(kit, net.hue, net.skin);
   scheduleCompile();
 }
 
@@ -447,8 +449,9 @@ async function startGame(room) {
     onMessage: receive,
   });
   net.hue = lobby.hue;
+  net.skin = lobby.skin ?? DEFAULT_SKIN;
   net.session = lobby.handshake;
-  attachLocalBody(kit, net.hue);
+  attachLocalBody(kit, net.hue, net.skin);
   scheduleCompile();
 }
 
@@ -1257,6 +1260,10 @@ const lobby = {
   /** Lazily created only when the player opts into online/web3 mode. */
   wallet: null,
   hue: Math.random() * Math.PI * 2,
+  /** Skin the player picked (kept in localStorage), else the one the party gave them; null before either. */
+  skin: storedSkin(),
+  /** Whether `skin` is the player's own pick: only then is it sent, else the party hands out a free one. */
+  skinPicked: storedSkin() !== null,
   /** Signed `session` for the relay (shared/session.js). */
   handshake: null,
   entered: !web3Mode,
@@ -1270,6 +1277,42 @@ const lobby = {
     ]),
   ),
 };
+function storedSkin() {
+  try {
+    const id = localStorage.getItem('zfusion-skin');
+    return isSkin(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+/** A skin's little cap swatch (the lobby's picker and member list). */
+const skinSwatch = (id, cls = 'skin-dot') => {
+  const skin = skinOf(id);
+  return `<span class="${cls}" style="--cap: ${skin.cap}; --spots: ${skin.spots}; --stem: ${skin.stem}" title="${esc(skin.name)}"></span>`;
+};
+const skinRow = document.getElementById('party-skins');
+skinRow.innerHTML = SKINS.map(
+  (s) => `<button type="button" class="skin" role="radio" data-skin="${s.id}" aria-label="${esc(s.name)}">${skinSwatch(s.id, 'skin-cap')}</button>`,
+).join('');
+const skinName = document.getElementById('party-skin-name');
+function renderSkins() {
+  const current = lobby.skin ?? DEFAULT_SKIN;
+  for (const b of skinRow.children) b.setAttribute('aria-checked', String(b.dataset.skin === current));
+  skinName.textContent = skinOf(current).name;
+}
+skinRow.addEventListener('click', (e) => {
+  const id = e.target.closest('[data-skin]')?.dataset.skin;
+  if (!isSkin(id)) return;
+  e.stopPropagation();
+  lobby.skin = id;
+  lobby.skinPicked = true;
+  try {
+    localStorage.setItem('zfusion-skin', id);
+  } catch {}
+  renderSkins();
+  if (lobby.view) lobby.party.send('profile', { skin: id });
+  else renderSolo();
+});
 const shortAddr = (a) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const PARTY_ERRORS = {
   unknown: 'No party with that code. Check it with your friend.',
@@ -1311,13 +1354,15 @@ function renderParty(view) {
   }
   const me = view.members.find((m) => m.id === view.you);
   const host = view.host === view.you;
+  if (me?.skin) lobby.skin = me.skin; // the relay's word: a free skin it gave, or our pick
+  renderSkins();
   lobby.el.start.hidden = true;
   lobby.el.room.hidden = false;
   lobby.el.codeBig.textContent = view.code;
   lobby.el.members.innerHTML = view.members
     .map(
       (m) => `<li class="${m.ready || m.id === view.host ? 'ready' : ''}" style="--c: hsl(${Math.round((m.hue / (Math.PI * 2)) * 360)}, 86%, 72%)">
-        <span class="dot"></span><b>${esc(m.name)}</b>${m.id === view.you ? ' <i>(you)</i>' : ''}
+        ${skinSwatch(m.skin)}<b>${esc(m.name)}</b>${m.id === view.you ? ' <i>(you)</i>' : ''}
         ${m.wallet ? `<code>${esc(shortAddr(m.wallet))}</code>` : ''}
         <span class="state">${m.id === view.host ? 'host' : m.ready ? 'ready' : 'not ready'}</span></li>`,
     )
@@ -1340,7 +1385,8 @@ function renderParty(view) {
 
 /** Before any party: the player stands alone in the clearing. */
 function renderSolo() {
-  partyScene.sync([{ id: 0, name: playerName() || 'You', hue: lobby.hue, ready: false }], null, 0);
+  renderSkins();
+  partyScene.sync([{ id: 0, name: playerName() || 'You', hue: lobby.hue, skin: lobby.skin ?? DEFAULT_SKIN, ready: false }], null, 0);
 }
 
 function connectParty() {
@@ -1359,7 +1405,7 @@ function connectParty() {
 }
 
 async function profile() {
-  return { name: playerName(), hue: lobby.hue, session: await ensureWeb3Wallet().handshake('party') };
+  return { name: playerName(), hue: lobby.hue, ...(lobby.skinPicked ? { skin: lobby.skin } : {}), session: await ensureWeb3Wallet().handshake('party') };
 }
 async function joinParty(code) {
   lobby.el.error.textContent = '';
@@ -1717,6 +1763,8 @@ if (import.meta.env.DEV) {
     },
     effect,
     net: () => net,
+    localBody: () => localBody,
+    partyScene,
     localRoom: () => localRoom,
     mode: () => (web3Mode ? 'web3' : 'local'),
     openWeb3Lobby,

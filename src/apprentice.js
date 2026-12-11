@@ -6,6 +6,7 @@ import {
   attachMushySockets,
   createMushyMaterial,
   normalizeMushyArmature,
+  setMushySkin,
   prepareMushyClip,
 } from './mushy.js';
 
@@ -244,14 +245,14 @@ export class ApprenticeKit {
     }
   }
 
-  /** A new Mushy character wearing `hue`'s subtle tint. */
-  create(hue) {
-    return new Apprentice(this, hue);
+  /** A new Mushy character wearing `hue`'s subtle tint and skin `skin` (shared/skins.js). */
+  create(hue, skin = null) {
+    return new Apprentice(this, hue, skin);
   }
 }
 
 export class Apprentice {
-  constructor(kit, hue) {
+  constructor(kit, hue, skin = null) {
     this.model = cloneSkinned(kit.source);
     normalizeMushyArmature(this.model);
     this.model.scale.setScalar(MODEL_SCALE);
@@ -264,8 +265,9 @@ export class Apprentice {
       o.castShadow = true;
       o.receiveShadow = false;
       o.frustumCulled = false;
-      o.material = createMushyMaterial(o.material, { hue, pov: false });
+      o.material = createMushyMaterial(o.material, { hue, pov: false, skin });
     });
+    this.skin = skin;
 
     this.sockets = attachMushySockets(this.model);
     this.rightArmBone = this.model.getObjectByName('mixamorigRightArm');
@@ -652,6 +654,15 @@ export class Apprentice {
   }
 
   /** What the arms carry between actions (null, 'ingredient', 'potion', 'book'). */
+  /** Wear skin `id` (shared/skins.js): uniforms only, nothing recompiles. */
+  setSkin(id) {
+    if (id === this.skin) return;
+    this.skin = id;
+    this.model.traverse((o) => {
+      if (o.isMesh) setMushySkin(o.material, id);
+    });
+  }
+
   setPose(pose) {
     if (this.pose === pose) return; // NEVER reset upper-body clip on repeated 20 Hz WS snapshots!
     this.pose = pose;
