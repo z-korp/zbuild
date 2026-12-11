@@ -17,11 +17,11 @@ import {
   vec3,
 } from 'three/tsl';
 import { ACID, STONE_SPOTS } from '../shared/level.js';
-import { TOON_GRADIENT, createQuaterniusBarkMaterial, createQuaterniusRockMaterial, rimLightNode } from './materials.js';
+import { TOON_GRADIENT, rimLightNode } from './materials.js';
 
 // The acid pool of the portal quest, built in code: a toxic pool sunk in the forest floor (no
-// rim, no plinth), its glowing wet shore, and a low mossy island with roots and a few rocks.
-// The model acid_island.glb only keeps its shore rocks (src/portalQuest.js hides the rest).
+// rim, no plinth), its glowing wet shore and a low mossy island. Its rocks, reeds and the dead
+// tree on the island come from the forest kit (acidPoolDressing, mounted by src/forest.js).
 // Gameplay numbers (pool radius, island radius and height) come from shared/level.js.
 
 const ISLAND = STONE_SPOTS[0];
@@ -107,38 +107,101 @@ function islandGeometry() {
   return geo;
 }
 
-/** Roots creeping from the island's crown down into the acid. */
-function roots() {
-  const bark = createQuaterniusBarkMaterial(null, { colorHex: 0x5b4434, liftStrength: 0.12, rimStrength: 0.06, aoMaxY: 0.4 });
-  const g = new THREE.Group();
-  [0.4, 1.9, 3.3, 4.6, 5.6].forEach((a, i) => {
-    const dir = (r, y) => new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r);
-    const curve = new THREE.CatmullRomCurve3([dir(0.35, 0.26), dir(0.95, 0.24), dir(1.45, 0.08), dir(1.85 + (i % 2) * 0.25, -0.12)]);
-    const root = new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.055 - (i % 2) * 0.012, 6), bark);
-    root.castShadow = root.receiveShadow = true;
-    g.add(root);
-  });
-  return g;
-}
+/**
+ * The pool's forest-kit dressing, in world space: the same rocks, ferns, grass, dead tree and
+ * glowing mushrooms as the woods around it (src/forest.js mounts them with the forest's own
+ * instances, so they cost no extra draw call). Rocks sit in clusters of uneven size, sunk into
+ * the bank, with tufts and reeds at their feet; the east bank, where the footpath arrives and
+ * players take their run-up, stays clear. The island gets a gnarled dead tree on its far (west)
+ * side, two low rocks and ferns. Visual only: no colliders, so the challenge plays the same.
+ * @returns {{ props: { file: string, item: object, cast: boolean }[], glow: { x: number, y?: number, z: number }[] }}
+ */
+export function acidPoolDressing() {
+  let seed = 0x5eed1a;
+  const rand = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+  const props = [];
+  const glow = [];
+  const at = (a, r) => [ACID.x + Math.cos(a) * r, ACID.z + Math.sin(a) * r];
+  const rock = (x, z, size, height, sink = 0.12) =>
+    props.push({
+      file: `q_rock_${1 + Math.floor(rand() * 3)}.glb`,
+      item: { x, y: -sink, z, ry: rand() * Math.PI * 2, sx: size, sy: height, sz: size * (0.8 + rand() * 0.3), stoneColor: rand() < 0.5 ? 0xb8cae0 : 0xa4b6cc },
+      cast: true,
+    });
+  const tuft = (x, z, fern, tall = 1) => {
+    const s = fern ? 0.55 + rand() * 0.35 : 0.75 + rand() * 0.45;
+    props.push({
+      file: fern ? 'q_fern.glb' : 'q_grass.glb',
+      item: { x, y: -0.02, z, ry: rand() * Math.PI * 2, sx: s, sy: s * (fern ? 1 : tall), sz: s },
+      cast: false,
+    });
+  };
 
-/** A few small matte mossy rocks on the island. */
-function islandRocks() {
-  const rock = createQuaterniusRockMaterial(null, { colorHex: 0x8d9caa, rimStrength: 0.06, sheen: 0 });
-  const g = new THREE.Group();
-  [
-    [0.95, 0.9, 0.34],
-    [2.6, 1.05, 0.26],
-    [4.1, 0.85, 0.3],
-    [5.3, 1.15, 0.2],
-  ].forEach(([a, r, s]) => {
-    const m = new THREE.Mesh(new THREE.DodecahedronGeometry(s, 1), rock);
-    m.position.set(Math.cos(a) * r, 0.12, Math.sin(a) * r);
-    m.scale.set(1.2, 0.6, 1);
-    m.rotation.set(a, a * 2, 0);
-    m.castShadow = m.receiveShadow = true;
-    g.add(m);
-  });
-  return g;
+  // Shore clusters [angle, distance from the waterline, size]: big ones back on the bank, small
+  // ones down at the acid's edge, none in the east (angle 0) take-off strip
+  const clusters = [
+    [0.95, 0.35, 0.8],
+    [1.7, 1.4, 1.45],
+    [2.4, 0.1, 0.55],
+    [3.05, 0.9, 1.35],
+    [3.75, 0.15, 0.7],
+    [4.45, 1.6, 1.15],
+    [5.1, 0.2, 0.6],
+    [5.7, 1.0, 0.95],
+  ];
+  for (const [a, out, size] of clusters) {
+    const r = ACID.radius + out;
+    const [x, z] = at(a, r);
+    rock(x, z, size, size * 0.62, 0.12 + size * 0.16);
+    // One or two smaller companions leaning on it, then pebbles and tufts at its feet
+    const companions = size > 0.7 ? 2 : 1;
+    for (let i = 0; i < companions; i++) {
+      const side = i === 0 ? 1 : -1;
+      const [cx, cz] = at(a + side * (0.1 + rand() * 0.06) * (1 + size * 0.2), r + (rand() - 0.6) * 0.5);
+      rock(cx, cz, size * (0.38 + rand() * 0.15), size * (0.3 + rand() * 0.12), 0.08);
+    }
+    for (let i = 0; i < 3 + Math.round(size * 3); i++) {
+      const [tx, tz] = at(a + (rand() - 0.5) * 0.32, r + (rand() - 0.2) * 0.9);
+      tuft(tx, tz, rand() < 0.45);
+    }
+    if (size > 0.85) {
+      const [gx, gz] = at(a + 0.12, r + 0.55);
+      glow.push({ x: gx, z: gz });
+    }
+  }
+
+  // Reeds in clumps along the waterline, and a few lone pebbles half in the mud
+  for (let i = 0; i < 9; i++) {
+    const a = 0.75 + (i / 9) * (Math.PI * 2 - 1.5) + (rand() - 0.5) * 0.25;
+    for (let k = 0; k < 2 + Math.floor(rand() * 3); k++) {
+      const [x, z] = at(a + (rand() - 0.5) * 0.12, ACID.radius - 0.05 + rand() * 0.5);
+      tuft(x, z, false, 1.7 + rand() * 0.8);
+    }
+    const [px, pz] = at(a + 0.2 + rand() * 0.15, ACID.radius + 0.2 + rand() * 1.4);
+    rock(px, pz, 0.14 + rand() * 0.12, 0.1 + rand() * 0.06, 0.03);
+  }
+  const [gx, gz] = at(2.45, ACID.radius + 0.5);
+  glow.push({ x: gx, z: gz });
+
+  // The island: a gnarled dead tree on its west side (the stone stays clear in the middle), two
+  // low rocks half buried in the mound, ferns and moss tufts round the trunk
+  const I = { x: ISLAND.x, z: ISLAND.z };
+  props.push({ file: 'q_dead_tree.glb', item: { x: I.x - 0.62, y: 0.04, z: I.z + 0.6, ry: 2.2, rz: 0.1, sx: 0.62, sy: 0.56, sz: 0.62 }, cast: true });
+  rock(I.x - 1.05, I.z - 0.35, 0.34, 0.3, 0.02);
+  rock(I.x - 0.3, I.z - 0.95, 0.4, 0.26, 0.06);
+  rock(I.x + 0.12, I.z - 1.08, 0.17, 0.12, 0.02);
+  rock(I.x - 0.55, I.z + 0.9, 0.3, 0.22, 0.04);
+  for (const [dx, dz, fern] of [
+    [-1.05, -0.2, true],
+    [-0.45, 0.5, true],
+    [-0.95, 0.65, false],
+    [-0.6, -0.5, false],
+    [0.05, 0.95, true],
+    [-0.1, -0.75, false],
+  ])
+    tuft(I.x + dx, I.z + dz, fern);
+  glow.push({ x: I.x - 0.8, y: 0.12, z: I.z + 0.2 }); // on the mound
+  return { props, glow };
 }
 
 /** The whole pool, centred on ACID (world space). */
@@ -165,6 +228,6 @@ export function buildAcidPool() {
 
   const glow = new THREE.PointLight(0x9dff5a, 0.9, 12, 1.8);
   glow.position.y = 0.7;
-  g.add(shore, islandShore, surface, mound, roots(), islandRocks(), glow);
+  g.add(shore, islandShore, surface, mound, glow);
   return g;
 }

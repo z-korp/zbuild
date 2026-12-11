@@ -24,7 +24,6 @@ import { buildAcidPool } from './acidPool.js';
 export const QUEST_MODELS = {
   portal: { file: 'portal.glb' }, // gate 5.3 m wide, holes 1-3 carved in the arch, hidden `portal_active`
   stones: ['stone_1.glb', 'stone_2.glb', 'stone_3.glb'], // stone N fits socket N
-  island: { file: 'acid_island.glb' },
   ledge: { file: 'high_ledge.glb' },
   tunnel: { file: 'narrow_tunnel.glb' },
 };
@@ -141,14 +140,8 @@ export class QuestView {
     this.light = new THREE.PointLight(0x9ff3ff, 0, 16, 1.6);
     this.light.position.set(0, 3.4, 1.4);
     this.portal.add(this.light);
-    // Acid pool: built in code (src/acidPool.js); the model only keeps its shore rocks
-    const island = mount(QUEST_MODELS.island, QUEST_PIECES.island, ({ scene: model }) => {
-      for (const name of ['acid_island_basin', 'acid_island_acid_surface', 'acid_island_rock', 'acid_island_stone_spot']) {
-        const part = model.getObjectByName(name);
-        if (part) part.visible = false;
-      }
-    });
-    scene.add(buildAcidPool(), this.portal, island, mount(QUEST_MODELS.ledge, QUEST_PIECES.ledge), mount(QUEST_MODELS.tunnel, QUEST_PIECES.tunnel));
+    // Acid pool: built in code (src/acidPool.js), its rocks and island tree from the forest kit
+    scene.add(buildAcidPool(), this.portal, mount(QUEST_MODELS.ledge, QUEST_PIECES.ledge), mount(QUEST_MODELS.tunnel, QUEST_PIECES.tunnel));
 
     this.stones = STONE_SPOTS.map((spot, id) => {
       const root = stoneMesh(id);
