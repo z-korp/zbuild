@@ -70,10 +70,21 @@ test('round check: a forged table, another room, a swapped seal or contract, an 
     [end(), createTx, fakeClient({ handles: [...tableHandles.slice(1), h(99)] }), /no longer holds the ciphertexts/],
   ];
   for (const [r, sealSeen, client, reason] of lies) {
-    const out = await verifyChainReveal(r, sealSeen, seen(), client);
+    const out = await verifyChainReveal(r, sealSeen, seen(), client, { tries: 2, delayMs: 0 });
     assert.equal(out.ok, false);
     assert.match(out.reason, reason);
   }
+});
+
+test('round check: an RPC a block behind the relay is read again until the room shows Revealed', async () => {
+  const client = fakeClient();
+  const readContract = client.readContract;
+  let behind = 2;
+  client.readContract = async (q) => {
+    const out = await readContract(q);
+    return q.functionName === 'roomInfo' && behind-- > 0 ? [...out.slice(0, 2), 2, ...out.slice(3)] : out;
+  };
+  assert.deepEqual(await verifyChainReveal(end(), createTx, seen(), client, { tries: 3, delayMs: 0 }), { ok: true, effects: 2, stones: 3, won: true });
 });
 
 test('round check: an effect other than the proven one, or never proven, fails', async () => {
