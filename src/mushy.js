@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { uniform, dot, normalView, positionViewDirection } from 'three/tsl';
+import { uniform, dot, normalView, positionViewDirection, attribute, materialColor, vec4 } from 'three/tsl';
 import { toPeakToon } from './materials.js';
 
 // Shared helpers for public/models/mushy_33anims.glb (Mixamo skeleton, 61 nodes,
@@ -49,6 +49,31 @@ export function clampMushyLimbUVs(root) {
   return root;
 }
 
+/**
+ * Mark Mushy's eyes and mouth with a per-vertex `faceInk` attribute (1 on them, 0 elsewhere).
+ * The official GLB maps those small face islands (u 0.42..0.47, v 0.42..0.46) onto the peach
+ * skin block of texture_25.png (255, 198, 139), so under the warm campfire they read yellow.
+ * createMushyMaterial paints `faceInk` vertices pure black and keeps rim and brew glow off
+ * them. No other triangle of the mesh uses that UV box, and each face island is its own
+ * connected piece, so the mask never bleeds onto the skin around it.
+ */
+export function markMushyFaceInk(root) {
+  root.traverse((o) => {
+    if (!o.isMesh || !o.geometry) return;
+    const geo = o.geometry;
+    const uv = geo.attributes?.uv;
+    if (!uv || geo.attributes.faceInk) return;
+    const ink = new Float32Array(uv.count);
+    for (let i = 0; i < uv.count; i++) {
+      const u = uv.getX(i);
+      const v = uv.getY(i);
+      if (u >= 0.42 && u <= 0.47 && v >= 0.415 && v <= 0.465) ink[i] = 1;
+    }
+    geo.setAttribute('faceInk', new THREE.BufferAttribute(ink, 1));
+  });
+  return root;
+}
+
 /** Put Armature into its animated upright scale/rotation even before the first mixer tick. */
 export function normalizeMushyArmature(root) {
   const armature = root.getObjectByName('Armature');
@@ -58,6 +83,7 @@ export function normalizeMushyArmature(root) {
     armature.scale.setScalar(MUSHY_ARMATURE_SCALE);
   }
   clampMushyLimbUVs(root);
+  markMushyFaceInk(root);
   return root;
 }
 
@@ -190,7 +216,13 @@ export function createMushyMaterial(source, { hue = null, pov = false } = {}) {
   const brewGlow = uniform(new THREE.Color(0, 0, 0));
   const edge = dot(normalView, positionViewDirection).clamp(0, 1).oneMinus();
   const glow = brewGlow.mul(edge.mul(edge).mul(1.1).add(0.22));
-  mat.emissiveNode = mat.emissiveNode ? mat.emissiveNode.add(glow) : glow;
+  const emissive = mat.emissiveNode ? mat.emissiveNode.add(glow) : glow;
+
+  // Eyes and mouth (markMushyFaceInk): pure black diffuse and no emissive, so no light,
+  // rim or potion glow can lift them off black.
+  const skin = attribute('faceInk', 'float').oneMinus();
+  mat.colorNode = vec4(materialColor.rgb.mul(skin), materialColor.a);
+  mat.emissiveNode = emissive.mul(skin);
   mat.userData.brewGlow = brewGlow;
 
   return mat;
