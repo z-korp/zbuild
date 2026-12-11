@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { trackImage } from './ui/boot.js';
 
 // Richly illustrated manuscript renderer for the POV Grimoire (apprenti_fp.glb:
 // Grimoire_PageL / PageR / PageFlip / PageFlipBack).
@@ -142,6 +143,7 @@ function ensureImagesLoading() {
   for (const [key, url] of Object.entries(ASSET_URLS)) {
     const img = new Image();
     img.decoding = 'async';
+    trackImage(img, url);
     img.onload = () => {
       loadedImages.set(key, img);
       for (const cb of imageListeners) cb();

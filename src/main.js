@@ -41,6 +41,7 @@ import {
   showBanner,
   pushChatLine,
 } from './ui/hud.js';
+import { createBoot } from './ui/boot.js';
 import { BASE, body, createJumpState, NEUTRAL, stepHorizontalVelocity, stepJump } from '../shared/physics.js';
 import { SPAWN, CAULDRON, STONE_SPOTS, inAcid } from '../shared/level.js';
 
@@ -125,36 +126,43 @@ scene.add(floor);
 const grid = new THREE.GridHelper(400, 400, 0x6d6280, 0x6d6280);
 grid.position.y = 0.002;
 scene.add(grid);
+/**
+ * Build the shaders of the whole scene. compileAsync only warms what the camera frustum holds:
+ * everything else (stones, quest rocks, far props, pond life) used to build its shaders the first
+ * time the player turned towards it, a 3 to 8 ms hitch each. compileAsync collects its render list
+ * synchronously once the renderer is initialised, so culling comes back right after the call.
+ */
+function warmScene() {
+  if (!renderer.hasInitialized()) return Promise.resolve();
+  const culled = [];
+  scene.traverse((o) => {
+    if (o.frustumCulled) {
+      o.frustumCulled = false;
+      culled.push(o);
+    }
+  });
+  const done = renderer.compileAsync(scene, camera);
+  for (const o of culled) o.frustumCulled = true;
+  return done;
+}
 let compileTimer = null;
 function scheduleCompile() {
   clearTimeout(compileTimer);
-  compileTimer = setTimeout(() => {
-    if (!renderer.hasInitialized()) return;
-    // compileAsync only warms what the camera frustum holds: everything else (stones, quest rocks,
-    // far props, pond life) used to build its shaders the first time the player turned towards it,
-    // a 3 to 8 ms hitch each. Warm the whole scene: compileAsync collects its render list
-    // synchronously once the renderer is initialised, so culling comes back right after the call.
-    const culled = [];
-    scene.traverse((o) => {
-      if (o.frustumCulled) {
-        o.frustumCulled = false;
-        culled.push(o);
-      }
-    });
-    renderer.compileAsync(scene, camera).catch(() => {});
-    for (const o of culled) o.frustumCulled = true;
-  }, 200);
+  compileTimer = setTimeout(() => warmScene().catch(() => {}), 200);
 }
+// The boot screen (index.html) stays up until assets, shader warm-up and first frames are done
+const boot = createBoot({ renderer, warm: warmScene });
 setAssetCompileHook(scheduleCompile);
 // Grass field quality: ?grass=off|low|high (default high); J cycles it in game.
 const grassLabel = Object.assign(document.createElement('div'), { id: 'grass-quality' });
 grassLabel.style.cssText = 'position:fixed;top:50px;left:4px;font:11px monospace;color:#cfe;opacity:.75;pointer-events:none';
 document.body.appendChild(grassLabel);
-const { grass } = buildWorld(scene, {
+const { grass, ready: worldReady } = buildWorld(scene, {
   grassQuality: new URLSearchParams(location.search).get('grass') ?? 'high',
   onGrassQuality: (level) => (grassLabel.textContent = `grass: ${level} (J)`),
 });
 furnishLevel(scene, { grid, floor });
+boot.require(worldReady);
 
 const vfx = new VfxSystem(scene, renderer);
 const brewFx = new BrewFx(scene, vfx, { onBeat: (level) => audio.blip('bubble', level) });
@@ -258,6 +266,8 @@ let roundSeen = { drinks: [] };
 const charLoader = new GLTFLoader();
 const mushyPromise = charLoader.loadAsync(MUSHY_GLB_URL);
 const bookPromise = charLoader.loadAsync('/models/apprenti_fp.glb?v=grimoire2');
+boot.require(mushyPromise);
+boot.require(bookPromise);
 
 const localNetState = () => ({
   p: [player.position.x, player.position.y, player.position.z].map((v) => Math.round(v * 100) / 100),
@@ -1556,10 +1566,13 @@ renderer.setAnimationLoop((t) => {
   for (const r of net?.remotes.values() ?? []) grassBenders.push({ id: r.id, position: r.root.position });
   grass.update(camera, grassBenders);
   pipeline.render();
+  boot.frame();
   camera.rotation.x += tilt;
   camera.rotation.z -= shakeRoll;
   stats.update();
 });
+
+boot.start();
 
 // Test hook (dev server only): lets a script play without pointer lock
 if (import.meta.env.DEV) {
