@@ -33,7 +33,7 @@ test('GrimoirePages manages 3 base spreads (Quest, Herbarium, Notes) and expands
   assert.equal(pages.spreadForSection('herbarium'), 1);
   assert.equal(pages.spreadForSection('notes'), 2);
 
-  // Add 7 distinct brewed recipes -> 3 notes pages (4 + 3 = 7 pages -> 4 spreads)
+  // Add 13 distinct brewed recipes -> 3 notes pages of 6 lines (4 + 3 = 7 pages -> 4 spreads)
   const recipes = [
     ['amethyst', 'bluecap'],
     ['crimsonroot', 'skullcandle'],
@@ -42,6 +42,12 @@ test('GrimoirePages manages 3 base spreads (Quest, Herbarium, Notes) and expands
     ['amethyst', 'pumpkin'],
     ['bluecap', 'moonfin'],
     ['crimsonroot', 'grovehoney'],
+    ['marshfrog', 'skullcandle'],
+    ['bluecap', 'pumpkin'],
+    ['amethyst', 'moonfin'],
+    ['grovehoney', 'skullcandle'],
+    ['crimsonroot', 'pumpkin'],
+    ['bluecap', 'marshfrog', 'moonfin'],
   ];
   recipes.forEach((r, idx) => nb.brewed(idx + 1, r));
   assert.equal(pages.count, 7);
@@ -78,6 +84,22 @@ test('GrimoirePages deduces player-observed ingredient notes strictly from own d
   const obs2 = pages.deduceIngredientNotes('bluecap');
   assert.equal(obs2.brews, 2);
   assert.equal(obs2.exploded, 1);
+});
+
+test('Notebook lists who drank each of this player\'s brews, once per name', () => {
+  const pages = new GrimoirePages();
+  const nb = new Notebook(pages);
+  nb.brewed(1, ['moonfin', 'bluecap']);
+  nb.brewed(2, ['bluecap', 'moonfin']);
+  nb.brewed(3, ['bluecap', 'moonfin']);
+  const effect = { scale: 2, gravity: 1, speed: 1, backfire: false };
+  nb.drank(1, effect, 'You');
+  nb.drank(2, effect, 'Ana');
+  nb.drank(3, effect, 'Ana');
+  assert.equal(nb.drank(99, effect, 'Bo'), null, 'someone else\'s potion is not in this notebook');
+  assert.deepEqual(pages.entries, [
+    { recipe: ['bluecap', 'moonfin'], effects: ['giant ×2'], drinkers: ['You', 'Ana'], pending: 0 },
+  ]);
 });
 
 test('GrimoirePages tracks cryptographic commitment seal and public portal quest state', () => {
