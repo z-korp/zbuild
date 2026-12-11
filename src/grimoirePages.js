@@ -972,33 +972,30 @@ export class GrimoirePages {
       }
     });
 
-    // What it did: one line per distinct effect seen, sized to fit
+    // What it did, wrapped at a readable size, then who drank it
     const tx = x0 + 330;
     const maxW = x1 - tx - 16;
-    const lines = e.effects.length
-      ? e.effects.map((fx) => (fx === 'EXPLOSION' ? '✸ BOOM! It explodes' : fx))
-      : ['? not drunk yet'];
-    const shown = lines.length > 2 ? [lines[0], `+ ${lines.length - 1} other effects`] : lines;
+    const measure = (text, px) => {
+      ctx.font = `700 ${px}px ${FONT_HAND}`;
+      return ctx.measureText(text).width;
+    };
+    const row = brewRowText(e, measure, maxW);
     ctx.textAlign = 'left';
     ctx.fillStyle = e.effects.length ? theme.ink : INK_VIOLET;
-    const size = shown.length > 1 ? 34 : 44;
-    shown.forEach((line, k) => {
-      fitFont(ctx, line, maxW, size, FONT_HAND, 700);
-      ctx.fillText(line, tx, y + (shown.length > 1 ? 48 + k * 40 : 70));
+    ctx.font = `700 ${row.size}px ${FONT_HAND}`;
+    row.lines.forEach((line, k) => {
+      ctx.fillText(line, tx, y + (row.lines.length > 1 ? 52 + k * 40 : 70));
     });
     if (isBoom) {
       gctx.fillStyle = 'rgba(255, 110, 64, 0.16)';
       gctx.fillRect(tx - 6, y + 24, maxW, 56);
     }
 
-    // Who: you brewed every recipe here (only the brewer learns a potion's recipe)
-    const drinkers = (e.drinkers ?? []).map((w) => (w === 'You' ? 'you' : w));
-    const parts = ['brewed by you'];
-    if (drinkers.length) parts.push(`drunk by ${drinkers.join(', ')}`);
-    if (e.pending > 0) parts.push(`${e.pending} flask${e.pending > 1 ? 's' : ''} left`);
-    ctx.fillStyle = INK_SOFT;
-    fitFont(ctx, parts.join(' · '), maxW, 29, FONT_SERIF, 600, 'italic ');
-    ctx.fillText(parts.join(' · '), tx, y + 132);
+    if (row.sub) {
+      ctx.fillStyle = INK_SOFT;
+      fitFont(ctx, row.sub, maxW, 29, FONT_SERIF, 600, 'italic ');
+      ctx.fillText(row.sub, tx, y + 132);
+    }
     ctx.restore();
   }
 
@@ -1492,6 +1489,67 @@ function lighten(hex, amount = 0.25) {
   const lg = Math.min(255, Math.round(g + (255 - g) * amount));
   const lb = Math.min(255, Math.round(b + (255 - b) * amount));
   return `#${lr.toString(16).padStart(2, '0')}${lg.toString(16).padStart(2, '0')}${lb.toString(16).padStart(2, '0')}`;
+}
+
+const BREW_FX_PX = 44;
+const BREW_FX_WRAPPED_PX = 36;
+
+/**
+ * Text of one "Your Brews" row: the effect lines, wrapped at a fixed readable
+ * size (at most two lines, extra effects summed up as "+ N other effects"),
+ * and the line saying who drank it. `measure(text, px)` gives a text width.
+ */
+export function brewRowText(entry, measure, maxW) {
+  const labels = entry.effects.length
+    ? entry.effects.map((fx) => (fx === 'EXPLOSION' ? '✸ BOOM! It explodes' : fx))
+    : ['? not drunk yet'];
+  const wrap = (text, px) => wrapWords(text, (t) => measure(t, px), maxW);
+
+  let size = BREW_FX_PX;
+  let lines = labels.length === 1 ? wrap(labels[0], size) : [];
+  if (lines.length !== 1) {
+    size = BREW_FX_WRAPPED_PX;
+    const fits = (t) => measure(t, size) <= maxW;
+    lines = labels.flatMap((l) => wrap(l, size));
+    if (lines.length > 2 && labels.length > 1) {
+      const n = labels.length - 1;
+      lines = [ellipsize(wrap(labels[0], size), fits), `+ ${n} other effect${n > 1 ? 's' : ''}`];
+    } else if (lines.length > 2) {
+      lines = [lines[0], ellipsize(lines.slice(1), fits)];
+    }
+  }
+
+  const drinkers = (entry.drinkers ?? []).map((w) => (w === 'You' ? 'you' : w));
+  const parts = [];
+  if (drinkers.length) parts.push(`drunk by ${drinkers.join(', ')}`);
+  if (entry.pending > 0) parts.push(`${entry.pending} flask${entry.pending > 1 ? 's' : ''} left`);
+  return { size, lines, sub: parts.join(' · ') };
+}
+
+/** Greedy word wrap; `width(text)` measures a candidate line. */
+function wrapWords(text, width, maxW) {
+  const lines = [];
+  let line = '';
+  for (const word of text.split(' ')) {
+    const next = line ? `${line} ${word}` : word;
+    if (line && width(next) > maxW) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = next;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+/** First of `lines`, with "…" when the rest is cut, dropping words until it fits. */
+function ellipsize(lines, fits) {
+  if (lines.length === 1) return lines[0];
+  const words = lines.join(' ').split(' ');
+  let cut = lines[0].split(' ').length;
+  while (cut > 1 && !fits(`${words.slice(0, cut).join(' ')}…`)) cut -= 1;
+  return `${words.slice(0, cut).join(' ')}…`;
 }
 
 /** Set `ctx.font` at `size`, shrunk until `text` fits in `width` (never below 60 %). */
