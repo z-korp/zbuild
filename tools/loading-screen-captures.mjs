@@ -25,7 +25,6 @@ async function open(path, setup) {
   await page.goto(`${URL}${path}`, { waitUntil: 'commit' });
   return { ctx, page, errors, t0 };
 }
-const sceneReady = () => window.__zf?.scene?.getObjectByName('cc0_forest')?.userData?.ready === true && !!window.__zf?.viewmodel?.();
 const dismissed = () => !document.body.classList.contains('booting');
 const state = (page) =>
   page.evaluate(() => ({
@@ -33,7 +32,7 @@ const state = (page) =>
     boot: !!document.getElementById('boot'),
     failed: document.getElementById('boot')?.classList.contains('failed') ?? false,
     error: document.querySelector('#boot .boot-error h2')?.textContent ?? '',
-    status: document.querySelector('#boot .boot-status')?.textContent ?? '',
+    progress: document.getElementById('boot')?.getAttribute('aria-valuenow') ?? '',
     lobby: document.body.classList.contains('in-lobby'),
     overlay: !document.getElementById('overlay').classList.contains('hidden'),
   }));
@@ -45,7 +44,7 @@ const state = (page) =>
   const shots = [];
   for (let i = 0; ; i++) {
     const at = Date.now() - t0;
-    const st = await page.evaluate(() => document.querySelector('#boot .boot-status')?.textContent ?? 'gone').catch(() => '?');
+    const st = await page.evaluate(() => (document.getElementById('boot') ? `${document.getElementById('boot').getAttribute('aria-valuenow')}%` : 'gone')).catch(() => '?');
     const file = `${OUT}/local-${String(i).padStart(2, '0')}-${String(at).padStart(5, '0')}ms.png`;
     await page.screenshot({ path: file });
     shots.push(`${at}ms ${st}`);
@@ -58,16 +57,12 @@ const state = (page) =>
   await ctx.close();
 }
 
-// 2. Time to interactive: scene ready (forest + viewmodel) and boot screen gone
+// 2. Time to interactive: the boot screen is gone (assets, warm-up and first frames done)
 const tti = [];
 for (let i = 0; i < RUNS; i++) {
   const { ctx, page, t0 } = await open('/');
-  // window.__zf exists on the dev server only
-  const dev = await page.waitForFunction(() => document.readyState !== 'loading').then(() => page.evaluate(() => !!document.querySelector('script[src="/src/main.js"]')));
-  if (dev) await page.waitForFunction(sceneReady, null, { timeout: 120000, polling: 20 });
-  const ready = dev ? Date.now() - t0 : null;
   await page.waitForFunction(dismissed, null, { timeout: 120000, polling: 20 });
-  tti.push({ sceneReady: ready, bootGone: Date.now() - t0 });
+  tti.push(Date.now() - t0);
   await ctx.close();
 }
 console.log('tti:', JSON.stringify(tti));

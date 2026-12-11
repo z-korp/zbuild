@@ -42,13 +42,6 @@ export function createBoot({ renderer, warm }) {
   };
   manager.onError = (url) => files.failed.push(String(url).split('?')[0].split('/').pop());
 
-  const LABELS = {
-    gpu: () => 'Waking the GPU',
-    assets: () => (files.total ? `Gathering the forest ${files.loaded}/${files.total}` : 'Gathering the forest'),
-    warm: () => 'Steeping the shaders',
-    frames: () => 'Lighting the clearing',
-  };
-
   function report() {
     const order = Object.keys(WEIGHTS);
     let p = 0;
@@ -62,7 +55,7 @@ export function createBoot({ renderer, warm }) {
     if (p > shown + 1e-4) lastMove = performance.now();
     shown = Math.max(shown, Math.min(p, 0.99));
     if (stage === 'failed') return;
-    ui.progress(stage === 'done' ? 1 : shown, LABELS[stage]?.() ?? 'Ready');
+    ui.progress(stage === 'done' ? 1 : shown);
   }
 
   const fail = (title, detail, canContinue = false) => {
@@ -125,7 +118,7 @@ export function createBoot({ renderer, warm }) {
     if (!ui.active || stage === 'failed') return clearInterval(stallTimer);
     if (performance.now() - lastMove > STALL_MS) {
       clearInterval(stallTimer);
-      fail('Loading has stalled', `Still waiting on: ${LABELS[stage]?.() ?? stage}. Reload the page, or try to play anyway.`, true);
+      fail('Loading has stalled', 'Nothing has arrived for a while. Reload the page, or try to play anyway.', true);
     }
   }, 1000);
 
