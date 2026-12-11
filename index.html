@@ -107,11 +107,17 @@
       #party .btn.primary:hover:not(:disabled) { background: linear-gradient(#ffd977, #ffab45); }
       #party .btn:disabled { opacity: 0.45; cursor: not-allowed; }
       #party .btn.big { display: block; width: 100%; padding: 13px; font-size: 19px; margin-top: 8px; }
-      #party .btn.small { font-size: 12px; padding: 5px 12px; box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35); }
+      #party .btn.small { font-size: 12px; padding: 5px 12px; white-space: nowrap; box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35); }
       #party .btn[hidden], #party [hidden] { display: none; }
       #party .code-label { font-size: 12px; font-weight: 700; opacity: 0.7; }
       #party .code-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
-      #party-code-big { font: 900 38px ui-monospace, Menlo, monospace; letter-spacing: 6px; color: #ffd76a; text-shadow: 0 3px 0 #3a1d00; }
+      #party-code-big { font: 900 40px ui-monospace, Menlo, monospace; letter-spacing: 6px; color: #ffd76a; text-shadow: 0 3px 0 #3a1d00; user-select: all; }
+      #party .share-row { display: flex; align-items: center; gap: 8px; margin: -2px 0 8px; }
+      #party .share-row input { margin: 0; padding: 5px 10px; font: 12px ui-monospace, Menlo, monospace; border-radius: 999px; }
+      #party .btn.copied { border-color: #69f0ae; color: #69f0ae; }
+      #party-local-hint { font-size: 12px; line-height: 1.4; padding: 8px 10px; margin-bottom: 10px; border-radius: 12px;
+        background: rgba(255, 215, 106, 0.1); border: 1px dashed rgba(255, 215, 106, 0.45); color: #ffe9a8; }
+      #party-local-hint a { color: #ffd76a; }
       #party-members { list-style: none; margin: 0 0 6px; padding: 0; }
       #party-members li { display: flex; align-items: center; gap: 6px; padding: 6px 10px; margin: 4px 0; border-radius: 12px;
         background: rgba(255, 255, 255, 0.06); font-size: 14px; }
@@ -377,8 +383,10 @@
           <div class="join"><input id="party-code" maxlength="6" placeholder="CODE" autocomplete="off" spellcheck="false" /><button id="party-join" class="btn">Join</button></div>
         </div>
         <div id="party-room" hidden>
-          <div class="code-label">Party code</div>
-          <div class="code-row"><span id="party-code-big"></span><button id="party-invite" class="btn small">Copy invite link</button></div>
+          <div class="code-label">Party code · friends type it in "Join"</div>
+          <div class="code-row"><span id="party-code-big" aria-label="Party code"></span><button id="party-copy-code" class="btn small">Copy code</button></div>
+          <div class="share-row"><button id="party-invite" class="btn small">Copy link</button><input id="party-share-text" readonly hidden aria-label="Copy this by hand" /></div>
+          <div id="party-local-hint" hidden>This party lives on your local relay: friends on other machines can't join it. To play online, open <a href="https://zbuild-ten.vercel.app" target="_blank" rel="noopener">zbuild-ten.vercel.app</a>.</div>
           <ul id="party-members"></ul>
           <button id="party-ready" class="btn big">Ready!</button>
           <button id="party-launch" class="btn primary big">Launch game</button>
@@ -412,6 +420,10 @@
             <button type="button" class="btn-link web3-only" data-action="copy-room" title="Copy room invite link">Room <span class="room-code">#lobby</span> · Copy invite</button>
             <button type="button" class="btn-link local-only" data-action="open-web3-lobby" title="Open online party lobby or opt into Web3 / FHEVM">Multiplayer &amp; Web3 / FHE Lobby</button>
           </div>
+          <form class="join-code local-only" data-action="join-code">
+            <input name="code" maxlength="6" placeholder="Party code" autocomplete="off" spellcheck="false" aria-label="Party code" />
+            <button type="submit" class="btn">Join with code</button>
+          </form>
         </div>
         <button type="button" class="btn-link controls-toggle" data-action="toggle-controls">Controls</button>
         <div class="controls-wrap collapsed">
