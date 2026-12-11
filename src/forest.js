@@ -1259,7 +1259,8 @@ export function buildNightForest(scene, { grassQuality = 'high', onGrassQuality 
   cc0Group.name = 'cc0_forest';
   cc0Group.userData.ready = false;
   scene.add(cc0Group);
-  populateCc0Forest(cc0Group).catch((err) => console.error('cc0 forest:', err));
+  // The boot screen waits for the woods; a missing tree file is reported by the loading manager
+  const ready = populateCc0Forest(cc0Group).catch((err) => console.error('cc0 forest:', err));
   addWoodlandMist(scene);
   const beams = addVolumetricMoonbeams(scene);
   addMoonbeamMotes(scene, beams);
@@ -1267,5 +1268,5 @@ export function buildNightForest(scene, { grassQuality = 'high', onGrassQuality 
   addTrailPuddles(scene);
   addCampfireBeacon(scene, CAULDRON);
   buildAmbientFireflies(scene);
-  return { grass };
+  return { grass, ready };
 }

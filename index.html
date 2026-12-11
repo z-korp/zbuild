@@ -7,6 +7,44 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpolygon points='16,2 29,9 29,23 16,30 3,23 3,9' fill='%23161b24' stroke='%23d7a54c' stroke-width='2'/%3E%3Cpolygon points='16,8 23,20 9,20' fill='none' stroke='%23d7a54c' stroke-width='1.6'/%3E%3C/svg%3E"
     />
+    <style>
+      /* Boot screen: inline so it is the first paint, before the game bundle runs (src/ui/boot.js) */
+      #boot { position: fixed; inset: 0; z-index: 100000; display: grid; place-items: center; overflow: hidden;
+        background: radial-gradient(ellipse 80% 60% at 50% 62%, #1b1838 0%, #0d0f1f 55%, #06070d 100%); color: #efe5cf;
+        font: 500 15px/1.45 'Alegreya Sans', system-ui, sans-serif; transition: opacity 0.6s ease, visibility 0s linear 0.6s; }
+      #boot.done { opacity: 0; visibility: hidden; pointer-events: none; }
+      #boot::before { content: ''; position: absolute; inset: 0; opacity: 0.55; pointer-events: none;
+        background-image: radial-gradient(1px 1px at 12% 18%, #fff 50%, transparent 51%), radial-gradient(1px 1px at 78% 12%, #fff 50%, transparent 51%),
+          radial-gradient(1.5px 1.5px at 33% 8%, #dfe8ff 50%, transparent 51%), radial-gradient(1px 1px at 62% 26%, #fff 50%, transparent 51%),
+          radial-gradient(1px 1px at 90% 34%, #cfe 50%, transparent 51%), radial-gradient(1.5px 1.5px at 6% 40%, #fff 50%, transparent 51%),
+          radial-gradient(1px 1px at 46% 20%, #fff 50%, transparent 51%), radial-gradient(1px 1px at 24% 30%, #dfe8ff 50%, transparent 51%); }
+      #boot .boot-col { position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 24px; text-align: center; max-width: 560px; }
+      #boot h1 { margin: 0 0 6px; font: 700 clamp(38px, 7vw, 64px)/1 'Cinzel', 'Cinzel Decorative', Georgia, serif; letter-spacing: 0.04em;
+        color: #f3d592; text-shadow: 0 2px 18px rgba(0, 0, 0, 0.8), 0 0 28px rgba(243, 213, 146, 0.18); }
+      #boot svg { width: 132px; height: 165px; overflow: visible; filter: drop-shadow(0 0 22px rgba(127, 224, 238, 0.28)); }
+      #boot .liquid { transform: translateY(calc((1 - var(--p, 0)) * 124px)); transition: transform 0.45s cubic-bezier(0.3, 0.7, 0.3, 1); }
+      #boot .wave { animation: boot-wave 1.6s linear infinite; }
+      #boot .bubble { animation: boot-rise 2.4s ease-in infinite; opacity: 0; }
+      #boot .bubble:nth-child(2) { animation-delay: 0.7s; animation-duration: 2s; }
+      #boot .bubble:nth-child(3) { animation-delay: 1.3s; animation-duration: 2.8s; }
+      #boot .bubble:nth-child(4) { animation-delay: 1.9s; }
+      @keyframes boot-wave { to { transform: translateX(80px); } }
+      @keyframes boot-rise { 0% { transform: translateY(0); opacity: 0; } 15% { opacity: 0.85; } 100% { transform: translateY(-110px); opacity: 0; } }
+      #boot .boot-status { min-height: 1.45em; font-size: 14px; letter-spacing: 0.06em; text-transform: uppercase; color: #a99d87; font-variant-numeric: tabular-nums; }
+      #boot .boot-tip { min-height: 2.9em; max-width: 440px; font: italic 500 17px/1.45 'EB Garamond', Georgia, serif; color: #d8cdb6; transition: opacity 0.4s ease; }
+      #boot .boot-tip.fading { opacity: 0; }
+      #boot .boot-error { display: none; max-width: 460px; padding: 16px 18px; border-radius: 14px; background: rgba(40, 14, 20, 0.7);
+        border: 1px solid rgba(226, 87, 79, 0.55); }
+      #boot .boot-error h2 { margin: 0 0 6px; font: 700 18px 'Cinzel', Georgia, serif; color: #ffb4a8; }
+      #boot .boot-error p { margin: 0 0 12px; color: #efe5cf; overflow-wrap: anywhere; }
+      #boot .boot-error button { font: 700 15px 'Alegreya Sans', system-ui, sans-serif; margin: 0 4px; padding: 8px 18px; border-radius: 999px;
+        cursor: pointer; color: #2a1d12; background: #f3d592; border: 1px solid #fff0c2; }
+      #boot .boot-error button.ghost { color: #efe5cf; background: transparent; border-color: rgba(243, 213, 146, 0.5); }
+      #boot.failed .boot-error { display: block; }
+      #boot.failed .boot-status, #boot.failed .boot-tip { display: none; }
+      #boot.failed .liquid, #boot.failed .bubble, #boot.failed .wave { animation-play-state: paused; }
+      @media (prefers-reduced-motion: reduce) { #boot .wave, #boot .bubble { animation: none; } }
+    </style>
     <link rel="stylesheet" href="/fonts/grimoire-fonts.css" />
     <title>Blind Brew</title>
     <link rel="stylesheet" href="/src/ui/theme.css" />
@@ -124,7 +162,107 @@
       body:not(.web2-local) .local-only { display: none !important; }
     </style>
   </head>
-  <body class="web2-local">
+  <body class="web2-local booting">
+    <div id="boot" role="progressbar" aria-label="Loading Blind Brew" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div class="boot-col">
+        <h1>Blind Brew</h1>
+        <svg viewBox="0 0 160 200" aria-hidden="true">
+          <defs>
+            <clipPath id="boot-glass"><rect x="68" y="22" width="24" height="64" /><circle cx="80" cy="132" r="51" /></clipPath>
+            <linearGradient id="boot-brew" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9ff4ff" /><stop offset="0.35" stop-color="#5fc9e0" /><stop offset="1" stop-color="#5b3fc4" /></linearGradient>
+          </defs>
+          <circle cx="80" cy="132" r="51" fill="#0b0f1e" opacity="0.75" />
+          <g clip-path="url(#boot-glass)">
+            <g class="liquid">
+              <g class="wave"><path d="M-160 60 q20 -7 40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0 V230 H-160 Z" fill="url(#boot-brew)" /></g>
+              <g fill="#e9fdff"><circle class="bubble" cx="64" cy="176" r="3.5" /><circle class="bubble" cx="92" cy="182" r="2.5" /><circle class="bubble" cx="78" cy="170" r="3" /><circle class="bubble" cx="100" cy="172" r="2" /></g>
+            </g>
+          </g>
+          <path d="M66 20 V80 A52 52 0 1 0 94 80 V20" fill="none" stroke="#dbe8ff" stroke-opacity="0.65" stroke-width="3.5" stroke-linejoin="round" />
+          <path d="M46 118 A36 36 0 0 1 64 98" fill="none" stroke="#fff" stroke-opacity="0.35" stroke-width="4" stroke-linecap="round" />
+          <rect x="62" y="6" width="36" height="16" rx="4" fill="#8a5a2e" stroke="#3a2412" stroke-width="2" />
+        </svg>
+        <div class="boot-status">Lighting the hearth…</div>
+        <div class="boot-tip"></div>
+        <div class="boot-error" role="alert">
+          <h2></h2>
+          <p></p>
+          <button type="button" data-boot="reload">Reload</button>
+          <button type="button" class="ghost" data-boot="continue" hidden>Play anyway</button>
+        </div>
+      </div>
+    </div>
+    <script>
+      // Boot screen DOM: tips, progress, and the error panel. Shown before the game bundle runs, so a
+      // bundle that fails to load or throws while starting still ends here and not on an endless loader.
+      (() => {
+        const el = document.getElementById('boot');
+        const $ = (s) => el.querySelector(s);
+        const tips = [
+          'Every ingredient hides secret properties. Brew first, take notes after.',
+          'Three rune stones are missing from the portal. Find them before midnight.',
+          'Press N to open the grimoire: what you learn inks itself onto its pages.',
+          'Two ingredients or more in the cauldron, then R to brew.',
+          'Throw a potion at a friend with G. Science needs volunteers.',
+          'A brew gone wrong? Empty the cauldron with X and start over.',
+          'At midnight the monster comes for the clearing. Watch the clock.',
+        ];
+        let tipAt = Math.floor(Math.random() * tips.length);
+        const tip = $('.boot-tip');
+        tip.textContent = tips[tipAt];
+        const tipTimer = setInterval(() => {
+          tip.classList.add('fading');
+          setTimeout(() => {
+            tip.textContent = tips[(tipAt = (tipAt + 1) % tips.length)];
+            tip.classList.remove('fading');
+          }, 400);
+        }, 4200);
+        let started = false;
+        const api = (window.bootScreen = {
+          active: true,
+          progress(p, label) {
+            started = true;
+            const pct = Math.round(Math.max(0, Math.min(1, p)) * 100);
+            el.style.setProperty('--p', String(pct / 100));
+            el.setAttribute('aria-valuenow', String(pct));
+            $('.boot-status').textContent = `${label} · ${pct}%`;
+          },
+          fail(title, detail, onContinue) {
+            if (!api.active) return;
+            el.classList.add('failed');
+            $('.boot-error h2').textContent = title;
+            $('.boot-error p').textContent = detail;
+            const go = $('[data-boot="continue"]');
+            go.hidden = !onContinue;
+            go.onclick = () => {
+              el.classList.remove('failed');
+              onContinue();
+            };
+          },
+          done() {
+            if (!api.active) return;
+            api.active = false;
+            clearInterval(tipTimer);
+            clearTimeout(watchdog);
+            el.classList.add('done');
+            document.body.classList.remove('booting');
+            setTimeout(() => el.remove(), 700);
+          },
+        });
+        $('[data-boot="reload"]').onclick = () => location.reload();
+        // A game script that cannot be fetched, or that throws while starting
+        window.addEventListener(
+          'error',
+          (e) => {
+            if (!api.active) return;
+            if (e.target instanceof HTMLScriptElement) api.fail('The game could not be downloaded', 'Check your connection, then reload the page.');
+            else if (e.error) api.fail('Something broke while starting the game', String(e.error?.message ?? e.message));
+          },
+          true
+        );
+        const watchdog = setTimeout(() => started || api.fail('The game did not start', 'Its scripts took too long to arrive. Check your connection, then reload the page.'), 45000);
+      })();
+    </script>
     <div id="fx-vignette"></div>
     <div id="crosshair"></div>
     <div id="hud-clock" class="hud"></div>
