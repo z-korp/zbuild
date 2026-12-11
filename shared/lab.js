@@ -76,7 +76,12 @@ export class Lab {
     return {
       commitment: this.grimoire.commitment,
       cauldron: this.cauldron,
-      potions: [...this.potions.values()].map(({ id, p, holder, handle }) => ({ id, p, holder, chain: this.grimoire.potionInfo?.(handle) })),
+      // chain: FHEVM status; fresh: never taken since brewed, it floats over the cauldron
+      // (src/brewLoader.js); ready: sealed (at once locally; FHEVM: its brew is mined)
+      potions: [...this.potions.values()].map(({ id, p, holder, fresh, handle }) => {
+        const chain = this.grimoire.potionInfo?.(handle);
+        return { id, p, holder, chain, fresh: !!fresh, ready: this.grimoire.ready?.(handle) ?? chain?.state !== 'brewing' };
+      }),
       picked: [...this.regrowing.keys()],
       over: this.over,
       stones: this.stones.map(({ id, at, p, holder }) => ({ id, at, p, holder })),
@@ -228,7 +233,7 @@ export class Lab {
     const id = this.nextPotion++;
     const angle = Math.random() * Math.PI * 2;
     const p = [CAULDRON[0] + Math.cos(angle) * 0.95, 0, CAULDRON[2] + Math.sin(angle) * 0.95];
-    this.potions.set(id, { id, handle: this.grimoire.mix(recipe, pl.name), p, holder: null });
+    this.potions.set(id, { id, handle: this.grimoire.mix(recipe, pl.name), p, holder: null, fresh: true });
     this.cauldron = [];
     this.brews += 1;
     return { id, recipe };
@@ -236,8 +241,11 @@ export class Lab {
 
   pick(pl, id) {
     const potion = this.potions.get(id);
-    if (pl.belt.length >= BELT_SIZE || !potion || potion.holder !== null || !near(pl.p, potion.p, PICK_RANGE)) return false;
+    if (pl.belt.length >= BELT_SIZE || !potion || potion.holder !== null) return false;
+    // A fresh brew floats over the middle of the cauldron: reach it from anywhere around the rim
+    if (!near(pl.p, potion.fresh ? CAULDRON : potion.p, PICK_RANGE)) return false;
     potion.holder = pl.id;
+    potion.fresh = false;
     pl.belt.push(id);
     return true;
   }

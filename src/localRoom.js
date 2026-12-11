@@ -310,6 +310,19 @@ export class LocalRoom {
             this._send(pl, { t: 'drank', by: pl.id, target: pl.id, potion: -1, effect });
           }
         }
+        if (finite(msg.sealMs, 60_000)) {
+          // Rehearse a slow (FHEVM-like) seal: new brews stay not ready for sealMs (brew loader)
+          const g = lab.grimoire;
+          const mix = g.mix.bind(g);
+          const readyAt = new Map();
+          g.mix = (...args) => {
+            const handle = mix(...args);
+            readyAt.set(handle, Date.now() + msg.sealMs);
+            setTimeout(() => this._changed(), msg.sealMs + 10);
+            return handle;
+          };
+          g.ready = (handle) => Date.now() >= (readyAt.get(handle) ?? 0);
+        }
         if (finite(msg.nightLeft, 1e8)) {
           lab.midnightAt = Date.now() + msg.nightLeft;
           this._changed();
