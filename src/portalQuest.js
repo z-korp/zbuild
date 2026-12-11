@@ -282,6 +282,7 @@ export class QuestView {
     });
     this.sockets = PORTAL.sockets.map(() => null);
     this.open = false;
+    this.synced = false; // first 'lab' message seen: later changes are live
   }
 
   /** Public quest state from the server's 'lab' message. */
@@ -293,7 +294,8 @@ export class QuestView {
       const prev = entry.state;
       entry.state = s;
       entry.root.visible = s.at !== 'held';
-      if (s.at === 'socket' && prev.at !== 'socket') {
+      // Only a stone set while we watch flies in; on joining or reloading, set stones are already seated
+      if (this.synced && s.at === 'socket' && prev.at !== 'socket') {
         // Snap: the stone flies from its carrier's hands into its hole
         const from = (prev.at === 'held' && this.holderPosition?.(prev.holder)) || entry.root.position.clone();
         if (prev.at !== 'held' && !entry.root.visible) from.set(s.p[0], s.p[1] + 2, s.p[2] + 3);
@@ -303,6 +305,7 @@ export class QuestView {
     }
     this.sockets = msg.sockets;
     this.open = !!msg.portalOpen;
+    this.synced = true;
   }
 
   get placed() {
