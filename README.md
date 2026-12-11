@@ -276,7 +276,8 @@ call on Sepolia and HCU per call are in [`contracts/README.md`](contracts/README
 - **Characters:** Mushy, the first-person hands and grimoire (`apprenti_fp.glb`) and the giant
   spectre are the team's own Blender models, animated on Mixamo rigs.
 - **Fonts:** Cinzel, Cinzel Decorative, EB Garamond, Alegreya Sans, Courier Prime and Kalam, all
-  under the SIL Open Font License 1.1 (`public/fonts/`).
+  under the SIL Open Font License 1.1 ([`public/fonts/OFL.txt`](public/fonts/OFL.txt),
+  [`public/fonts/CREDITS.md`](public/fonts/CREDITS.md)).
 - **Sound:** no music and no audio files. Every sound effect is synthesized at run time with the
   Web Audio API (`src/audio.js`).
 - **Libraries:** [three.js](https://threejs.org) (MIT), [viem](https://viem.sh) (MIT),
