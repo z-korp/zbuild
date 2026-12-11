@@ -121,19 +121,31 @@ export class SkinRewardCard {
     if (!s) return;
     const mock = s.mode === 'mock';
     const owner = s.owner ?? this.wallet()?.owner ?? null;
-    const steps = [
-      ['minting', 'Minting your token'],
-      ['drawn', 'Skin drawn in secret by FHE'],
-      ['revealing', 'Decrypting with a KMS proof'],
-      ['revealed', 'Revealed on chain'],
-    ];
+    // A simulated reward (ZF_DEV, no chain) names no mint, FHE or KMS step it never took
+    const steps = mock
+      ? [
+          ['minting', 'Simulating the reward'],
+          ['drawn', 'Skin drawn (simulated)'],
+          ['revealing', 'Revealing'],
+          ['revealed', 'Revealed (no transaction)'],
+        ]
+      : [
+          ['minting', 'Minting your token'],
+          ['drawn', 'Skin drawn in secret by FHE'],
+          ['revealing', 'Decrypting with a KMS proof'],
+          ['revealed', 'Revealed on chain'],
+        ];
     const at = steps.findIndex(([k]) => k === s.stage);
     const revealed = s.stage === 'revealed';
     const tokenUrl = s.contract && s.tokenId ? `${SEPOLIA.explorer}/nft/${s.contract}/${s.tokenId}` : null;
     let body;
     if (s.stage === 'offer')
       body = `
-        <p>You won on chain: a random Mushy skin is yours, minted on Sepolia as an NFT. The relay pays the gas.</p>
+        <p>${
+          mock
+            ? 'You won: a random Mushy skin is yours. Simulated reward: nothing is minted, no transaction is sent.'
+            : 'You won on chain: a random Mushy skin is yours, minted on Sepolia as an NFT. The relay pays the gas.'
+        }</p>
         <button type="button" class="btn primary" data-action="claim" ${s.busy ? 'disabled' : ''}>
           ${s.busy ? 'Check your wallet…' : owner ? `Claim to ${esc(short(owner))}` : 'Connect wallet &amp; claim'}
         </button>

@@ -223,13 +223,20 @@ check(await page.evaluate(() => document.getElementById('reveal').classList.cont
 await page.waitForSelector('#skin-reward.visible', { timeout: onChain ? 180000 : 15000 }).catch(() => {});
 check(await page.isVisible('#skin-reward [data-action="claim"]'), 'the winner is offered a skin');
 check(/Connect wallet/.test(await page.textContent('#skin-reward')), 'a burner player is asked to connect a real wallet');
+const offerText = await page.textContent('#skin-reward');
+check(onChain ? /minted on Sepolia/.test(offerText) : !/Sepolia|minted on/.test(offerText) && /Simulated/.test(offerText), 'the offer says what will happen: a Sepolia mint, or a simulation');
+const clear = await page.evaluate(() => {
+  const [a, b] = ['#reveal .reveal-sheet', '#skin-reward'].map((q) => document.querySelector(q).getBoundingClientRect());
+  return a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+});
+check(clear, 'the reward card does not cover the reveal sheet');
 await shot('02-victory-skin-offer');
 
 // 4. Connect at the end, claim: minting, drawn in secret, decrypting, revealed
 await page.click('#skin-reward [data-action="claim"]');
-await page.waitForFunction(() => /Minting/.test(document.getElementById('skin-reward').textContent), null, { timeout: 10000 });
+await page.waitForSelector('#skin-reward .steps', { timeout: 10000 });
 await shot('03-skin-minting');
-await page.waitForFunction(() => document.querySelector('#skin-reward .steps li.now')?.textContent.includes('Decrypting'), null, { timeout: onChain ? 300000 : 15000 }).catch(() => {});
+await page.waitForFunction(() => document.querySelector('#skin-reward .steps li:nth-child(3).now'), null, { timeout: onChain ? 300000 : 15000 }).catch(() => {});
 await shot('04-skin-decrypting');
 await page.waitForSelector('#skin-reward.is-revealed', { timeout: onChain ? 300000 : 15000 }).catch(() => {});
 await sleep(1200); // the reveal animation

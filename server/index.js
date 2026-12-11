@@ -534,12 +534,13 @@ wss.on('connection', (ws, req) => {
       case 'claimSkin': {
         // A winner names the wallet that receives their skin: the session's owner, which signed the
         // grant (shared/session.js). The session key alone is a burner gone with the tab: refused.
+        // One claim per winning player (pl.id), whatever wallet a later claim names.
         const reward = room.reward;
         if (!skinRewards || !reward?.team.has(pl.id)) break;
         verifySession(msg.session, name).then((s) => {
           if (!s?.owner) return send(ws, { t: 'skin', stage: 'failed', reason: 'Connect a wallet to receive your skin.' });
           skinRewards
-            .claim(reward.roomId, s.owner, (stage) => send(ws, { t: 'skin', owner: s.owner, ...stage }))
+            .claim(reward.roomId, pl.id, s.owner, (stage) => send(ws, { t: 'skin', ...stage }))
             .catch((err) => {
               console.error(`[skins] claim of ${s.owner} for room ${reward.roomId} failed: ${err?.shortMessage ?? err?.message ?? err}`);
               send(ws, { t: 'skin', stage: 'failed', reason: 'The chain did not mint the skin. Try again.' });

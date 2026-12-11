@@ -1059,6 +1059,17 @@ body.midnight-seq :is(.hud, #crosshair, #chat-log, #fx-vignette, #chat-input, #g
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.75);
   backdrop-filter: blur(6px);
 }
+/* The reward card sits beside the reveal sheet, never on it: the sheet gives up the card's column
+   (or, on narrow screens, room below it to scroll clear of the card) */
+body:has(#skin-reward.visible) #reveal {
+  padding-right: calc(min(320px, 100vw - 32px) + 40px);
+}
+@media (max-width: 960px) {
+  body:has(#skin-reward.visible) #reveal {
+    padding-right: 20px;
+    padding-bottom: 440px;
+  }
+}
 #skin-reward.visible {
   display: block;
   animation: fade-in 0.4s ease;
