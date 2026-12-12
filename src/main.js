@@ -25,6 +25,7 @@ import { GameAudio } from './audio.js';
 import { QuestView } from './portalQuest.js';
 import { Spectre, SPECTRE_BEATS } from './spectre.js';
 import { GAME_NAME } from '../shared/game.js';
+import { takeSeat, gameHref } from './seat.js';
 import { SessionWallet, injectedWallet, watchWalletPrompts } from './web3/session.js';
 import { FheHud } from './web3/fheHud.js';
 import { MockChain } from './web3/mockChain.js';
@@ -289,6 +290,8 @@ const active = () => (fps.isLocked || scripted) && !midnight;
 
 let localBody = null; // full-body apprentice, seen only by the sun's shadow camera
 let net = null;
+/** This tab's seat in the relay room (src/seat.js), so a reload or a closed tab rejoins the round. */
+let seat = null;
 let demoBots = null;
 const localAnim = { name: 'idle', back: false };
 /** Last upper-body action, numbered, so other players replay it (see Apprentice.action). */
@@ -348,6 +351,8 @@ function teardownGameSession() {
   demoBots = null;
   net?.close();
   net = null;
+  seat?.release();
+  seat = null;
   localRoom?.close();
   localRoom = null;
   if (localBody) {
@@ -442,8 +447,12 @@ async function startGame(room) {
 
   const bots = Math.min(Math.max(Number(params.get('bots')) || 0, 0), 2);
   if (bots) demoBots = new DemoBots(`${RELAY}/room/${room}`, bots); // ?bots=2: demo players (2 at most)
+  seat = takeSeat(room);
+  // The address bar leads back here, even once the relay forgot the party (?room= wins at startup)
+  history.replaceState(null, '', gameHref(location.href, room, lobby.view?.code ?? (PARTY_CODE || null)));
   net = new Net(`${RELAY}/room/${room}`, scene, (hue) => kit.create(hue), (text) => overlayUI.setPartyStatus(text), {
     name: playerName(),
+    seat: seat.token,
     onState: (remote, state) => lab.setRemoteHand(remote.id, remote.body, state.hand, state.potions, state.stone),
     onSnap: (msg) => setNight(msg.night),
     onLeave: (remote) => {
@@ -494,6 +503,9 @@ function receive(msg) {
       notebook.setIngredients(msg.ingredients);
       ingredientNames = new Map(msg.ingredients.map((i) => [i.id, i.name]));
       player.position.fromArray(msg.spawn);
+      if (msg.resumed) resumeSeat(msg.you);
+      // Reconnected, but the relay no longer knows this round (it restarted): a new round begins
+      else if (msg.reconnect) newRound(msg.spawn, '<b>The relay restarted</b><br>A new game begins, with a new grimoire.');
       break;
     case 'lab':
       lab.sync(msg);
@@ -585,10 +597,12 @@ function receive(msg) {
       else banner(`<b>${esc(msg.name)} went through the portal</b>`, 3);
       break;
     case 'midnight':
+      if (ended?.t === msg.t) break; // back in the room during an end already shown
       ended = msg;
       startMidnight(msg);
       break;
     case 'victory':
+      if (ended?.t === msg.t) break;
       ended = msg;
       night.ended = true; // the spectre stops where it is, the heartbeat too
       audio.blip('win');
@@ -603,35 +617,55 @@ function receive(msg) {
       else if (midnight?.shown) renderGameOver(hud.gameover, { msg: ended, local: !web3Mode });
       break;
     case 'restart':
-      ended = null;
-      commitment = null;
-      roundSeen = { drinks: [] };
-      hud.reveal.classList.remove('visible');
-      if (midnight) {
-        camera.rotation.set(0, 0, 0); // the spectre left the head tilted at its mouth
-        if (!fps.isLocked) overlay.classList.remove('hidden'); // "Click to play" again
-      }
-      endMidnight();
-      debugMidnightArmed = false;
-      if (fps.isLocked) armDebugMidnight();
-      player.position.fromArray(msg.spawn);
-      setEffect(NEUTRAL, 0);
-      brewFx.clear();
-      flying.clear();
-      brewLoader.clear();
-      lab.setInventory(null, [], null);
-      refreshHeld();
-      notebook.clear();
-      pages.setQuestState({ resetLocks: true });
-      spread = 0;
-      jumpToNotes = false;
-      renderBelt();
-      banner('<b>New game · new grimoire</b><br>The old recipes no longer work!', 5);
+      newRound(msg.spawn, '<b>New game · new grimoire</b><br>The old recipes no longer work!');
       break;
     case 'chat':
       pushChat(msg.name, msg.text);
       break;
   }
+}
+
+/** The relay put this player back in their seat: where they looked, what they carried, their notebook. */
+function resumeSeat(you) {
+  camera.rotation.set(you.pitch, you.yaw + Math.PI, 0); // the body faces away from the camera's -Z
+  // The notebook first: the satchel names the potions this player brewed from it
+  notebook.clear();
+  for (const b of you.brewed) notebook.brewed(b.id, b.recipe);
+  for (const d of you.drunk) notebook.drank(d.potion, d.effect);
+  lab.setInventory(you.hand, you.belt, you.stone);
+  refreshHeld();
+  renderBelt();
+  if (you.fx?.ms > 0) setEffect(you.fx, you.fx.ms);
+  else setEffect(NEUTRAL, 0);
+  banner(you.through ? '<b>Welcome back</b><br>You already went through the portal.' : '<b>Welcome back</b><br>You are where you left off.', 4);
+}
+
+/** A new round in the same room: everything of the last one goes. */
+function newRound(spawn, text) {
+  ended = null;
+  commitment = null;
+  roundSeen = { drinks: [] };
+  hud.reveal.classList.remove('visible');
+  if (midnight) {
+    camera.rotation.set(0, 0, 0); // the spectre left the head tilted at its mouth
+    if (!fps.isLocked) overlay.classList.remove('hidden'); // "Click to play" again
+  }
+  endMidnight();
+  debugMidnightArmed = false;
+  if (fps.isLocked) armDebugMidnight();
+  player.position.fromArray(spawn);
+  setEffect(NEUTRAL, 0);
+  brewFx.clear();
+  flying.clear();
+  brewLoader.clear();
+  lab.setInventory(null, [], null);
+  refreshHeld();
+  notebook.clear();
+  pages.setQuestState({ resetLocks: true });
+  spread = 0;
+  jumpToNotes = false;
+  renderBelt();
+  banner(text, 5);
 }
 let ingredientNames = new Map();
 /** The round's end message (victory or midnight), completed by 'revealed' in FHEVM mode. */
@@ -1344,7 +1378,7 @@ skinRow.addEventListener('click', (e) => {
 });
 const shortAddr = (a) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const PARTY_ERRORS = {
-  unknown: 'No party with that code. Check it with your friend.',
+  unknown: 'No party with that code: it may have ended, or the relay restarted. Check it with your friend, or create a new party.',
   full: 'That party is full (8 players).',
   'not-host': 'Only the host can launch the game.',
   'not-ready': 'Everyone has to be ready first.',
@@ -1423,7 +1457,14 @@ function connectParty() {
     onParty: renderParty,
     onError: (reason) => {
       lobby.el.error.textContent = PARTY_ERRORS[reason] ?? reason;
-      if (reason === 'unknown' && !lobby.view) history.replaceState(null, '', location.pathname);
+      if (reason === 'unknown' && !lobby.view) {
+        // A dead code (party over, relay restarted): drop it, stay in a lobby that can create or join
+        const url = new URL(location.href);
+        url.searchParams.delete('party');
+        url.searchParams.set('web3', '1');
+        history.replaceState(null, '', url);
+        lobby.el.code.value = '';
+      }
     },
     onStatus: (online) => {
       lobby.el.error.textContent = online ? '' : 'Reaching the relay…';

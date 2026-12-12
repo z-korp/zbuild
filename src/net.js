@@ -150,6 +150,10 @@ export class Net {
     this.events = events;
     this.socketFactory = events.socketFactory ?? ((u) => new WebSocket(u));
     this.localMode = !!events.localMode;
+    /** Seat token (src/seat.js): the relay puts this player back in their seat on every reconnect. */
+    this.seat = events.seat ?? null;
+    /** A welcome was already received: the next one follows a reconnect. */
+    this.welcomed = false;
     this.closed = false;
     this._reconnectTimer = null;
     this.remotes = new Map();
@@ -172,14 +176,20 @@ export class Net {
   connect() {
     if (this.closed) return;
     this.onStatus(this.localMode ? 'local · solo' : 'connecting…');
-    const ws = this.socketFactory(this.url);
+    const ws = this.socketFactory(this.seat ? `${this.url}?seat=${encodeURIComponent(this.seat)}` : this.url);
     this.ws = ws;
     ws.onopen = () => this.hello(ws);
     ws.onmessage = (e) => this.receive(JSON.parse(e.data));
-    ws.onclose = () => {
+    ws.onclose = (e) => {
       this.id = null;
       for (const id of [...this.remotes.keys()]) this.remove(id);
       if (this.closed) return;
+      if (e?.code === 4000) {
+        // Another tab took this seat: it plays now, this one stops
+        this.closed = true;
+        this.onStatus('playing in another tab');
+        return;
+      }
       this.onStatus('offline');
       if (!this.localMode) this._reconnectTimer = setTimeout(() => this.connect(), RECONNECT_MS);
     };
@@ -204,6 +214,8 @@ export class Net {
   receive(msg) {
     if (msg.t === 'welcome') {
       this.id = msg.id;
+      msg.reconnect = this.welcomed;
+      this.welcomed = true;
       // Deliver welcome BEFORE upserting existing players so lab.setIngredients populates byId first!
       this.events.onMessage?.(msg);
       for (const p of msg.players) this.upsert(p);

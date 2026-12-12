@@ -30,6 +30,12 @@ const MAX_PLAYERS_PER_ROOM = 8;
 const MAX_MESSAGE_BYTES = 1024;
 const MAX_MESSAGES_PER_SECOND = 60;
 const RESTART_MS = 25_000;
+/**
+ * A player whose connection drops keeps their seat (character, held item, potions, stone,
+ * notebook) this long, so a reload, a closed tab or a network blip lands back in the round. An
+ * empty room waits as long before its round is dropped. SEAT_GRACE_MS overrides it (tests).
+ */
+const SEAT_GRACE_MS = Number(process.env.SEAT_GRACE_MS) > 0 ? Number(process.env.SEAT_GRACE_MS) : 120_000;
 /** Length of the night until midnight (ms); NIGHT_MS=60000 for a one-minute test night. */
 const NIGHT = Number(process.env.NIGHT_MS) > 0 ? Number(process.env.NIGHT_MS) : NIGHT_MS;
 /** Test automation only (tools/portal-quest-captures.mjs): ZF_DEV=1 accepts 'dev' messages. Never in production. */
@@ -53,14 +59,22 @@ const clientAddress = (req) =>
 const ACTS = new Set(['grab', 'pickup', 'throw', 'drink', 'stir', 'punch', 'punchLeft', 'bookOpen', 'bookFlip', 'bookClose']);
 const ANIMS = new Set(['idle', 'walk', 'run', 'strafeLeftWalk', 'strafeRightWalk', 'strafeLeft', 'strafeRight', 'jump']);
 
-/** @type {Map<string, { players: Map<number, Player>, lab: Lab }>} */
+/**
+ * players: the connected players (snapshots, victory); seats: every player of the round by seat
+ * token, connected or away; drunk: each drunk potion's effect this round (a returning brewer's
+ * notebook); ended: the round's end message while it shows.
+ * @typedef {{ players: Map<number, Player>, seats: Map<string, Player>, drunk: Map<number, object>, lab: Lab,
+ *   ended: object | null, launched: boolean, launcher?: string, empty?: NodeJS.Timeout }} Room
+ * @type {Map<string, Room>}
+ */
 const rooms = new Map();
 let nextId = 1;
 
 /**
  * @typedef {import('./lab.js').LabPlayer & { ws: import('ws').WebSocket, hue: number, skin: string, yaw: number, pitch: number,
  *   anim: string, act: string | null, actSeq: number, book: boolean, back: boolean, budget: number,
- *   sessionChecked?: boolean, wallet?: string | null }} Player
+ *   sessionChecked?: boolean, wallet?: string | null, seat: string, brewed: { id: number, recipe: string[] }[],
+ *   away?: NodeJS.Timeout }} Player
  */
 
 const finite = (v, lim = 1e4) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= lim;
@@ -89,6 +103,12 @@ const publicState = (pl) => ({
 function roomName(url) {
   const m = /^\/room\/([A-Za-z0-9_-]{1,32})$/.exec(new URL(url, 'http://x').pathname);
   return m ? m[1] : 'lobby';
+}
+
+/** The seat token a client keeps for its room (`?seat=`), or null: it lets them rejoin it. */
+function seatToken(url) {
+  const seat = new URL(url, 'http://x').searchParams.get('seat');
+  return seat && /^[A-Za-z0-9_-]{16,64}$/.test(seat) ? seat : null;
 }
 
 function send(ws, msg) {
@@ -120,14 +140,18 @@ const spawnPoint = () => [
 
 function restart(room) {
   room.lab.reset();
-  for (const pl of room.players.values()) {
+  room.ended = null;
+  room.drunk.clear();
+  // Away players too: they come back to the new round, not with last round's potions
+  for (const pl of room.seats.values()) {
     pl.hand = null;
     pl.belt = [];
     pl.stone = null;
     pl.through = false;
     pl.fx = null;
+    pl.brewed = [];
     pl.p = spawnPoint();
-    send(pl.ws, { t: 'restart', spawn: pl.p, commitment: room.lab.grimoire.commitment });
+    if (room.players.has(pl.id)) send(pl.ws, { t: 'restart', spawn: pl.p, commitment: room.lab.grimoire.commitment });
   }
   broadcast(room, fheRoomMessage(room));
   broadcast(room, labMessage(room));
@@ -234,7 +258,8 @@ wss.on('connection', (ws, req) => {
   if (!rooms.has(name)) {
     // Only a room a party launched may spend the wallet; a direct link plays the local grimoire
     const launch = parties.launchOf(name);
-    const created = { players: new Map(), launched: !!launch, launcher: launch?.launcher };
+    /** @type {Room} */
+    const created = { players: new Map(), seats: new Map(), drunk: new Map(), ended: null, launched: !!launch, launcher: launch?.launcher };
     /** Whether this round plays on chain: the room's place under the cap and the hourly budget. */
     const onChain = () => {
       if (!makeGrimoire.onChain) return false;
@@ -268,53 +293,93 @@ wss.on('connection', (ws, req) => {
     rooms.set(name, created);
   }
   const room = rooms.get(name);
-  if (room.players.size >= MAX_PLAYERS_PER_ROOM) {
+  clearTimeout(room.empty);
+  const seat = seatToken(req.url ?? '/');
+  /** A seat of this round: the player rejoins it (a reload, a closed tab, a dropped network). */
+  let pl = seat ? room.seats.get(seat) : undefined;
+  const resumed = !!pl;
+  if (!room.players.has(pl?.id) && room.players.size >= MAX_PLAYERS_PER_ROOM) {
     send(ws, { t: 'full' });
     ws.close(1013, 'room full');
     return;
   }
 
-  /** @type {Player} */
-  const pl = {
-    id: nextId++,
-    ws,
-    name: `Alchemist-${String(nextId).padStart(3, '0')}`,
-    hue: Math.random() * Math.PI * 2,
-    skin: freeSkin([...room.players.values()].map((p) => p.skin)), // until the hello names the lobby's pick
-    p: spawnPoint(),
-    yaw: 0,
-    pitch: 0,
-    anim: 'idle',
-    back: false,
-    act: null,
-    actSeq: 0,
-    book: false,
-    hand: null,
-    belt: [],
-    stone: null,
-    through: false,
-    fx: null,
-    budget: MAX_MESSAGES_PER_SECOND,
-  };
-  room.players.set(pl.id, pl);
+  if (pl) {
+    clearTimeout(pl.away);
+    pl.away = undefined;
+    // Same seat from a new connection: the old one (a dead network, a duplicated tab) gives way
+    if (pl.ws !== ws && pl.ws.readyState <= pl.ws.OPEN) pl.ws.close(4000, 'seat taken over');
+    pl.ws = ws;
+    pl.budget = MAX_MESSAGES_PER_SECOND;
+    if (pl.fx && pl.fx.until <= Date.now()) pl.fx = null;
+  } else {
+    /** @type {Player} */
+    const fresh = {
+      id: nextId++,
+      ws,
+      seat: seat ?? `anon-${nextId}`,
+      name: `Alchemist-${String(nextId).padStart(3, '0')}`,
+      hue: Math.random() * Math.PI * 2,
+      skin: freeSkin([...room.players.values()].map((p) => p.skin)), // until the hello names the lobby's pick
+      p: spawnPoint(),
+      yaw: 0,
+      pitch: 0,
+      anim: 'idle',
+      back: false,
+      act: null,
+      actSeq: 0,
+      book: false,
+      hand: null,
+      belt: [],
+      stone: null,
+      through: false,
+      fx: null,
+      brewed: [],
+      budget: MAX_MESSAGES_PER_SECOND,
+    };
+    pl = fresh;
+    room.seats.set(pl.seat, pl);
+  }
+  const me = pl;
+  room.players.set(me.id, me);
+  const now = Date.now();
   send(ws, {
     t: 'welcome',
-    id: pl.id,
+    id: me.id,
     room: name,
-    spawn: pl.p,
+    spawn: me.p,
     ingredients: INGREDIENTS,
     effectMs: EFFECT_MS,
-    players: [...room.players.values()].filter((o) => o !== pl).map(publicState),
+    players: [...room.players.values()].filter((o) => o !== me).map(publicState),
+    // Back in their seat: where they stood, what they carried, what their notebook held
+    ...(resumed && {
+      resumed: true,
+      you: {
+        yaw: me.yaw,
+        pitch: me.pitch,
+        hand: me.hand,
+        belt: me.belt,
+        stone: me.stone,
+        through: me.through,
+        fx: me.fx && { scale: me.fx.scale, gravity: me.fx.gravity, speed: me.fx.speed, ms: me.fx.until - now },
+        brewed: me.brewed,
+        drunk: me.brewed.filter((b) => room.drunk.has(b.id)).map((b) => ({ potion: b.id, effect: room.drunk.get(b.id) })),
+      },
+    }),
   });
   send(ws, fheRoomMessage(room));
   send(ws, labMessage(room));
-  broadcast(room, { t: 'join', player: publicState(pl) }, pl.id);
+  // Back during the end of a round: the end screen it missed (the next round follows as usual)
+  if (room.ended) send(ws, room.ended);
+  broadcast(room, { t: 'join', player: publicState(me) }, me.id);
 
   const changed = () => broadcast(room, labMessage(room));
-  const inventory = () => send(ws, { t: 'inventory', hand: pl.hand, belt: pl.belt, stone: pl.stone });
+  const inventory = () => send(me.ws, { t: 'inventory', hand: me.hand, belt: me.belt, stone: me.stone });
   const slot = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
 
   ws.on('message', (raw) => {
+    if (me.ws !== ws) return; // a connection that gave its seat away
+    const pl = me;
     if (--pl.budget < 0) return; // flood: drop until the budget refills
     let msg;
     try {
@@ -362,6 +427,7 @@ wss.on('connection', (ws, req) => {
         if (brewed) {
           // Only the brewer learns which potion came from which recipe: their private notebook
           send(ws, { t: 'brewed', ...brewed });
+          pl.brewed.push(brewed);
           broadcast(room, { t: 'brewing', by: pl.name });
           changed();
         }
@@ -407,6 +473,7 @@ wss.on('connection', (ws, req) => {
         changed();
         drinking.then((result) => {
           if (lab !== room.lab) return; // the room restarted meanwhile
+          if (result) room.drunk.set(result.id, result.effect);
           if (result) broadcast(room, { t: 'drank', by: pl.id, target: target.id, potion: result.id, effect: result.effect });
           else broadcast(room, { t: 'fizzled', by: pl.id, target: target.id }); // the chain could not decrypt it
           changed();
@@ -419,7 +486,7 @@ wss.on('connection', (ws, req) => {
         if (!Number.isInteger(msg.id)) break;
         lab.takeStone(pl, msg.id).then((took) => {
           if (lab !== room.lab) return; // the room restarted meanwhile
-          if (took === 'locked') send(ws, { t: 'locked', id: msg.id });
+          if (took === 'locked') send(pl.ws, { t: 'locked', id: msg.id });
           else if (took) {
             inventory();
             changed();
@@ -510,19 +577,31 @@ wss.on('connection', (ws, req) => {
   });
 
   ws.on('close', () => {
-    room.players.delete(pl.id);
-    room.lab.release(pl);
-    broadcast(room, { t: 'leave', id: pl.id });
-    changed();
-    if (room.players.size === 0) {
-      // An abandoned round is revealed all the same: dropping a room never hides its grimoire
-      // (the contract's reveal timeout is the backstop if this relay dies first)
-      Promise.resolve(room.lab.grimoire.reveal()).catch(() => {});
-      rooms.delete(name);
-      chainBudget.release(name);
-    }
+    if (me.ws !== ws) return; // its seat moved to a newer connection
+    room.players.delete(me.id);
+    broadcast(room, { t: 'leave', id: me.id });
+    // The seat waits for its player: what they carry stays theirs, unless they never come back
+    const vacate = () => {
+      room.seats.delete(me.seat);
+      room.lab.release(me);
+      changed();
+    };
+    if (me.seat.startsWith('anon-')) vacate();
+    else me.away = setTimeout(vacate, SEAT_GRACE_MS);
+    if (room.players.size === 0) room.empty = setTimeout(() => dropRoom(name, room), SEAT_GRACE_MS);
   });
 });
+
+/** Nobody came back to an empty room: its round ends here. */
+function dropRoom(name, room) {
+  if (rooms.get(name) !== room || room.players.size) return;
+  for (const pl of room.seats.values()) clearTimeout(pl.away);
+  // An abandoned round is revealed all the same: dropping a room never hides its grimoire
+  // (the contract's reveal timeout is the backstop if this relay dies first)
+  Promise.resolve(room.lab.grimoire.reveal()).catch(() => {});
+  rooms.delete(name);
+  chainBudget.release(name);
+}
 
 setInterval(() => {
   const now = Date.now();
@@ -553,16 +632,19 @@ setInterval(() => {
       if (typeof end.reveal?.then === 'function') {
         // FHEVM mode: the end shows at once; the reveal follows once its public decryption is
         // proven on chain (null if the chain failed), and the next night counts from there
-        broadcast(room, { ...ended, reveal: null, revealing: true, restartIn: null });
+        room.ended = { ...ended, reveal: null, revealing: true, restartIn: null };
+        broadcast(room, room.ended);
         end.reveal.then(
           (reveal) => reveal,
           () => null,
         ).then((reveal) => {
+          if (room.ended) room.ended = { ...ended, reveal, revealing: false, restartIn: RESTART_MS };
           broadcast(room, { t: 'revealed', reveal, restartIn: RESTART_MS });
           restartLater();
         });
       } else {
-        broadcast(room, { ...ended, restartIn: RESTART_MS });
+        room.ended = { ...ended, restartIn: RESTART_MS };
+        broadcast(room, room.ended);
         restartLater();
       }
     }
