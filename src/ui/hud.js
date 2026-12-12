@@ -214,11 +214,25 @@ export function renderBeltSlots(el, { belt, selected, mine, ingredientNames }) {
     .join('');
 }
 
+/**
+ * The grimoire key under the clock (top right). While the book is open it lists the book's
+ * controls instead, so no prompt sits over the pages.
+ */
+export function renderBookHint(el, open) {
+  if (!el) return;
+  const key = open ? 'open' : 'closed';
+  if (el.dataset.key === key) return;
+  el.dataset.key = key;
+  el.classList.toggle('book-open', open);
+  el.innerHTML = open
+    ? ['[LMB / →] next page', '[RMB / ←] previous page', '[1–3] chapters', '[N] close'].map((l) => `<div>${keycaps(l)}</div>`).join('')
+    : keycaps('[N] Grimoire');
+}
+
 /** Interaction prompt under the crosshair: the HUD's focal element. */
-export function renderHint(el, parts, low) {
+export function renderHint(el, parts) {
   if (!el) return;
   const raw = parts.join('   ');
-  el.classList.toggle('low', !!low);
   if (el.dataset.raw === raw) return;
   el.dataset.raw = raw;
   el.innerHTML = parts
