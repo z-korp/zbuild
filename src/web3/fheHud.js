@@ -114,9 +114,9 @@ export class FheHud {
     // Top pill
     const mode = room ? MODE_LABEL[room.mode] : 'Connecting…';
     this.el.pill.innerHTML =
-      `<span class="lock"></span><b>Grimoire sealed</b><span class="mode mode-${esc(room?.mode ?? 'none')}">${esc(mode)}</span>` +
+      `<img class="hud-icon seal-icon" src="/ui/hud/seal.webp" alt="" /><b>Grimoire sealed</b><span class="mode mode-${esc(room?.mode ?? 'none')}">${esc(mode)}</span>` +
       (pending.length ? `<span class="busy">${pending.length} encrypted op${pending.length > 1 ? 's' : ''}</span>` : '') +
-      `<span class="key">I</span>`;
+      `<kbd class="keycap">I</kbd>`;
 
     // Status pill: newest pending operation
     const current = pending[0];

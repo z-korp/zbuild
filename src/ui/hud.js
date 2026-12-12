@@ -9,6 +9,9 @@ import { copyText } from './clipboard.js';
 const esc = (s) =>
   String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
+/** Hand-inked HUD art (Nano Banana, keyed to alpha, WebP). */
+const HUD_ART = '/ui/hud/';
+
 const keycaps = (s) => esc(s).replace(/\[([^\]]+)\]/g, '<kbd class="keycap">$1</kbd>');
 
 let toastTimer = null;
@@ -150,7 +153,7 @@ export function renderSeal(el, commitment) {
   el.innerHTML = `Grimoire sealed · <code>${esc(commitment.slice(0, 16))}…</code>`;
 }
 
-/** Night clock (top-right): time, time left, and the 3 portal stones. */
+/** Night clock (top-right): time, time left, a pocket watch, and the 3 portal stone sockets. */
 export function renderClock(el, { clock, countdown, placed, open, late }) {
   if (!el) return;
   const key = `${clock}|${countdown}|${placed}|${open ? 1 : 0}|${late ? 1 : 0}`;
@@ -159,11 +162,18 @@ export function renderClock(el, { clock, countdown, placed, open, late }) {
   el.classList.toggle('late', !!late);
   el.classList.toggle('portal-open', !!open);
 
-  const runes = [0, 1, 2].map((i) => `<span class="rune${i < placed ? ' lit' : ''}">${ICONS.runeGlyph(i)}</span>`).join('');
+  const sockets = [0, 1, 2]
+    .map((i) => `<span class="socket${i < placed ? ' lit' : ''}">${i < placed ? `<img class="hud-icon" src="${HUD_ART}crystal.webp" alt="" />` : ''}</span>`)
+    .join('');
   el.innerHTML = `
-    <div class="clock-time">${esc(clock)}</div>
-    <div class="clock-sub">${late ? 'Midnight in ' : ''}${esc(countdown)}${late ? '' : ' left'}</div>
-    <div class="clock-stones">${runes}<span>${open ? 'Portal open' : `${placed}/3 stones`}</span></div>`;
+    <div class="clock-row">
+      <div class="clock-text">
+        <div class="clock-time">${esc(clock)}</div>
+        <div class="clock-sub">${late ? 'Midnight in ' : ''}${esc(countdown)}${late ? '' : ' left'}</div>
+      </div>
+      <img class="hud-icon clock-watch" src="${HUD_ART}watch.webp" alt="" />
+    </div>
+    <div class="clock-stones" title="Portal stones">${sockets}<span class="stones-count">${open ? 'Portal open' : `${placed}/3 stones`}</span></div>`;
 }
 
 /** What the player holds (top-left), one line: name and its key. */
@@ -179,10 +189,12 @@ export function renderHeldItem(el, { hand, stone, ingredients }) {
   }
   const ing = stone !== null ? null : ingredients.get(hand);
   const name = stone !== null ? 'Portal Rune Stone' : ing?.name ?? hand;
-  const color = stone !== null ? 'var(--rune)' : esc(ing?.color ?? '#d7a54c');
-  const icon = stone !== null ? ICONS.stone() : ICONS.herb();
+  const icon =
+    stone !== null
+      ? `<img class="hud-icon held-icon" src="${HUD_ART}crystal.webp" alt="" />`
+      : `<img class="hud-icon held-icon" src="${HUD_ART}herb.webp" alt="" /><span class="held-dot" style="--item-color:${esc(ing?.color ?? '#d7a54c')}"></span>`;
   el.className = stone !== null ? 'is-stone' : '';
-  el.innerHTML = `<span class="held-icon" style="--item-color:${color}">${icon}</span><span class="held-name">${esc(name)}</span>`;
+  el.innerHTML = `${icon}<span class="held-name">${esc(name)}</span>`;
 }
 
 /** Potion quick-slots (under the held item): number + recipe, the selected one highlighted. */
@@ -214,13 +226,24 @@ export function renderHint(el, parts, low) {
     .join('<span class="hint-sep">|</span>');
 }
 
-/** Active potion effect (bottom-center). */
-export function renderEffect(el, { description, seconds }) {
+/** Active potion effect (bottom-center): a vial and a tag whose ink bar drains with the time left. */
+export function renderEffect(el, { description, seconds, total = 0 }) {
   if (!el) return;
   const key = seconds > 0 ? `${description}|${seconds}` : '';
   if (el.dataset.key === key) return;
+  const wasOn = !!el.dataset.key;
   el.dataset.key = key;
-  el.innerHTML = key ? `${ICONS.sparkle()}<span>${esc(description)}</span><span class="fx-time">${seconds}s</span>` : '';
+  if (!key) {
+    el.innerHTML = '';
+    return;
+  }
+  const p = total > 0 ? Math.max(0, Math.min(1, seconds / total)).toFixed(3) : 1;
+  if (!wasOn || !el.querySelector('.fx-tag')) {
+    el.innerHTML = `<img class="hud-icon fx-vial" src="${HUD_ART}vial.webp" alt="" /><div class="fx-tag"><span class="fx-name"></span><span class="fx-time"></span><span class="fx-bar"><i></i></span></div>`;
+  }
+  el.querySelector('.fx-name').textContent = description;
+  el.querySelector('.fx-time').textContent = `${seconds}s`;
+  el.querySelector('.fx-bar').style.setProperty('--p', p);
 }
 
 let bannerTimer = null;

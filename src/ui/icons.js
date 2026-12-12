@@ -16,31 +16,6 @@ export const ICONS = {
     return svg('0 0 24 24', paths[idx % 3], cls);
   },
 
-  stone: (cls = '') =>
-    svg(
-      '0 0 24 24',
-      `<path d="M12 2.2L18.8 7.4v9.2L12 21.8 5.2 16.6V7.4L12 2.2z" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" fill="currentColor" fill-opacity=".2"/>
-       <path d="M12 7v10M9.2 10.2L12 7l2.8 3.2M9.6 14.4l4.8-2.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`,
-      cls
-    ),
-
-  herb: (cls = '') =>
-    svg(
-      '0 0 24 24',
-      `<path d="M12 20V8.2M12 15.6c-4.2-.2-6.7-2.7-6.7-6.4 3.8 0 6.3 2.3 6.7 6.4zM12 12.6c4-.3 6.4-2.7 6.4-6.2-3.6.1-6 2.3-6.4 6.2z" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="currentColor" fill-opacity=".22"/>
-       <circle cx="12" cy="4.8" r="1.6" fill="currentColor"/>`,
-      cls
-    ),
-
-  sparkle: (cls = '') =>
-    svg(
-      '0 0 24 24',
-      `<path d="M12 2.4l2.3 6.5 6.5 2.3-6.5 2.3L12 20l-2.3-6.5L3.2 11.2l6.5-2.3L12 2.4z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" fill="currentColor" fill-opacity=".26"/>
-       <circle cx="18.6" cy="5.4" r="1.2" fill="currentColor"/>
-       <circle cx="5.4" cy="18.6" r="1" fill="currentColor"/>`,
-      cls
-    ),
-
   check: (cls = '') =>
     svg(
       '0 0 24 24',

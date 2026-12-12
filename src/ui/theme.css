@@ -178,71 +178,150 @@ body.midnight-seq :is(.hud, #crosshair, #chat-log, #fx-vignette, #chat-input, #g
 }
 
 /* ============================================================================
-   HUD — frameless text over the scene
+   HUD — grimoire ink (issue #42, mockup D toned down)
+   Small hand-inked parchment tags for what needs reading (held item, prompt, potion,
+   toasts), plain cream text with a strong shadow for the rest, so the forest stays open.
+   Art: public/ui/hud/*.webp (Nano Banana, keyed to alpha). --hud-u scales everything
+   from 1 px at 1280 wide to about 1.27 px at 1920.
    ============================================================================ */
+
+:root {
+  --hud-u: clamp(1px, calc(0.04vw + 0.5px), 1.35px);
+  --hud-ink: #2a1d12;
+  --hud-ink-soft: #5a4128;
+  --hud-tag: url('/ui/hud/tag.webp');
+  --hud-shadow: 0 1px 2px rgba(0, 0, 0, 0.95), 0 0 6px rgba(0, 0, 0, 0.8), 0 0 16px rgba(0, 0, 0, 0.5);
+}
 
 .hud {
   position: fixed;
   z-index: 10;
   pointer-events: none;
-  text-shadow: var(--shadow-text);
+  text-shadow: var(--hud-shadow);
 }
 
-/* Top-right: night clock, then quiet status lines */
+/* A parchment tag: the torn-paper art stretched by border-image, ink text on it */
+.hud-tag,
+#held-item,
+#belt,
+#hud-hint,
+#hud-effect .fx-tag,
+#ui-toast {
+  border: calc(var(--hud-u) * 10) solid transparent;
+  border-image: var(--hud-tag) 30 fill / calc(var(--hud-u) * 10) stretch;
+  color: var(--hud-ink);
+  text-shadow: none;
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.55));
+}
+.hud .keycap,
+#ui-toast .keycap {
+  min-width: calc(var(--hud-u) * 22);
+  height: calc(var(--hud-u) * 22);
+  padding: 0 calc(var(--hud-u) * 6);
+  font-size: calc(var(--hud-u) * 14);
+  color: var(--hud-ink);
+  background: rgba(42, 29, 18, 0.07);
+  border: 1.5px solid var(--hud-ink);
+  border-radius: calc(var(--hud-u) * 4);
+  box-shadow: 0 1.5px 0 var(--hud-ink);
+  text-shadow: none;
+}
+.hud-icon {
+  display: block;
+  flex: none;
+  object-fit: contain;
+}
+
+/* Top-right: pocket watch and night clock, then the three stone sockets */
 #hud-clock {
-  top: 18px;
-  right: 22px;
+  top: calc(var(--hud-u) * 16);
+  right: calc(var(--hud-u) * 20);
   display: grid;
   justify-items: end;
-  gap: 2px;
+  gap: calc(var(--hud-u) * 8);
+}
+#hud-clock .clock-row {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--hud-u) * 10);
+}
+#hud-clock .clock-watch {
+  width: calc(var(--hud-u) * 40);
+  height: calc(var(--hud-u) * 50);
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6));
+}
+#hud-clock .clock-text {
+  display: grid;
+  justify-items: end;
 }
 #hud-clock .clock-time {
   font-family: var(--font-display);
-  font-size: var(--fs-lg);
+  font-size: calc(var(--hud-u) * 32);
   font-weight: 700;
   line-height: 1;
-  color: var(--text);
-  letter-spacing: 0.04em;
+  color: #f6ecd6;
+  letter-spacing: 0.03em;
+  font-variant-numeric: tabular-nums;
 }
 #hud-clock .clock-sub {
-  font-size: var(--fs-xs);
-  color: var(--muted);
+  margin-top: calc(var(--hud-u) * 3);
+  font-family: var(--font-text);
+  font-size: calc(var(--hud-u) * 17);
+  font-weight: 600;
+  color: #e3d4b4;
 }
 #hud-clock .clock-stones {
   display: flex;
   align-items: center;
-  gap: 4px;
-  margin-top: 6px;
-  font-size: var(--fs-xs);
-  color: var(--muted);
+  gap: calc(var(--hud-u) * 5);
+  font-family: var(--font-text);
+  font-size: calc(var(--hud-u) * 17);
+  font-weight: 600;
+  color: #e3d4b4;
 }
-#hud-clock .rune {
-  font-size: 14px;
-  color: rgba(239, 229, 207, 0.32);
+#hud-clock .socket {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: calc(var(--hud-u) * 30);
+  height: calc(var(--hud-u) * 32);
+  background: url('/ui/hud/socket.webp') center / contain no-repeat;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.6));
 }
-#hud-clock .rune.lit {
-  color: var(--rune);
-  filter: drop-shadow(0 0 4px var(--rune));
+#hud-clock .socket img {
+  width: calc(var(--hud-u) * 13);
+  height: calc(var(--hud-u) * 28);
+  filter: drop-shadow(0 0 5px var(--rune));
 }
-#hud-clock .clock-stones span:last-child {
-  margin-left: 4px;
+#hud-clock .stones-count {
+  margin-left: calc(var(--hud-u) * 6);
 }
-#hud-clock.portal-open .clock-stones span:last-child {
+#hud-clock.portal-open .stones-count {
   color: var(--ok);
 }
 #hud-clock.late .clock-time,
 #hud-clock.late .clock-sub {
-  color: var(--danger);
+  color: #ff6a5c;
+}
+#hud-clock.late .clock-watch {
+  animation: hud-tremble 0.5s ease-in-out infinite;
+}
+@keyframes hud-tremble {
+  25% { transform: rotate(-6deg); }
+  75% { transform: rotate(6deg); }
 }
 
+/* Under the clock: party status and the grimoire key */
 #hud-status {
-  top: 92px;
-  right: 22px;
+  top: calc(var(--hud-u) * 120);
+  right: calc(var(--hud-u) * 20);
   display: grid;
   justify-items: end;
-  gap: 4px;
-  font-size: var(--fs-xs);
-  color: var(--muted);
+  gap: calc(var(--hud-u) * 6);
+  font-family: var(--font-text);
+  font-size: calc(var(--hud-u) * 16);
+  font-weight: 600;
+  color: #e3d4b4;
 }
 #net-status {
   display: flex;
@@ -253,8 +332,8 @@ body.midnight-seq :is(.hud, #crosshair, #chat-log, #fx-vignette, #chat-input, #g
   display: none;
 }
 #net-status .net-dot {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--ok);
 }
@@ -268,19 +347,26 @@ body.midnight-seq :is(.hud, #crosshair, #chat-log, #fx-vignette, #chat-input, #g
   background: var(--danger);
 }
 #book-hint {
-  opacity: 0.8;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--hud-u) * 6);
 }
 #book-hint .keycap {
-  margin-left: 0;
+  margin: 0;
+  color: #f6ecd6;
+  background: rgba(20, 14, 8, 0.55);
+  border-color: rgba(246, 236, 214, 0.75);
+  box-shadow: 0 1.5px 0 rgba(246, 236, 214, 0.6);
 }
 
 /* Top-left: what you hold, then the potion slots */
 #hud-inventory {
-  top: 18px;
-  left: 22px;
+  top: calc(var(--hud-u) * 16);
+  left: calc(var(--hud-u) * 20);
   display: grid;
-  gap: 8px;
-  max-width: min(320px, 40vw);
+  justify-items: start;
+  gap: calc(var(--hud-u) * 8);
+  max-width: min(340px, 40vw);
 }
 #held-item:empty,
 #belt:empty {
@@ -289,61 +375,67 @@ body.midnight-seq :is(.hud, #crosshair, #chat-log, #fx-vignette, #chat-input, #g
 #held-item {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: var(--fs-md);
+  gap: calc(var(--hud-u) * 8);
+  padding: 0 calc(var(--hud-u) * 6);
   font-family: var(--font-text);
-  font-weight: 600;
-  color: var(--text);
+  font-size: calc(var(--hud-u) * 20);
+  font-weight: 700;
+  line-height: 1.2;
 }
 #held-item .held-icon {
-  display: inline-grid;
-  place-items: center;
-  color: var(--item-color, var(--gold));
-  font-size: 18px;
-  filter: drop-shadow(0 0 4px var(--item-color, transparent));
+  width: calc(var(--hud-u) * 26);
+  height: calc(var(--hud-u) * 30);
+}
+#held-item .held-dot {
+  width: calc(var(--hud-u) * 9);
+  height: calc(var(--hud-u) * 9);
+  margin-left: calc(var(--hud-u) * -2);
+  border-radius: 50%;
+  background: var(--item-color);
+  box-shadow: 0 0 0 1.5px var(--hud-ink);
 }
 #belt {
   display: grid;
-  gap: 4px;
+  gap: calc(var(--hud-u) * 4);
+  padding: calc(var(--hud-u) * 2) calc(var(--hud-u) * 6);
+  font-family: var(--font-text);
+  font-size: calc(var(--hud-u) * 17);
+  font-weight: 600;
 }
 #belt .slot {
   display: flex;
   align-items: center;
-  gap: 6px;
-  color: var(--muted);
+  gap: calc(var(--hud-u) * 8);
+  color: var(--hud-ink-soft);
 }
 #belt .slot .keycap {
   margin: 0;
-  color: var(--muted);
 }
 #belt .slot.mystery span {
   font-style: italic;
 }
 #belt .slot.sel {
-  color: var(--text);
+  color: var(--hud-ink);
 }
 #belt .slot.sel .keycap {
-  color: var(--bg);
-  background: var(--gold);
-  border-color: var(--gold);
-  text-shadow: none;
+  color: #f3e6c8;
+  background: var(--hud-ink);
 }
 
-/* Center: the interaction prompt — the HUD's focal element */
+/* Center: the interaction prompt, the HUD's focal element */
 #hud-hint {
   left: 50%;
-  top: calc(50% + 34px);
+  top: calc(50% + 30px);
   transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: 10px;
-  max-width: min(760px, calc(100vw - 40px));
-  padding: 6px 14px;
-  font-size: var(--fs-sm);
-  color: var(--text);
-  background: var(--panel-soft);
-  border-radius: 6px;
-  text-shadow: none;
+  gap: calc(var(--hud-u) * 10);
+  max-width: min(820px, calc(100vw - 40px));
+  padding: 0 calc(var(--hud-u) * 8);
+  font-family: var(--font-text);
+  font-size: calc(var(--hud-u) * 19);
+  font-weight: 600;
+  line-height: 1.25;
   white-space: nowrap;
 }
 #hud-hint:empty {
@@ -356,24 +448,24 @@ body.midnight-seq :is(.hud, #crosshair, #chat-log, #fx-vignette, #chat-input, #g
 #hud-hint .hint-part {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: calc(var(--hud-u) * 8);
 }
 #hud-hint .hint-sep {
-  color: var(--muted);
-  opacity: 0.6;
+  color: var(--hud-ink-soft);
 }
 
-/* Top-center: short announcements */
+/* Top-center: short announcements, ink-gold title over a hand-drawn divider */
 #hud-banner {
   left: 50%;
-  top: 72px;
+  top: calc(var(--hud-u) * 70);
   transform: translate(-50%, -6px);
-  max-width: min(640px, calc(100vw - 40px));
+  max-width: min(680px, calc(100vw - 40px));
   font-family: var(--font-text);
-  font-size: var(--fs-md);
+  font-size: calc(var(--hud-u) * 19);
+  font-weight: 600;
   line-height: 1.35;
   text-align: center;
-  color: var(--text);
+  color: #f6ecd6;
   opacity: 0;
   transition: opacity 0.3s ease, transform 0.3s ease;
 }
@@ -383,59 +475,86 @@ body.midnight-seq :is(.hud, #crosshair, #chat-log, #fx-vignette, #chat-input, #g
 }
 #hud-banner b {
   display: block;
-  margin-bottom: 2px;
+  padding-bottom: calc(var(--hud-u) * 12);
+  margin-bottom: calc(var(--hud-u) * 2);
   font-family: var(--font-display);
-  font-size: var(--fs-lg);
+  font-size: calc(var(--hud-u) * 27);
   font-weight: 700;
   color: var(--gold-hi);
   letter-spacing: 0.03em;
+  background: url('/ui/hud/divider.webp') center bottom / min(calc(var(--hud-u) * 260), 80%) auto no-repeat;
 }
 #hud-banner b + br {
   display: none;
 }
 #hud-banner.tone-danger b {
-  color: var(--danger);
+  color: #ff6a5c;
 }
 #hud-banner.tone-portal b {
   color: var(--ok);
 }
 
-/* Bottom-center: active potion effect */
+/* Bottom-center: active potion, a vial and a tag whose ink bar drains */
 #hud-effect {
   left: 50%;
-  bottom: 22px;
+  bottom: calc(var(--hud-u) * 18);
   transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: var(--fs-sm);
-  color: var(--text);
+  gap: calc(var(--hud-u) * 4);
 }
 #hud-effect:empty {
   display: none;
 }
-#hud-effect .ui-icon {
-  color: var(--gold);
+#hud-effect .fx-vial {
+  width: calc(var(--hud-u) * 38);
+  height: calc(var(--hud-u) * 54);
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6));
+}
+#hud-effect .fx-tag {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: baseline;
+  column-gap: calc(var(--hud-u) * 14);
+  row-gap: calc(var(--hud-u) * 4);
+  padding: 0 calc(var(--hud-u) * 6);
+  font-family: var(--font-text);
+  font-size: calc(var(--hud-u) * 19);
+  font-weight: 700;
 }
 #hud-effect .fx-time {
-  font-weight: 700;
-  color: var(--gold-hi);
+  justify-self: end;
+  font-variant-numeric: tabular-nums;
+  color: #7a4a10;
+}
+#hud-effect .fx-bar {
+  grid-column: 1 / -1;
+  height: calc(var(--hud-u) * 4);
+  border-radius: 2px;
+  background: rgba(42, 29, 18, 0.18);
+  overflow: hidden;
+}
+#hud-effect .fx-bar i {
+  display: block;
+  height: 100%;
+  width: calc(var(--p, 1) * 100%);
+  background: #b0731c;
+  transition: width 1s linear;
 }
 
 /* Bottom-right: toast */
 #ui-toast {
   position: fixed;
-  right: 18px;
-  bottom: 22px;
+  right: calc(var(--hud-u) * 18);
+  bottom: calc(var(--hud-u) * 20);
   z-index: 60;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  font-size: var(--fs-sm);
+  gap: calc(var(--hud-u) * 8);
+  padding: 0 calc(var(--hud-u) * 8);
+  font-family: var(--font-text);
+  font-size: calc(var(--hud-u) * 18);
+  font-weight: 600;
   pointer-events: none;
   opacity: 0;
   transform: translateY(8px);
@@ -446,7 +565,9 @@ body.midnight-seq :is(.hud, #crosshair, #chat-log, #fx-vignette, #chat-input, #g
   transform: none;
 }
 #ui-toast .ui-icon {
-  color: var(--ok);
+  width: calc(var(--hud-u) * 20);
+  height: calc(var(--hud-u) * 20);
+  color: #3d6b2c;
 }
 
 /* Bottom-left: chat */

@@ -163,15 +163,16 @@
         position: relative; top: 1px; }
       .lock::before { content: ''; position: absolute; left: 2px; top: -5px; width: 4px; height: 5px; border: 1.5px solid #ffd54f;
         border-bottom: none; border-radius: 4px 4px 0 0; }
-      #fhe-pill { left: 50%; top: 10px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; white-space: nowrap;
-        padding: 5px 8px 5px 12px; font-size: 12px; border-radius: 999px; background: rgba(20, 10, 30, 0.78);
-        border: 1px solid rgba(255, 213, 79, 0.45); }
-      #fhe-pill .mode { padding: 1px 8px; border-radius: 999px; font-size: 11px; background: rgba(124, 77, 255, 0.45); }
-      #fhe-pill .mode-fhevm { background: rgba(255, 213, 79, 0.85); color: #2b1a00; }
-      #fhe-pill .mode-mock { background: rgba(120, 120, 140, 0.55); }
-      #fhe-pill .busy { color: #ffe082; }
-      #fhe-pill .busy::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%;
-        background: #ffd54f; animation: fhe-blink 0.9s ease-in-out infinite; }
+      /* Chain step pill (src/web3/fheHud.js): a parchment tag with a wax seal, src/ui/theme.css .hud-tag */
+      #fhe-pill { left: 50%; top: calc(var(--hud-u) * 14); transform: translateX(-50%); display: flex; align-items: center;
+        gap: calc(var(--hud-u) * 8); white-space: nowrap; padding: 0 calc(var(--hud-u) * 6); font: 600 calc(var(--hud-u) * 17)/1.2 var(--font-text); }
+      #fhe-pill .seal-icon { width: calc(var(--hud-u) * 26); height: calc(var(--hud-u) * 26); }
+      #fhe-pill .mode { padding: 1px calc(var(--hud-u) * 8); border-radius: 3px; font-size: calc(var(--hud-u) * 14); color: #f3e6c8; background: #6e1f1f; }
+      #fhe-pill .mode-fhevm { background: #2a1d12; }
+      #fhe-pill .mode-mock { background: #6b5a48; }
+      #fhe-pill .busy { color: #7a4a10; }
+      #fhe-pill .busy::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%;
+        background: #b0731c; animation: fhe-blink 0.9s ease-in-out infinite; }
       .key { display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 4px;
         font-size: 10px; color: #1b0f2a; background: #e1c6ff; }
       #fhe-drawer { position: fixed; right: 12px; top: 112px; bottom: 12px; width: min(360px, calc(100vw - 24px)); z-index: 40;
@@ -199,15 +200,14 @@
       #fhe-drawer .st-sealed, #fhe-drawer .st-verified { border-left-color: #69f0ae; }
       #fhe-drawer .st-sealed .stage, #fhe-drawer .st-verified .stage { color: #69f0ae; }
       #fhe-drawer .st-failed { border-left-color: #ff5252; }
-      #fhe-status { left: 0; top: 0; display: none; align-items: center; gap: 8px; white-space: nowrap; padding: 6px 14px;
-        border-radius: 999px; font-size: 13px; color: #fff8e1; background: rgba(40, 20, 60, 0.82);
-        border: 1px solid rgba(255, 213, 79, 0.6); box-shadow: 0 0 18px rgba(255, 193, 7, 0.25); }
+      #fhe-status { left: 0; top: 0; display: none; align-items: center; gap: 8px; white-space: nowrap; padding: 0 calc(var(--hud-u) * 6);
+        font: 600 calc(var(--hud-u) * 16)/1.2 var(--font-text); }
       #fhe-status.on { display: flex; }
-      #fhe-status .step, #fhe-status .elapsed { opacity: 0.75; font-size: 12px; }
+      #fhe-status .step, #fhe-status .elapsed { color: #5a4128; font-size: calc(var(--hud-u) * 14); }
       #fhe-status .elapsed { font-variant-numeric: tabular-nums; min-width: 3ch; }
-      #fhe-status a { color: #ffd54f; pointer-events: auto; font-family: ui-monospace, monospace; font-size: 12px; }
+      #fhe-status a { color: #6e1f1f; pointer-events: auto; font-family: ui-monospace, monospace; font-size: 12px; }
       #fhe-status[data-anchor="bottom"], #fhe-status.docked { left: 50%; top: auto; bottom: 56px; transform: translateX(-50%) !important; }
-      .spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid rgba(255, 213, 79, 0.3); border-top-color: #ffd54f;
+      .spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid rgba(42, 29, 18, 0.25); border-top-color: #2a1d12;
         animation: fhe-spin 0.8s linear infinite; }
       @keyframes fhe-spin { to { transform: rotate(360deg); } }
       @keyframes fhe-blink { 50% { opacity: 0.25; } }
@@ -381,8 +381,8 @@
       <div id="held-item"></div>
       <div id="belt"></div>
     </div>
-    <div id="fhe-pill" class="hud"></div>
-    <div id="fhe-status" class="hud"></div>
+    <div id="fhe-pill" class="hud hud-tag"></div>
+    <div id="fhe-status" class="hud hud-tag"></div>
     <aside id="fhe-drawer" aria-label="Encrypted state inspector"></aside>
     <div id="chat-log"></div>
     <input id="chat-input" maxlength="140" placeholder="Whisper to the party… (Enter)" />
