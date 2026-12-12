@@ -42,6 +42,7 @@ import {
   renderHeldItem,
   renderBeltSlots,
   renderHint,
+  renderBookHint,
   renderEffect,
   renderGameOver,
   celebrateVictory,
@@ -1709,6 +1710,7 @@ const hud = {
   crosshair: document.getElementById('crosshair'),
   vignette: document.getElementById('fx-vignette'),
   clock: document.getElementById('hud-clock'),
+  bookHint: document.getElementById('book-hint'),
   midnight: document.getElementById('fx-midnight'),
   gameover: document.getElementById('gameover'),
 };
@@ -1755,8 +1757,9 @@ function updateHud() {
   const hand = lab.hand;
   const parts = [];
   if (!paused) {
-    if (viewmodel?.bookOpen) parts.push('[LMB / →] next page · [RMB / ←] prev · [1–3] chapters · [N] close');
-    else if (lab.stone !== null) {
+    if (viewmodel?.bookOpen) {
+      // No prompt over the book: its controls take the grimoire key's place, top right
+    } else if (lab.stone !== null) {
       if (quest.canSet(player.position, lab.stone)) parts.push(`[E] set the stone in the portal (${quest.placed + 1} of 3)`);
       else parts.push(`Carry it to the portal (${quest.placed} of 3 set) · [E] put it down`);
     } else {
@@ -1783,7 +1786,8 @@ function updateHud() {
       }
     }
   }
-  renderHint(hud.hint, parts, !!viewmodel?.bookOpen);
+  renderHint(hud.hint, parts);
+  renderBookHint(hud.bookHint, !paused && !!viewmodel?.bookOpen);
   renderHeldItem(hud.held, { hand: lab.hand, stone: lab.stone, ingredients: notebook.ingredients });
 
   // Night clock: 22:00 to midnight

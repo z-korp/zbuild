@@ -190,11 +190,10 @@ body.midnight-seq :is(.hud, #crosshair, #chat-log, #fx-vignette, #chat-input, #g
   --hud-ink: #2a1d12;
   --hud-ink-soft: #5a4128;
   --hud-tag: url('/ui/hud/tag.webp');
-  /* Bottom-centre stack, from the screen edge up: potion (vial 54u tall), docked chain pill
-     (about 40u), then the low prompt. Fixed slots, so they never overlap whichever are shown. */
+  /* Bottom-centre stack, from the screen edge up: potion (vial 54u tall), then the docked chain
+     pill. Fixed slots, so they never overlap. The grimoire's controls go top right, off the book. */
   --hud-stack-1: calc(var(--hud-u) * 18);
   --hud-stack-2: calc(var(--hud-u) * 84);
-  --hud-stack-3: calc(var(--hud-u) * 136);
   --hud-shadow: 0 1px 2px rgba(0, 0, 0, 0.95), 0 0 6px rgba(0, 0, 0, 0.8), 0 0 16px rgba(0, 0, 0, 0.5);
 }
 
@@ -351,10 +350,16 @@ body.midnight-seq :is(.hud, #crosshair, #chat-log, #fx-vignette, #chat-input, #g
 #net-status.offline .net-dot {
   background: var(--danger);
 }
-#book-hint {
+#book-hint,
+#book-hint.book-open > div {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: calc(var(--hud-u) * 6);
+}
+#book-hint.book-open {
+  display: grid;
+  justify-items: end;
 }
 #book-hint .keycap {
   margin: 0;
@@ -446,11 +451,6 @@ body.midnight-seq :is(.hud, #crosshair, #chat-log, #fx-vignette, #chat-input, #g
 }
 #hud-hint:empty {
   display: none;
-}
-/* Grimoire open: the prompt sits above the bottom stack (potion, then chain pill) */
-#hud-hint.low {
-  top: auto;
-  bottom: var(--hud-stack-3);
 }
 #hud-hint .hint-sep {
   margin: 0 calc(var(--hud-u) * 6);

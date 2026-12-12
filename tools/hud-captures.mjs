@@ -1,7 +1,8 @@
 // In-game HUD (issue #42) at 1280x720 and 1920x1080, against a real relay, with the frame rate:
 // carrying a portal stone under a long-leap potion (held item, potion, clock, chain pill,
 // prompt), the stone set (banner, toast), the longest prompt (by the cauldron with a potion in
-// the satchel), a chain pill docked over the potion, the grimoire open (low prompt) and the last
+// the satchel), a chain pill docked over the potion, the grimoire open (no prompt over the book, its controls
+// top right) and the last
 // minute before midnight. Every shot is checked: no two visible HUD pieces overlap, and the
 // prompt's text stays inside its parchment tag. Exits 1 on any overlap.
 //
@@ -196,10 +197,18 @@ for (const [w, h] of [
   await stuff();
   await shot('06-chain-pill-docked');
 
-  // 5. Grimoire open: its page prompt drops low, above the potion and the docked pill
+  // 5. Grimoire open: no prompt over the book (it would cover the page footer); the book's
+  // controls replace the grimoire key under the clock
   await page.evaluate(() => window.__zf.viewmodel().openBook());
   await sleep(1200);
   await shot('07-grimoire-open');
+  const book = await page.evaluate(() => ({
+    hint: document.getElementById('hud-hint').textContent.trim(),
+    controls: document.getElementById('book-hint').textContent,
+  }));
+  const bookOk = book.hint === '' && /next page/.test(book.controls) && /close/.test(book.controls);
+  console.log(`${bookOk ? 'PASS' : 'FAIL'} 07-grimoire-open ${w}x${h}: ${bookOk ? 'no prompt over the book, controls top right' : JSON.stringify(book)}`);
+  if (!bookOk) failures.push(`07-grimoire-open ${w}x${h}: prompt over the book or controls missing`);
   await page.evaluate(() => {
     const zf = window.__zf;
     zf.viewmodel().closeBook?.();
