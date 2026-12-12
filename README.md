@@ -31,12 +31,14 @@ wallet to claim it; the relay pays the mint).
 
 | Contract (Sepolia, chain 11155111) | Address |
 | --- | --- |
-| `BlindBrewGrimoire` (encrypted table, brews, drinks, stones, win, reveal) | [`0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D`](https://sepolia.etherscan.io/address/0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D#events) |
-| `MushySkins` (skin NFT for the winners of a room won on chain) | [`0x8a2490E3Ee18ce0e6F2Ed226Cf1552b4a4FC56F2`](https://sepolia.etherscan.io/address/0x8a2490E3Ee18ce0e6F2Ed226Cf1552b4a4FC56F2) |
+| `BlindBrewGrimoire` (encrypted table, brews, drinks, stones, win, reveal, private tasting notes) | [`0x77690ed6949B1fc79084fE243B746e05D5D860b7`](https://sepolia.etherscan.io/address/0x77690ed6949B1fc79084fE243B746e05D5D860b7#events) |
+| `MushySkins` (skin NFT for the winners of a room won on chain) | [`0xA58E9a3f7aD3cA1b9ec23A646E0D7804eb0624FA`](https://sepolia.etherscan.io/address/0xA58E9a3f7aD3cA1b9ec23A646E0D7804eb0624FA) |
 | Relay wallet (sends and pays every game transaction) | [`0xB14B608641dA8b58b0c41dA421185EC1c135BAe2`](https://sepolia.etherscan.io/address/0xB14B608641dA8b58b0c41dA421185EC1c135BAe2) |
 
 Example round: room 20, played by one player alone on the live site on 12 December 2026 (7 drinks,
-3 stones, won in 5 min 27 s; every transaction below is the relay wallet's).
+3 stones, won in 5 min 27 s; every transaction below is the relay wallet's), on the previous
+deployment [`0xd4f3eAac…`](https://sepolia.etherscan.io/address/0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D#events), the same contract
+before the brewer's private tasting note was added.
 
 | Step | Transaction | What it shows |
 | --- | --- | --- |
@@ -50,7 +52,7 @@ Example round: room 20, played by one player alone on the live site on 12 Decemb
 | `revealGrimoire` | [`0xc547f660…`](https://sepolia.etherscan.io/tx/0xc547f66006d57ac2a505345d2512e4ee4483270129b1664cc4337b48bce375f7) | `RevealRequested`: the 8 table handles made publicly decryptable |
 | `finalizeReveal` | [`0xb69c5755…`](https://sepolia.etherscan.io/tx/0xb69c57553617f20ff78ef3ca9218f7221bc14ad867d2d22b3bc1713d6e17b447) | `GrimoireRevealed`: the table in clear, after `FHE.checkSignatures` |
 
-The skin side of a won room (room 19, the same day): [`mintSkin`](https://sepolia.etherscan.io/tx/0xd37cf346f07b54fdb126a7c4c8f786909092488ff9df2f8a78cce34c744dcf1d)
+The skin side of a won room (room 19, the same day, on the previous `MushySkins`): [`mintSkin`](https://sepolia.etherscan.io/tx/0xd37cf346f07b54fdb126a7c4c8f786909092488ff9df2f8a78cce34c744dcf1d)
 and [`revealSkin`](https://sepolia.etherscan.io/tx/0x2fa049eebb0028ee7621f4b0a7bb1913065c5d431a4ee682616b500060981c4c).
 
 **4. Check a reveal yourself.** On the grimoire's
@@ -67,9 +69,9 @@ screen. Then check one drink against it: potion 4 was Skull Candle x3, and 3 x (
 inside the contract with `FHE.randEuint8` (one of 32 public fair profile sets) and an encrypted
 Fisher-Yates shuffle with `FHE.randEuint16`
 ([`_drawTable`](contracts/contracts/BlindBrewGrimoire.sol)); the contract never grants any address
-the right to decrypt it (no `FHE.allow`). Its source is verified on
-[Etherscan](https://sepolia.etherscan.io/address/0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D#code)
-and [Sourcify](https://repo.sourcify.dev/11155111/0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D). The
+the right to decrypt it (its only `FHE.allow` is a brewer's own tasting note). Its source is verified on
+[Etherscan](https://sepolia.etherscan.io/address/0x77690ed6949B1fc79084fE243B746e05D5D860b7#code)
+and [Sourcify](https://repo.sourcify.dev/11155111/0x77690ed6949B1fc79084fE243B746e05D5D860b7). The
 browser also refuses a room created more than 180 s before the round, or one with a potion drunk
 before its first drink, so a relay cannot replay a room whose table it already learned. Details:
 [Fairness: what you can check](#fairness-what-you-can-check).
@@ -85,7 +87,7 @@ which runs the same solo flow on the live site and logs every transaction.
 
 | | |
 | --- | --- |
-| Contract | `BlindBrewGrimoire` at [`0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D`](https://sepolia.etherscan.io/address/0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D#code) on Ethereum Sepolia (chain 11155111), verified on Etherscan and [Sourcify](https://repo.sourcify.dev/11155111/0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D) |
+| Contract | `BlindBrewGrimoire` at [`0x77690ed6949B1fc79084fE243B746e05D5D860b7`](https://sepolia.etherscan.io/address/0x77690ed6949B1fc79084fE243B746e05D5D860b7#code) on Ethereum Sepolia (chain 11155111), verified on Etherscan and [Sourcify](https://repo.sourcify.dev/11155111/0x77690ed6949B1fc79084fE243B746e05D5D860b7) |
 | Zama stack | FHEVM v0.14: `@fhevm/solidity` 0.14.9, `@zama-fhe/sdk` 4.0.0-alpha.15 (relay and Sepolia scripts) |
 | Rules | [`docs/GAME.md`](docs/GAME.md) |
 | Contract details | [`contracts/README.md`](contracts/README.md): gas, HCU, coverage, deployment |
