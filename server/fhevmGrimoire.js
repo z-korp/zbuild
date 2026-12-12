@@ -191,8 +191,10 @@ export function createFhevmGrimoire({ chain, onChange = () => {}, onTelemetry = 
               return { roomId: status.roomId, contract: chain.address, chainId: chain.chainId };
             },
             (err) => {
+              // A round plays on without a clue: not a chain error for the HUD (a contract
+              // deployed before sealClue existed refuses every one of them)
               stage('failed');
-              fail('sealClue', err);
+              log.error(`[grimoire] sealClue: ${chain.describeError?.(err) ?? err?.shortMessage ?? err?.message ?? err}`);
               return null;
             },
           );

@@ -250,11 +250,16 @@ test('clues: at most MAX_CLUES per room, and a failed seal answers null', async 
   assert.equal(await g.clue('seat-late', 'Late', address(8)), null);
   assert.equal(chain.calls.filter((c) => c.startsWith('sealClue')).length, 8);
 
-  // The same session key in a second seat: the contract refuses, the relay answers null
-  const other = createFhevmGrimoire({ chain: mockChain(), ...fast });
+  // The same session key in a second seat: the contract refuses, the relay answers null and the
+  // round plays on (no chain error for the HUD)
+  const logged = [];
+  const events = [];
+  const other = createFhevmGrimoire({ chain: mockChain(), onTelemetry: (e) => events.push(e), ...fast, log: { error: (m) => logged.push(m) } });
   assert.ok(await other.clue('seat-a', 'A', address(0)));
   assert.equal(await other.clue('seat-b', 'B', address(0)), null);
-  assert.match(other.info().error, /sealClue: ClueAlreadySealed/);
+  assert.match(logged.join(), /sealClue: ClueAlreadySealed/);
+  assert.equal(other.info().error, null);
+  assert.deepEqual(stagesOf(events, 'clue'), ['pending', 'sealed', 'pending', 'failed']);
 });
 
 test('mix answers at once and brews on chain in the background, catalogue index as ingredient id', async () => {
