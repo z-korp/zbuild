@@ -1,6 +1,6 @@
 # Blind Brew
 
-**A co-op 3D party game whose recipe book is encrypted on chain.** Two to eight apprentices brew
+**A co-op 3D party game whose recipe book is encrypted on chain.** One to eight apprentices brew
 potions from 8 forest ingredients whose properties nobody knows, drink them to grow, shrink, leap
 or sprint, and use those powers to bring 3 portal stones home before midnight. The recipe book,
 the grimoire, is drawn and kept encrypted on Sepolia with Zama FHEVM: nobody, the game server
@@ -8,8 +8,77 @@ included, can read it before the end of the round.
 
 > This project is not audited, endorsed or operated by Zama. Use at your own risk.
 
+## For the judges: verify in 2 minutes
+
+**1. Play a round alone.** Open <https://zbuild-ten.vercel.app/?web3=1> in a recent Chrome or
+Edge, click **Create party**, then **Launch game** ("Share the code, or launch alone": nobody else
+is needed, and no wallet). The relay creates your on-chain room and pays every transaction from its
+own wallet. Forage (E), pour 2 or 3 ingredients into the cauldron (E) and brew (R); pick up the
+potion (E) and drink it (click). The effect lands 20 to 60 s later, once the Zama KMS proved it on chain. Each
+stone needs one kind of effect: a long leap (acid island), a high reach (ledge) or a tiny form
+(burrow). Set the 3 stones in the portal arch and walk through; a round lasts at most 11 minutes,
+and at midnight the grimoire is revealed anyway. Press `I` at any time for every ciphertext handle,
+transaction and KMS proof of your round, with Etherscan links.
+
+**2. Read the verdict.** The end screen shows the unsealed grimoire and a line written by your own
+browser after it read Sepolia, not the relay: for the example round below, *"Checked on Sepolia by
+this browser: the room sealed at the start, 7 effect(s) you saw, each proven by the Zama KMS, 3
+stone(s) opened by the contract and its RoomWon, and a grimoire revealed after the contract
+verified its KMS proof, exactly this one."* A winner is then offered a Mushy skin NFT (connect a
+wallet to claim it; the relay pays the mint).
+
+**3. Check it on Etherscan.**
+
+| Contract (Sepolia, chain 11155111) | Address |
+| --- | --- |
+| `BlindBrewGrimoire` (encrypted table, brews, drinks, stones, win, reveal) | [`0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D`](https://sepolia.etherscan.io/address/0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D#events) |
+| `MushySkins` (skin NFT for the winners of a room won on chain) | [`0x8a2490E3Ee18ce0e6F2Ed226Cf1552b4a4FC56F2`](https://sepolia.etherscan.io/address/0x8a2490E3Ee18ce0e6F2Ed226Cf1552b4a4FC56F2) |
+| Relay wallet (sends and pays every game transaction) | [`0xB14B608641dA8b58b0c41dA421185EC1c135BAe2`](https://sepolia.etherscan.io/address/0xB14B608641dA8b58b0c41dA421185EC1c135BAe2) |
+
+Example round: room 20, played by one player alone on the live site on 12 December 2026 (7 drinks,
+3 stones, won in 5 min 27 s; every transaction below is the relay wallet's).
+
+| Step | Transaction | What it shows |
+| --- | --- | --- |
+| `createRoom` | [`0xcf2b6e34…`](https://sepolia.etherscan.io/tx/0xcf2b6e34b05c1005896e29c72d9928450dad7d28ea91726f4ded25147784f238) | `RoomCreated`: 8 ciphertext handles, the table drawn from encrypted randomness |
+| `brew` (pumpkin + pumpkin) | [`0x3574e8d6…`](https://sepolia.etherscan.io/tx/0x3574e8d66c269d2b13b80f9a6a4a5f3be30d6011a1343fbc70eec7ba5262afde) | `PotionBrewed`: the recipe in clear, its sums as one more handle |
+| `drink` (potion 4) | [`0xf250c27a…`](https://sepolia.etherscan.io/tx/0xf250c27a6caeab57fd766f608120fdcd172b2fdc72eef04f7fbef47fd94393c6) | `DrinkRequested`: the effect handle made publicly decryptable |
+| `finalizeDrink` (potion 4) | [`0x4db5cb0c…`](https://sepolia.etherscan.io/tx/0x4db5cb0c779eb605322a7debe2dedcfbf2dc82e9f30902574a813646f1e44f8f) | `PublicDecryptionVerified`, then `PotionDrunk`: size -3, gravity -9, speed -6, checked against the KMS signatures |
+| `openStone` burrow (potion 4) | [`0x2e533dca…`](https://sepolia.etherscan.io/tx/0x2e533dca98373c1bba99a4a06708d0ac36f510279492c1eb6dc0520310036448) | `StoneOpened` stone 2: the contract re-checked the stone rule on the stored effect |
+| `openStone` ledge (potion 5) | [`0x2a5e0688…`](https://sepolia.etherscan.io/tx/0x2a5e0688df1b21e46ce2a7bedca3e3074c25c3183626e1b6c98a3a5917b98f2b) | `StoneOpened` stone 1 |
+| `openStone` island (potion 7) | [`0x45079937…`](https://sepolia.etherscan.io/tx/0x4507993783b681dcd88000100ae09c9ed7c78f63af69817b8438af6c4d09e10a) | `StoneOpened` stone 0 and `RoomWon` |
+| `revealGrimoire` | [`0xc547f660…`](https://sepolia.etherscan.io/tx/0xc547f66006d57ac2a505345d2512e4ee4483270129b1664cc4337b48bce375f7) | `RevealRequested`: the 8 table handles made publicly decryptable |
+| `finalizeReveal` | [`0xb69c5755…`](https://sepolia.etherscan.io/tx/0xb69c57553617f20ff78ef3ca9218f7221bc14ad867d2d22b3bc1713d6e17b447) | `GrimoireRevealed`: the table in clear, after `FHE.checkSignatures` |
+
+The skin side of a won room (room 19, the same day): [`mintSkin`](https://sepolia.etherscan.io/tx/0xd37cf346f07b54fdb126a7c4c8f786909092488ff9df2f8a78cce34c744dcf1d)
+and [`revealSkin`](https://sepolia.etherscan.io/tx/0x2fa049eebb0028ee7621f4b0a7bb1913065c5d431a4ee682616b500060981c4c).
+
+**4. Check a reveal yourself.** On the grimoire's
+[Read Contract](https://sepolia.etherscan.io/address/0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D#readContract)
+tab, call `revealedGrimoire(20)`: 8 numbers, one per ingredient in catalogue order (Bluecap,
+Crimson Root, Marsh Frog, Moonfin Fish, Amethyst Shard, Skull Candle, Grove Honey, Forest
+Pumpkin). Each packs 4 properties, 5 bits each, stored as value + 3: size is `(v & 31) - 3`,
+gravity `((v >> 5) & 31) - 3`, speed `((v >> 10) & 31) - 3`, instability `((v >> 15) & 31) - 3`.
+Bluecap's `136194` reads size -1, gravity -3, speed +2, instability +1, the first row of the end
+screen. Then check one drink against it: potion 4 was Skull Candle x3, and 3 x (-1, -3, -2) is the
+(-3, -9, -6) that `PotionDrunk` published before anyone could read the table.
+
+**5. Check the randomness.** Nobody picks the table, the relay included: `createRoom` draws it
+inside the contract with `FHE.randEuint8` (one of 32 public fair profile sets) and an encrypted
+Fisher-Yates shuffle with `FHE.randEuint16`
+([`_drawTable`](contracts/contracts/BlindBrewGrimoire.sol)); the contract never grants any address
+the right to decrypt it (no `FHE.allow`). Its source is verified on
+[Etherscan](https://sepolia.etherscan.io/address/0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D#code)
+and [Sourcify](https://repo.sourcify.dev/11155111/0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D). The
+browser also refuses a room created more than 180 s before the round, or one with a potion drunk
+before its first drink, so a relay cannot replay a room whose table it already learned. Details:
+[Fairness: what you can check](#fairness-what-you-can-check).
+
+The example round was played headless by [`tools/solo-chain-round.mjs`](tools/solo-chain-round.mjs),
+which runs the same solo flow on the live site and logs every transaction.
+
 **Play it:** <https://zbuild-ten.vercel.app/?web3=1> (party lobby; open the page without
-`?web3=1` for a solo game in your browser). Built for the Zama Developer Program, season 5,
+`?web3=1` for an offline game in your browser). Built for the Zama Developer Program, season 5,
 "Confidential Gaming".
 
 ![Brewing at the cauldron in the night forest](docs/readme/brewing.jpg)
@@ -24,6 +93,7 @@ included, can read it before the end of the round.
 
 ## Contents
 
+- [For the judges: verify in 2 minutes](#for-the-judges-verify-in-2-minutes)
 - [How to play](#how-to-play)
 - [Why it needs FHE](#why-it-needs-fhe)
 - [Fairness: what you can check](#fairness-what-you-can-check)
@@ -38,7 +108,8 @@ included, can read it before the end of the round.
 
 1. Open the [live demo](https://zbuild-ten.vercel.app/?web3=1). **Create party** gives a
    5-character code and an invite link (`?party=<code>`); friends type the code under **Join**,
-   click **Ready!**, and the host clicks **Launch game**. **Connect wallet** is optional: it signs
+   click **Ready!**, and the host clicks **Launch game** (alone works too: one player can win a
+   round). **Connect wallet** is optional: it signs
    one message in the lobby and never asks anything during play.
 2. Forage ingredients in the clearing and pour 2 or 3 into the cauldron to brew a potion.
 3. Drink it (or throw it at a teammate) to learn its effect for 30 s: bigger or smaller, lighter
