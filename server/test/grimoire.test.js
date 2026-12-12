@@ -13,6 +13,8 @@ import {
   RANGE,
   UNSTABLE_AT,
   MAX_SOLUTION_SHARE,
+  MAX_CLUES,
+  clueSubject,
 } from '../grimoire.js';
 import { reach } from '../../shared/physics.js';
 import { POTION_GOALS } from '../../shared/level.js';
@@ -124,4 +126,32 @@ test('reveal is a copy: mutating it does not change the grimoire', () => {
   const g = createGrimoire({ rng: seeded(5) });
   g.reveal().table[0].size = 99;
   assert.equal(commit(g.reveal()), g.commitment);
+});
+
+test('clueSubject: the clues of a round name different ingredients, whatever the seed', () => {
+  for (const seed of [0, 1, 7, 31, 32, 1000003, 2n ** 200n]) {
+    const subjects = Array.from({ length: MAX_CLUES }, (_, k) => clueSubject(seed, k));
+    assert.equal(new Set(subjects.map((s) => s.ingredient)).size, MAX_CLUES, `seed ${seed}`);
+    for (const s of subjects) assert.ok(PROPERTIES.includes(s.property));
+    assert.notEqual(subjects[0].property, subjects[1].property, 'neighbours differ in property');
+  }
+});
+
+test('clue: each player gets one true fact of the table, a different one, the same on every call', () => {
+  const events = [];
+  const g = createGrimoire({ rng: seeded(9), onTelemetry: (e) => events.push(e) });
+  const clues = Array.from({ length: MAX_CLUES }, (_, k) => g.clue(`seat-${k}`, `P${k}`));
+  assert.equal(new Set(clues.map((c) => c.ingredient)).size, MAX_CLUES);
+  assert.deepEqual(g.clue('seat-3'), clues[3], 'a rejoin reads the same clue');
+  assert.equal(g.clue('seat-late'), null, `no clue past ${MAX_CLUES} players`);
+  assert.deepEqual(events.map((e) => `${e.op}:${e.stage}`), Array(MAX_CLUES).fill('clue:sealed'), 'one operation per clue, none for a re-read');
+  assert.ok(events.every((e) => !('value' in e) && !('ingredient' in e)), 'the telemetry carries no clue');
+  const byId = Object.fromEntries(g.reveal().table.map((row) => [row.id, row]));
+  for (const c of clues) {
+    assert.equal(c.value, byId[c.ingredient][c.property]);
+    assert.ok(Math.abs(c.value) <= RANGE);
+  }
+  // A caller cannot change the grimoire's clue through the copy it got
+  clues[0].value = 99;
+  assert.notEqual(g.clue('seat-0').value, 99);
 });

@@ -80,6 +80,16 @@ page) that wander, forage, brew, pick up potions and drink them.
   ingredients grow back after being picked. The draw guarantees recipes for a long leap, a
   high reach and a tiny form, none of them too common, and that 10 % to 45 % of recipes explode
   (`isFair` in `shared/grimoire.js`).
+- A private clue per player: when they join a round, each player learns one property of one
+  ingredient ("Marsh Frog · Size −3"), shown padlocked at the top left of their screen and to
+  nobody else. Clue `k` of a round is about ingredient `(seed + 3k) % 8` and property
+  `(seed + k) % 4` (`clueSubject` in `shared/grimoire.js`), so up to 8 players hold facts about 8
+  different ingredients: the team gets them only by talking. Local mode: the relay (or the offline
+  room) sends the clue in clear to its player (`{ t: 'clue' }`). FHEVM mode: the contract seals it
+  for the player's session address (`sealClue`, seed = room id), the relay only forwards where it
+  is, and the browser reads `clueOf` and decrypts it with Zama user decryption
+  (`src/web3/privateClue.js`). A player with no verified session key gets none on chain; bots get
+  none; a rejoin shows the same clue.
 - A private notebook per player, handwritten in the grimoire the apprentice takes out with N:
   their recipes and the effects they saw.
 - Goal: the stone portal behind the cauldron is missing 3 stones. Each is hidden in a

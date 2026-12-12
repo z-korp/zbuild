@@ -168,6 +168,23 @@ function offerSkin(room, pl) {
     send(pl.ws, { t: 'skinOffer', mode: skinRewards.mode, chainId: skinRewards.chainId, contract: skinRewards.contract, roomId: room.reward.roomId });
 }
 
+/**
+ * A player's private clue for this round (one property of one ingredient, different for each
+ * player), sent to them alone. Local grimoire: the clue in clear. FHEVM: only where it is sealed
+ * on chain for their session address, which their browser decrypts (Zama user decryption); the
+ * relay never learns it. Asked again after a rejoin, it is the same clue. Bots get none.
+ */
+function giveClue(room, pl) {
+  const grimoire = room.lab.grimoire;
+  if (pl.bot || room.lab.over) return;
+  Promise.resolve(grimoire.clue(pl.seat, pl.name, pl.session ?? null))
+    .then((clue) => {
+      // Still this round, and still this player's connection
+      if (clue && room.lab.grimoire === grimoire && room.players.get(pl.id) === pl) send(pl.ws, { t: 'clue', clue });
+    })
+    .catch(() => {});
+}
+
 function restart(room) {
   room.lab.reset();
   room.ended = null;
@@ -185,6 +202,7 @@ function restart(room) {
   }
   broadcast(room, fheRoomMessage(room));
   broadcast(room, labMessage(room));
+  for (const pl of room.players.values()) giveClue(room, pl);
 }
 
 const cleanName = (v) => (typeof v === 'string' ? v.replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 20) : '');
@@ -602,17 +620,18 @@ wss.on('connection', (ws, req) => {
       case 'hello':
         if (typeof msg.name === 'string') pl.name = cleanName(msg.name) || pl.name;
         // Session wallet (shared/session.js): checked here; the FHEVM relayer (issue #4) acts for it
+        if (msg.bot === true) pl.bot = true; // demo bot (?bots=N): never needed for the victory
         if (msg.session !== undefined && !pl.sessionChecked) {
           pl.sessionChecked = true;
           verifySession(msg.session, name).then((s) => {
             pl.wallet = s ? s.owner ?? s.address : null;
-            // The session key itself: the only address granted this player's tasting notes
+            // The session key itself: the only address granted this player's tasting notes and clue
             pl.session = s?.address ?? null;
+            giveClue(room, pl);
           });
-        }
+        } else giveClue(room, pl);
         if (finite(msg.hue, 10)) pl.hue = msg.hue;
         if (isSkin(msg.skin)) pl.skin = msg.skin;
-        if (msg.bot === true) pl.bot = true; // demo bot (?bots=N): never needed for the victory
         broadcast(room, { t: 'join', player: publicState(pl) }, pl.id);
         break;
       case 'claimSkin': {

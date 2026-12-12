@@ -13,6 +13,11 @@
 //                                                              -> TastingNoteSealed(roomId, potionId, brewer, noteHandle)
 //                     noteHandle is an ebool (true: the potion backfires) granted to `brewer` alone;
 //                     the brewer reads it with Zama user decryption, tastingNote(roomId, potionId)
+//   clue(key, player) sealClue(roomId, player)                 -> ClueSealed(roomId, player, index, ingredient, property, clueHandle)
+//                     player = the player's session address; clueHandle is one property of one
+//                     ingredient (value + RANGE), granted to `player` alone. The contract picks the
+//                     subject (clueSubject(roomId, index)); the player reads clueOf(roomId, player)
+//                     and decrypts it with Zama user decryption
 //   discard(handle)   discard(roomId, potionId)                -> PotionDiscarded
 //   drink(handle)     drink(roomId, potionId)                  -> DrinkRequested(roomId, potionId, effectHandle)
 //                     relayer.publicDecrypt([effectHandle])    -> { abiEncodedClearValues, decryptionProof }
@@ -59,6 +64,8 @@ export const STONE_GOALS = [0, 1, 2] as const;
 export const PROPERTIES = ["size", "gravity", "speed", "instability"] as const;
 export type Property = (typeof PROPERTIES)[number];
 
+/** Private clues a room can seal (the contract's MAX_CLUES). */
+export const MAX_CLUES = 8;
 export const MIN_INGREDIENTS = 2;
 export const MAX_INGREDIENTS = 3;
 export const RANGE = 3;
@@ -103,6 +110,24 @@ export function decodeEffect(packed: number | bigint, ingredientCount: number | 
     speed: ((v >> 10) & 31) - offset,
     backfire: false,
   };
+}
+
+/** One private clue, in the game's terms: `ingredient`'s `property` is `value`. */
+export type Clue = { ingredient: IngredientId; property: Property; value: number };
+
+/**
+ * clueOf(roomId, player)'s subject and the decrypted clue field (value + RANGE) to a game clue;
+ * throws on anything the contract cannot have sealed.
+ */
+export function decodeClue(ingredient: number | bigint, property: number | bigint, field: number | bigint): Clue {
+  const clue = {
+    ingredient: INGREDIENTS[Number(ingredient)],
+    property: PROPERTIES[Number(property)],
+    value: Number(field) - RANGE,
+  };
+  if (!clue.ingredient || !clue.property || !Number.isInteger(clue.value) || Math.abs(clue.value) > RANGE)
+    throw new Error("clue out of range");
+  return clue;
 }
 
 /** Sums to feed server/grimoire.js effectOf(), which then yields the game effect exactly. */

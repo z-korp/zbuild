@@ -270,6 +270,15 @@ export async function connectSepolia({ rpcUrl, privateKey, address, skinsAddress
       return { potionId, handle: sumsHandle, noteHandle: note?.noteHandle ?? null, txHash: receipt.hash };
     },
 
+    /**
+     * Seal `player`'s private clue (ClueSealed): one property of one ingredient, picked by the
+     * contract and granted to that session address alone. Only its handle comes back.
+     */
+    async sealClue(roomId, player, progress) {
+      const receipt = await send('sealClue', [roomId, player], progress);
+      return { handle: mustEvent(receipt, 'ClueSealed').clueHandle, txHash: receipt.hash };
+    },
+
     async discard(roomId, potionId) {
       return { txHash: (await send('discard', [roomId, potionId])).hash };
     },

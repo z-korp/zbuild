@@ -25,6 +25,34 @@ test('shared/grimoire commit() matches node:crypto SHA-256 byte-for-bit', () => 
   assert.equal(g.commitment, createHash('sha256').update(JSON.stringify(g.reveal())).digest('hex'));
 });
 
+test('LocalRoom hands each player a private clue of their own, bots none, and a new one each round', async () => {
+  const room = new LocalRoom({ dev: true, restartMs: 60_000 });
+  try {
+    const [ada, bob, bot] = [connectClient(room), connectClient(room), connectClient(room)];
+    await ada.flush();
+    ada.send({ t: 'hello', name: 'Ada' });
+    bob.send({ t: 'hello', name: 'Bob' });
+    bot.send({ t: 'hello', name: 'Bot', bot: true });
+    await ada.flush();
+    const clueOf = (c) => c.msgs.filter((m) => m.t === 'clue').map((m) => m.clue);
+    assert.equal(clueOf(ada).length, 1);
+    assert.equal(clueOf(bob).length, 1);
+    assert.equal(clueOf(bot).length, 0, 'a bot gets no clue');
+    assert.notEqual(clueOf(ada)[0].ingredient, clueOf(bob)[0].ingredient, 'two players, two different ingredients');
+    // True: the clue is that field of the grimoire the room reveals at the end
+    const table = Object.fromEntries(room.lab.grimoire.reveal().table.map((row) => [row.id, row]));
+    for (const c of [...clueOf(ada), ...clueOf(bob)]) assert.equal(c.value, table[c.ingredient][c.property]);
+
+    room.restart();
+    await ada.flush();
+    assert.equal(clueOf(ada).length, 2, 'a new round, a new clue');
+    const next = Object.fromEntries(room.lab.grimoire.reveal().table.map((row) => [row.id, row]));
+    assert.equal(clueOf(ada)[1].value, next[clueOf(ada)[1].ingredient][clueOf(ada)[1].property]);
+  } finally {
+    room.close();
+  }
+});
+
 test('LocalRoom plays a complete offline round from forage to victory with verified SHA-256 reveal', async () => {
   const room = new LocalRoom({ dev: true, restartMs: 60_000 });
   try {

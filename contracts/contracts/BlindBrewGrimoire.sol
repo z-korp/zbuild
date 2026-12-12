@@ -29,6 +29,11 @@ import {ZamaEthereumConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 /// is unstable and grants that ebool to the brewer alone (FHE.allow): the brewer decrypts it with
 /// Zama user decryption (EIP-712 signed by that address), and nobody else can, the host included.
 ///
+/// A second private value makes the game co-operative: the clue. sealClue() grants one player one
+/// field of the table (one ingredient, one property), read the same way. The contract, not the
+/// host, picks which field (clueSubject): each of a room's MAX_CLUES clues is about a different
+/// ingredient, so players hold different facts and gain by telling each other.
+///
 /// Encoding: each ingredient is one euint32 packing its 4 properties, FIELD_BITS bits each, stored
 /// as value + RANGE (so >= 0): bits 0-4 size, 5-9 gravity, 10-14 speed, 15-19 instability.
 /// Brewing is then a plain FHE.add of 2-3 packed values (a field holds at most 3 * 6 = 18 < 32,
@@ -54,6 +59,11 @@ contract BlindBrewGrimoire is ZamaEthereumConfig {
     uint40 public constant REVEAL_TIMEOUT = 1 hours;
     /// @notice Fair profile sets the table is drawn from (32 x 8! = 1 290 240 possible tables).
     uint8 public constant PROFILE_SET_COUNT = 32;
+
+    /// @notice Hidden properties per ingredient: size, gravity, speed, instability (field order).
+    uint8 public constant PROPERTY_COUNT = 4;
+    /// @notice Private clues a room can seal: one per player of a full party.
+    uint8 public constant MAX_CLUES = 8;
 
     /// @notice Goal index of a long leap (opens the island, stone 0).
     uint8 public constant GOAL_LEAP = 0;
@@ -120,14 +130,23 @@ contract BlindBrewGrimoire is ZamaEthereumConfig {
         ebool note; // private tasting note: whether the potion is unstable
     }
 
+    /// @notice One player's private clue: one field of the room's table, granted to that player alone.
+    struct Clue {
+        bool isSealed;
+        uint8 ingredient; // catalogue index of the ingredient the clue is about
+        uint8 property; // which of its properties (0 size, 1 gravity, 2 speed, 3 instability)
+        euint32 value; // that property, stored as value + RANGE
+    }
+
     /// @notice One room: its host, its encrypted table, its opened stones and, once revealed, the
-    /// table in clear. The header (host to stonesOpened) fits one storage slot.
+    /// table in clear. The header (host to clueCount) fits one storage slot.
     struct Room {
         address host;
         uint40 createdAt;
         RoomState state;
         uint8 stonesOpened; // bit s: stone s was taken with a proven effect that opens it
         uint16 potionCount;
+        uint8 clueCount; // clues sealed so far, at most MAX_CLUES
         euint32[INGREDIENT_COUNT] table;
         uint32[INGREDIENT_COUNT] revealedTable;
     }
@@ -136,6 +155,7 @@ contract BlindBrewGrimoire is ZamaEthereumConfig {
     uint256 public roomCount;
     mapping(uint256 roomId => Room room) private _rooms;
     mapping(uint256 roomId => mapping(uint256 potionId => Potion potion)) private _potions;
+    mapping(uint256 roomId => mapping(address player => Clue clue)) private _clues;
 
     // ---------------------------------------------------------------- events
 
@@ -162,6 +182,22 @@ contract BlindBrewGrimoire is ZamaEthereumConfig {
         uint256 indexed potionId,
         address indexed brewer,
         bytes32 noteHandle
+    );
+
+    /// @notice A player's private clue was sealed for that player alone.
+    /// @param roomId The room.
+    /// @param player The only address the clue is granted to (user decryption).
+    /// @param index The clue's rank in its room, from 0: it fixes the subject (clueSubject).
+    /// @param ingredient Catalogue index of the ingredient the clue is about.
+    /// @param property Which property of it (0 size, 1 gravity, 2 speed, 3 instability).
+    /// @param clueHandle Ciphertext handle of that property, stored as value + RANGE.
+    event ClueSealed(
+        uint256 indexed roomId,
+        address indexed player,
+        uint8 index,
+        uint8 ingredient,
+        uint8 property,
+        bytes32 clueHandle
     );
 
     /// @notice A brewed potion was thrown away, never decrypted.
@@ -233,6 +269,12 @@ contract BlindBrewGrimoire is ZamaEthereumConfig {
     error StoneStaysShut();
     /// @notice This stone was already opened in this room.
     error StoneAlreadyOpen();
+    /// @notice A clue needs a player address.
+    error InvalidPlayer();
+    /// @notice This player already has a clue in this room.
+    error ClueAlreadySealed();
+    /// @notice The room already sealed MAX_CLUES clues.
+    error NoClueLeft();
 
     // ---------------------------------------------------------------- modifiers
 
@@ -309,6 +351,34 @@ contract BlindBrewGrimoire is ZamaEthereumConfig {
         emit PotionBrewed(roomId, potionId, ingredientIds, euint32.unwrap(sums));
 
         if (brewer != address(0)) _sealNote(roomId, potionId, potion, brewer);
+    }
+
+    /// @notice Seal a player's private clue: one property of one ingredient, granted to `player`
+    /// alone. One clue per player and MAX_CLUES per room; the contract picks its subject from the
+    /// clue's rank (clueSubject), so the host chooses neither the ingredient nor the property.
+    /// @param roomId The room.
+    /// @param player The player's session address.
+    function sealClue(uint256 roomId, address player) external onlyHost(roomId) inState(roomId, RoomState.Active) {
+        if (player == address(0)) revert InvalidPlayer();
+        Clue storage clue = _clues[roomId][player];
+        if (clue.isSealed) revert ClueAlreadySealed();
+        Room storage room = _rooms[roomId];
+        uint8 index = room.clueCount;
+        if (index == MAX_CLUES) revert NoClueLeft();
+        room.clueCount = index + 1;
+
+        (uint8 ingredient, uint8 property) = clueSubject(roomId, index);
+        // One field of the packed row and nothing else of it. User decryption needs both the
+        // contract and the user on the handle's ACL, hence allowThis too; no other address is added.
+        euint32 value = FHE.and(FHE.shr(room.table[ingredient], property * uint8(FIELD_BITS)), FIELD_MASK);
+        FHE.allowThis(value);
+        FHE.allow(value, player);
+
+        clue.isSealed = true;
+        clue.ingredient = ingredient;
+        clue.property = property;
+        clue.value = value;
+        emit ClueSealed(roomId, player, index, ingredient, property, euint32.unwrap(value));
     }
 
     /// @notice Forget a brewed potion without revealing anything (it shattered on the floor).
@@ -490,6 +560,41 @@ contract BlindBrewGrimoire is ZamaEthereumConfig {
     function tastingNote(uint256 roomId, uint256 potionId) external view returns (address brewer, bytes32 noteHandle) {
         Potion storage p = _potions[roomId][potionId];
         return (p.brewer, ebool.unwrap(p.note));
+    }
+
+    /// @notice A player's private clue: only `player` may decrypt it (user decryption).
+    /// @param roomId The room.
+    /// @param player The player's session address.
+    /// @return isSealed Whether this player has a clue in this room.
+    /// @return ingredient Catalogue index of the ingredient it is about.
+    /// @return property Which property of it (0 size, 1 gravity, 2 speed, 3 instability).
+    /// @return clueHandle Ciphertext handle of that property, stored as value + RANGE.
+    function clueOf(
+        uint256 roomId,
+        address player
+    ) external view returns (bool isSealed, uint8 ingredient, uint8 property, bytes32 clueHandle) {
+        Clue storage c = _clues[roomId][player];
+        return (c.isSealed, c.ingredient, c.property, euint32.unwrap(c.value));
+    }
+
+    /// @notice Clues sealed in a room so far: compare it with the number of players.
+    /// @param roomId The room.
+    /// @return count Clues sealed, at most MAX_CLUES.
+    function clueCount(uint256 roomId) external view returns (uint8 count) {
+        return _rooms[roomId].clueCount;
+    }
+
+    /// @notice The subject of a room's clue number `index`. Public rule, mirrored by
+    /// shared/grimoire.js clueSubject(): the MAX_CLUES clues of a room are about MAX_CLUES different
+    /// ingredients (3 is coprime with INGREDIENT_COUNT), and neighbours differ in property.
+    /// @param roomId The room: it shifts the subjects, so they change from round to round.
+    /// @param index The clue's rank in the room, from 0.
+    /// @return ingredient Catalogue index of the ingredient.
+    /// @return property The property (0 size, 1 gravity, 2 speed, 3 instability).
+    function clueSubject(uint256 roomId, uint8 index) public pure returns (uint8 ingredient, uint8 property) {
+        uint256 seed = roomId % (INGREDIENT_COUNT * PROPERTY_COUNT);
+        ingredient = uint8((seed + 3 * uint256(index)) % INGREDIENT_COUNT);
+        property = uint8((seed + index) % PROPERTY_COUNT);
     }
 
     /// @notice The revealed table (packed rows, catalogue order); zero until finalizeReveal.

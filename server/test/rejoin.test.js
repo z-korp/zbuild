@@ -99,6 +99,34 @@ async function pourAtCauldron(c) {
 test('relay', async (t) => {
   await startRelay();
 
+  await t.test('each player gets a private clue of their own, and the same one after a rejoin', async () => {
+    const room = `clue${Date.now()}`;
+    const token = seat('a');
+    const a = await join(room, token);
+    const b = await join(room, seat('b'));
+    const bot = await join(room, seat('bot'));
+    a.send({ t: 'hello', name: 'Ada' });
+    b.send({ t: 'hello', name: 'Bob' });
+    bot.send({ t: 'hello', name: 'Bot', bot: true });
+    const [mine, theirs] = (await Promise.all([a.next('clue'), b.next('clue')])).map((m) => m.clue);
+    for (const c of [mine, theirs]) {
+      assert.match(c.property, /^(size|gravity|speed|instability)$/);
+      assert.ok(Number.isInteger(c.value) && Math.abs(c.value) <= 3);
+    }
+    assert.notEqual(mine.ingredient, theirs.ingredient, 'two players, two different ingredients');
+    // Sent to its holder alone: nobody received anybody else's clue
+    await sleep(100);
+    assert.equal(a.seen.filter((m) => m.t === 'clue').length, 1);
+    assert.equal(b.seen.filter((m) => m.t === 'clue').length, 1);
+    assert.equal(bot.last('clue'), undefined, 'a bot gets no clue');
+
+    await a.close();
+    const back = await join(room, token);
+    back.send({ t: 'hello', name: 'Ada' });
+    assert.deepEqual((await back.next('clue')).clue, mine);
+    await Promise.all([back.close(), b.close(), bot.close()]);
+  });
+
   await t.test('close the tab and rejoin: same character, held item, potions and notebook', async () => {
     const room = `rejoin${Date.now()}`;
     const token = seat('a');

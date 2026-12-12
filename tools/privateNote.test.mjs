@@ -36,3 +36,33 @@ test('each decryption state has its line; no note before one arrives', () => {
   assert.doesNotMatch(render(new Map())[0], /private-note/);
   assert.doesNotMatch(render(undefined)[0], /private-note/);
 });
+
+// The round's private clue (issue #86): one fact about the grimoire, shown to its holder alone.
+const { describeClue, renderPrivateClue } = await import('../src/ui/hud.js');
+
+test('a clue reads as one plain fact, whatever its sign', () => {
+  assert.equal(describeClue({ property: 'size', value: -3 }), 'Size −3: makes a potion smaller');
+  assert.equal(describeClue({ property: 'gravity', value: 2 }), 'Gravity +2: makes a potion heavier');
+  assert.equal(describeClue({ property: 'speed', value: 1 }), 'Speed +1: makes a potion faster');
+  assert.equal(describeClue({ property: 'instability', value: 3 }), 'Instability +3: makes a potion more explosive');
+  assert.equal(describeClue({ property: 'speed', value: 0 }), 'Speed 0: no effect on speed');
+});
+
+test('the clue card names the ingredient, says it is private and asks to share it', () => {
+  const el = { innerHTML: '' };
+  renderPrivateClue(el, { state: 'ready', sealed: true, ingredient: 'bluecap', property: 'size', value: -3 }, ingredientNames);
+  assert.match(el.innerHTML, /Your private clue/);
+  assert.match(el.innerHTML, /only you can read this/);
+  assert.match(el.innerHTML, /<b>Bluecap<\/b>/);
+  assert.match(el.innerHTML, /Size −3: makes a potion smaller/);
+  assert.match(el.innerHTML, /tell your team/);
+  assert.match(el.title, /your session key alone/);
+  renderPrivateClue(el, { state: 'ready', sealed: false, ingredient: 'pumpkin', property: 'speed', value: 1 }, ingredientNames);
+  assert.match(el.title, /local grimoire/);
+  renderPrivateClue(el, { state: 'reading' }, ingredientNames);
+  assert.match(el.innerHTML, /Decrypting your private clue/);
+  renderPrivateClue(el, { state: 'unreadable' }, ingredientNames);
+  assert.match(el.innerHTML, /Private clue unreadable/);
+  renderPrivateClue(el, null, ingredientNames);
+  assert.equal(el.innerHTML, '');
+});
