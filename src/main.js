@@ -692,6 +692,7 @@ function newRound(spawn, text) {
   spread = 0;
   jumpToNotes = false;
   renderBelt();
+  skinReward.newRound();
   banner(text, 5);
 }
 let ingredientNames = new Map();
