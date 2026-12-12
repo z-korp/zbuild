@@ -46,6 +46,7 @@ import {
   pushChatLine,
 } from './ui/hud.js';
 import { createBoot } from './ui/boot.js';
+import { initTutorial } from './ui/tutorial.js';
 import { BASE, body, createJumpState, NEUTRAL, stepHorizontalVelocity, stepJump } from '../shared/physics.js';
 import { SPAWN, CAULDRON, STONE_SPOTS, inAcid } from '../shared/level.js';
 import { NIGHT_MS } from '../shared/lab.js';
@@ -248,8 +249,10 @@ const enterGame = () => {
     net.hello();
   }
 };
+const tutorial = initTutorial();
 const overlayUI = initOverlayUI({
   overlay,
+  onTutorial: () => tutorial.open(),
   onEnter: enterGame,
   onReturnClearing: () => verbs.home(),
   onOpenWeb3Lobby: () => openWeb3Lobby(),

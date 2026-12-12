@@ -24,7 +24,7 @@ export function showToast(message, durationMs = 2400) {
 }
 
 /** Wire the title / pause overlay: enter, resume, return to clearing, controls, invite, party status. */
-export function initOverlayUI({ overlay, onEnter, onReturnClearing, onOpenWeb3Lobby, onJoinCode }) {
+export function initOverlayUI({ overlay, onEnter, onReturnClearing, onOpenWeb3Lobby, onJoinCode, onTutorial }) {
   const room = new URLSearchParams(location.search).get('room') ?? 'lobby';
   let hasEntered = false;
 
@@ -74,6 +74,13 @@ export function initOverlayUI({ overlay, onEnter, onReturnClearing, onOpenWeb3Lo
     onReturnClearing?.();
     triggerEnter(e);
   });
+
+  overlay.querySelectorAll('[data-action="tutorial"]').forEach((btn) =>
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      onTutorial?.();
+    })
+  );
 
   // Controls are shown on demand, folded by default in both menus
   const controls = overlay.querySelectorAll('.controls-wrap');
