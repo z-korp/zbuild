@@ -239,6 +239,17 @@ test('reset: the relay placing a player (spawn, home) is accepted as is', () => 
   assert.deepEqual(play(g, [[HOME[0] + 0.1, 0, HOME[2]]], null, 10).verdicts, ['ok']);
 });
 
+test('after a correction, the stale positions still in flight are dropped quietly', () => {
+  const g = new MovementGuard(HOME, 0);
+  const far = [12, 0, -14];
+  const first = play(g, [far], null, 0);
+  assert.deepEqual(first.verdicts, ['clamped']); // one correction...
+  const kept = [...g.p];
+  const { verdicts, now } = play(g, [far, far, [kept[0], 0, kept[2] - 0.1]], null, first.now);
+  assert.deepEqual(verdicts, ['settling', 'settling', 'ok']); // ...not one per stale message; then it carries on
+  assert.equal(play(g, [far], null, now + SETTLE_MS).verdicts[0], 'clamped');
+});
+
 test('reset with settle: positions still in flight from before are dropped quietly, then checked again', () => {
   const g = new MovementGuard(HOME, 0);
   const old = [12, 0, -14]; // where the client was when the relay started a new round

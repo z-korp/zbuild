@@ -28,8 +28,8 @@ const BURST_SECONDS = 3;
 /** Distance allowed at once after the relay places a player (the first message comes at any time). */
 const START_BUDGET = 1; // m
 /**
- * After the relay places a player, positions the client sent before it heard of it are still on
- * their way: for this long, a move that does not check out is dropped quietly (no correction).
+ * After the relay places or corrects a player, positions the client sent before it heard of it
+ * are still on their way: for this long, a move that does not check out is dropped quietly.
  */
 export const SETTLE_MS = 1_000;
 /** Leap allowance over the acid: a run-up from a little higher ground, rounding. */
@@ -112,6 +112,8 @@ export class MovementGuard {
     const result = this.check(claim, fx, now);
     if (result.verdict !== 'ok' && now < this.settleUntil) return { p: this.p, verdict: 'settling' };
     if (result.verdict !== 'blocked' && result.verdict !== 'acid') this.commit(result);
+    // Refused: the caller corrects the client, whose positions sent meanwhile are stale too
+    if (result.verdict !== 'ok') this.settleUntil = now + SETTLE_MS;
     return { p: result.p, verdict: result.verdict };
   }
 
