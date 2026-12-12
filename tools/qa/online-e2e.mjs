@@ -2,13 +2,17 @@
 // same ?room=, enter the forest with real clicks/keys, each walks to the cauldron (W) and pours
 // an ingredient (E), then one stirs (R) and the other drinks the potion.
 // Foraging is sent through the page's own WebSocket (aiming at a far-off plant with the mouse is
-// not worth automating); everything else is real input, and the lab runs on the relay.
+// not worth automating): the relay checks every move (server/movement.js), so the script walks
+// there and back (tools/qa/walkPath.mjs) in the page's state messages. Everything else is real input,
+// and the lab runs on the relay. The relay must never correct either player ('moved'): honest
+// play does not rubber-band.
 //   node tools/qa/online-e2e.mjs https://zbuild-ten.vercel.app qa-out/online
 // Runs headed (headless WebGPU captures hang on macOS); pointer lock is emulated because two
 // automated windows cannot both hold OS focus.
 import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
 import { FORAGE_SPOTS, CAULDRON } from '../../shared/level.js';
+import { walk, SEND_HZ } from './walkPath.mjs';
 
 const URL_ = process.argv[2] ?? 'https://zbuild-ten.vercel.app';
 const OUT = process.argv[3] ?? 'qa-out/online';
@@ -50,7 +54,8 @@ const open = async (name) => {
       setTimeout(() => document.dispatchEvent(new Event('pointerlockchange')));
     };
     const Native = window.WebSocket;
-    window.__e2e = { sockets: [], last: {}, out: null, frames: 0, sent: [] };
+    // pos: while set, the position every state message carries (the scripted walk)
+    window.__e2e = { sockets: [], last: {}, out: null, frames: 0, sent: [], pos: null, moved: [] };
     const raf = window.requestAnimationFrame.bind(window);
     window.requestAnimationFrame = (cb) => raf((t) => { window.__e2e.frames++; cb(t); });
     window.WebSocket = class extends Native {
@@ -61,6 +66,7 @@ const open = async (name) => {
           try {
             const m = JSON.parse(ev.data);
             window.__e2e.last[m.t] = m;
+            if (m.t === 'moved') window.__e2e.moved.push(m);
           } catch {}
         });
         const send = this.send.bind(this);
@@ -68,6 +74,10 @@ const open = async (name) => {
           try {
             const m = JSON.parse(d);
             window.__e2e.sent.push(m.t);
+            if (m.t === 'state' && window.__e2e.pos) {
+              m.p = window.__e2e.pos;
+              d = JSON.stringify(m);
+            }
             if (m.t === 'state') window.__e2e.out = m;
           } catch {}
           send(d);
@@ -119,12 +129,24 @@ if (Math.hypot(after[0] - before[0], after[2] - before[2]) < 0.5) fail('Alice di
 await shot(B, '02-bob-sees-alice-moved');
 
 // Forage one ingredient each (different plants), then walk to the cauldron and pour with E
+/** Walk the relay's idea of the player from `from` to `to`, one state message per step. */
+const walkTo = async (page, from, to) => {
+  for (const q of walk(from, to)) {
+    await ev(page, (x) => {
+      window.__e2e.pos = x;
+      window.__e2e.sockets.find((s) => s.url.includes('/room/')).send(JSON.stringify({ t: 'state', p: x }));
+    }, q);
+    await sleep(1000 / SEND_HZ);
+  }
+};
 const forage = async (page, spot) => {
   const back = await myPos(page);
-  await roomSocket(page, { t: 'state', p: [spot.pos[0], 0, spot.pos[2]] });
+  const at = [spot.pos[0], 0, spot.pos[2]];
+  await walkTo(page, back, at);
   await roomSocket(page, { t: 'take', i: spot.index });
   await sleep(300);
-  await roomSocket(page, { t: 'state', p: back });
+  await walkTo(page, at, back);
+  await ev(page, () => (window.__e2e.pos = null)); // the page's own position again, where it stood
   const inv = await ev(page, () => window.__e2e.last.inventory);
   if (!inv?.hand) fail(`take ${spot.id} failed`);
   console.log('holding', inv.hand);
@@ -185,5 +207,9 @@ console.log('drank', await ev(A, () => window.__e2e.last.drank));
 await sleep(800);
 await shot(A, '06-alice-sees-bob-drink');
 await shot(B, '07-bob-drank');
+for (const [name, page] of [['Alice', A], ['Bob', B]]) {
+  const moved = await ev(page, () => window.__e2e.moved);
+  if (moved.length) fail(`${name} was corrected by the relay ${moved.length}x: ${JSON.stringify(moved.slice(0, 3))}`);
+}
 console.log('PASS room', room);
 await browser.close();
