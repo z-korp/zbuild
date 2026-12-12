@@ -364,3 +364,27 @@ ${seal ?? `
     </div>`;
   el.classList.add('visible');
 }
+
+/**
+ * Victory: a burst of gold and rune-blue stars from the middle of the screen, drawn above the
+ * reveal panel (the 3D burst at the portal sits behind it). Removes itself once played.
+ */
+export function celebrateVictory() {
+  const burst = document.createElement('div');
+  burst.className = 'victory-burst';
+  burst.setAttribute('aria-hidden', 'true');
+  const n = 28;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + Math.random() * 0.2;
+    const r = 34 + Math.random() * 22; // vmin
+    const s = document.createElement('span');
+    s.style.setProperty('--x', `${Math.cos(a) * r}vmin`);
+    s.style.setProperty('--y', `${Math.sin(a) * r * 0.8}vmin`);
+    s.style.setProperty('--d', `${Math.random() * 0.25}s`);
+    s.style.setProperty('--s', (0.6 + Math.random() * 0.8).toFixed(2));
+    if (i % 2) s.classList.add('rune');
+    burst.appendChild(s);
+  }
+  document.body.appendChild(burst);
+  setTimeout(() => burst.remove(), 2600);
+}

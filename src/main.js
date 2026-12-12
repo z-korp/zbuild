@@ -44,13 +44,14 @@ import {
   renderHint,
   renderEffect,
   renderGameOver,
+  celebrateVictory,
   showBanner,
   pushChatLine,
 } from './ui/hud.js';
 import { createBoot } from './ui/boot.js';
 import { initTutorial } from './ui/tutorial.js';
 import { BASE, body, createJumpState, NEUTRAL, stepHorizontalVelocity, stepJump } from '../shared/physics.js';
-import { SPAWN, CAULDRON, STONE_SPOTS, inAcid } from '../shared/level.js';
+import { SPAWN, CAULDRON, STONE_SPOTS, PORTAL, inAcid } from '../shared/level.js';
 import { NIGHT_MS } from '../shared/lab.js';
 
 // The game: a co-op alchemy party game in a moonlit Night Forest. A secret grimoire, drawn by
@@ -200,7 +201,7 @@ spectre.ready.then(scheduleCompile);
 
 // --- Night clock ------------------------------------------------------------------
 /** The night runs from 22:00 to midnight over the server's night length. */
-const night = { ms: 11 * 60_000, deadline: performance.now() + 11 * 60_000, warned: false, nextStomp: 0, nextBeat: 0, ended: false };
+const night = { ms: 11 * 60_000, deadline: performance.now() + 11 * 60_000, warned: false, nextBeat: 0, beats: 0, ended: false };
 function setNight(leftMs, totalMs = night.ms) {
   if (!Number.isFinite(leftMs)) return;
   night.ms = totalMs;
@@ -513,7 +514,7 @@ function receive(msg) {
     case 'lab':
       lab.sync(msg);
       brewLoader.sync(lab.potions);
-      quest.sync(msg);
+      onQuestChange(quest.sync(msg));
       pages.setQuestState({ stones: msg.stones, sockets: msg.sockets, portalOpen: msg.portalOpen });
       setNight(msg.nightLeft, msg.nightMs);
       // The seal is accepted once a round ('pending' until the chain has it): a relay cannot swap
@@ -540,6 +541,7 @@ function receive(msg) {
     }
     case 'brewed':
       startStir(); // only the brewer gets this message
+      audio.blip('stir');
       notebook.brewed(msg.id, msg.recipe);
       jumpToNotes = true;
       renderBelt();
@@ -608,7 +610,10 @@ function receive(msg) {
       if (ended?.t === msg.t) break;
       ended = msg;
       night.ended = true; // the spectre stops where it is, the heartbeat too
+      audio.setMood('end');
       audio.blip('win');
+      vfx.victoryBurst(PORTAL_CENTER);
+      celebrateVictory(); // in front of the reveal panel, which covers the 3D burst
       showReveal(hud.reveal, msg, commitment, new Map(lab.ingredients.map((i) => [i.id, i])), roundSeen);
       fps.unlock();
       break;
@@ -656,6 +661,7 @@ function resumeSeat(you) {
 /** A new round in the same room: everything of the last one goes. */
 function newRound(spawn, text) {
   ended = null;
+  audio.setMood('play');
   commitment = null;
   roundSeen = { drinks: [] };
   hud.reveal.classList.remove('visible');
@@ -701,9 +707,10 @@ function startMidnight(msg) {
   hud.midnight.className = 'dread';
   for (const r of net?.remotes.values() ?? []) r.root.visible = false;
   if (localBody) localBody.model.visible = false; // its shadow would trail the flying camera
+  audio.setMood('end');
   audio.blip('sting');
   audio.blip('rumble');
-  vfx.addTrauma(0.35);
+  vfx.midnightShroud(player.position);
   // The model loads with the boot screen; if it somehow is not there, go straight to the end
   if (!spectre.start(camera)) midnight.blackAt = performance.now();
 }
@@ -711,6 +718,7 @@ function startMidnight(msg) {
 function showMidnightEnd() {
   if (!midnight || midnight.shown) return;
   midnight.shown = true;
+  audio.blip('lose');
   renderGameOver(hud.gameover, { msg: midnight.msg, local: !web3Mode });
   fps.enabled = true; // PointerLockControls ignores unlock() while disabled
   fps.unlock(); // free the cursor for the buttons
@@ -740,6 +748,9 @@ function updateNight(dt) {
   // The spectre's place follows the night clock alone (the relay's), so a room sees it as one
   const progress = night.ended ? 1 : Math.min(1, Math.max(0, 1 - left / night.ms));
   spectre.approach(progress, dt, lobby.entered && !!net);
+  // The music's tension layer rises over the last 30% of the night
+  audio.setTension(night.ended ? 0 : THREE.MathUtils.smoothstep(progress, 0.7, 1));
+  audio.update();
   // Dread builds over the last quarter of the night: a heartbeat speeding up, the dark and the
   // fog creeping in; the last ~minute adds the ground trembling under its steps
   const lastQuarter = night.ms * 0.25;
@@ -747,22 +758,22 @@ function updateNight(dt) {
   if (!night.ended && left > 0 && left < lastQuarter) {
     const k = 1 - left / lastQuarter;
     dread.value = 0.35 * k * k;
+    // One low pulse: the heartbeat, and in the last minute every other beat is the spectre's
+    // step instead, so the two never pile up off-beat
     if (now > night.nextBeat) {
-      audio.blip('heartbeat', 0.35 + 0.65 * k);
+      const stomping = left < lastMinute;
+      if (stomping && night.beats % 2 === 0) {
+        const s = 1 - left / lastMinute;
+        audio.blip('stomp', 0.25 + 0.75 * s);
+        vfx.addTrauma(0.08 + 0.25 * s);
+      } else audio.blip('heartbeat', 0.35 + 0.65 * k);
+      night.beats++;
       night.nextBeat = now + THREE.MathUtils.lerp(1500, 520, k);
     }
   }
-  if (!night.ended && left < lastMinute && left > 0) {
-    if (!night.warned) {
-      night.warned = true;
-      banner('<b>The ground trembles…</b><br>The spectre is almost here. Rebuild the portal!', 5);
-    }
-    if (now > night.nextStomp) {
-      const k = 1 - left / lastMinute;
-      audio.blip('stomp', 0.25 + 0.75 * k);
-      vfx.addTrauma(0.08 + 0.25 * k);
-      night.nextStomp = now + THREE.MathUtils.lerp(2600, 1100, k);
-    }
+  if (!night.ended && left < lastMinute && left > 0 && !night.warned) {
+    night.warned = true;
+    banner('<b>The ground trembles…</b><br>The spectre is almost here. Rebuild the portal!', 5);
   }
   if (!midnight) return;
   dread.value = Math.min(1, dread.value + dt / 1.6);
@@ -805,6 +816,18 @@ const flying = new Set();
 const FLASK_FLIGHT = 0.45;
 
 /** Someone drank, or threw a flask at a teammate: the "taking effect" build-up starts. */
+/** Middle of the portal's gate, where its opening and the victory burst. */
+const PORTAL_CENTER = new THREE.Vector3(PORTAL.x, 3.2, PORTAL.z + 0.3);
+
+/** Stones just set in the arch and the portal waking up, from the quest state's changes. */
+function onQuestChange({ placed, opened }) {
+  for (const id of placed) {
+    const at = new THREE.Vector3(...PORTAL.sockets[id]);
+    vfx.stoneSocketed(at, { near: player.position.distanceTo(at) < 8 });
+  }
+  if (opened) vfx.portalOpening(PORTAL_CENTER, { distance: camera.getWorldPosition(new THREE.Vector3()).distanceTo(PORTAL_CENTER) });
+}
+
 function onDrinking(msg) {
   const name = msg.by === lab.myId ? net?.name : net?.remotes.get(msg.by)?.name;
   if (msg.by !== msg.target) {
@@ -814,6 +837,7 @@ function onDrinking(msg) {
       // The flask flies now with a plain splash; its effect lands with the pop
       lab.throwFlask(from, to, effectPalette(null).primary, null, { splash: false });
       flying.add(msg.target);
+      audio.blip('throw');
     }
     brewFx.start(msg.target, { by: msg.by, name, delay: FLASK_FLIGHT });
   } else brewFx.start(msg.target, { by: msg.by, name });
@@ -851,7 +875,10 @@ function onDrank(msg, thrown = false) {
       verticalSpeed = 6;
       grounded = false;
       setEffect(NEUTRAL, 0);
-    } else setEffect(msg.effect, effectMs);
+    } else {
+      setEffect(msg.effect, effectMs);
+      setTimeout(() => audio.effect(msg.effect), 280); // after the pop: what the potion does
+    }
   } else audio.blip(boom ? 'boom' : 'splash');
   banner(`<b>${who}: ${boom ? 'the potion EXPLODES!' : what}</b>${fromRecipe}`, 4);
 }
@@ -1162,6 +1189,38 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyJ') grass.cycle();
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
+
+// --- Sound settings ---------------------------------------------------------------
+// Any gesture may start the audio (the title screen has its night ambience too); M mutes
+// everything, wherever focus is, except while typing.
+window.addEventListener('pointerdown', () => audio.unlock());
+window.addEventListener('keydown', (e) => {
+  audio.unlock();
+  if (e.code !== 'KeyM' || e.repeat || e.target instanceof HTMLInputElement) return;
+  const muted = audio.toggleMute();
+  syncSoundSettings();
+  banner(muted ? '<b>Sound off</b> · M to unmute' : '<b>Sound on</b>', 1.5);
+});
+document.addEventListener('click', (e) => {
+  if (e.target instanceof Element && e.target.closest('button')) audio.blip('click');
+}, true); // capture: the menus stop their clicks from bubbling
+const soundInputs = [...document.querySelectorAll('.sound-settings input')];
+function syncSoundSettings() {
+  for (const input of soundInputs) {
+    if (input.name === 'muted') input.checked = audio.settings.muted;
+    else input.value = String(Math.round(audio.settings[input.name] * 100));
+  }
+}
+for (const input of soundInputs) {
+  input.addEventListener('input', () => {
+    if (input.name === 'muted') {
+      if (input.checked !== audio.settings.muted) audio.toggleMute();
+    } else audio.setVolume(input.name, Number(input.value) / 100);
+    syncSoundSettings(); // the title and pause menus show the same settings
+  });
+  input.addEventListener('keydown', (e) => e.stopPropagation()); // arrows move the slider, not the grimoire
+}
+syncSoundSettings();
 renderer.domElement.addEventListener('mousedown', (e) => {
   if (!fps.isLocked || midnight) return;
   if (viewmodel?.bookOpen) {
@@ -1872,6 +1931,7 @@ if (import.meta.env.DEV) {
     nightProgress: () => (night.ended ? 1 : Math.min(1, Math.max(0, 1 - (night.deadline - performance.now()) / night.ms))),
     armDebugMidnight,
     vfx,
+    audio,
     brewFx,
     brewLoader,
     grass,
