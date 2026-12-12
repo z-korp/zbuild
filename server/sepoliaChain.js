@@ -46,6 +46,8 @@ export function storedTable(info, table) {
 /** How long one transaction may stay unmined before it is sent again with higher fees, and how often. */
 const MINE_TIMEOUT_MS = 90_000;
 const FEE_BUMPS = 2;
+/** Gas limit = estimate + estimate / GAS_HEADROOM_DIV (20% over), see send(). */
+const GAS_HEADROOM_DIV = 5n;
 
 /** A replacement fee: 30 % over the last one (nodes want at least 10 %), or the current fee if higher. */
 export function bumpFee(last, current) {
@@ -144,13 +146,17 @@ export async function connectSepolia({ rpcUrl, privateKey, address, skinsAddress
     const started = Date.now();
     // Estimated apart, before the nonce manager hands out a nonce: a failed estimation inside
     // sendTransaction would leave a nonce gap that stalls every later transaction of the wallet
-    const gasLimit = await retry(() => on[method].estimateGas(...args), {
+    const estimated = await retry(() => on[method].estimateGas(...args), {
       tries: 5,
       delayMs: 3000,
       policy: (err) => estimateGasPolicy(err, on.interface),
       onRetry: (err, attempt, ms) => say(`${method} estimateGas failed (${why(err, on)}), retry ${attempt} in ${ms} ms`),
     });
     progress({ step: 'checked' });
+    // Headroom over the estimate, which is exact for the state it ran on: a concurrent transaction
+    // of the same room can change the path before this one mines (two stones set at once: the one
+    // that mines last also emits RoomWon and ran out of gas on an exact limit). Only gas used is paid.
+    const gasLimit = estimated + estimated / GAS_HEADROOM_DIV;
     let tx;
     try {
       tx = await retry(() => on[method](...args, { gasLimit }), {
