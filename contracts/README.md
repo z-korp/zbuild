@@ -29,11 +29,10 @@ that potion (`StoneOpened`), and the third stone emits `RoomWon`. Nothing else i
   (`isFair` in `shared/grimoire.js`) does not depend on the assignment, so every draw is fair and solvable. The sets
   come from the game's own `drawTable()`, each a different multiset of profiles (`npm run gen-profiles`).
 - **Entropy, honestly.** 32 sets x 8! assignments = 1 290 240 possible tables, about 20.3 bits. The game is a deduction
-  game: every drink publishes three exact sums. Measured over 40 random tables with random 2-3 ingredient drinks, a
-  script that enumerates the tables keeps a median of 2 880 candidates after one drink, 24 after three, 4 after five and
-  one after nine; chosen drinks go faster (`[i, i]` gives twice an ingredient's size, gravity and speed). So after a
-  handful of drinks a script knows the table. The point of FHE here is that nobody, the game server included, knows it
-  before, and that each effect is proven when it is drunk. More sets would not change that picture.
+  game: every drink publishes three exact sums. A script that enumerates the tables against the published effects can
+  narrow them down after a handful of drinks, faster with chosen drinks (`[i, i]` gives twice an ingredient's size,
+  gravity and speed). The point of FHE here is that nobody, the game server included, knows it before, and that each
+  effect is proven when it is drunk. More sets would not change that picture.
 - **Packing.** One `euint32` per ingredient, 5 bits per property, value + 3: brewing 2-3 ingredients is 1-2 `FHE.add`.
   The instability check is one `FHE.and` + `FHE.ge`, and the released effect is one `FHE.select`.
 - **Decryption.** Zama public decryption: the contract marks a handle with `FHE.makePubliclyDecryptable`, the relayer

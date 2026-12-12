@@ -1,187 +1,284 @@
 # Blind Brew
 
-A co-op 3D party game (2 to 8 players) for Zama's Developer Program, season 5, "Confidential
-Gaming". Apprentices brew potions from 8 forest ingredients whose properties nobody knows, drink
-them to grow, shrink, float or sprint, and use those powers to fetch 3 portal stones before
-midnight. The recipe book, the grimoire, is the secret: it is drawn and kept encrypted on Sepolia
-with Zama FHEVM, and the game only ever learns what a drunk potion does.
+**A co-op 3D party game whose recipe book is encrypted on chain.** Two to eight apprentices brew
+potions from 8 forest ingredients whose properties nobody knows, drink them to grow, shrink, leap
+or sprint, and use those powers to bring 3 portal stones home before midnight. The recipe book,
+the grimoire, is drawn and kept encrypted on Sepolia with Zama FHEVM: nobody, the game server
+included, can read it before the end of the round.
 
 > This project is not audited, endorsed or operated by Zama. Use at your own risk.
 
-- Play: see [Run it](#run-it). Rules and controls: [`docs/GAME.md`](docs/GAME.md).
-- Contract: [`contracts/`](contracts/README.md), `BlindBrewGrimoire` at
-  [`0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D`](https://sepolia.etherscan.io/address/0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D#code)
-  on Sepolia (`shared/contract.js`).
-- Licence: MIT ([`LICENSE`](LICENSE)).
+**Play it:** <https://zbuild-ten.vercel.app/?web3=1> (party lobby; open the page without
+`?web3=1` for a solo game in your browser). Built for the Zama Developer Program, season 5,
+"Confidential Gaming".
 
-## What is encrypted, and why
+![Brewing at the cauldron in the night forest](docs/readme/brewing.jpg)
 
-The game is a deduction game: players learn the grimoire by brewing and drinking. If the table
-were public, one look at it would end the game; if the game server held it in clear, the server
-could steer every round. So the grimoire lives as FHE ciphertexts in the contract, drawn there
-from encrypted randomness, and nobody holds a key to it until the end of the round.
+| | |
+| --- | --- |
+| Contract | `BlindBrewGrimoire` at [`0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D`](https://sepolia.etherscan.io/address/0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D#code) on Ethereum Sepolia (chain 11155111), verified on Etherscan and [Sourcify](https://repo.sourcify.dev/11155111/0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D) |
+| Zama stack | FHEVM v0.14: `@fhevm/solidity` 0.14.9, `@zama-fhe/sdk` 4.0.0-alpha.15 (relay and Sepolia scripts) |
+| Rules | [`docs/GAME.md`](docs/GAME.md) |
+| Contract details | [`contracts/README.md`](contracts/README.md): gas, HCU, coverage, deployment |
+| Licence | MIT ([`LICENSE`](LICENSE)); assets: see [Credits](#credits-and-licences) |
 
-| Secret | Stored as | Released during the round | Released at the end |
+## Contents
+
+- [How to play](#how-to-play)
+- [Why it needs FHE](#why-it-needs-fhe)
+- [Fairness: what you can check](#fairness-what-you-can-check)
+- [Architecture](#architecture)
+- [Run it locally](#run-it-locally)
+- [Tests](#tests)
+- [Deploy the contract](#deploy-the-contract)
+- [Repository map](#repository-map)
+- [Credits and licences](#credits-and-licences)
+
+## How to play
+
+1. Open the [live demo](https://zbuild-ten.vercel.app/?web3=1). **Create party** gives a
+   5-character code and an invite link (`?party=<code>`); friends type the code under **Join**,
+   click **Ready!**, and the host clicks **Launch game**. **Connect wallet** is optional: it signs
+   one message in the lobby and never asks anything during play.
+2. Forage ingredients in the clearing and pour 2 or 3 into the cauldron to brew a potion.
+3. Drink it (or throw it at a teammate) to learn its effect for 30 s: bigger or smaller, lighter
+   or heavier, faster or slower; too unstable and it explodes.
+4. Each portal stone sits where an ordinary apprentice cannot go: an island across an acid pool
+   (needs a long leap), a high ledge (needs a high reach) and a narrow burrow (needs a tiny
+   form). Find the recipes, fetch the stones, set them in the portal arch, and walk through
+   together.
+5. The night runs from 22:00 to midnight in 11 minutes. At midnight the giant spectre takes
+   everyone still in the forest. Win or lose, the grimoire is then revealed and checked.
+
+![Carrying a portal stone back as midnight nears](docs/readme/stone.jpg)
+
+| Key | Action |
+| --- | --- |
+| WASD, Shift, Space | Move, sprint, jump |
+| Mouse | Look; click drinks the selected potion |
+| E | Take, pour into the cauldron, pick up or carry a stone, set it in the portal |
+| R / X | Brew / empty the cauldron |
+| 1-3 | Pick a potion |
+| G / Q | Throw at a teammate / put down |
+| N | Grimoire: your private notebook of recipes and effects |
+| I | Encrypted-state inspector (online mode) |
+| K | Back to the clearing |
+| Enter | Chat |
+
+Add `&bots=2` to the URL for two demo apprentices that forage, brew and drink on their own.
+
+## Why it needs FHE
+
+Blind Brew is a deduction game: the whole puzzle is the hidden ingredient table. Players learn it
+only by brewing and drinking.
+
+- **On a transparent chain the game is over before it starts.** Any player could read the table
+  from contract storage and know every recipe.
+- **With a game server holding the table in clear, the server is the problem.** It could leak the
+  table to a friend, or pick effects to steer the round.
+- **With FHE, nobody holds it.** The table is drawn inside the contract as ciphertexts. The
+  contract computes on them (brewing is an encrypted sum, the drink check an encrypted compare and
+  select) and releases only what the game needs, when it needs it.
+
+| Secret | Stored as | Revealed during the round | Revealed at the end |
 | --- | --- | --- | --- |
-| Ingredient table: 8 ingredients x size, gravity, speed, instability in [-3, 3] | 8 `euint32`, drawn on chain: an encrypted pick among 32 fair profile sets (`FHE.randEuint8`), then an encrypted Fisher-Yates shuffle (`FHE.randEuint16`) | Never | `revealGrimoire`, then anyone decrypts |
-| A potion's property sums | 1 `euint32` per potion (`FHE.add` of its ingredients) | Never | Derivable from the table |
-| A drunk potion's effect | 1 `euint32`, masked sums or "backfire" (`FHE.select`) | On `drink`: size, gravity, speed sums, or only "backfire"; never the instability sum | Derivable |
+| Ingredient table: 8 ingredients x size, gravity, speed, instability, each in [-3, 3] | 8 `euint32`, drawn on chain | Never | `revealGrimoire`, then anyone can decrypt it |
+| A brewed potion's property sums | 1 `euint32` per potion (`FHE.add`) | Never | Derivable from the table |
+| A drunk potion's effect | 1 `euint32` (`FHE.select`): the size, gravity and speed sums, or only "backfire" | When drunk; never the instability sum | Derivable |
 
-What is **not** secret: the recipes (brewed in the middle of the clearing) and the stone rule. Each
-portal stone opens for one potion goal that matches its spot (the island needs a leap, the ledge a
-giant, the burrow a tiny drinker). Only the table is secret; the puzzle is which ingredients brew
-that goal.
+Not secret: the recipes (the cauldron is in the middle of the clearing) and the stone rule (which
+kind of effect opens which stone is fixed by the level). What a drink reveals is what every player
+sees on screen anyway; which ingredient carries which value stays for players to deduce.
 
-**The round's outcome is on chain.** When a player takes a stone, the relay records it with
-`openStone(roomId, potionId, stone)`: the contract checks the rule on the effect `finalizeDrink`
-stored for that potion, emits `StoneOpened`, and emits `RoomWon` at the third stone. Draw, every
-effect, every stone and the win are on Etherscan, each derived from a KMS-proven value.
+**Access control.** The contract never calls `FHE.allow` for an address: no player, relay or
+deployer can decrypt a handle on their own. The table and potion sums are readable by the contract
+only (`FHE.allowThis`). Values leave only through Zama public decryption, on handles the contract
+marks with `FHE.makePubliclyDecryptable`: one effect per drink, and the whole table at the reveal.
 
-What a player learns from a drink is the effect, which they see in the game anyway. What they never
-learn is which ingredient carries which value: they deduce it, and their deductions are their own.
+**Entropy, honestly.** The table is one of 32 fair profile sets times 8! ways to assign profiles to
+ingredients: 1,290,240 tables, about 20.3 bits. That keeps every draw solvable and `createRoom`
+within Zama's HCU limits, and it is not meant to resist brute force: each drink publishes three
+exact sums, so a script that enumerates the 1,290,240 tables against the published effects can
+narrow them down after a handful of drinks. The point of FHE here is that nobody knows the table before play,
+and that every effect is proven when it is drunk.
 
-**Entropy, honestly.** The table is one of 32 public fair profile sets times 8! assignments of
-profiles to ingredients: 1,290,240 possible tables, about 20.3 bits. Choosing among fair sets keeps
-every draw solvable and `createRoom` within the HCU limits Zama documents (11.2 M of 20 M global,
-2.2 M of 5 M depth, as measured on the FHEVM mock; it succeeds on Sepolia). It is not meant to
-resist brute force. Measured over 40 random tables with random drinks, a script that enumerates the
-tables keeps a median of 2,880 candidates after one drink, 24 after three, 4 after five and one
-after nine; chosen drinks go faster. So after a handful of drinks a script knows the table. The
-point of FHE here is that nobody, the relay included, knows it before, and that each effect is
-proven when it is drunk: a server that knew the table could steer the round, and here none can.
+## Fairness: what you can check
+
+**Encrypted on-chain randomness.** `createRoom` draws the table from Zama's encrypted randomness:
+`FHE.randEuint8` picks one of 32 fair profile sets, then an encrypted Fisher-Yates shuffle
+(`FHE.randEuint16`) assigns profiles to ingredients. Every set guarantees recipes for the leap, the
+reach and the tiny form, so every draw can be won. Nobody chooses or sees the table, the relay that
+sends the transaction included.
+
+**Verifiable decryption.** Every value that leaves the ciphertexts goes the same way: the contract
+marks the handle public, the Zama relayer returns the cleartext with a KMS signature, and a
+permissionless `finalizeDrink` / `finalizeReveal` checks that proof with `FHE.checkSignatures`
+before it stores and emits the value. A forged effect reverts.
+
+**The outcome is on chain.** The relay records each stone with `openStone(roomId, potionId,
+stone)`: the contract checks the public stone rule against the effect it stored for that potion,
+emits `StoneOpened`, and emits `RoomWon` at the third stone. Draw, drinks, stones and win are all
+on Etherscan.
+
+**What the browser checks.** At the end of an on-chain round the browser reads Sepolia itself,
+without trusting the relay (`src/web3/verifyReveal.js`), and shows a verdict:
+
+- the room is the one whose `createRoom` it saw at the start, on the deployed contract, and still
+  holds the ciphertexts sealed then;
+- the room was created at most 180 s before the round (`FRESH_ROOM_S`), with no potion drunk
+  before the first drink this browser saw;
+- every effect the game applied is the `PotionDrunk` effect the contract proved;
+- the stones and the win shown match `StoneOpened` and `RoomWon`;
+- the table shown at the end is the one `finalizeReveal` decrypted.
+
+In local mode (no chain) the relay publishes a SHA-256 seal of the salted grimoire at the start,
+and the browser checks the revealed grimoire against it.
+
+![The unsealed grimoire at the end of a round, with the seal check](docs/readme/reveal.jpg)
+
+**What the relay can still do.** Every transaction comes from the relay's wallet, so players never
+sign or pay. It can therefore stall (no gas, relayer down), or act for a player (brew or drink
+something they did not ask for); each action is a public transaction anyone can compare with what
+they did. It cannot read, choose or swap the table, forge an effect or a stone, pass off a room it played
+earlier as fresh (the browser check above), or hide a round: anyone may call `revealGrimoire` once `REVEAL_TIMEOUT` (1 hour)
+has passed. To protect its wallet the relay puts at most `MAX_CHAIN_ROOMS` rooms on chain at once
+and caps rounds per hour; a party over the cap plays the local grimoire, and the lobby says so.
 
 ## Architecture
 
-```
- browser (three.js)            relay (Node, server/)               Sepolia                       Zama
- ------------------            ---------------------               -------                       ----
- movement, cauldron,   WS      rooms, game rules         tx        BlindBrewGrimoire.sol         coprocessor runs
- HUD, inspector,      <---->   shared/lab.js             ------>   encrypted table, potions,     the FHE ops
- session key,                  server/fhevmGrimoire.js   <------   effects; ACL; events
- reveal check (viem)           server/sepoliaChain.js    events    checkSignatures(KMS proof)    relayer + KMS:
-        |                      host wallet pays gas                                              public decryption
-        |                              |  publicDecrypt(handle) ---------------------------------> with a proof
-        +--- reads Sepolia (public RPC) at the end: room, effects, stones, win, table -----------------+
+```mermaid
+flowchart LR
+  subgraph Browser["Browser (three.js, src/)"]
+    G[Game and HUD]
+    I[Inspector: handles, txs, KMS proofs]
+    V[End-of-round check, viem]
+  end
+  subgraph Relay["Relay (Node, server/)"]
+    R[Rooms, party lobby, game rules shared/lab.js]
+    A[FHEVM adapter server/fhevmGrimoire.js, sepoliaChain.js]
+  end
+  subgraph Sepolia
+    C[BlindBrewGrimoire.sol: encrypted table, potions, effects, stones, win]
+  end
+  subgraph Zama
+    K[Coprocessor: FHE ops]
+    D[Relayer and KMS: public decryption with proof]
+  end
+  G <-- WebSocket --> R
+  R --> A
+  A -- createRoom, brew, drink, openStone, revealGrimoire, finalize --> C
+  C -- FHE ops --> K
+  A -- publicDecrypt handle --> D
+  D -- cleartext + KMS signature --> A
+  V -- reads room, events, table --> C
 ```
 
-- **Browser** (`src/`): the 3D game. It never sees an ingredient's values or a ciphertext's key. Each
-  tab signs in with an ephemeral session key (no wallet pop-up during play). In FHEVM mode it shows
-  every chain step in the HUD (`I` opens the inspector with handles, transactions and proofs), and at
-  the end it reads Sepolia itself to check the whole round (`src/web3/verifyReveal.js`): the room is
-  the one sealed at the start and was fresh, every effect it applied is the `PotionDrunk` the
-  contract stored, the stones and the win shown are `StoneOpened` and `RoomWon`, and the table is the
-  one `finalizeReveal` stored. The verdict says how many effects and stones it checked.
-- **Relay** (`server/`): the multiplayer server. It runs the game rules (`shared/lab.js`) and, in
-  FHEVM mode, hosts one on-chain room per party with its own wallet: it sends `createRoom`, `brew`,
-  `drink`, `openStone` and `revealGrimoire`, fetches each public decryption and its KMS proof from
-  the Zama relayer, and submits the matching `finalize*`. It holds no secret: it cannot decrypt the
-  table (no ACL grant) and learns an effect only once the contract has made it public.
+- **Browser** (`src/`): the 3D game. Each tab signs in with an ephemeral session key, so play never
+  opens a wallet pop-up. It never holds a ciphertext's key or an ingredient's values. In online
+  mode the top pill shows where the grimoire lives (`FHEVM · Sepolia` or `Sealed in relay`), and
+  `I` lists every ciphertext handle, transaction and KMS proof of the round with Etherscan links.
+- **Relay** (`server/`): the multiplayer server. It runs the game rules and, in FHEVM mode, hosts
+  one on-chain room per launched party with its own wallet, which pays the gas. It holds no secret:
+  it has no ACL right on the table and learns an effect only once the contract made it public.
 - **Contract** (`contracts/contracts/BlindBrewGrimoire.sol`): draws the table, brews, releases one
-  effect per drink, records the stones and the win from the stored effects, and at the end the whole
-  table. Every
-  released value goes through Zama public decryption: `FHE.makePubliclyDecryptable`, then a
-  permissionless `finalize*` that checks the KMS signatures with `FHE.checkSignatures` before it
-  stores and emits the cleartext.
-- **Zama relayer and KMS**: decrypt only handles the contract made public, and sign the result.
+  effect per drink, records stones and the win, and releases the table at the end.
+- **Zama**: the coprocessor runs the FHE operations; the relayer and KMS decrypt only handles the
+  contract made public, and sign the result.
 
-## ACL
+## Run it locally
 
-The contract never calls `FHE.allow` for an address: no player, no relay and no deployer can
-decrypt a handle on its own. Decryption is public decryption only, of the handles below, at the
-moment shown.
+Requirements: Node 22.18 or newer, and a recent Chrome or Edge (three.js WebGPU renderer).
 
-| Handle | `allowThis` | `makePubliclyDecryptable` | Who can decrypt |
-| --- | --- | --- | --- |
-| Table rows (8 `euint32`) | `createRoom` | `revealGrimoire` (end of round; host any time, anyone after `REVEAL_TIMEOUT` = 1 hour) | Nobody before the reveal, then anyone |
-| Potion sums (`euint32`) | `brew` | Never | Nobody |
-| Potion effect (`euint32`) | Never (only an operand inside `drink`) | `drink` | Anyone, once drunk |
-| Draw randomness (`FHE.rand*`, shuffle indexes) | Never (used inside `createRoom` only) | Never | Nobody |
-
-## Threat model: what the relay can and cannot do
-
-The relay is the room host: every transaction comes from its wallet, so that players never sign
-or pay anything. That makes it trusted for liveness and for relaying actions faithfully, and
-untrusted for the secret.
-
-The relay **cannot**:
-
-- read the table before the reveal: it has no ACL right, and the KMS decrypts only handles the
-  contract marked public;
-- choose or bias the table: it is drawn inside `createRoom` from FHE randomness;
-- forge an effect or a stone: a `finalize*` stores only a value whose KMS proof the contract
-  checked, `openStone` accepts a stone only by the public rule on that stored effect, and the
-  browser checks at the end that every effect it applied and every stone it was shown are these;
-- serve a room it played beforehand: the browser of a player there from the start checks that the
-  room was created just before the round (`FRESH_ROOM_S`) and that no potion was drunk in it
-  before the first drink it saw;
-- swap the table during the round: the ciphertext handles are fixed by `createRoom`, and the browser
-  checks at the end that the revealed room is the one whose `createRoom` it saw at the start;
-- hide a round forever: anyone can call `revealGrimoire` after `REVEAL_TIMEOUT`, and the relay
-  reveals abandoned rooms itself.
-
-The relay **can**:
-
-- act for players: it could brew or drink something a player did not ask for, or ignore an action.
-  Every action it takes is a public transaction, so a player can compare the room's trail on
-  Etherscan with what they did;
-- show an effect during the round before the chain has it: the effect is applied once the KMS proof
-  passed the contract's check in simulation, and taken back if the mined `finalize` disagrees; a
-  lie there turns the end-of-round verdict red;
-- stall: a round depends on its wallet having gas and on the Zama relayer;
-- see the recipes: they are public anyway (the cauldron is in the middle of the clearing).
-
-Anyone can finalize a decryption: if someone mines a `finalize*` before the relay, the relay takes
-the result the contract stored, for a drink and for the reveal. To protect its wallet, the relay
-creates on-chain rooms only for parties launched from the lobby, at most `MAX_CHAIN_ROOMS` at once,
-`CHAIN_ROUNDS_PER_HOUR` rounds an hour, and `CHAIN_ROUNDS_PER_LAUNCHER_PER_HOUR` for one host
-address, so a script cannot spend the hour for everyone; a party refused gets a notice at launch
-and plays the local grimoire.
-
-The host knows nothing secret about the stones: their rule is public, so there is nothing to leak
-or to bias there.
-
-## Run it
-
-Node 22.18 or newer (or Node 22 with `--experimental-strip-types`, which the scripts pass).
-
-Local mode (no chain, instant, the grimoire sealed in the relay with a SHA-256 commitment):
+**Local mode** (no chain; the relay seals the grimoire with SHA-256):
 
 ```sh
-npm install && npm --prefix server install
+npm install
+npm --prefix server install
 npm --prefix server start          # relay on ws://127.0.0.1:8790
 npm run dev                        # game on http://localhost:5173/
 ```
 
-FHEVM mode (the grimoire on Sepolia):
+Open <http://localhost:5173/?web3=1> for the party lobby, or <http://localhost:5173/> for a solo
+game that runs entirely in the browser (`src/localRoom.js`).
+
+**FHEVM mode** (the grimoire on Sepolia):
 
 ```sh
 cp server/.env.example server/.env
-# GRIMOIRE_MODE=fhevm
-# SEPOLIA_RPC_URL=...              any Sepolia RPC
-# GRIMOIRE_PRIVATE_KEY=...         a funded Sepolia wallet: it hosts the rooms and pays their gas
-# RELAYER_API_KEY=...              only if your Zama relayer needs one
+# then set in server/.env:
+#   GRIMOIRE_MODE=fhevm
+#   SEPOLIA_RPC_URL=...          any Sepolia RPC
+#   GRIMOIRE_PRIVATE_KEY=...     a funded Sepolia wallet: it hosts the rooms and pays their gas
+#   RELAYER_API_KEY=...          only if your Zama relayer needs one
 npm --prefix server start
 npm run dev
 ```
 
-Open the game, create a party, launch it: the HUD's top pill says `FHEVM · Sepolia`, and `I` lists
-every ciphertext handle, transaction and KMS proof of the round with Etherscan links. A direct
-`?room=` link plays the local grimoire.
+Create a party and launch it: the top pill says `FHEVM · Sepolia`. A direct `?room=<name>` link
+always plays the local grimoire. The contract address comes from `shared/contract.js`.
 
-Contract (compile, test, deploy, smoke round): [`contracts/README.md`](contracts/README.md).
+The live demo is the Vite build on Vercel (`.env.production` points it at the relay), and
+`deploy-server.sh` deploys the relay to its server.
 
-Tests: `npm test` (game, relay, FHEVM adapter against a mock chain, reveal check) and
-`npm test --prefix contracts` (contract on the FHEVM mock, cross-checked with the game's JS). CI
-runs both (`.github/workflows/`).
+## Tests
 
-## Deployed
+```sh
+npm test                           # game rules, relay, party, session keys, FHEVM adapter on a mock chain, reveal check
+cd contracts && npm ci && npm test # contract on the FHEVM mock, cross-checked with the game's JS
+npm run coverage                   # in contracts/: solidity-coverage over the same suite
+```
 
-| | |
+The contract suite covers confidentiality (no ACL grant), forged KMS proofs, the shuffle and set
+draw over 30 rooms, every event, gas and HCU, and compares the on-chain goal check with the game's
+JS for all 6,859 stable sums. Coverage is 100 % of lines, branches and functions. CI runs both
+suites, the contract lint and the game build (`.github/workflows/`).
+
+## Deploy the contract
+
+```sh
+cd contracts
+cp .env.example .env     # SEPOLIA_RPC_URL, DEPLOYER_PRIVATE_KEY (funded), ETHERSCAN_API_KEY, RELAYER_API_KEY (optional)
+npm ci
+npm run deploy:sepolia   # deploy, verify on Etherscan and Sourcify, write deployments/sepolia.json and ../shared/contract.js
+npm run smoke:sepolia    # play a full round through the Zama relayer, write deployments/sepolia-smoke.json
+```
+
+The deployed contract was created at block 12,311,075. Its smoke round, room 3, brewed and drank
+six potions, opened the three stones, emitted `RoomWon` and was revealed
+([`contracts/deployments/sepolia-smoke.json`](contracts/deployments/sepolia-smoke.json)). Gas per
+call on Sepolia and HCU per call are in [`contracts/README.md`](contracts/README.md).
+
+## Repository map
+
+| Path | What it holds |
 | --- | --- |
-| Network | Ethereum Sepolia (chain 11155111), Zama FHEVM v0.14 |
-| Contract | [`0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D`](https://sepolia.etherscan.io/address/0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D#code) |
-| Deployed at | block 12,311,075 |
-| Verified | [Etherscan](https://sepolia.etherscan.io/address/0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D#code) and [Sourcify](https://repo.sourcify.dev/11155111/0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D) (partial match: the metadata hash is not embedded) |
-| Coverage | 100 % of lines, branches and functions (`npm run coverage --prefix contracts`, in CI) |
-| A winning round on chain | room 3: six potions, three `StoneOpened`, `RoomWon`, revealed ([`contracts/deployments/sepolia-smoke.json`](contracts/deployments/sepolia-smoke.json)) |
-| Packages | `@fhevm/solidity` 0.14.9, `@zama-fhe/sdk` 4.0.0-alpha.15 |
+| `src/` | Browser game: rendering, player, cauldron, HUD, lobby (`src/lobby/`), session wallet, FHE HUD and reveal check (`src/web3/`) |
+| `server/` | WebSocket relay, party lobby, session checks, FHEVM adapter (`fhevmGrimoire.js`, `sepoliaChain.js`), chain budget |
+| `shared/` | Code both sides run: game rules (`lab.js`), local grimoire (`grimoire.js`), level and physics, deployed address (`contract.js`) |
+| `contracts/` | `BlindBrewGrimoire.sol`, tests, deploy and smoke scripts, ABI |
+| `public/` | Models, textures, fonts and UI images the game loads |
+| `assets/`, `assets-incoming/` | Blender sources and the original CC0 downloads with their licence records |
+| `tools/` | Unit tests (`*.test.mjs`) and Playwright capture scripts |
+| `docs/` | Rules (`GAME.md`) and screenshots of each feature |
+
+## Credits and licences
+
+- **Code:** MIT ([`LICENSE`](LICENSE)). The contract's Hardhat setup comes from Zama's
+  [fhevm-hardhat-template](https://github.com/zama-ai/fhevm-hardhat-template), BSD 3-Clause Clear
+  ([`contracts/LICENSE.fhevm-hardhat-template`](contracts/LICENSE.fhevm-hardhat-template)).
+- **3D models:** CC0 1.0 artist-made kits by Quaternius, Kenney, Kay Lousberg (KayKit),
+  MilkAndBanana and AssetQuest, some kitbashed in Blender. File-by-file sources:
+  [`public/models/lab/CREDITS.md`](public/models/lab/CREDITS.md),
+  [`public/models/portal-quest/CREDITS.md`](public/models/portal-quest/CREDITS.md),
+  [`assets-incoming/forest-cc0/LICENSES.md`](assets-incoming/forest-cc0/LICENSES.md),
+  [`assets-incoming/cc0-ingredients/LICENSES.md`](assets-incoming/cc0-ingredients/LICENSES.md),
+  [`assets/cc0/portal-quest/LICENSES.md`](assets/cc0/portal-quest/LICENSES.md).
+- **Characters:** Mushy, the first-person hands and grimoire (`apprenti_fp.glb`) and the giant
+  spectre are the team's own Blender models, animated on Mixamo rigs.
+- **Fonts:** Cinzel, Cinzel Decorative, EB Garamond, Alegreya Sans, Courier Prime and Kalam, all
+  under the SIL Open Font License 1.1 (`public/fonts/`).
+- **Sound:** no music and no audio files. Every sound effect is synthesized at run time with the
+  Web Audio API (`src/audio.js`).
+- **Libraries:** [three.js](https://threejs.org) (MIT), [viem](https://viem.sh) (MIT),
+  [Vite](https://vite.dev) (MIT), and Zama's FHEVM libraries (`@fhevm/solidity`, `@zama-fhe/sdk`)
+  under their own licences.
