@@ -305,6 +305,37 @@
     "type": "event"
   },
   {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "uint256",
+        "name": "roomId",
+        "type": "uint256"
+      },
+      {
+        "indexed": true,
+        "internalType": "uint256",
+        "name": "potionId",
+        "type": "uint256"
+      },
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "brewer",
+        "type": "address"
+      },
+      {
+        "indexed": false,
+        "internalType": "bytes32",
+        "name": "noteHandle",
+        "type": "bytes32"
+      }
+    ],
+    "name": "TastingNoteSealed",
+    "type": "event"
+  },
+  {
     "inputs": [],
     "name": "BACKFIRE_BIT",
     "outputs": [
@@ -471,6 +502,11 @@
         "internalType": "uint8[]",
         "name": "ingredientIds",
         "type": "uint8[]"
+      },
+      {
+        "internalType": "address",
+        "name": "brewer",
+        "type": "address"
       }
     ],
     "name": "brew",
@@ -859,6 +895,35 @@
         "internalType": "bool",
         "name": "won",
         "type": "bool"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "roomId",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "potionId",
+        "type": "uint256"
+      }
+    ],
+    "name": "tastingNote",
+    "outputs": [
+      {
+        "internalType": "address",
+        "name": "brewer",
+        "type": "address"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "noteHandle",
+        "type": "bytes32"
       }
     ],
     "stateMutability": "view",

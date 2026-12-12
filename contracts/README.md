@@ -38,9 +38,15 @@ that potion (`StoneOpened`), and the third stone emits `RoomWon`. Nothing else i
 - **Decryption.** Zama public decryption: the contract marks a handle with `FHE.makePubliclyDecryptable`, the relayer
   returns the cleartext and a KMS proof, and a permissionless `finalize*` call checks it with `FHE.checkSignatures`
   before publishing the plaintext in an event.
+- **Private decryption.** `brew(roomId, ingredientIds, brewer)` with a non-zero `brewer` (the player's session address)
+  derives the potion's tasting note, `FHE.ge` on the instability field (the same check `drink` makes), and grants that
+  `ebool` to `brewer` alone (`FHE.allowThis` + `FHE.allow(note, brewer)`, event `TastingNoteSealed`, view
+  `tastingNote`). The brewer reads it with Zama user decryption. The tests check that the host, another player and
+  public decryption are refused, before and after the drink and the reveal, and that the grant never covers the sums.
 - **Access.** Only the room host (the game server's wallet) can brew, drink, discard and open stones. Nobody has ACL
-  rights on the table or potion sums: the contract only. Anyone may trigger the reveal after `REVEAL_TIMEOUT` (1 hour
-  after `createRoom`, well over an 11-minute round), so a host cannot withhold the proof of a round.
+  rights on the table or potion sums: the contract only. The one address grant is a tasting note to its brewer. Anyone
+  may trigger the reveal after `REVEAL_TIMEOUT` (1 hour after `createRoom`, well over an 11-minute round), so a host
+  cannot withhold the proof of a round.
 - **Goal check.** `goalMask(effect)` is an integer transcription of `effectOf` -> `reach` -> `POTION_GOALS`; the tests
   compare it with the game's JS for all 6 859 stable sums, and `opensStone` / `openStone` with the game's stone rule on
   stored effects.

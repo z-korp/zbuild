@@ -41,10 +41,11 @@ export const MAX_GROUND = 32;
 
 /**
  * @typedef {{ id: number, name: string, p: number[], hand: string | null, belt: number[],
- *   stone?: number | null, through?: boolean,
+ *   stone?: number | null, through?: boolean, bot?: boolean, session?: string | null,
  *   fx: null | { scale: number, gravity: number, speed: number, until: number, potion?: string } }} LabPlayer
  * `hand` is an ingredient id, `belt` potion ids, `stone` the portal stone carried, `through`
- * whether they already walked through the open portal. `fx.potion` is the grimoire handle of the
+ * whether they already walked through the open portal, `session` their verified session address
+ * (the only one granted their potions' tasting notes). `fx.potion` is the grimoire handle of the
  * potion behind the effect: the FHEVM grimoire asks the contract about that potion.
  */
 
@@ -281,7 +282,9 @@ export class Lab {
     const id = this.nextPotion++;
     const angle = Math.random() * Math.PI * 2;
     const p = [CAULDRON[0] + Math.cos(angle) * 0.95, 0, CAULDRON[2] + Math.sin(angle) * 0.95];
-    const handle = this.grimoire.mix(recipe, pl.name);
+    // A player's verified session address gets the potion's private tasting note (FHEVM grimoire);
+    // a bot or a player without a session gets none
+    const handle = this.grimoire.mix(recipe, pl.name, (!pl.bot && pl.session) || null);
     this.potions.set(id, { id, handle, p, holder: null, fresh: true });
     this.brewing = { handle, until: now + BREW_MS };
     this.cauldron = [];

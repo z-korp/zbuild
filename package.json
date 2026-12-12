@@ -11,6 +11,7 @@
     "test": "node --experimental-strip-types --no-warnings=ExperimentalWarning --test tools/*.test.mjs && npm --prefix server test"
   },
   "dependencies": {
+    "@zama-fhe/sdk": "^4.0.0-alpha.15",
     "three": "^0.187.0",
     "viem": "2.58.6"
   },

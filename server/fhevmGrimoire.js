@@ -3,7 +3,9 @@
 // holds it.
 //
 //   createFhevmGrimoire() -> createRoom(): the contract draws the table under FHE
-//   mix(ingredients)      -> brew(): an FHE.add over the table, kept as a ciphertext
+//   mix(ingredients)      -> brew(): an FHE.add over the table, kept as a ciphertext; with the
+//                            brewer's session address, also a private tasting note (is it
+//                            unstable?) that the contract grants to that address alone
 //   drink(handle)         -> drink() + Zama relayer public decryption + finalizeDrink(), which
 //                            checks the KMS proof on chain: only the potion's effect comes out
 //   unlocks(spot, fx)     -> the public stone rule on the proven effect, answered at once; the first
@@ -38,7 +40,7 @@ const proofDigest = (proof) => `0x${createHash('sha256').update(String(proof)).d
  * @typedef {{
  *   chainId: number, address: string,
  *   createRoom(): Promise<{ roomId: bigint, handle: string, txHash: string }>,
- *   brew(roomId: bigint, ingredientIds: number[]): Promise<{ potionId: bigint, handle: string, txHash: string }>,
+ *   brew(roomId: bigint, ingredientIds: number[], brewer: string | null): Promise<{ potionId: bigint, handle: string, noteHandle: string | null, txHash: string }>,
  *   discard(roomId: bigint, potionId: bigint): Promise<{ txHash: string }>,
  *   drink(roomId: bigint, potionId: bigint): Promise<{ handle: string, txHash: string }>,
  *   finalizeDrink(roomId: bigint, potionId: bigint, ingredientCount: number, decrypted: Decrypted): Promise<{ effect: PotionEffect, txHash: string | null }>,
@@ -133,8 +135,12 @@ export function createFhevmGrimoire({ chain, onChange = () => {}, onTelemetry = 
       };
     },
 
-    /** Brew in the background; returns a local potion handle at once. `by`: brewer's name. */
-    mix(ingredients, by) {
+    /**
+     * Brew in the background; returns a local potion handle at once. `by`: brewer's name.
+     * `brewer`: the brewer's verified session address, which alone gets the potion's tasting note
+     * (see tastingNote); null for none (a player with no session, a bot).
+     */
+    mix(ingredients, by, brewer = null) {
       if (!isRecipe(ingredients)) throw new Error('invalid recipe');
       const handle = `p_${randomBytes(8).toString('hex')}`;
       const ids = ingredientIndexes(ingredients);
@@ -142,7 +148,7 @@ export function createFhevmGrimoire({ chain, onChange = () => {}, onTelemetry = 
       const stage = operation('brew', by);
       stage('pending', { step: 'sending' });
       potion.brewed = room
-        .then((roomId) => retry(() => chain.brew(roomId, ids, mining(stage, 'pending')), retrying))
+        .then((roomId) => retry(() => chain.brew(roomId, ids, brewer, mining(stage, 'pending')), retrying))
         .then((brewed) => {
           if (potion.state === 'brewing') potion.state = 'sealed';
           potion.handle = brewed.handle;
@@ -294,6 +300,18 @@ export function createFhevmGrimoire({ chain, onChange = () => {}, onTelemetry = 
         won: status.won,
         error: status.error,
       };
+    },
+
+    /**
+     * Where a potion's private tasting note is, once brewed: the ciphertext handle and the contract
+     * its brewer decrypts it with (Zama user decryption, signed by the brewer's session key). Only
+     * public data: this relay cannot decrypt it. Null for an unknown potion, one brewed without a
+     * brewer, or a failed brew.
+     */
+    async tastingNote(handle) {
+      const potion = potions.get(handle);
+      const brewed = await potion?.brewed.catch(() => null);
+      return brewed?.noteHandle ? { handle: brewed.noteHandle, contract: chain.address, chainId: chain.chainId } : null;
     },
 
     /** One potion's on-chain status: its state, ciphertext handle and brew transaction. */

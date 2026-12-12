@@ -113,7 +113,9 @@ which runs the same solo flow on the live site and logs every transaction.
    one message in the lobby and never asks anything during play.
 2. Forage ingredients in the clearing and pour 2 or 3 into the cauldron to brew a potion.
 3. Drink it (or throw it at a teammate) to learn its effect for 30 s: bigger or smaller, lighter
-   or heavier, faster or slower; too unstable and it explodes.
+   or heavier, faster or slower; too unstable and it explodes. In an on-chain round your satchel
+   also shows a padlocked **private note** on each potion you brewed: whether it will explode.
+   Only you can read it, so you can drink it, hand it to a friend, or bluff.
 4. Each portal stone sits where an ordinary apprentice cannot go: an island across an acid pool
    (needs a long leap), a high ledge (needs a high reach) and a narrow burrow (needs a tiny
    form). Find the recipes, fetch the stones, set them in the portal arch, and walk through
@@ -156,15 +158,29 @@ only by brewing and drinking.
 | Ingredient table: 8 ingredients x size, gravity, speed, instability, each in [-3, 3] | 8 `euint32`, drawn on chain | Never | `revealGrimoire`, then anyone can decrypt it |
 | A brewed potion's property sums | 1 `euint32` per potion (`FHE.add`) | Never | Derivable from the table |
 | A drunk potion's effect | 1 `euint32` (`FHE.select`): the size, gravity and speed sums, or only "backfire" | When drunk; never the instability sum | Derivable |
+| A potion's tasting note: will it explode? | 1 `ebool` per potion (`FHE.ge`), granted to its brewer alone | To its brewer only, by user decryption | Never published (derivable from the table) |
 
 Not secret: the recipes (the cauldron is in the middle of the clearing) and the stone rule (which
 kind of effect opens which stone is fixed by the level). What a drink reveals is what every player
 sees on screen anyway; which ingredient carries which value stays for players to deduce.
 
-**Access control.** The contract never calls `FHE.allow` for an address: no player, relay or
-deployer can decrypt a handle on their own. The table and potion sums are readable by the contract
-only (`FHE.allowThis`). Values leave only through Zama public decryption, on handles the contract
-marks with `FHE.makePubliclyDecryptable`: one effect per drink, and the whole table at the reveal.
+**Access control.** The table and potion sums are readable by the contract only
+(`FHE.allowThis`): no player, relay or deployer can decrypt them. Shared values leave through Zama
+public decryption, on handles the contract marks with `FHE.makePubliclyDecryptable`: one effect
+per drink, and the whole table at the reveal.
+
+**Private decryption: the brewer's tasting note.** One value is for one player only. When the
+relay brews for a player, it passes that player's session address (the key their tab generated
+and signed the room with). The contract derives from the encrypted sums whether the potion is
+unstable and grants that `ebool` to that address alone, `FHE.allow(note, brewer)`: the only
+`FHE.allow` for an address in the contract (`TastingNoteSealed`, `tastingNote(roomId, potionId)`).
+The brewer's browser decrypts it with Zama user decryption
+([`src/web3/tastingNote.js`](src/web3/tastingNote.js)): the session key signs the EIP-712 request
+locally, so no wallet pops up, and the KMS re-encrypts the value for that browser. Nobody else is on
+the handle's ACL: not the other players, not the relay that paid for the brew, and neither drinking
+nor the end-of-round reveal makes it public. The contract tests check this for the host, another
+player and public decryption. Why: the brewer knows something the others do not, and can drink the
+potion, hand it to a friend, or bluff. Bots brew with no note.
 
 **Entropy, honestly.** The table is one of 32 fair profile sets times 8! ways to assign profiles to
 ingredients: 1,290,240 tables, about 20.3 bits. That keeps every draw solvable and `createRoom`

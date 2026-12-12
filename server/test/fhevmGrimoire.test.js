@@ -97,11 +97,12 @@ function mockContract({ failDecrypts = 0 } = {}) {
       rooms.set(roomId, { rows, potions: [], stones: new Set(), state: 'active' });
       return { roomId, handle: rows[0], txHash: tx() };
     },
-    async brew(roomId, ids) {
-      calls.push(`brew ${ids.join(',')}`);
+    async brew(roomId, ids, brewer) {
+      calls.push(`brew ${ids.join(',')}${brewer ? ` for ${brewer}` : ''}`);
       const room = rooms.get(roomId);
       room.potions.push({ ids, state: 'brewed', handle: handle(sumsOf(ids)) });
-      return { potionId: BigInt(room.potions.length - 1), handle: room.potions.at(-1).handle, txHash: tx() };
+      const noteHandle = brewer ? handle(effectFor(sumsOf(ids)).backfire) : null;
+      return { potionId: BigInt(room.potions.length - 1), handle: room.potions.at(-1).handle, noteHandle, txHash: tx() };
     },
     async discard(roomId, potionId) {
       calls.push(`discard ${potionId}`);
@@ -194,6 +195,23 @@ test('the chain retry policy and error names reach the adapter', async () => {
   assert.equal(await g.drink(g.mix(['bluecap', 'crimsonroot'])), null);
   assert.equal(brews, 1, 'a revert is not retried');
   assert.match(g.info().error, /reverted with InvalidRecipe/);
+});
+
+test('a brew for a session address seals a tasting note the relay can only point to, never read', async () => {
+  const chain = mockChain();
+  const g = createFhevmGrimoire({ chain, ...fast });
+  const brewer = '0x00000000000000000000000000000000000000Ad';
+  const mine = g.mix(['bluecap', 'crimsonroot'], 'Ada', brewer);
+  const bots = g.mix(['moonfin', 'amethyst'], 'bot');
+  const note = await g.tastingNote(mine);
+  assert.deepEqual(chain.calls.slice(1), [`brew 0,1 for ${brewer}`, 'brew 3,4']);
+  assert.match(note.handle, /^0x[0-9a-f]{64}$/);
+  assert.equal(note.contract, chain.address);
+  assert.equal(note.chainId, 11155111);
+  // The note is granted to the brewer alone: the relay cannot publicly decrypt it either
+  await assert.rejects(chain.publicDecrypt([note.handle]));
+  assert.equal(await g.tastingNote(bots), null, 'no brewer, no note');
+  assert.equal(await g.tastingNote('p_unknown'), null);
 });
 
 test('mix answers at once and brews on chain in the background, catalogue index as ingredient id', async () => {

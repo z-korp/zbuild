@@ -10,7 +10,7 @@ import { effectOf } from '../../shared/grimoire.js';
 import { revealedTable, toGameSums } from '../../contracts/src/blindBrewGrimoire.ts';
 
 /** Any public Sepolia RPC that allows browser requests; VITE_SEPOLIA_RPC_URL overrides it. */
-const RPC_URL = import.meta.env?.VITE_SEPOLIA_RPC_URL || 'https://ethereum-sepolia-rpc.publicnode.com';
+export const RPC_URL = import.meta.env?.VITE_SEPOLIA_RPC_URL || 'https://ethereum-sepolia-rpc.publicnode.com';
 const REVEALED = 3; // RoomState.Revealed
 /**
  * A player who saw the round from its start accepted the seal within this many seconds of the

@@ -24,6 +24,11 @@ import {ZamaEthereumConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 /// "backfire", never the ingredients' values and never the instability sum. At the end,
 /// revealGrimoire publishes the whole table, so anyone can check every effect against it.
 ///
+/// One value is private instead of public: the tasting note. When brew() names the potion's brewer
+/// (the player's session address), the contract derives from the encrypted sums whether the potion
+/// is unstable and grants that ebool to the brewer alone (FHE.allow): the brewer decrypts it with
+/// Zama user decryption (EIP-712 signed by that address), and nobody else can, the host included.
+///
 /// Encoding: each ingredient is one euint32 packing its 4 properties, FIELD_BITS bits each, stored
 /// as value + RANGE (so >= 0): bits 0-4 size, 5-9 gravity, 10-14 speed, 15-19 instability.
 /// Brewing is then a plain FHE.add of 2-3 packed values (a field holds at most 3 * 6 = 18 < 32,
@@ -108,9 +113,11 @@ contract BlindBrewGrimoire is ZamaEthereumConfig {
     struct Potion {
         PotionState state;
         uint8 ingredientCount;
+        address brewer; // the only address allowed to decrypt `note`; zero when brewed without one
         euint32 sums; // packed property sums, offset by RANGE per ingredient
         euint32 effectHandle; // what drink() releases: masked sums, or BACKFIRE_BIT
         Effect effect; // that value in clear, once finalizeDrink checked its proof
+        ebool note; // private tasting note: whether the potion is unstable
     }
 
     /// @notice One room: its host, its encrypted table, its opened stones and, once revealed, the
@@ -144,6 +151,18 @@ contract BlindBrewGrimoire is ZamaEthereumConfig {
     /// @param ingredientIds Its ingredients, catalogue indexes.
     /// @param sumsHandle Ciphertext handle of its packed property sums.
     event PotionBrewed(uint256 indexed roomId, uint256 indexed potionId, uint8[] ingredientIds, bytes32 sumsHandle);
+
+    /// @notice A potion's private tasting note was sealed for its brewer alone.
+    /// @param roomId The room.
+    /// @param potionId The potion.
+    /// @param brewer The only address the note is granted to (user decryption).
+    /// @param noteHandle Ciphertext handle of the note (an ebool: true when the potion is unstable).
+    event TastingNoteSealed(
+        uint256 indexed roomId,
+        uint256 indexed potionId,
+        address indexed brewer,
+        bytes32 noteHandle
+    );
 
     /// @notice A brewed potion was thrown away, never decrypted.
     /// @param roomId The room.
@@ -258,13 +277,16 @@ contract BlindBrewGrimoire is ZamaEthereumConfig {
     }
 
     /// @notice Brew 2-3 ingredients (catalogue indexes, repeats allowed) into an opaque potion.
-    /// The recipe is public, as it is in the cauldron; its property sums stay encrypted.
+    /// The recipe is public, as it is in the cauldron; its property sums stay encrypted. A non-zero
+    /// `brewer` also gets the potion's private tasting note (is it unstable?), granted to it alone.
     /// @param roomId The room.
     /// @param ingredientIds The ingredients' catalogue indexes (0 to INGREDIENT_COUNT - 1).
+    /// @param brewer The brewing player's session address, or zero for no tasting note (a bot).
     /// @return potionId The new potion, numbered from 1 in its room.
     function brew(
         uint256 roomId,
-        uint8[] calldata ingredientIds
+        uint8[] calldata ingredientIds,
+        address brewer
     ) external onlyHost(roomId) inState(roomId, RoomState.Active) returns (uint256 potionId) {
         uint256 n = ingredientIds.length;
         if (n < MIN_INGREDIENTS || n > MAX_INGREDIENTS) revert InvalidRecipe();
@@ -285,6 +307,8 @@ contract BlindBrewGrimoire is ZamaEthereumConfig {
         potion.sums = sums;
 
         emit PotionBrewed(roomId, potionId, ingredientIds, euint32.unwrap(sums));
+
+        if (brewer != address(0)) _sealNote(roomId, potionId, potion, brewer);
     }
 
     /// @notice Forget a brewed potion without revealing anything (it shattered on the floor).
@@ -306,9 +330,7 @@ contract BlindBrewGrimoire is ZamaEthereumConfig {
         Potion storage potion = _potions[roomId][potionId];
         if (potion.state != PotionState.Brewed) revert WrongPotionState(potion.state);
 
-        // The stored instability field is sum + RANGE per ingredient.
-        uint32 unstableAt = uint32(uint8(UNSTABLE_AT + RANGE * int8(potion.ingredientCount))) << INSTABILITY_SHIFT;
-        ebool unstable = FHE.ge(FHE.and(potion.sums, INSTABILITY_MASK), unstableAt);
+        ebool unstable = _unstable(potion.sums, potion.ingredientCount);
         euint32 effect = FHE.select(unstable, FHE.asEuint32(BACKFIRE_BIT), FHE.and(potion.sums, SUMS_MASK));
         // No allowThis: the handle is never an operand again, and the transient allowance of this
         // call is all makePubliclyDecryptable needs.
@@ -460,6 +482,16 @@ contract BlindBrewGrimoire is ZamaEthereumConfig {
         return (p.state, p.ingredientCount, euint32.unwrap(p.sums), euint32.unwrap(p.effectHandle), p.effect);
     }
 
+    /// @notice A potion's private tasting note: only `brewer` may decrypt it (user decryption).
+    /// @param roomId The room.
+    /// @param potionId The potion.
+    /// @return brewer The address the note is granted to; zero when it has none.
+    /// @return noteHandle Ciphertext handle of the note (an ebool: true when unstable).
+    function tastingNote(uint256 roomId, uint256 potionId) external view returns (address brewer, bytes32 noteHandle) {
+        Potion storage p = _potions[roomId][potionId];
+        return (p.brewer, ebool.unwrap(p.note));
+    }
+
     /// @notice The revealed table (packed rows, catalogue order); zero until finalizeReveal.
     /// @param roomId The room.
     /// @return table One packed row per ingredient.
@@ -585,6 +617,24 @@ contract BlindBrewGrimoire is ZamaEthereumConfig {
                 t[i] = FHE.select(hit, rowK, t[i]);
             }
         }
+    }
+
+    /// Derive a potion's tasting note and grant it to `brewer` alone. User decryption needs both
+    /// the contract and the user on the handle's ACL, hence allowThis too; no other address is added.
+    function _sealNote(uint256 roomId, uint256 potionId, Potion storage potion, address brewer) private {
+        ebool note = _unstable(potion.sums, potion.ingredientCount);
+        FHE.allowThis(note);
+        FHE.allow(note, brewer);
+        potion.brewer = brewer;
+        potion.note = note;
+        emit TastingNoteSealed(roomId, potionId, brewer, ebool.unwrap(note));
+    }
+
+    /// Whether packed sums of `ingredientCount` ingredients backfire: their instability sum reaches
+    /// UNSTABLE_AT (the stored field is sum + RANGE per ingredient).
+    function _unstable(euint32 sums, uint8 ingredientCount) private returns (ebool) {
+        uint32 unstableAt = uint32(uint8(UNSTABLE_AT + RANGE * int8(ingredientCount))) << INSTABILITY_SHIFT;
+        return FHE.ge(FHE.and(sums, INSTABILITY_MASK), unstableAt);
     }
 
     /// round2(2 ** (size / 3)) * 100, clamped to [40, 250].

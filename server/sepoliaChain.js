@@ -3,7 +3,7 @@
 // GRIMOIRE_MODE=fhevm. The server wallet is every room's host: it pays the gas, and its key stays
 // in server/.env.
 
-import { AbiCoder, Contract, JsonRpcProvider, NonceManager, Wallet } from 'ethers';
+import { AbiCoder, Contract, JsonRpcProvider, NonceManager, Wallet, ZeroAddress } from 'ethers';
 import { isRetryable, retryAfterSeconds, ZamaError, ZamaSDK } from '@zama-fhe/sdk';
 import { sepolia } from '@zama-fhe/sdk/chains';
 import { createConfig } from '@zama-fhe/sdk/ethers';
@@ -259,10 +259,15 @@ export async function connectSepolia({ rpcUrl, privateKey, address, skinsAddress
       return { roomId, handle: tableHandles[0], txHash: receipt.hash };
     },
 
-    async brew(roomId, ingredientIds, progress) {
-      const receipt = await send('brew', [roomId, ingredientIds], progress);
+    /**
+     * `brewer`: the brewing player's session address, granted the potion's private tasting note
+     * (TastingNoteSealed); null brews without one. `noteHandle` is null then.
+     */
+    async brew(roomId, ingredientIds, brewer, progress) {
+      const receipt = await send('brew', [roomId, ingredientIds, brewer ?? ZeroAddress], progress);
       const { potionId, sumsHandle } = mustEvent(receipt, 'PotionBrewed');
-      return { potionId, handle: sumsHandle, txHash: receipt.hash };
+      const note = brewer ? mustEvent(receipt, 'TastingNoteSealed') : null;
+      return { potionId, handle: sumsHandle, noteHandle: note?.noteHandle ?? null, txHash: receipt.hash };
     },
 
     async discard(roomId, potionId) {
