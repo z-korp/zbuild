@@ -26,10 +26,13 @@ await page.addInitScript(() => {
 });
 await page.goto(`${GAME_URL}/?web3=1`);
 await page.waitForFunction(() => !!window.__zf?.viewmodel?.() && window.__zf.lobby, null, { timeout: 180000 });
-await page.evaluate(() => window.bootScreen?.done());
+// The boot screen warms every shader of the world up; cutting it short (as SwiftShader needs) leaves
+// pipelines to compile during the measure, which then blames the skins for them
+if (headless) await page.evaluate(() => window.bootScreen?.done());
+else await page.waitForFunction(() => document.getElementById('boot')?.classList.contains('done') !== false, null, { timeout: 180000 });
 await page.click('#party-create');
 await page.waitForFunction(() => !!window.__zf.lobby.view?.code, null, { timeout: 20000 });
-await page.waitForTimeout(3000);
+await page.waitForTimeout(5000);
 
 /** Dress the 4-member lineup in `ids`, then the worst frame (ms) over the next 1.5 s, once shown. */
 const swap = (ids) =>
@@ -48,8 +51,9 @@ const swap = (ids) =>
           if (now - t0 < 1500 || shown < ids.length) requestAnimationFrame(tick);
           else done(Math.round(worst));
         };
+        // Same names every time: a new name tag would redraw its canvas and count against the swap
         zf.partyScene.sync(
-          ids.map((skin, i) => ({ id: 200 + i, name: skin, hue: i, skin, ready: true })),
+          ids.map((skin, i) => ({ id: 200 + i, name: `Mushy ${i + 1}`, hue: i, skin, ready: true })),
           200,
           200,
         );
@@ -61,13 +65,33 @@ const swap = (ids) =>
 const A = ['lava', 'galaxy', 'knight', 'pirate'];
 const B = ['robot', 'neon', 'candy', 'bee'];
 const C = ['tribal', 'crystal', 'coral', 'cactus'];
+/** The worst frame over 1.5 s with nothing changing: what the swaps compare against. */
+const still = () =>
+  page.evaluate(
+    () =>
+      new Promise((done) => {
+        let last = performance.now();
+        let worst = 0;
+        const t0 = last;
+        const tick = (now) => {
+          worst = Math.max(worst, now - last);
+          last = now;
+          if (now - t0 < 1500) requestAnimationFrame(tick);
+          else done(Math.round(worst));
+        };
+        requestAnimationFrame(tick);
+      }),
+  );
 const rows = [];
+rows.push(['no swap', await still()]);
 rows.push(['first wear A', await swap(A)]);
 rows.push(['first wear B', await swap(B)]);
+rows.push(['no swap', await still()]);
 rows.push(['swap back A', await swap(A)]);
 rows.push(['swap back B', await swap(B)]);
 rows.push(['first wear C', await swap(C)]);
 rows.push(['swap back A', await swap(A)]);
+rows.push(['no swap', await still()]);
 const idle = await page.evaluate(() => window.__zf.idleSkinTextures());
 for (const [what, ms] of rows) console.log(`${what.padEnd(14)} worst frame ${ms} ms`);
 console.log(`idle list: ${idle.join(', ')}`);
