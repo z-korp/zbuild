@@ -8,7 +8,6 @@ import { SPAWN, inAcid } from '../shared/level.js';
 import { isSkin, freeSkin } from '../shared/skins.js';
 
 const TICK_HZ = 20;
-const RESTART_MS = 25_000;
 const ACTS = new Set(['grab', 'pickup', 'throw', 'drink', 'stir', 'punch', 'punchLeft', 'bookOpen', 'bookFlip', 'bookClose']);
 const ANIMS = new Set(['idle', 'walk', 'run', 'strafeLeftWalk', 'strafeRightWalk', 'strafeLeft', 'strafeRight', 'jump']);
 
@@ -100,16 +99,16 @@ class LocalSocket {
 
 export class LocalRoom {
   /**
-   * @param {{ nightMs?: number, restartMs?: number, dev?: boolean, makeGrimoire?: Function }} [options]
+   * @param {{ nightMs?: number, dev?: boolean, makeGrimoire?: Function }} [options]
    */
-  constructor({ nightMs = NIGHT_MS, restartMs = RESTART_MS, dev = false, makeGrimoire } = {}) {
+  constructor({ nightMs = NIGHT_MS, dev = false, makeGrimoire } = {}) {
     this.lab = new Lab(makeGrimoire, { nightMs });
-    this.restartMs = restartMs;
+    /** The round ended: its end screen stays until a player asks to play again. */
+    this.ended = false;
     this.dev = dev;
     this.players = new Map();
     this.nextId = 1;
     this.closed = false;
-    this._restartTimer = null;
     this._tickTimer = setInterval(() => this.tick(), 1000 / TICK_HZ);
   }
 
@@ -362,6 +361,9 @@ export class LocalRoom {
         if (text) this._broadcast({ t: 'chat', name: pl.name, text });
         break;
       }
+      case 'again':
+        if (this.ended) this.restart();
+        break;
     }
   }
 
@@ -373,8 +375,7 @@ export class LocalRoom {
   }
 
   restart(now = Date.now()) {
-    clearTimeout(this._restartTimer);
-    this._restartTimer = null;
+    this.ended = false;
     this.lab.reset(now);
     for (const pl of this.players.values()) {
       pl.hand = null;
@@ -408,11 +409,8 @@ export class LocalRoom {
     const midnight = victory ? null : this.lab.checkMidnight(now);
     const end = victory ? { t: 'victory', ...victory } : midnight ? { t: 'midnight', ...midnight, grabbed: players.map((pl) => pl.id) } : null;
     if (end) {
-      this._broadcast({ ...end, team: team.map((pl) => pl.name), restartIn: this.restartMs });
-      clearTimeout(this._restartTimer);
-      this._restartTimer = setTimeout(() => {
-        if (!this.closed) this.restart();
-      }, this.restartMs);
+      this.ended = true;
+      this._broadcast({ ...end, team: team.map((pl) => pl.name) });
     }
     this._broadcast({ t: 'snap', night: this.lab.nightLeft(now), players: players.map(publicState) });
   }
@@ -420,7 +418,6 @@ export class LocalRoom {
   close() {
     this.closed = true;
     clearInterval(this._tickTimer);
-    clearTimeout(this._restartTimer);
     for (const pl of [...this.players.values()]) pl.socket?.close();
     this.players.clear();
   }

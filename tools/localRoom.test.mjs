@@ -26,7 +26,7 @@ test('shared/grimoire commit() matches node:crypto SHA-256 byte-for-bit', () => 
 });
 
 test('LocalRoom plays a complete offline round from forage to victory with verified SHA-256 reveal', async () => {
-  const room = new LocalRoom({ dev: true, restartMs: 60_000 });
+  const room = new LocalRoom({ dev: true });
   try {
     const client = connectClient(room);
     await client.flush();
@@ -92,13 +92,23 @@ test('LocalRoom plays a complete offline round from forage to victory with verif
     assert.ok(victory, 'walking through open portal triggers victory');
     assert.equal(victory.stones, 3);
     assert.equal(commit(victory.reveal), labInit.commitment, 'revealed grimoire matches starting SHA-256 commitment');
+
+    // The end screen stays until the player asks to play again (issue #78)
+    for (let i = 0; i < 5; i++) room.tick();
+    assert.ok(!client.msgs.some((m) => m.t === 'restart'), 'no next night on its own');
+    client.send({ t: 'again' });
+    await client.flush();
+    assert.equal(client.msgs.filter((m) => m.t === 'restart').length, 1, 'Play again starts the next night');
+    client.send({ t: 'again' });
+    await client.flush();
+    assert.equal(client.msgs.filter((m) => m.t === 'restart').length, 1, 'a second ask mid-night changes nothing');
   } finally {
     room.close();
   }
 });
 
 test('LocalRoom supports bots alongside the local player without blocking victory', async () => {
-  const room = new LocalRoom({ dev: true, restartMs: 60_000 });
+  const room = new LocalRoom({ dev: true });
   try {
     const human = connectClient(room);
     const bot = connectClient(room);

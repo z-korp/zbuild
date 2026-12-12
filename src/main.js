@@ -627,9 +627,9 @@ function receive(msg) {
     case 'revealed':
       // FHEVM mode: the grimoire, decrypted on chain after the end was shown
       if (!ended) break;
-      Object.assign(ended, { reveal: msg.reveal, revealing: false, restartIn: msg.restartIn });
+      Object.assign(ended, { reveal: msg.reveal, revealing: false });
       if (ended.t === 'victory') showReveal(hud.reveal, ended, commitment, new Map(lab.ingredients.map((i) => [i.id, i])), roundSeen);
-      else if (midnight?.shown) renderGameOver(hud.gameover, { msg: ended, local: !web3Mode });
+      else if (midnight?.shown) renderGameOver(hud.gameover, { msg: ended });
       break;
     case 'restart':
       newRound(msg.spawn, '<b>New game · new grimoire</b><br>The old recipes no longer work!');
@@ -727,7 +727,7 @@ function showMidnightEnd() {
   if (!midnight || midnight.shown) return;
   midnight.shown = true;
   audio.blip('lose');
-  renderGameOver(hud.gameover, { msg: midnight.msg, local: !web3Mode });
+  renderGameOver(hud.gameover, { msg: midnight.msg });
   fps.enabled = true; // PointerLockControls ignores unlock() while disabled
   fps.unlock(); // free the cursor for the buttons
 }
@@ -1419,7 +1419,7 @@ const lobby = {
   party: null,
   view: null,
   el: Object.fromEntries(
-    ['create', 'join', 'code', 'start', 'room', 'codeBig', 'copyCode', 'invite', 'shareText', 'localHint', 'members', 'ready', 'launch', 'wait', 'error', 'session', 'connect', 'local'].map((k) => [
+    ['create', 'join', 'code', 'start', 'room', 'codeBig', 'copyCode', 'invite', 'shareText', 'localHint', 'members', 'ready', 'launch', 'wait', 'chain', 'error', 'session', 'connect', 'local'].map((k) => [
       k,
       document.getElementById(`party-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`),
     ]),
@@ -1558,6 +1558,14 @@ function renderParty(view) {
         ? 'Everyone is ready!'
         : 'Share the code, or launch alone.'
     : 'The host launches the game when everyone is ready.';
+  // Before launch: whether this game plays on chain, or why not (the relay's wallet budget)
+  const off = view.chain?.mode === 'local';
+  lobby.el.chain.classList.toggle('off', off);
+  lobby.el.chain.innerHTML = !view.chain
+    ? ''
+    : off
+      ? `<b>Plays off chain</b>: ${esc(view.chain.reason ?? 'the relay refused an on-chain room')}. The grimoire stays sealed in the relay.`
+      : '<b>Plays on chain</b>: the grimoire is sealed on Sepolia (Zama FHEVM).';
   partyScene.sync(view.members, view.host, view.you);
 }
 
@@ -1733,19 +1741,21 @@ const hud = {
   gameover: document.getElementById('gameover'),
 };
 
-// Game over buttons. Play again: a local night restarts at once; a shared room restarts on the
-// relay's timer, so the button only says when.
+// End screens (game over, revealed grimoire): they stay until a player asks to play again; the
+// room (local or relay) then starts the next night for everyone in it, a new on-chain room included.
+function playAgain() {
+  net?.send({ t: 'again' });
+  if (!scripted) fps.lock(); // straight back into the forest
+}
 hud.gameover.addEventListener('click', (e) => {
   const action = e.target.closest('[data-action]')?.dataset.action;
   if (action === 'grimoire' && ended)
     showReveal(hud.reveal, ended, commitment, new Map(lab.ingredients.map((i) => [i.id, i])), roundSeen);
-  else if (action === 'again' && localRoom) {
-    localRoom.restart();
-    if (!scripted) fps.lock(); // straight back into the forest
-  }
+  else if (action === 'again') playAgain();
 });
-// The grimoire opened from the game over closes with a click beside the sheet
 hud.reveal.addEventListener('click', (e) => {
+  if (e.target.closest('[data-action="again"]')) return playAgain();
+  // The grimoire opened from the game over closes with a click beside the sheet
   if (e.target === hud.reveal && hud.gameover.classList.contains('visible')) hud.reveal.classList.remove('visible');
 });
 

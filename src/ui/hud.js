@@ -303,18 +303,15 @@ export function pushChatLine(chatLog, name, text) {
 
 /**
  * Midnight game over: a plain card over black, after the spectre's bite. Time of the night, the
- * stones found, and Play again (a local night restarts at once; a room restarts on the relay's
- * timer, so the button counts down instead). The grimoire stays one click away.
+ * stones found, and Play again (once the grimoire is revealed: the next night starts only when a
+ * player asks for it). The grimoire stays one click away.
  */
-let gameOverTick = null;
-export function renderGameOver(el, { msg, local }) {
+export function renderGameOver(el, { msg }) {
   if (!el) return;
   const s = Math.floor((msg.ms ?? 0) / 1000);
   const time = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   const found = Math.max(0, Math.min(3, msg.stones ?? 0));
   const runes = [0, 1, 2].map((i) => `<span class="rune${i < found ? ' lit' : ''}">${ICONS.runeGlyph(i)}</span>`).join('');
-  const end = msg.restartIn == null ? null : performance.now() + msg.restartIn;
-  const wait = () => (end === null ? 'Next night once the grimoire is revealed' : `Next night in ${Math.max(0, Math.round((end - performance.now()) / 1000))} s`);
   el.innerHTML = `
     <div class="gameover-card" role="dialog" aria-labelledby="gameover-title">
       <h2 id="gameover-title">Game Over</h2>
@@ -324,20 +321,18 @@ export function renderGameOver(el, { msg, local }) {
         <div><dt>Stones found</dt><dd><span class="gameover-runes">${runes}</span>${found}/3</dd></div>
       </dl>
       <div class="gameover-actions">
-        ${local ? '<button class="btn btn-primary" data-action="again">Play again</button>' : `<button class="btn btn-primary" data-action="again" disabled>${esc(wait())}</button>`}
+        ${againButton(msg)}
         <button class="btn btn-link" data-action="grimoire">The unsealed grimoire</button>
       </div>
     </div>`;
   el.classList.add('visible');
-  clearInterval(gameOverTick);
-  if (!local && end !== null) {
-    gameOverTick = setInterval(() => {
-      const btn = el.querySelector('[data-action="again"]');
-      if (!btn || !el.classList.contains('visible')) return clearInterval(gameOverTick);
-      btn.textContent = wait();
-    }, 500);
-  }
 }
+
+/** Play again, for every player of the room: disabled while the grimoire is being revealed. */
+const againButton = (msg) =>
+  msg.revealing
+    ? '<button class="btn btn-primary" data-action="again" disabled>Play again once the grimoire is revealed</button>'
+    : '<button class="btn btn-primary" data-action="again">Play again</button>';
 
 /** Victory / midnight game over: the unsealed grimoire, with the seal proof folded on demand. */
 export function renderRevealLedger(el, { msg, hash, commitmentSeen, ingredients, verified = null }) {
@@ -411,7 +406,7 @@ ${seal ?? `
           </details>
         </aside>
       </div>
-      <p class="restart">${msg.restartIn == null ? 'Next night begins once the grimoire is revealed' : `Next night begins in <span id="restart-count">${Math.round(msg.restartIn / 1000)}</span> s`}</p>
+      <p class="restart">${againButton(msg)}</p>
     </div>`;
   el.classList.add('visible');
 }

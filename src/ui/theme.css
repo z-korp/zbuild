@@ -1144,10 +1144,6 @@ body.midnight-seq :is(.hud, #crosshair, #chat-log, #fx-vignette, #chat-input, #g
   font-size: var(--fs-sm);
   color: var(--ink-muted);
 }
-#reveal #restart-count {
-  font-weight: 700;
-  color: var(--ink);
-}
 
 @media (max-width: 760px) {
   .reveal-body {
