@@ -657,6 +657,18 @@ body.midnight-seq :is(.hud, #crosshair, #chat-log, #fx-vignette, #chat-input, #g
   justify-content: flex-start;
 }
 
+.disclaimer {
+  margin: 0;
+  max-width: 380px;
+  font-family: var(--font-text);
+  font-size: var(--fs-sm);
+  font-style: italic;
+  line-height: 1.4;
+  color: var(--text);
+  opacity: 0.8;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9);
+}
+
 .controls-wrap {
   width: 100%;
   padding: 14px 16px;

@@ -6,6 +6,8 @@ them to grow, shrink, float or sprint, and use those powers to fetch 3 portal st
 midnight. The recipe book, the grimoire, is the secret: it is drawn and kept encrypted on Sepolia
 with Zama FHEVM, and the game only ever learns what a drunk potion does.
 
+> This project is not audited, endorsed or operated by Zama. Use at your own risk.
+
 - Play: see [Run it](#run-it). Rules and controls: [`docs/GAME.md`](docs/GAME.md).
 - Contract: [`contracts/`](contracts/README.md), `BlindBrewGrimoire` at
   [`0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D`](https://sepolia.etherscan.io/address/0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D#code)
