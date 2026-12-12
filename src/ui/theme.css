@@ -508,7 +508,7 @@ body.midnight-seq :is(.hud, #crosshair, #chat-log, #fx-vignette, #chat-input, #g
   left: 50%;
   top: calc(var(--hud-u) * 70);
   transform: translate(-50%, -6px);
-  max-width: min(680px, calc(100vw - 40px));
+  max-width: min(calc(var(--hud-u) * 760), calc(100vw - 40px));
   font-family: var(--font-text);
   font-size: calc(var(--hud-u) * 19);
   font-weight: 600;

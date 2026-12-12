@@ -80,17 +80,8 @@ check(/EXPLODES/.test(banner) || /opens (no stone|the )/.test(banner), `the drin
 await sleep(300);
 await shot('03-drunk');
 
-// A known effect (dev message, as the relay would land it): size -3, speed +2
-await sleep(4500);
-await send({ t: 'dev', fx: { scale: 0.5, gravity: 1, speed: 1.5 } });
-await page.waitForFunction(() => /opens the burrow/.test(document.getElementById('hud-banner')?.innerText ?? ''), null, { timeout: 10000 }).catch(() => {});
-const read = (await text('#hud-banner')).replace(/\s+/g, ' ');
-check(/small −3 · fast \+2/.test(read) && /opens the burrow/.test(read) && /leap [\d.]+ m of 6\.25 m/.test(read) && /✓ height 0\.8 m/.test(read), `the banner reads the effect against the stones: ${read}`);
-check(/small −3 · fast \+2 · opens the burrow/.test(await text('#hud-effect')), `the effect tag says what it opens: ${(await text('#hud-effect')).replace(/\s+/g, ' ')}`);
-await shot('04-effect-readout');
-
 // The notebook keeps the steps, stone opened, and three stone gauges; if the first random brew
-// exploded, brew a deterministic-safe pair until one non-backfiring brew lands in the notebook.
+// exploded, brew a fallback pair until one non-backfiring brew lands in the notebook.
 let entries = await page.evaluate(() => [...window.__zf.notebook.entries.values()].map((e) => ({ effects: e.effects.join(' | '), gauges: e.gauges })));
 if (entries.every((e) => !e.gauges)) {
   for (const id of ['bluecap', 'amethyst', 'pumpkin', 'grovehoney']) {
@@ -119,6 +110,15 @@ if (entries.every((e) => !e.gauges)) {
 const nonBoom = entries.find((e) => e.gauges);
 check(entries.length >= 1 && /EXPLOSION|no effect|[−+]\d/.test(entries[0].effects), `the notebook entry is in steps: ${entries[0]?.effects}`);
 check(Boolean(nonBoom && /(✓ )?leap [\d.]+\/6\.25 m · (✓ )?reach [\d.]+\/1\.7 m · (✓ )?height [\d.]+ ≤ 0\.95 m/.test(nonBoom.gauges)), `the notebook keeps the three stone gauges: ${nonBoom?.gauges ?? 'none'}`);
+
+// A known effect (dev message, as the relay would land it): size -3, speed +2
+await sleep(500);
+await send({ t: 'dev', fx: { scale: 0.5, gravity: 1, speed: 1.5 } });
+await page.waitForFunction(() => /opens the burrow/.test(document.getElementById('hud-banner')?.innerText ?? '') && /opens the burrow/.test(document.getElementById('hud-effect')?.innerText ?? ''), null, { timeout: 10000 }).catch(() => {});
+const read = (await text('#hud-banner')).replace(/\s+/g, ' ');
+check(/small −3 · fast \+2/.test(read) && /opens the burrow/.test(read) && /leap [\d.]+ m of 6\.25 m/.test(read) && /✓ height 0\.8 m/.test(read), `the banner reads the effect against the stones: ${read}`);
+check(/small −3 · fast \+2 · opens the burrow/.test(await text('#hud-effect')), `the effect tag says what it opens: ${(await text('#hud-effect')).replace(/\s+/g, ' ')}`);
+await shot('04-effect-readout');
 
 // A stone that will not budge says what it asks
 const stone = await page.evaluate(() => window.__zf.quest.stones[1].root.position.toArray());
