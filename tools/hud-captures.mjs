@@ -1,6 +1,9 @@
 // In-game HUD (issue #42) at 1280x720 and 1920x1080, against a real relay, with the frame rate:
 // carrying a portal stone under a long-leap potion (held item, potion, clock, chain pill,
-// prompt), the stone set (banner, toast) and the last minute before midnight.
+// prompt), the stone set (banner, toast), the longest prompt (by the cauldron with a potion in
+// the satchel), a chain pill docked over the potion, the grimoire open (low prompt) and the last
+// minute before midnight. Every shot is checked: no two visible HUD pieces overlap, and the
+// prompt's text stays inside its parchment tag. Exits 1 on any overlap.
 //
 //   ZF_DEV=1 PORT=8942 node server/index.js &
 //   VITE_ROOM_URL=ws://127.0.0.1:8942 npx vite --port 5342 --strictPort &
@@ -32,6 +35,39 @@ const hasCwebp = (() => {
 
 const browser = await chromium.launch({ headless: !headed, args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'] });
 const report = [];
+const failures = [];
+
+/** In the page: visible HUD pieces that overlap, and prompt text spilling out of its tag. */
+const LAYOUT_CHECK = () => {
+  const ids = ['hud-hint', 'hud-effect', 'fhe-status', 'fhe-pill', 'hud-clock', 'hud-status', 'hud-inventory', 'ui-toast', 'hud-banner'];
+  const shown = (el) => {
+    if (!el || !el.childElementCount) return false;
+    const cs = getComputedStyle(el);
+    const r = el.getBoundingClientRect();
+    return cs.display !== 'none' && cs.visibility !== 'hidden' && Number(cs.opacity) > 0.05 && r.width > 0 && r.height > 0;
+  };
+  const els = ids.map((id) => [id, document.getElementById(id)]).filter(([, el]) => shown(el));
+  const problems = [];
+  const hit = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+  for (let i = 0; i < els.length; i++)
+    for (let j = i + 1; j < els.length; j++) {
+      const a = els[i][1].getBoundingClientRect();
+      const b = els[j][1].getBoundingClientRect();
+      if (hit(a, b)) problems.push(`#${els[i][0]} overlaps #${els[j][0]}`);
+    }
+  const hint = document.getElementById('hud-hint');
+  if (shown(hint)) {
+    const box = hint.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(hint);
+    for (const r of range.getClientRects())
+      if (r.left < box.left - 1 || r.right > box.right + 1 || r.bottom > box.bottom + 1 || r.top < box.top - 1) {
+        problems.push(`#hud-hint text spills out of its tag (${Math.round(r.left)}..${Math.round(r.right)} vs ${Math.round(box.left)}..${Math.round(box.right)})`);
+        break;
+      }
+  }
+  return { problems, shown: els.map(([id]) => id) };
+};
 
 for (const [w, h] of [
   [1280, 720],
@@ -44,6 +80,9 @@ for (const [w, h] of [
 
   const shot = async (name) => {
     await sleep(250);
+    const { problems, shown } = await page.evaluate(LAYOUT_CHECK);
+    console.log(`${problems.length ? 'FAIL' : 'PASS'} ${name} ${w}x${h}: ${problems.join('; ') || `no overlap (${shown.join(', ')})`}`);
+    for (const p of problems) failures.push(`${name} ${w}x${h}: ${p}`);
     const base = `${OUT}/${PREFIX}${name}-${w}`;
     if (!hasCwebp) return page.screenshot({ path: `${base}.png` });
     await page.screenshot({ path: `${base}.png` });
@@ -136,7 +175,40 @@ for (const [w, h] of [
   await page.evaluate(() => import('/src/ui/hud.js').then((m) => m.showToast('Invite link for this party copied', 4000)));
   await shot('03-stone-set');
 
-  // 3. The last minute before midnight
+  // 3. The longest prompt: by the cauldron, two ingredients in it, a potion in the satchel
+  await dev({ fx: LEAP });
+  const stuff = () =>
+    page.evaluate(() => {
+      const zf = window.__zf;
+      zf.teleport(0.4, 0, 1.6);
+      zf.look(0, -0.35);
+      zf.lab.belt = ['qa-potion'];
+      zf.lab.cauldron = zf.lab.ingredients.slice(0, 2).map((i) => i.id);
+    });
+  await stuff();
+  await sleep(500);
+  await stuff();
+  await shot('05-long-hint');
+
+  // 4. A drink decrypting on chain: its pill docks at the bottom, over the potion
+  await page.evaluate(() => window.__zf.fheHud.receive({ t: 'fhe', kind: 'op', id: 'qa-drink', op: 'drink', stage: 'decrypting', step: 'kms', by: 'Questor' }));
+  await sleep(300);
+  await stuff();
+  await shot('06-chain-pill-docked');
+
+  // 5. Grimoire open: its page prompt drops low, above the potion and the docked pill
+  await page.evaluate(() => window.__zf.viewmodel().openBook());
+  await sleep(1200);
+  await shot('07-grimoire-open');
+  await page.evaluate(() => {
+    const zf = window.__zf;
+    zf.viewmodel().closeBook?.();
+    zf.fheHud.receive({ t: 'fhe', kind: 'op', id: 'qa-drink', op: 'drink', stage: 'verified' });
+    zf.lab.belt = [];
+    zf.lab.cauldron = [];
+  });
+
+  // 6. The last minute before midnight
   await dev({ nightLeft: 50000 });
   await page.evaluate(() => {
     window.__zf.teleport(0.5, 0, 6);
@@ -150,3 +222,7 @@ for (const [w, h] of [
 
 await browser.close();
 console.log(report.join('\n'));
+if (failures.length) {
+  console.log(`\n${failures.length} layout problem(s):\n${failures.join('\n')}`);
+  process.exit(1);
+}
