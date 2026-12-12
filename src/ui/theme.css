@@ -190,6 +190,11 @@ body.midnight-seq :is(.hud, #crosshair, #chat-log, #fx-vignette, #chat-input, #g
   --hud-ink: #2a1d12;
   --hud-ink-soft: #5a4128;
   --hud-tag: url('/ui/hud/tag.webp');
+  /* Bottom-centre stack, from the screen edge up: potion (vial 54u tall), docked chain pill
+     (about 40u), then the low prompt. Fixed slots, so they never overlap whichever are shown. */
+  --hud-stack-1: calc(var(--hud-u) * 18);
+  --hud-stack-2: calc(var(--hud-u) * 84);
+  --hud-stack-3: calc(var(--hud-u) * 136);
   --hud-shadow: 0 1px 2px rgba(0, 0, 0, 0.95), 0 0 6px rgba(0, 0, 0, 0.8), 0 0 16px rgba(0, 0, 0, 0.5);
 }
 
@@ -422,36 +427,37 @@ body.midnight-seq :is(.hud, #crosshair, #chat-log, #fx-vignette, #chat-input, #g
   background: var(--hud-ink);
 }
 
-/* Center: the interaction prompt, the HUD's focal element */
+/* Center: the interaction prompt, the HUD's focal element. A long prompt wraps inside its tag
+   (the parchment stretches) instead of spilling past it. */
 #hud-hint {
   left: 50%;
   top: calc(50% + 30px);
   transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: calc(var(--hud-u) * 10);
-  max-width: min(820px, calc(100vw - 40px));
+  width: max-content;
+  max-width: min(calc(var(--hud-u) * 640), calc(100vw - 40px));
   padding: 0 calc(var(--hud-u) * 8);
   font-family: var(--font-text);
   font-size: calc(var(--hud-u) * 19);
   font-weight: 600;
-  line-height: 1.25;
-  white-space: nowrap;
+  line-height: 1.45;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 #hud-hint:empty {
   display: none;
 }
+/* Grimoire open: the prompt sits above the bottom stack (potion, then chain pill) */
 #hud-hint.low {
   top: auto;
-  bottom: 70px;
-}
-#hud-hint .hint-part {
-  display: inline-flex;
-  align-items: center;
-  gap: calc(var(--hud-u) * 8);
+  bottom: var(--hud-stack-3);
 }
 #hud-hint .hint-sep {
+  margin: 0 calc(var(--hud-u) * 6);
   color: var(--hud-ink-soft);
+}
+#hud-hint .keycap {
+  margin: 0 calc(var(--hud-u) * 3);
 }
 
 /* Top-center: short announcements, ink-gold title over a hand-drawn divider */
@@ -497,7 +503,7 @@ body.midnight-seq :is(.hud, #crosshair, #chat-log, #fx-vignette, #chat-input, #g
 /* Bottom-center: active potion, a vial and a tag whose ink bar drains */
 #hud-effect {
   left: 50%;
-  bottom: calc(var(--hud-u) * 18);
+  bottom: var(--hud-stack-1);
   transform: translateX(-50%);
   display: flex;
   align-items: center;
