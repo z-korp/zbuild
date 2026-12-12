@@ -813,6 +813,13 @@ body.midnight-seq :is(.hud, #crosshair, #chat-log, #fx-vignette, #chat-input, #g
   justify-content: flex-start;
 }
 
+.menu-note {
+  margin: 0;
+  text-align: center;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
 .disclaimer {
   margin: 0;
   max-width: 380px;

@@ -105,6 +105,9 @@ const FINGER_DELTA = {
   Thumb3: [6 * DEG, 5 * DEG, 42 * DEG],
 };
 
+/** POV zoom while reading the grimoire (< 1 leans in): its handwriting must read at 1080p. */
+const BOOK_ZOOM = 0.54;
+
 /** Fixed POV vertical FOV (deg): 75° base with 78° horizontal floor, independent of world FOV surges. */
 export function viewmodelFov(aspect, zoom = 1) {
   const tanHalfV = Math.max(AUTHORED_TAN_HALF_H / Math.max(aspect, 0.1), BASE_TAN_HALF_V) * zoom;
@@ -1742,7 +1745,7 @@ export class Viewmodel {
     this.camera.quaternion.copy(camera.quaternion);
 
     // Lean in on the open grimoire; keep FOV independent of world camera.fov surges (Giant / Tiny)
-    this.zoom += ((this.bookOpen ? 0.62 : 1) - this.zoom) * (1 - Math.exp(-6 * safeDt));
+    this.zoom += ((this.bookOpen ? BOOK_ZOOM : 1) - this.zoom) * (1 - Math.exp(-6 * safeDt));
     this.camera.fov = viewmodelFov(camera.aspect, this.zoom);
     this.camera.aspect = camera.aspect;
     this.camera.updateProjectionMatrix();

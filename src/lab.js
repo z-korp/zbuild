@@ -384,8 +384,9 @@ export class LabView {
   /**
    * Forageable ingredient within reach AND directly aimed at by the camera crosshair, or null.
    * Ensures ingredients only show their name/prompt when close and genuinely targeted.
+   * A wider `range` finds one aimed at from too far, to tell the player to walk closer.
    */
-  aimedForage(camera, feet) {
+  aimedForage(camera, feet, range = FORAGE_RANGE) {
     const camPos = _camPos;
     const camDir = _camDir;
     const toItem = _toItem;
@@ -398,7 +399,7 @@ export class LabView {
       if (!entry || this.picked.has(entry.index)) continue;
       const [x, y, z] = entry.spot.pos;
       const flat = Math.hypot(feet.x - x, feet.z - z);
-      if (flat > FORAGE_RANGE) continue;
+      if (flat > range) continue;
 
       toItem.set(x - camPos.x, y + 0.18 - camPos.y, z - camPos.z);
       const dist = toItem.length();

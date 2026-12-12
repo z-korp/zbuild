@@ -28,12 +28,17 @@ export function showToast(message, durationMs = 2400) {
 
 /** Wire the title / pause overlay: enter, resume, return to clearing, controls, invite, party status. */
 export function initOverlayUI({ overlay, onEnter, onReturnClearing, onOpenWeb3Lobby, onJoinCode, onTutorial }) {
-  const room = new URLSearchParams(location.search).get('room') ?? 'lobby';
+  let room = new URLSearchParams(location.search).get('room') ?? 'lobby';
   let hasEntered = false;
 
-  overlay.querySelectorAll('.room-code').forEach((el) => {
-    el.textContent = `#${room}`;
-  });
+  /** The relay room this tab plays in: shown in the pause menu and its invite link. */
+  const setRoom = (code) => {
+    room = code || 'lobby';
+    overlay.querySelectorAll('.room-code').forEach((el) => {
+      el.textContent = `#${room}`;
+    });
+  };
+  setRoom(room);
 
   const copyInvite = async (e) => {
     e?.stopPropagation();
@@ -137,6 +142,7 @@ export function initOverlayUI({ overlay, onEnter, onReturnClearing, onOpenWeb3Lo
   return {
     setMode,
     setPartyStatus,
+    setRoom,
     markEntered() {
       hasEntered = true;
     },
@@ -149,8 +155,10 @@ export function initOverlayUI({ overlay, onEnter, onReturnClearing, onOpenWeb3Lo
 /** The grimoire commitment, shown on demand in the pause menu. */
 export function renderSeal(el, commitment) {
   if (!el || !commitment) return;
-  el.title = `SHA-256 grimoire seal: ${commitment}`;
-  el.innerHTML = `Grimoire sealed · <code>${esc(commitment.slice(0, 16))}…</code>`;
+  // On chain the seal is the createRoom transaction (its encrypted table), else a SHA-256 commitment
+  const onChain = /^0x[0-9a-f]{64}$/i.test(commitment);
+  el.title = onChain ? `Grimoire sealed on Sepolia by the createRoom transaction ${commitment}` : `SHA-256 grimoire seal: ${commitment}`;
+  el.innerHTML = `Grimoire sealed${onChain ? ' on chain' : ''} · <code>${esc(commitment.slice(0, 16))}…</code>`;
 }
 
 /** Night clock (top-right): time, time left, a pocket watch, and the 3 portal stone sockets. */
