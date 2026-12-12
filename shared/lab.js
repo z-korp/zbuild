@@ -16,7 +16,7 @@ import {
   STONE_SPOTS,
   STONE_RANGE,
   PORTAL,
-  SOCKET_RANGE,
+  nearPortal,
   near,
   inAcid,
   inPortalGate,
@@ -170,11 +170,14 @@ export class Lab {
     return [...changed];
   }
 
-  /** Set the carried stone in its own socket (stone N fits socket N), standing by it. */
+  /**
+   * Set the carried stone, standing anywhere in the portal's snap zone: it snaps into its own hole
+   * (stone N fits socket N, the only hole shaped like it, so always the free one for it).
+   */
   placeStone(pl) {
     const stone = this.stones[pl.stone];
     const socket = stone && PORTAL.sockets[stone.id];
-    if (this.over || !socket || this.sockets[stone.id] !== null || !near(pl.p, socket, SOCKET_RANGE)) return false;
+    if (this.over || !socket || this.sockets[stone.id] !== null || !nearPortal(pl.p)) return false;
     this.sockets[stone.id] = stone.id;
     stone.at = 'socket';
     stone.holder = null;

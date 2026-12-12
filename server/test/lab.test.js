@@ -235,12 +235,21 @@ test('stones must be near: no taking from afar, no placing away from the portal'
   assert.equal(await l.takeStone(pl, 0), true);
   pl.p = [0, 0, 6];
   assert.ok(!l.placeStone(pl), 'too far from the portal');
-  pl.p = atSocket(2);
-  assert.ok(!l.placeStone(pl), 'stone 1 does not fit socket 3');
+  pl.p = [PORTAL.x + 1, 0, PORTAL.z + 6];
+  assert.ok(l.placeStone(pl), 'anywhere in the snap zone, no aiming: the stone snaps in');
+  assert.deepEqual(l.sockets, [0, null, null], 'into its own hole (stone 1 fits socket 1), even standing by socket 3');
+  assert.deepEqual(l.stones[0].p, PORTAL.sockets[0]);
+  assert.equal(await l.takeStone(pl, 0), false, 'a set stone stays in the portal');
+});
+
+test('a carried stone: hands full, dropped in reach, home from the acid', async () => {
+  const l = lab();
+  const pl = player(1, at('island'));
+  pl.fx = LEAP;
+  assert.equal(await l.takeStone(pl, 0), true);
   pl.hand = null;
   assert.equal(l.take(pl, 0, 1000), false, 'hands full with a stone');
   assert.ok(!l.dropStone(pl, [10, 0, 10]), 'out of reach');
-  pl.p = at('island');
   assert.ok(l.dropStone(pl, [ACID.x + 2.5, 0, ACID.z]), 'tossed into the acid');
   assert.equal(l.stones[0].at, 'home', 'a stone dropped in the acid floats back to the island');
 });
