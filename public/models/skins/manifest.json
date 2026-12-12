@@ -1,0 +1,192 @@
+[
+  {
+    "id": "swamp",
+    "name": "Swamp",
+    "file": "swamp.webp"
+  },
+  {
+    "id": "yellow",
+    "name": "Yellow",
+    "file": "yellow.webp"
+  },
+  {
+    "id": "poison",
+    "name": "Poison",
+    "file": "poison.webp"
+  },
+  {
+    "id": "frost",
+    "name": "Frost",
+    "file": "frost.webp"
+  },
+  {
+    "id": "golden",
+    "name": "Golden",
+    "file": "golden.webp"
+  },
+  {
+    "id": "shadow",
+    "name": "Shadow",
+    "file": "shadow.webp"
+  },
+  {
+    "id": "zombie",
+    "name": "Zombie",
+    "file": "zombie.webp"
+  },
+  {
+    "id": "lava",
+    "name": "Lava",
+    "file": "lava.webp"
+  },
+  {
+    "id": "moss",
+    "name": "Moss",
+    "file": "moss.webp"
+  },
+  {
+    "id": "candy",
+    "name": "Candy",
+    "file": "candy.webp"
+  },
+  {
+    "id": "galaxy",
+    "name": "Galaxy",
+    "file": "galaxy.webp"
+  },
+  {
+    "id": "knight",
+    "name": "Knight",
+    "file": "knight.webp"
+  },
+  {
+    "id": "tribal",
+    "name": "Tribal",
+    "file": "tribal.webp"
+  },
+  {
+    "id": "crystal",
+    "name": "Crystal",
+    "file": "crystal.webp"
+  },
+  {
+    "id": "pirate",
+    "name": "Pirate",
+    "file": "pirate.webp"
+  },
+  {
+    "id": "robot",
+    "name": "Robot",
+    "file": "robot.webp"
+  },
+  {
+    "id": "pumpkin",
+    "name": "Pumpkin",
+    "file": "pumpkin.webp"
+  },
+  {
+    "id": "christmas",
+    "name": "Christmas",
+    "file": "christmas.webp"
+  },
+  {
+    "id": "ninja",
+    "name": "Ninja",
+    "file": "ninja.webp"
+  },
+  {
+    "id": "coral",
+    "name": "Coral",
+    "file": "coral.webp"
+  },
+  {
+    "id": "cactus",
+    "name": "Cactus",
+    "file": "cactus.webp"
+  },
+  {
+    "id": "steampunk",
+    "name": "Steampunk",
+    "file": "steampunk.webp"
+  },
+  {
+    "id": "neon",
+    "name": "Neon",
+    "file": "neon.webp"
+  },
+  {
+    "id": "king",
+    "name": "King",
+    "file": "king.webp"
+  },
+  {
+    "id": "graffiti",
+    "name": "Graffiti",
+    "file": "graffiti.webp"
+  },
+  {
+    "id": "bee",
+    "name": "Bee",
+    "file": "bee.webp"
+  },
+  {
+    "id": "zama_hero",
+    "name": "Zama Hero",
+    "file": "zama_hero.webp"
+  },
+  {
+    "id": "zkorp",
+    "name": "zKorp",
+    "file": "zkorp.webp"
+  },
+  {
+    "id": "hairless_cat",
+    "name": "Hairless Cat",
+    "file": "hairless_cat.webp"
+  },
+  {
+    "id": "zama_ceo",
+    "name": "Zama CEO",
+    "file": "zama_ceo.webp"
+  },
+  {
+    "id": "post_quantum",
+    "name": "Post-Quantum",
+    "file": "post_quantum.webp"
+  },
+  {
+    "id": "miami",
+    "name": "Miami Vice",
+    "file": "miami.webp"
+  },
+  {
+    "id": "zama_x_zkorp",
+    "name": "Zama x zKorp",
+    "file": "zama_x_zkorp.webp"
+  },
+  {
+    "id": "bitcoin",
+    "name": "Bitcoin",
+    "file": "bitcoin.webp"
+  },
+  {
+    "id": "ethereum",
+    "name": "Ethereum",
+    "file": "ethereum.webp"
+  },
+  {
+    "id": "lords",
+    "name": "Lords",
+    "file": "lords.webp"
+  },
+  {
+    "id": "eternum",
+    "name": "Eternum",
+    "file": "eternum.webp"
+  },
+  {
+    "id": "starknet",
+    "name": "Starknet",
+    "file": "starknet.webp"
+  }
+]
