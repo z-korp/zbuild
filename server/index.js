@@ -158,9 +158,13 @@ async function offerSkins(room) {
   const roomId = skinRewards.mode === 'mock' ? `mock-${Date.now()}` : await grimoire.wonRoom?.().catch(() => null);
   if (roomId == null) return; // a local round, or the chain did not record the win: no NFT to back
   room.reward = { roomId: String(roomId), team: new Set([...room.players.values()].filter((pl) => !pl.bot).map((pl) => pl.id)) };
-  for (const pl of room.players.values())
-    if (room.reward.team.has(pl.id))
-      send(pl.ws, { t: 'skinOffer', mode: skinRewards.mode, chainId: skinRewards.chainId, contract: skinRewards.contract, roomId: room.reward.roomId });
+  for (const pl of room.players.values()) offerSkin(room, pl);
+}
+
+/** The skin offer, to a winner of the room's last won round (again after a rejoin). */
+function offerSkin(room, pl) {
+  if (skinRewards && room.reward?.team.has(pl.id))
+    send(pl.ws, { t: 'skinOffer', mode: skinRewards.mode, chainId: skinRewards.chainId, contract: skinRewards.contract, roomId: room.reward.roomId });
 }
 
 function restart(room) {
@@ -396,6 +400,7 @@ wss.on('connection', (ws, req) => {
   send(ws, labMessage(room));
   // Back during the end of a round: the end screen it missed (the next round follows as usual)
   if (room.ended) send(ws, room.ended);
+  if (resumed) offerSkin(room, me); // a winner who reloads keeps their skin offer
   broadcast(room, { t: 'join', player: publicState(me) }, me.id);
 
   const changed = () => broadcast(room, labMessage(room));
