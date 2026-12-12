@@ -15,7 +15,7 @@ import { normalizeCode, isCode } from '../shared/party.js';
 import { isSkin, freeSkin, skinOf } from '../shared/skins.js';
 import { normalize } from '../shared/fheTelemetry.js';
 import { createSkinRewards, createMockSkinRewards } from './skinRewards.js';
-import { createSkinOwnership, mushySkinsReader } from './skinOwnership.js';
+import { createSkinOwnership, mushySkinsReader, skinRequests } from './skinOwnership.js';
 import { SKINS_CONTRACT } from '../shared/skinsContract.js';
 
 // server/.env (see .env.example) also when the relay runs as plain `node index.js` (the VPS's
@@ -221,6 +221,7 @@ function partyConnection(ws, req) {
   partySockets.set(id, ws);
   let budget = 20;
   const refill = setInterval(() => (budget = 20), 1000);
+  const wantSkin = skinRequests(skinOwnership);
   /** The profile a member shows; the wallet only once its session signature checks out. */
   const profile = async (msg, fallback) => {
     const out = {};
@@ -232,9 +233,13 @@ function partyConnection(ws, req) {
       const s = await verifySession(msg.session, 'party');
       out.wallet = s ? s.owner ?? s.address : null;
     } else if (fallback) out.wallet = null;
-    // A skin the wallet may wear (server/skinOwnership.js); none: the party gives a free one (server/party.js)
+    // A skin the wallet may wear (server/skinOwnership.js), unless a later pick overtook it; none:
+    // the party gives a free one (server/party.js)
     const wallet = 'wallet' in out ? out.wallet : (parties.of(id)?.members.find((m) => m.id === id)?.wallet ?? null);
-    if (isSkin(msg.skin) && (await skinOwnership.mayWear(wallet, msg.skin))) out.skin = msg.skin;
+    if (isSkin(msg.skin)) {
+      const skin = await wantSkin(msg.skin, wallet);
+      if (skin) out.skin = skin;
+    }
     return out;
   };
 
@@ -615,14 +620,13 @@ wss.on('connection', (ws, req) => {
           });
         }
         if (finite(msg.hue, 10)) pl.hue = msg.hue;
-        // A starter at once; an NFT skin once the session's wallet proves it holds it (the
-        // snapshots carry the change). Otherwise the player keeps the free starter the room gave.
+        // A skin once the player may wear it: a starter at once, an NFT skin once the session's
+        // wallet proves it holds it (the snapshots carry the change); a later pick always wins.
+        // Until then the player keeps the free starter the room gave.
         if (isSkin(msg.skin)) {
-          const skin = msg.skin;
-          Promise.resolve(pl.walletChecked)
-            .then(() => skinOwnership.mayWear(pl.wallet ?? null, skin))
-            .then((ok) => ok && (pl.skin = skin));
-          if (skinOf(skin).starter) pl.skin = skin;
+          pl.wantSkin ??= skinRequests(skinOwnership);
+          pl.wantSkin(msg.skin, Promise.resolve(pl.walletChecked).then(() => pl.wallet)).then((skin) => skin && (pl.skin = skin));
+          if (skinOf(msg.skin).starter) pl.skin = msg.skin; // in the join broadcast below already
         }
         if (msg.bot === true) pl.bot = true; // demo bot (?bots=N): never needed for the victory
         broadcast(room, { t: 'join', player: publicState(pl) }, pl.id);

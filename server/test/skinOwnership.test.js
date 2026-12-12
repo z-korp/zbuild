@@ -2,7 +2,7 @@
 // chain read per wallet.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createSkinOwnership } from '../skinOwnership.js';
+import { createSkinOwnership, skinRequests } from '../skinOwnership.js';
 import { SKINS, STARTER_SKINS } from '../../shared/skins.js';
 
 const A = '0x00000000000000000000000000000000000000Aa';
@@ -61,4 +61,20 @@ test('a skin the relay saw a wallet win is wearable at once, also with no contra
   assert.equal(await own.mayWear(A.toLowerCase(), SKINS[nft].id), true);
   assert.equal(await own.mayWear(B, SKINS[nft].id), false);
   assert.equal(await own.mayWear(null, STARTER_SKINS.at(-1)), true);
+});
+
+test('skinRequests: a later pick wins over an earlier one still waiting on the chain read', async () => {
+  let release;
+  const slow = new Promise((r) => (release = r));
+  const own = createSkinOwnership({ read: async () => (await slow, 1n << BigInt(nft)) });
+  const want = skinRequests(own);
+  const nftPick = want(SKINS[nft].id, A); // the chain read is still out
+  const starterPick = want(STARTER_SKINS[1], Promise.resolve(A));
+  assert.equal(await starterPick, STARTER_SKINS[1]);
+  release();
+  assert.equal(await nftPick, null, 'overtaken: never applied after the starter');
+  // Alone, the same NFT pick goes through once the read confirms it; a refused one gives null
+  assert.equal(await want(SKINS[nft].id, Promise.resolve(A)), SKINS[nft].id);
+  assert.equal(await want(SKINS[other].id, A), null);
+  assert.equal(await skinRequests(own)(SKINS[nft].id, Promise.resolve(null)), null);
 });

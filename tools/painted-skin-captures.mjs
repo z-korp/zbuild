@@ -120,7 +120,14 @@ await lobby.waitForFunction(
   { timeout: 60000 },
 );
 const lightHeld = await held();
-check(lightHeld.join() === [...LIGHT].sort().join(), `old lineup's textures disposed, only the worn ones held (${lightHeld.join(', ')})`);
+const idle = () => lobby.evaluate(() => window.__zf.idleSkinTextures());
+const firstIdle = await idle();
+// The swap left the first lineup's 8 unworn at once: 6 wait idle (those the new lineup wears again
+// leave the list), the 2 worn longest ago are disposed
+check(
+  LIGHT.every((id) => lightHeld.includes(id)) && lightHeld.length <= LIGHT.length + 6 && firstIdle.every((id) => LINEUP.includes(id) && !LIGHT.includes(id)),
+  `unworn skins wait in an idle list of at most 6, older ones are disposed (held ${lightHeld.join(' ')}, idle ${firstIdle.join(' ')})`,
+);
 const inks = await lobby.evaluate(() => {
   const out = new Set();
   window.__zf.partyScene.avatars.forEach((a) => a.body.model.traverse((o) => o.material?.userData?.ink && out.add(o.material.userData.ink.color.value.getHexString())));
@@ -130,10 +137,14 @@ check(inks.length === 1 && inks[0] !== '000000', `dark-faced skins wear the ligh
 await lineup(['shadow', 'galaxy', 'ninja', 'zama_ceo']); // fewer, so the faces read
 await sleep(1500);
 await shot(lobby, '02-lobby-light-ink-on-dark-faces');
-await lineup(['golden', 'galaxy']);
+const before = (await fetched(lobby)).length;
+const requests = () => lobby.evaluate(() => performance.getEntriesByType('resource').filter((r) => /\/models\/skins\/[^/]+\.webp/.test(r.name)).length);
+const n0 = await requests();
+await lineup([firstIdle.at(-1), 'galaxy']); // back to a skin worn a moment ago
 await sleep(500);
 const twoHeld = await held();
-check(twoHeld.join() === 'galaxy,golden', `a lineup of two holds two textures (${twoHeld.join(', ')})`);
+check((await requests()) === n0 && before > 0, `a recently worn skin comes back from the idle list, not the network (${firstIdle.at(-1)})`);
+check(twoHeld.length <= 2 + 6 && (await idle()).length <= 6, `held stays bounded: 2 worn + at most 6 idle (${twoHeld.length})`);
 await lobby.context().close();
 
 // 2. In game: local room, two demo bots in random painted skins

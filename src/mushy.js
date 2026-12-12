@@ -237,9 +237,13 @@ export function createMushyMaterial(source, { hue = null, pov = false, skin = nu
 // Skin textures (shared/skins.js), fetched the first time someone in the room wears the skin and
 // shared by every Mushy wearing it. Same sampling as the GLB's own map, so swapping one for the
 // other only rebinds a texture: no shader recompiles, and the frame never waits on a download.
-// A texture nobody wears or still shows any more is disposed at once (1024 px with mipmaps is
-// about 5.6 MB of VRAM each), so a long session never piles up every skin it met.
+// A texture nobody wears or still shows any more waits in a small least-recently-worn list, so
+// swapping back to a skin just worn rebinds it with no reload hitch; past IDLE_SKINS it is disposed
+// (1024 px with mipmaps is about 5.6 MB of VRAM each), so a long session never piles up every skin.
+const IDLE_SKINS = 6;
 const skinTextures = new Map();
+/** Unworn skin ids, least recently worn first. */
+const idleSkins = new Set();
 const textureLoader = new THREE.TextureLoader();
 /** The live Mushy materials that wear a skin (released with releaseMushySkins). */
 const wearers = new Set();
@@ -264,7 +268,11 @@ function skinTexture(id, like) {
         return tex;
       },
       (err) => {
-        if (skinTextures.get(id) === entry) skinTextures.delete(id); // a later wear tries again
+        // A later wear tries again
+        if (skinTextures.get(id) === entry) {
+          skinTextures.delete(id);
+          idleSkins.delete(id);
+        }
         console.warn(`[skins] could not load ${id}`, err?.message ?? err);
         return null;
       },
@@ -274,14 +282,19 @@ function skinTexture(id, like) {
   return entry;
 }
 
-/** Dispose the skin textures no live material wears, waits for or still shows. */
+/** Move the skin textures no live material wears, waits for or shows to the idle list; dispose past IDLE_SKINS. */
 function sweepSkinTextures() {
   const used = new Set();
   for (const m of wearers) used.add(m.userData.skinId).add(m.userData.shownSkin);
-  for (const [id, entry] of skinTextures) {
-    if (used.has(id)) continue;
+  for (const id of skinTextures.keys()) {
+    if (used.has(id)) idleSkins.delete(id);
+    else idleSkins.add(id); // a Set keeps the first time it went idle: least recently worn first
+  }
+  for (const id of idleSkins) {
+    if (idleSkins.size <= IDLE_SKINS) break;
+    idleSkins.delete(id);
+    skinTextures.get(id)?.then((tex) => tex?.dispose());
     skinTextures.delete(id);
-    entry.then((tex) => tex?.dispose());
   }
 }
 
@@ -321,8 +334,10 @@ export function releaseMushySkins(root) {
   sweepSkinTextures();
 }
 
-/** The skin textures held (loaded or loading), for tests and the VRAM budget. */
+/** The skin textures held (loaded or loading; worn or idle), for tests and the VRAM budget. */
 export const heldSkinTextures = () => [...skinTextures.keys()];
+/** The held skin textures nobody wears, least recently worn first (at most IDLE_SKINS). */
+export const idleSkinTextures = () => [...idleSkins];
 
 /** The brew-glow uniforms of every Mushy material under `root` (see createMushyMaterial). */
 export function collectBrewGlow(root) {

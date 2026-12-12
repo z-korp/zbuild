@@ -13,7 +13,7 @@ import { updateMotes } from './motes.js';
 import { Net } from './net.js';
 import { LocalRoom } from './localRoom.js';
 import { ApprenticeKit } from './apprentice.js';
-import { MUSHY_GLB_URL, heldSkinTextures } from './mushy.js';
+import { MUSHY_GLB_URL, heldSkinTextures, idleSkinTextures } from './mushy.js';
 import { DemoBots } from './bots.js';
 import { LabView } from './lab.js';
 import { VfxSystem, effectPalette } from './vfx.js';
@@ -1974,6 +1974,7 @@ if (import.meta.env.DEV) {
     skinReward,
     viewmodel: () => viewmodel,
     heldSkinTextures,
+    idleSkinTextures,
     beauty: beautyApi,
     pipeline,
     set timeScale(v) {

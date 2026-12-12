@@ -55,6 +55,21 @@ export function createSkinOwnership({ read, ttlMs = 60_000, now = Date.now, log 
   };
 }
 
+/**
+ * One player's skin requests, latest wins: `want(skin, wallet)` resolves to `skin` once the player
+ * may wear it, or null when refused or when a later request came in meanwhile (a pick made while the
+ * chain read of an earlier one was still out never loses to it). `wallet` may be a promise (a
+ * session still being checked); a starter does not wait for it.
+ */
+export function skinRequests(ownership) {
+  let latest = 0;
+  return async (skin, wallet) => {
+    const n = ++latest;
+    const ok = isSkin(skin) && (skinOf(skin).starter || (await ownership.mayWear((await wallet) ?? null, skin)));
+    return ok && n === latest ? skin : null;
+  };
+}
+
 /** The chain read for the deployed MushySkins (shared/skinsContract.js), over a read-only provider. */
 export function mushySkinsReader({ address, rpcUrl }) {
   if (!address) return null;
