@@ -78,7 +78,7 @@ export class GameAudio {
         return o;
       });
       lfo.start();
-      gain.connect(this.listener.getInput());
+      gain.connect(this.sfxBus); // follows the effects volume and mute
       this.hum = { gain, voices, lfo, level: 0 };
     }
     // Only touch the graph when it changes enough to hear
