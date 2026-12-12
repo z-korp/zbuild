@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Parties, STARTED_TTL_MS } from '../party.js';
 import { CODE_ALPHABET, CODE_LENGTH, MAX_PARTY, isCode, normalizeCode } from '../../shared/party.js';
-import { SKINS, freeSkin, isSkin } from '../../shared/skins.js';
+import { SKINS, STARTER_SKINS, freeSkin, isSkin } from '../../shared/skins.js';
 
 const member = (id, extra = {}) => ({ id, name: `P${id}`, hue: 1, wallet: null, ...extra });
 const fresh = () => {
@@ -112,8 +112,9 @@ test('skins: a member without a pick gets one nobody wears; a pick is kept, even
   assert.ok(!skins.slice(0, 3).includes(skins[3]));
 });
 
-test('freeSkin: a random unworn skin, any skin once every skin is worn', () => {
-  const ids = SKINS.map((s) => s.id);
+test('freeSkin: a random unworn starter skin, any starter once every starter is worn', () => {
+  const ids = STARTER_SKINS;
+  assert.ok(ids.length >= 2 && ids.every((id) => SKINS.find((s) => s.id === id).starter));
   assert.equal(freeSkin([], () => 0), ids[0]);
   assert.equal(freeSkin([], () => 0.999), ids.at(-1));
   assert.equal(freeSkin([ids[0], ids[2]], () => 0), ids[1]);
@@ -121,7 +122,7 @@ test('freeSkin: a random unworn skin, any skin once every skin is worn', () => {
   assert.equal(freeSkin(ids.slice(1), () => 0.5), ids[0]);
   assert.equal(freeSkin(ids, () => 0.999), ids.at(-1));
   const seen = new Set(Array.from({ length: 400 }, () => freeSkin([])));
-  assert.equal(seen.size, SKINS.length, 'every skin can be the starting one');
+  assert.equal(seen.size, ids.length, 'every starter can be the starting one');
   assert.ok(SKINS.every((s) => isSkin(s.id)) && !isSkin('nope') && !isSkin(undefined));
   assert.equal(new Set(SKINS.map((s) => s.id)).size, SKINS.length);
 });

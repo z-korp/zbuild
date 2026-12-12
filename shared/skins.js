@@ -1,32 +1,77 @@
-// Mushy skins: the colours a player's mushroom wears, picked in the party lobby.
-// createMushyMaterial (src/mushy.js) swaps the texture's red cap, white spots and orange stem for
-// these; the peach face and hands and the black eyes stay as they are. Adding a skin is one line
-// at the end of the list: a skin's index is its id in the MushySkins NFT (contracts/), so never
-// reorder or remove one (the contract's owner then raises skinCount with setSkinCount).
-// `cap`, `spots` and `stem` are sRGB hex; the first skin wears the texture's own colours.
+// Mushy skins: the painted textures a player's mushroom wears, picked in the party lobby (issue #64).
+// Each skin is one 1024 px WebP on the UV layout of mushy_33anims.glb, public/models/skins/<id>.webp,
+// loaded only when someone in the room wears it (src/mushy.js); the eyes and mouth stay black
+// whatever the texture (markMushyFaceInk). public/models/skins/manifest.json is the Blender bot's
+// list of the same skins, and tools/skin-images.mjs makes each skin's thumbnail and NFT image.
+//
+// Adding a skin is one line at the end of the list, then node tools/skin-images.mjs: a skin's
+// index is its id in the MushySkins NFT (contracts/), so never reorder or remove one (the
+// contract's owner then raises skinCount with setSkinCount). `starter` skins are free to wear;
+// the others are worn once the player's wallet holds them as MushySkins tokens.
 
 export const SKINS = [
-  { id: 'toadstool', name: 'Toadstool', cap: '#e62626', spots: '#f2f2f2', stem: '#ffb050', original: true },
-  { id: 'bluecap', name: 'Bluecap', cap: '#2f6fe0', spots: '#ffd84a', stem: '#f0dcb4' },
-  { id: 'violet', name: 'Violet', cap: '#8a3fd8', spots: '#a6f06e', stem: '#e2cdf2' },
-  { id: 'golden', name: 'Golden', cap: '#f5b915', spots: '#fff6cf', stem: '#d08a30' },
-  { id: 'shadow', name: 'Shadow', cap: '#23283a', spots: '#3fe8cc', stem: '#93a3ae' },
-  { id: 'bubblegum', name: 'Bubblegum', cap: '#ff6fb4', spots: '#ffffff', stem: '#ffd5e8' },
-  { id: 'moss', name: 'Moss', cap: '#3d9a3a', spots: '#eef7b4', stem: '#b98a52' },
-  { id: 'ember', name: 'Ember', cap: '#ff7417', spots: '#4a1c08', stem: '#ffd27a' },
+  { id: 'swamp', name: 'Swamp', starter: true },
+  { id: 'yellow', name: 'Yellow', starter: true },
+  { id: 'poison', name: 'Poison', starter: true },
+  { id: 'frost', name: 'Frost', starter: true },
+  { id: 'golden', name: 'Golden', starter: true },
+  { id: 'shadow', name: 'Shadow', starter: true },
+  { id: 'zombie', name: 'Zombie' },
+  { id: 'lava', name: 'Lava' },
+  { id: 'moss', name: 'Moss', starter: true },
+  { id: 'candy', name: 'Candy', starter: true },
+  { id: 'galaxy', name: 'Galaxy' },
+  { id: 'knight', name: 'Knight' },
+  { id: 'tribal', name: 'Tribal' },
+  { id: 'crystal', name: 'Crystal' },
+  { id: 'pirate', name: 'Pirate' },
+  { id: 'robot', name: 'Robot' },
+  { id: 'pumpkin', name: 'Pumpkin' },
+  { id: 'christmas', name: 'Christmas' },
+  { id: 'ninja', name: 'Ninja' },
+  { id: 'coral', name: 'Coral' },
+  { id: 'cactus', name: 'Cactus' },
+  { id: 'steampunk', name: 'Steampunk' },
+  { id: 'neon', name: 'Neon' },
+  { id: 'king', name: 'King' },
+  { id: 'graffiti', name: 'Graffiti' },
+  { id: 'bee', name: 'Bee' },
+  { id: 'zama_hero', name: 'Zama Hero' },
+  { id: 'zkorp', name: 'zKorp' },
+  { id: 'hairless_cat', name: 'Hairless Cat' },
+  { id: 'zama_ceo', name: 'Zama CEO' },
+  { id: 'post_quantum', name: 'Post-Quantum' },
+  { id: 'miami', name: 'Miami Vice' },
+  { id: 'zama_x_zkorp', name: 'Zama x zKorp' },
+  { id: 'bitcoin', name: 'Bitcoin' },
+  { id: 'ethereum', name: 'Ethereum' },
+  { id: 'lords', name: 'Lords' },
+  { id: 'eternum', name: 'Eternum' },
+  { id: 'starknet', name: 'Starknet' },
 ];
 
 export const DEFAULT_SKIN = SKINS[0].id;
+
+export const STARTER_SKINS = SKINS.filter((s) => s.starter).map((s) => s.id);
 
 export const isSkin = (id) => SKINS.some((s) => s.id === id);
 
 /** The skin `id` names, or the default one. */
 export const skinOf = (id) => SKINS.find((s) => s.id === id) ?? SKINS[0];
 
-/** A random skin nobody in `taken` wears (any skin once all are worn): each player starts different. */
+/** URL of skin `id`'s texture (1024 px WebP, the GLB's UV layout). */
+export const skinTextureUrl = (id) => `/models/skins/${skinOf(id).id}.webp`;
+
+/** URL of skin `id`'s 192 px thumbnail (a render of Mushy wearing it). */
+export const skinThumbUrl = (id) => `/models/skins/thumbs/${skinOf(id).id}.webp`;
+
+/**
+ * A random starter skin nobody in `taken` wears (any starter once all are worn): each player
+ * starts different, in a skin they may wear without owning it.
+ */
 export function freeSkin(taken, random = Math.random) {
   const list = [...taken];
-  const free = SKINS.filter((s) => !list.includes(s.id));
-  const from = free.length ? free : SKINS;
-  return from[Math.floor(random() * from.length) % from.length].id;
+  const free = STARTER_SKINS.filter((id) => !list.includes(id));
+  const from = free.length ? free : STARTER_SKINS;
+  return from[Math.floor(random() * from.length) % from.length];
 }

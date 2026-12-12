@@ -3,7 +3,9 @@
 //
 //   npm run deploy:skins:sepolia
 //
-// The grimoire address comes from deployments/sepolia.json, the skin count from shared/skins.js.
+// The grimoire address comes from deployments/sepolia.json, the skin count from shared/skins.js, the
+// token pictures from the live game (public/models/skins/nft/, made by tools/skin-images.mjs);
+// SKIN_IMAGES=https://host/path/ replaces that base, and the owner can move it later (setImageBaseURI).
 // Writes deployments/sepolia-skins.json and ../shared/skinsContract.js (address + chain id; the ABI
 // is contracts/abi/MushySkins.json). The deployer is the contract's owner (setSkinCount, setMinter).
 //
@@ -21,6 +23,8 @@ import { verifyOnEtherscan, verifyOnSourcify } from "./verify-sourcify";
 const CONFIRMATIONS = Number(process.env.CONFIRMATIONS ?? 5);
 /** The live relay's wallet (the VPS's GRIMOIRE_PRIVATE_KEY): it hosts the public game's rooms. */
 const LIVE_RELAY = "0xB14B608641dA8b58b0c41dA421185EC1c135BAe2";
+/** The live game's skin pictures: a token's image is this + skin id + ".webp". */
+const IMAGE_BASE = process.env.SKIN_IMAGES ?? "https://zbuild-ten.vercel.app/models/skins/nft/";
 // TypeScript compiles `import()` to `require()` under commonjs; keep a real dynamic import.
 const importEsm = new Function("specifier", "return import(specifier)") as (s: string) => Promise<{ SKINS: unknown[] }>;
 
@@ -34,12 +38,12 @@ async function main() {
   const minters = process.env.SKIN_MINTERS
     ? process.env.SKIN_MINTERS.split(",").map((a) => ethers.getAddress(a.trim()))
     : [...new Set([deployer.address, LIVE_RELAY].map((a) => ethers.getAddress(a)))];
-  const args: [string, number, string[]] = [grimoire, SKINS.length, minters];
+  const args: [string, number, string[], string] = [grimoire, SKINS.length, minters, IMAGE_BASE];
   console.log(
     `network ${hre.network.name} (${chainId}), deployer ${deployer.address}, grimoire ${grimoire}, ${SKINS.length} skins`,
   );
 
-  console.log(`minters ${minters.join(", ")}`);
+  console.log(`minters ${minters.join(", ")}, images ${IMAGE_BASE}`);
 
   // One deploy, sent only if the wallet can pay it at the current fees (with 20 % headroom)
   const factory = await ethers.getContractFactory("MushySkins");
@@ -63,6 +67,7 @@ async function main() {
     grimoire,
     skinCount: SKINS.length,
     minters,
+    imageBaseURI: IMAGE_BASE,
     blockNumber: receipt.blockNumber,
     transactionHash: tx.hash,
     deployer: deployer.address,

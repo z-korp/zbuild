@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readOwnedSkins } from '../src/web3/skins.js';
-import { SKINS } from '../shared/skins.js';
+import { SKINS, STARTER_SKINS, skinTextureUrl, skinThumbUrl } from '../shared/skins.js';
 
 const OWNER = '0x00000000000000000000000000000000000000a1';
 const CONTRACT = '0x00000000000000000000000000000000000005c1';
@@ -33,4 +33,20 @@ test('no contract, no owner or a failing chain: nothing owned, no throw', async 
   } finally {
     console.warn = warn;
   }
+});
+
+test('shared/skins.js lists the Blender manifest skins, each with its texture, thumbnail and NFT image', async () => {
+  const { readFileSync, existsSync } = await import('node:fs');
+  const manifest = JSON.parse(readFileSync('public/models/skins/manifest.json', 'utf8'));
+  assert.deepEqual(
+    SKINS.map((s) => s.id),
+    manifest.map((m) => m.id),
+  );
+  for (const [i, s] of SKINS.entries()) {
+    assert.equal(s.name, manifest[i].name);
+    assert.equal(skinTextureUrl(s.id), `/models/skins/${manifest[i].file}`);
+    for (const url of [skinTextureUrl(s.id), skinThumbUrl(s.id), `/models/skins/nft/${i}.webp`]) assert.ok(existsSync(`public${url}`), url);
+  }
+  assert.ok(existsSync('public/models/skins/nft/unrevealed.webp'));
+  assert.ok(STARTER_SKINS.length >= 8, 'a full room of 8 can start in different starters');
 });
