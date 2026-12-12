@@ -140,10 +140,7 @@
   ],
   "potions": [
     {
-      "recipe": [
-        6,
-        6
-      ],
+      "recipe": [6, 6],
       "effect": {
         "size": 4,
         "gravity": 6,
@@ -152,11 +149,7 @@
       }
     },
     {
-      "recipe": [
-        0,
-        5,
-        5
-      ],
+      "recipe": [0, 5, 5],
       "effect": {
         "size": 0,
         "gravity": 0,
@@ -165,11 +158,7 @@
       }
     },
     {
-      "recipe": [
-        1,
-        1,
-        1
-      ],
+      "recipe": [1, 1, 1],
       "effect": {
         "size": 0,
         "gravity": 0,
@@ -178,11 +167,7 @@
       }
     },
     {
-      "recipe": [
-        2,
-        2,
-        2
-      ],
+      "recipe": [2, 2, 2],
       "effect": {
         "size": 3,
         "gravity": 3,
@@ -191,11 +176,7 @@
       }
     },
     {
-      "recipe": [
-        3,
-        3,
-        4
-      ],
+      "recipe": [3, 3, 4],
       "effect": {
         "size": 0,
         "gravity": 0,
@@ -204,11 +185,7 @@
       }
     },
     {
-      "recipe": [
-        0,
-        4,
-        7
-      ],
+      "recipe": [0, 4, 7],
       "effect": {
         "size": -4,
         "gravity": 0,
@@ -217,10 +194,7 @@
       }
     },
     {
-      "recipe": [
-        1,
-        1
-      ],
+      "recipe": [1, 1],
       "effect": {
         "size": 0,
         "gravity": -4,
@@ -233,27 +207,17 @@
     {
       "stone": "ledge",
       "potionId": 1,
-      "recipe": [
-        6,
-        6
-      ]
+      "recipe": [6, 6]
     },
     {
       "stone": "burrow",
       "potionId": 6,
-      "recipe": [
-        0,
-        4,
-        7
-      ]
+      "recipe": [0, 4, 7]
     },
     {
       "stone": "island",
       "potionId": 7,
-      "recipe": [
-        1,
-        1
-      ]
+      "recipe": [1, 1]
     }
   ],
   "won": true,
