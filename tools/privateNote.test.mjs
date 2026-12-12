@@ -38,7 +38,8 @@ test('each decryption state has its line; no note before one arrives', () => {
 });
 
 // The round's private clue (issue #86): one fact about the grimoire, shown to its holder alone.
-const { describeClue, renderPrivateClue } = await import('../src/ui/hud.js');
+const { describeClue, renderPrivateClue, createBannerController } = await import('../src/ui/hud.js');
+const { INGREDIENTS } = await import('../shared/grimoire.js');
 
 test('a clue reads as one plain fact, whatever its sign', () => {
   assert.equal(describeClue({ property: 'size', value: -3 }), 'Size −3: makes a potion smaller');
@@ -65,4 +66,135 @@ test('the clue card names the ingredient, says it is private and asks to share i
   assert.match(el.innerHTML, /Private clue unreadable/);
   renderPrivateClue(el, null, ingredientNames);
   assert.equal(el.innerHTML, '');
+});
+
+test('the clue card resolves public ingredient names even before welcome populates ingredientNames', () => {
+  const el = { innerHTML: '' };
+  // Empty map (before `welcome`) and omitted map both fall back to shared/grimoire.js display names
+  renderPrivateClue(el, { state: 'ready', sealed: false, ingredient: 'skullcandle', property: 'size', value: 2 }, new Map());
+  assert.match(el.innerHTML, /<b>Skull Candle<\/b>/);
+  assert.doesNotMatch(el.innerHTML, /skullcandle/);
+  for (const ing of INGREDIENTS) {
+    renderPrivateClue(el, { state: 'ready', sealed: false, ingredient: ing.id, property: 'speed', value: 1 }, undefined);
+    assert.ok(el.innerHTML.includes(`<b>${ing.name}</b>`), `expected display name for ${ing.id}`);
+  }
+});
+
+function fakeBannerEl() {
+  const classes = new Set();
+  return {
+    innerHTML: '',
+    classes,
+    classList: {
+      add: (c) => classes.add(c),
+      remove: (c) => classes.delete(c),
+      toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)),
+      contains: (c) => classes.has(c),
+    },
+  };
+}
+
+function fakeClock() {
+  let nextId = 1;
+  const timers = new Map();
+  return {
+    setTimeout(fn, ms) {
+      const id = nextId++;
+      timers.set(id, { fn, ms });
+      return id;
+    },
+    clearTimeout(id) {
+      timers.delete(id);
+    },
+    pending() {
+      return [...timers.entries()];
+    },
+    fireNext() {
+      const first = timers.entries().next().value;
+      if (!first) return false;
+      timers.delete(first[0]);
+      first[1].fn();
+      return true;
+    },
+  };
+}
+
+test('a deferred clue banner waits until the boot/title screen clears, then runs its full duration', () => {
+  const el = fakeBannerEl();
+  const clock = fakeClock();
+  let visible = false;
+  const banners = createBannerController(el, {
+    canShow: () => visible,
+    setTimeout: clock.setTimeout,
+    clearTimeout: clock.clearTimeout,
+  });
+
+  // Clue arrives while #boot or #overlay covers the HUD
+  banners.show('<b>You hold a private clue</b>', 6, { key: 'clue', defer: true, priority: 1 });
+  // Duplicate arrival before entry does not queue a second banner
+  banners.show('<b>You hold a private clue</b>', 6, { key: 'clue', defer: true, priority: 1 });
+  assert.equal(el.classList.contains('visible'), false);
+  assert.equal(clock.pending().length, 0, 'timer must not start while hidden behind #boot');
+
+  // Still hidden on flush -> stays deferred
+  banners.flush();
+  assert.equal(el.classList.contains('visible'), false);
+
+  // Player enters the game -> banner appears immediately for the full 6 s
+  visible = true;
+  banners.flush();
+  assert.equal(el.classList.contains('visible'), true);
+  assert.match(el.innerHTML, /You hold a private clue/);
+  assert.equal(clock.pending().length, 1);
+  assert.equal(clock.pending()[0][1].ms, 6000);
+
+  // When the timer expires, banner hides and does not replay
+  clock.fireNext();
+  assert.equal(el.classList.contains('visible'), false);
+  banners.flush();
+  assert.equal(el.classList.contains('visible'), false);
+});
+
+test('a lower-priority off-chain banner queues behind an active or deferred clue banner instead of overwriting it', () => {
+  const el = fakeBannerEl();
+  const clock = fakeClock();
+  let visible = true;
+  const banners = createBannerController(el, {
+    canShow: () => visible,
+    setTimeout: clock.setTimeout,
+    clearTimeout: clock.clearTimeout,
+  });
+
+  // Active clue banner is not stomped when the off-chain notice fires 1.5 s later
+  banners.show('<b>You hold a private clue</b>', 6, { key: 'clue', defer: true, priority: 1 });
+  banners.show('<b>This round plays off chain</b>', 8, { key: 'offchain', defer: true, queue: true, priority: -1 });
+  assert.match(el.innerHTML, /You hold a private clue/);
+  assert.equal(clock.pending()[0][1].ms, 6000);
+
+  // Once the clue banner finishes, the queued off-chain notice displays for its full 8 s
+  clock.fireNext();
+  assert.equal(el.classList.contains('visible'), true);
+  assert.match(el.innerHTML, /This round plays off chain/);
+  assert.equal(clock.pending()[0][1].ms, 8000);
+  clock.fireNext();
+  assert.equal(el.classList.contains('visible'), false);
+
+  // Even when both arrive while hidden (in reverse order), priority shows clue first, then off-chain
+  visible = false;
+  banners.show('<b>This round plays off chain</b>', 8, { key: 'offchain', defer: true, queue: true, priority: -1 });
+  banners.show('<b>You hold a private clue</b>', 6, { key: 'clue', defer: true, priority: 1 });
+  visible = true;
+  banners.flush();
+  assert.match(el.innerHTML, /You hold a private clue/);
+  clock.fireNext();
+  assert.match(el.innerHTML, /This round plays off chain/);
+
+  // Dropping a deferred clue on round reset cancels it before it ever shows
+  banners.clear();
+  visible = false;
+  banners.show('<b>You hold a private clue</b>', 6, { key: 'clue', defer: true, priority: 1 });
+  banners.drop('clue');
+  visible = true;
+  banners.flush();
+  assert.equal(el.classList.contains('visible'), false);
 });
