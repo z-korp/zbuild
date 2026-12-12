@@ -214,6 +214,43 @@ const LOCK_SVG =
 /** What the brewer's private note says, by its decryption state (notebook.notes). */
 const NOTE_TEXT = { reading: 'Decrypting your private note…', unstable: 'Unstable: it will explode', stable: 'Stable: no explosion', unreadable: 'Private note unreadable' };
 
+/** A clue's property in words: what a negative and a positive value do to the drinker. */
+const CLUE_WORDS = {
+  size: ['Size', 'smaller', 'bigger'],
+  gravity: ['Gravity', 'lighter', 'heavier'],
+  speed: ['Speed', 'slower', 'faster'],
+  instability: ['Instability', 'steadier', 'more explosive'],
+};
+
+/** "Size -3: makes a potion smaller", the one fact a private clue states. */
+export function describeClue({ property, value }) {
+  const [label, less, more] = CLUE_WORDS[property];
+  const signed = value > 0 ? `+${value}` : value < 0 ? `−${-value}` : '0';
+  return `${label} ${signed}: ${value ? `makes a potion ${value < 0 ? less : more}` : `no effect on ${label.toLowerCase()}`}`;
+}
+
+/**
+ * This player's private clue for the round (issue #86): one property of one ingredient, which no
+ * other player holds. `clue`: null (none), or { state: 'reading' | 'unreadable' }, or
+ * { state: 'ready', ingredient, property, value, sealed }; `sealed`: decrypted from the chain by
+ * this browser (FHEVM) rather than sent by the relay (local grimoire).
+ */
+export function renderPrivateClue(el, clue, ingredientNames) {
+  if (!el) return;
+  if (!clue) {
+    el.innerHTML = '';
+    return;
+  }
+  const head = `<small class="clue-head">${LOCK_SVG}Your private clue<em>only you can read this</em></small>`;
+  const body =
+    clue.state === 'ready'
+      ? `<b>${esc(ingredientNames.get(clue.ingredient) ?? clue.ingredient)}</b><span>${esc(describeClue(clue))}</span><small class="clue-foot">Each player holds a different one: tell your team (${'<kbd class="keycap">Enter</kbd>'})</small>`
+      : `<span class="clue-wait">${clue.state === 'reading' ? 'Decrypting your private clue…' : 'Private clue unreadable'}</span>`;
+  el.title = clue.sealed === false ? 'Sent to you alone by the game server (local grimoire).' : 'The contract granted this value to your session key alone; your browser decrypted it.';
+  el.className = clue.state;
+  el.innerHTML = head + body;
+}
+
 /**
  * Satchel slots: the recipe of a potion this player brewed, and under it their private tasting
  * note (FHEVM: decrypted in this browser only, "only you can read this").

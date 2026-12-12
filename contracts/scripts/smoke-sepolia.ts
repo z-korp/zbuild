@@ -4,8 +4,9 @@
 // revealGrimoire -> publicDecrypt -> finalizeReveal, then checks every drunk effect against the
 // revealed table. Every potion is brewed for a throwaway session key, as in the game: the script
 // reads each private tasting note with Zama user decryption signed by that key, checks it against
-// the proven effect, and checks that the host cannot decrypt it. Records every tx hash in
-// deployments/sepolia-smoke.json.
+// the proven effect, and checks that the host cannot decrypt it. The same key gets the round's
+// private clue (sealClue), user-decrypts it, and the script checks it against the revealed table.
+// Records every tx hash in deployments/sepolia-smoke.json.
 //
 //   npm run smoke:sepolia
 import fs from "node:fs";
@@ -18,7 +19,7 @@ import { JsonRpcProvider, Log, Wallet } from "ethers";
 import hre from "hardhat";
 
 import { BlindBrewGrimoire__factory } from "../types";
-import { revealedTable, STONE_GOALS, STONES } from "../src/blindBrewGrimoire";
+import { decodeClue, revealedTable, STONE_GOALS, STONES } from "../src/blindBrewGrimoire";
 import { loadGame } from "../test/helpers/game";
 
 const deploymentsDir = path.join(__dirname, "..", "deployments");
@@ -105,6 +106,20 @@ async function main() {
 
   const created = await send("createRoom", () => grimoire.createRoom());
   const roomId: bigint = event(created, "RoomCreated").roomId;
+
+  // The player's private clue: one field of the table, picked by the contract and granted to the
+  // session key alone, which user-decrypts it; the host that paid for it is refused.
+  const sealed = event(await send("sealClue", () => grimoire.sealClue(roomId, session.address)), "ClueSealed");
+  const clueHandle = sealed.clueHandle as Hex;
+  const sealedClue = { encryptedValue: clueHandle, contractAddress: address as Hex };
+  const field = (await retry("userDecrypt", () => sessionZama.decryption.decryptValues([sealedClue])))[clueHandle];
+  const clue = decodeClue(sealed.ingredient, sealed.property, field as bigint);
+  const hostReadClue = await zama.decryption.decryptValues([sealedClue]).then(
+    () => true,
+    () => false,
+  );
+  if (hostReadClue) throw new Error("the host decrypted a clue granted to the player alone");
+  console.log(`private clue: ${clue.ingredient} ${clue.property} ${clue.value}; the host cannot decrypt it`);
 
   // Brew and drink potions, opening each stone with the first potion whose proven effect opens it,
   // until the room is won: a whole winning round, decided on chain. Like a player, the script
@@ -241,8 +256,11 @@ async function main() {
     if (!ok) throw new Error(`potion ${recipe} does not match the revealed table`);
   }
   console.log(`all ${drunk.length} effects match the revealed table`);
+  const told = revealed.table.find((row) => row.id === clue.ingredient)![clue.property];
+  if (told !== clue.value) throw new Error(`clue ${clue.ingredient} ${clue.property}: ${clue.value}, table ${told}`);
+  console.log("the private clue matches the revealed table");
 
-  const out = { address, roomId: Number(roomId), steps, potions: drunk, opened, won, revealed };
+  const out = { address, roomId: Number(roomId), steps, clue, potions: drunk, opened, won, revealed };
   fs.writeFileSync(
     path.join(deploymentsDir, "sepolia-smoke.json"),
     JSON.stringify(out, (_k, v) => (typeof v === "bigint" ? Number(v) : v), 2) + "\n",

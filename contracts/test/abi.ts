@@ -45,5 +45,15 @@ describe("published interface", function () {
     expect(iface.decodeEffect(1 << 15, 2).backfire).to.eq(true);
     expect(game.effectOf(iface.toGameSums({ size: 0, gravity: 0, speed: 0, backfire: true })).backfire).to.eq(true);
     expect(() => iface.ingredientIndexes(["bluecap", "nope"])).to.throw();
+    // A clue field holds value + RANGE; its subject uses the catalogue and property orders
+    expect(iface.decodeClue(2n, 0n, 0n)).to.deep.eq({ ingredient: "marshfrog", property: "size", value: -game.RANGE });
+    expect(iface.decodeClue(7, 3, 6)).to.deep.eq({ ingredient: "pumpkin", property: "instability", value: 3 });
+    for (const bad of [
+      [8, 0, 3],
+      [0, 4, 3],
+      [0, 0, 7],
+    ])
+      expect(() => iface.decodeClue(bad[0], bad[1], bad[2])).to.throw("clue out of range");
+    expect(iface.MAX_CLUES).to.eq(game.MAX_CLUES);
   });
 });

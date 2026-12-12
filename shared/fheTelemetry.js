@@ -10,9 +10,10 @@
 //
 //   { t: 'fhe', kind: 'op', id, op, stage, by?, handle?, tx?, proof?, result? }
 //       One encrypted operation, sent again at each stage under the same `id`:
-//       op:    'brew' | 'drink' | 'unlock' | 'reveal'
+//       op:    'brew' | 'drink' | 'unlock' | 'reveal' | 'clue'
 //       stage: 'pending'    transaction sent, waiting for the block (brew, drink, unlock, reveal)
-//              'sealed'     the ciphertext exists on chain (brew)
+//              'sealed'     the ciphertext exists on chain (brew; clue: a player's private clue,
+//                           its handle granted to that player alone)
 //              'decrypting' public decryption requested from the Zama KMS (drink, reveal)
 //              'verified'   decrypted value and KMS proof checked on chain (finalize tx)
 //              'failed'
@@ -33,7 +34,7 @@
 
 export const SEPOLIA = { chainId: 11155111, name: 'Sepolia', explorer: 'https://sepolia.etherscan.io' };
 export const MODES = ['fhevm', 'local', 'mock'];
-export const OPS = ['createRoom', 'brew', 'drink', 'unlock', 'reveal'];
+export const OPS = ['createRoom', 'brew', 'drink', 'unlock', 'reveal', 'clue'];
 export const STAGES = ['pending', 'sealed', 'decrypting', 'verified', 'failed'];
 export const STEPS = ['sending', 'mining', 'kms', 'proving'];
 /** Most recent operations kept for the inspector. */

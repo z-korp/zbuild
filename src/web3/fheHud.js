@@ -13,7 +13,7 @@ import { normalize, reduce, emptyTelemetry, isPending, txUrl, addressUrl, short,
 const isTxHash = (seal) => /^0x[0-9a-f]{64}$/i.test(String(seal));
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-const OP_LABEL = { createRoom: 'Create room', brew: 'Brew', drink: 'Drink', unlock: 'Stone opened', reveal: 'Reveal grimoire' };
+const OP_LABEL = { createRoom: 'Create room', brew: 'Brew', drink: 'Drink', unlock: 'Stone opened', reveal: 'Reveal grimoire', clue: 'Private clue' };
 const STAGE_LABEL = { pending: 'sending', sealed: 'sealed', decrypting: 'decrypting', verified: 'verified', failed: 'failed' };
 /** A relay-kept grimoire ('local' mode) proves nothing on chain: its stages say what the relay did. */
 const LOCAL_STAGE_LABEL = { ...STAGE_LABEL, sealed: 'kept by the relay', verified: 'computed by the relay, off chain' };

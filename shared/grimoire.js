@@ -4,6 +4,7 @@
 //   mix(ingredients)  -> opaque potion handle (the sums stay inside)
 //   drink(handle)     -> the effect, the only thing ever revealed during play
 //   unlocks(spot, fx) -> whether a potion effect opens a portal stone's challenge (yes/no only)
+//   clue(key)         -> one player's private clue: one property of one ingredient, theirs alone
 //   reveal()          -> the table + salt, at the end, to check against the commitment
 //
 // Pure JavaScript (no Node-only imports) so both the WebSocket relay (server/) and the offline
@@ -42,6 +43,25 @@ export const MAX_INGREDIENTS = 3;
 /** Total instability from which a potion blows up in the drinker's face instead. */
 export const UNSTABLE_AT = 3;
 export const EFFECT_MS = 30_000;
+/** Private clues a round hands out: one per player of a full party. */
+export const MAX_CLUES = 8;
+
+/**
+ * Public rule: what a round's clue number `index` (from 0) is about. The MAX_CLUES clues of a
+ * round name MAX_CLUES different ingredients (3 is coprime with their count) and neighbours differ
+ * in property, so every player holds a different fact. `seed` shifts the subjects from round to
+ * round: the room id on chain (BlindBrewGrimoire.clueSubject is this function), a draw locally.
+ * @param {number | bigint | string} seed
+ * @param {number} index
+ * @returns {{ ingredient: string, property: string }}
+ */
+export function clueSubject(seed, index) {
+  const s = Number(BigInt(seed) % BigInt(INGREDIENTS.length * PROPERTIES.length));
+  return {
+    ingredient: INGREDIENTS[(s + 3 * index) % INGREDIENTS.length].id,
+    property: PROPERTIES[(s + index) % PROPERTIES.length],
+  };
+}
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const round2 = (v) => Math.round(v * 100) / 100;
@@ -236,6 +256,8 @@ export function createGrimoire({ rng = defaultRng, salt = randomHex(16), newHand
   };
   const commitment = commit(revealed);
   const potions = new Map(); // handle -> property sums
+  const clueSeed = rng(INGREDIENTS.length * PROPERTIES.length);
+  const clues = new Map(); // player key -> { ingredient, property, value }
   const makeHandle = newHandle ?? (() => `p_${randomHex(8)}`);
   let ops = 0;
   const op = (name, stage, by, extra) => onTelemetry({ kind: 'op', id: `${name}-${++ops}`, op: name, stage, by, ...extra });
@@ -267,6 +289,22 @@ export function createGrimoire({ rng = defaultRng, salt = randomHex(16), newHand
     /** Forget a potion without revealing it (e.g. it shattered on the floor). */
     discard(handle) {
       potions.delete(handle);
+    },
+
+    /**
+     * The private clue of the player `key` (their seat): one property of one ingredient, in clear,
+     * for the caller to send to that player alone. The same clue on every call; a different
+     * subject for each player (clueSubject); null once MAX_CLUES players have theirs.
+     * @returns {{ ingredient: string, property: string, value: number } | null}
+     */
+    clue(key, by) {
+      if (!clues.has(key)) {
+        if (clues.size >= MAX_CLUES) return null;
+        const subject = clueSubject(clueSeed, clues.size);
+        clues.set(key, { ...subject, value: table[subject.ingredient][subject.property] });
+        op('clue', 'sealed', by);
+      }
+      return { ...clues.get(key) };
     },
 
     /** Does a player under effect `fx` (null: no potion) open the challenge spot `spot`? */

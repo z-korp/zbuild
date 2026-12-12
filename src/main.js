@@ -41,6 +41,7 @@ import {
   renderClock,
   renderHeldItem,
   renderBeltSlots,
+  renderPrivateClue,
   renderHint,
   renderBookHint,
   renderEffect,
@@ -559,6 +560,10 @@ function receive(msg) {
       // FHEVM: the potion's private tasting note is sealed for this player's session key
       readNote(msg.potion, msg.note);
       break;
+    case 'clue':
+      // This player's private clue for the round: one fact about the grimoire, theirs alone
+      readClue(msg.clue);
+      break;
     case 'busy':
       // The relay refused a pour: a brew in progress locks the cauldron
       cauldronBusy();
@@ -703,6 +708,7 @@ function newRound(spawn, text) {
   lab.setInventory(null, [], null);
   refreshHeld();
   notebook.clear();
+  setClue(null);
   pages.setQuestState({ resetLocks: true });
   spread = 0;
   jumpToNotes = false;
@@ -1770,6 +1776,7 @@ const hud = {
   reveal: document.getElementById('reveal'),
   held: document.getElementById('held-item'),
   belt: document.getElementById('belt'),
+  clue: document.getElementById('private-clue'),
   crosshair: document.getElementById('crosshair'),
   vignette: document.getElementById('fx-vignette'),
   clock: document.getElementById('hud-clock'),
@@ -1906,6 +1913,41 @@ async function readNote(potion, note) {
   if (notebook.notes.get(potion) !== 'reading') return;
   notebook.note(potion, state);
   renderBelt();
+}
+
+/** This player's private clue for the round (renderPrivateClue), null before it arrives. */
+let privateClue = null;
+
+function setClue(clue) {
+  privateClue = clue;
+  renderPrivateClue(hud.clue, clue, ingredientNames);
+}
+
+/**
+ * The round's private clue (issue #86). Local grimoire: the relay sent it in clear, to this player
+ * alone. FHEVM: the relay only says in which room; this browser reads the clue the contract
+ * granted to its session key and decrypts it (Zama user decryption, no wallet prompt).
+ */
+async function readClue(clue) {
+  if (!clue?.contract) {
+    if (privateClue?.state !== 'ready') banner('<b>You hold a private clue</b><br>Each player has a different one: tell your team!', 6);
+    return setClue({ state: 'ready', sealed: false, ingredient: clue.ingredient, property: clue.property, value: clue.value });
+  }
+  const account = lobby.wallet?.account;
+  if (!account || privateClue) return; // already read, or being read (a rejoin asks again)
+  const reading = { state: 'reading' };
+  setClue(reading);
+  let read;
+  try {
+    const { readPrivateClue } = await import('./web3/privateClue.js');
+    read = { state: 'ready', sealed: true, ...(await readPrivateClue(account, clue)) };
+  } catch (err) {
+    console.warn('[clue] user decryption failed:', err?.message ?? err);
+    read = { state: 'unreadable' };
+  }
+  if (privateClue !== reading) return; // a new round began while the decryption ran
+  setClue(read);
+  if (read.state === 'ready') banner('<b>You hold a private clue</b><br>Each player has a different one: tell your team!', 6);
 }
 
 /** Satchel slots: the potion's recipe and private note when this player brewed it, otherwise a mystery. */

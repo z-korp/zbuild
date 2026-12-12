@@ -43,10 +43,18 @@ that potion (`StoneOpened`), and the third stone emits `RoomWon`. Nothing else i
   `ebool` to `brewer` alone (`FHE.allowThis` + `FHE.allow(note, brewer)`, event `TastingNoteSealed`, view
   `tastingNote`). The brewer reads it with Zama user decryption. The tests check that the host, another player and
   public decryption are refused, before and after the drink and the reveal, and that the grant never covers the sums.
+- **Private clue.** `sealClue(roomId, player)` grants one player one field of the table: one property of one ingredient
+  (`FHE.shr` + `FHE.and` on the packed row, then `FHE.allowThis` + `FHE.allow(value, player)`; event `ClueSealed`, views
+  `clueOf`, `clueCount`). One clue per address and `MAX_CLUES` = 8 per room. The contract, not the host, picks the
+  subject: clue `k` of room `r` is about ingredient `(r + 3k) % 8` and property `(r + k) % 4` (`clueSubject`, the same
+  function as the game's `clueSubject` in `shared/grimoire.js`), so the clues of a room name 8 different ingredients.
+  The tests check that each player decrypts their own clue and that it equals that field of the revealed table, and that
+  the host, another player and public decryption are refused, before and after the reveal.
 - **Access.** Only the room host (the game server's wallet) can brew, drink, discard and open stones. Nobody has ACL
-  rights on the table or potion sums: the contract only. The one address grant is a tasting note to its brewer. Anyone
-  may trigger the reveal after `REVEAL_TIMEOUT` (1 hour after `createRoom`, well over an 11-minute round), so a host
-  cannot withhold the proof of a round.
+  rights on the table or potion sums: the contract only. The address grants are a tasting note to its brewer and a clue
+  to its player: a host that named keys of its own as players would learn at most 8 of the table's 32 values, each grant
+  a public `ClueSealed` event. Anyone may trigger the reveal after `REVEAL_TIMEOUT` (1 hour after `createRoom`, well
+  over an 11-minute round), so a host cannot withhold the proof of a round.
 - **Goal check.** `goalMask(effect)` is an integer transcription of `effectOf` -> `reach` -> `POTION_GOALS`; the tests
   compare it with the game's JS for all 6 859 stable sums, and `opensStone` / `openStone` with the game's stone rule on
   stored effects.
@@ -75,8 +83,8 @@ npm run coverage       # solidity-coverage over the same suite
 npm run lint
 ```
 
-Coverage (`npm run coverage`, CI prints it): 100 % of statements (105/105), lines (163/163), branches (74/74) and
-functions (21/21) of `BlindBrewGrimoire.sol`.
+Coverage (`npm run coverage`, CI prints it): 100 % of statements (129/129), lines (195/195), branches (86/86) and
+functions (28/28) of `BlindBrewGrimoire.sol`.
 
 Gas and HCU as measured on the FHEVM mock (`npm test`): the HCU figures come from the Hardhat plugin's accounting with
 the v0.14 host contracts, not from Sepolia. Mock gas includes the cleartext mock's on-chain FHE executors, so it
@@ -87,6 +95,7 @@ overstates Sepolia gas; `npm run smoke:sepolia` records the real gas per call in
 | createRoom           | 12 126 066 | 11 169 280 / 2 227 032 |
 | brew (2 ingredients) |    240 169 |      125 000 / 125 000 |
 | brew (3 ingredients) |    315 838 |      250 000 / 250 000 |
+| sealClue             |    324 846 |        64 000 / 64 000 |
 | drink                |    469 957 |      203 032 / 171 000 |
 | finalizeDrink        |    284 694 |                      0 |
 | revealGrimoire       |    323 474 |                      0 |

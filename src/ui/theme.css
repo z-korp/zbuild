@@ -208,6 +208,7 @@ body.midnight-seq :is(.hud, #crosshair, #chat-log, #fx-vignette, #chat-input, #g
 .hud-tag,
 #held-item,
 #belt,
+#private-clue,
 #hud-hint,
 #hud-effect .fx-tag,
 #ui-toast {
@@ -379,6 +380,7 @@ body.midnight-seq :is(.hud, #crosshair, #chat-log, #fx-vignette, #chat-input, #g
   max-width: min(340px, 40vw);
 }
 #held-item:empty,
+#private-clue:empty,
 #belt:empty {
   display: none;
 }
@@ -444,6 +446,48 @@ body.midnight-seq :is(.hud, #crosshair, #chat-log, #fx-vignette, #chat-input, #g
 #belt .slot.sel .keycap {
   color: #f3e6c8;
   background: var(--hud-ink);
+}
+/* This player's private clue (one fact about the grimoire, theirs alone): a padlocked card. */
+#private-clue {
+  display: grid;
+  gap: calc(var(--hud-u) * 2);
+  padding: calc(var(--hud-u) * 2) calc(var(--hud-u) * 6);
+  font-family: var(--font-text);
+  font-size: calc(var(--hud-u) * 17);
+  font-weight: 600;
+}
+#private-clue .clue-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 calc(var(--hud-u) * 5);
+  font-size: calc(var(--hud-u) * 13);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+#private-clue .clue-head em {
+  font-weight: 500;
+  opacity: 0.75;
+  text-transform: none;
+  letter-spacing: 0;
+}
+#private-clue .note-lock {
+  width: calc(var(--hud-u) * 11);
+  height: calc(var(--hud-u) * 13);
+  flex: none;
+}
+#private-clue b {
+  font-size: calc(var(--hud-u) * 20);
+}
+#private-clue .clue-foot {
+  font-size: calc(var(--hud-u) * 13);
+  font-weight: 500;
+  color: var(--hud-ink-soft);
+}
+#private-clue .clue-wait {
+  font-style: italic;
+  opacity: 0.8;
 }
 /* The brewer's private tasting note (FHEVM user decryption): a padlock line under the recipe. */
 #belt .private-note {

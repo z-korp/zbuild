@@ -21,6 +21,8 @@ export type Game = {
   UNSTABLE_AT: number;
   MIN_INGREDIENTS: number;
   MAX_INGREDIENTS: number;
+  MAX_CLUES: number;
+  clueSubject(seed: number | bigint, index: number): { ingredient: string; property: keyof Sums };
   effectOf(sums: Sums): Effect;
   isFair(table: Table): boolean;
   allRecipes(): string[][];
