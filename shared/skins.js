@@ -7,7 +7,9 @@
 // Adding a skin is one line at the end of the list, then node tools/skin-images.mjs: a skin's
 // index is its id in the MushySkins NFT (contracts/), so never reorder or remove one (the
 // contract's owner then raises skinCount with setSkinCount). `starter` skins are free to wear;
-// the others are worn once the player's wallet holds them as MushySkins tokens.
+// the others are worn once the player's wallet holds them as MushySkins tokens (the relay checks,
+// server/skinOwnership.js). `ink: 'light'` paints the eyes and mouth cream instead of black, for
+// a skin whose face is too dark for black ink to read.
 
 export const SKINS = [
   { id: 'swamp', name: 'Swamp', starter: true },
@@ -15,37 +17,37 @@ export const SKINS = [
   { id: 'poison', name: 'Poison', starter: true },
   { id: 'frost', name: 'Frost', starter: true },
   { id: 'golden', name: 'Golden', starter: true },
-  { id: 'shadow', name: 'Shadow', starter: true },
+  { id: 'shadow', name: 'Shadow', starter: true, ink: 'light' },
   { id: 'zombie', name: 'Zombie' },
   { id: 'lava', name: 'Lava' },
   { id: 'moss', name: 'Moss', starter: true },
   { id: 'candy', name: 'Candy', starter: true },
-  { id: 'galaxy', name: 'Galaxy' },
-  { id: 'knight', name: 'Knight' },
+  { id: 'galaxy', name: 'Galaxy', ink: 'light' },
+  { id: 'knight', name: 'Knight', ink: 'light' },
   { id: 'tribal', name: 'Tribal' },
   { id: 'crystal', name: 'Crystal' },
   { id: 'pirate', name: 'Pirate' },
   { id: 'robot', name: 'Robot' },
-  { id: 'pumpkin', name: 'Pumpkin' },
+  { id: 'pumpkin', name: 'Pumpkin', ink: 'light' },
   { id: 'christmas', name: 'Christmas' },
-  { id: 'ninja', name: 'Ninja' },
+  { id: 'ninja', name: 'Ninja', ink: 'light' },
   { id: 'coral', name: 'Coral' },
   { id: 'cactus', name: 'Cactus' },
   { id: 'steampunk', name: 'Steampunk' },
-  { id: 'neon', name: 'Neon' },
+  { id: 'neon', name: 'Neon', ink: 'light' },
   { id: 'king', name: 'King' },
   { id: 'graffiti', name: 'Graffiti' },
   { id: 'bee', name: 'Bee' },
   { id: 'zama_hero', name: 'Zama Hero' },
-  { id: 'zkorp', name: 'zKorp' },
+  { id: 'zkorp', name: 'zKorp', ink: 'light' },
   { id: 'hairless_cat', name: 'Hairless Cat' },
-  { id: 'zama_ceo', name: 'Zama CEO' },
+  { id: 'zama_ceo', name: 'Zama CEO', ink: 'light' },
   { id: 'post_quantum', name: 'Post-Quantum' },
   { id: 'miami', name: 'Miami Vice' },
   { id: 'zama_x_zkorp', name: 'Zama x zKorp' },
   { id: 'bitcoin', name: 'Bitcoin' },
-  { id: 'ethereum', name: 'Ethereum' },
-  { id: 'lords', name: 'Lords' },
+  { id: 'ethereum', name: 'Ethereum', ink: 'light' },
+  { id: 'lords', name: 'Lords', ink: 'light' },
   { id: 'eternum', name: 'Eternum' },
   { id: 'starknet', name: 'Starknet' },
 ];

@@ -70,6 +70,7 @@ class LobbyAvatar {
 
   dispose() {
     this.root.removeFromParent();
+    this.body.dispose();
     this.tag?.material.map.dispose();
   }
 }

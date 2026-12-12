@@ -100,6 +100,40 @@ await lobby.waitForFunction(
 await shot(lobby, '01-lobby-picker-and-lineup');
 const lobbyFetched = await fetched(lobby);
 check(lobbyFetched.every((f) => LINEUP.includes(f.replace('.webp', ''))), `lobby fetches only worn skins (${lobbyFetched.join(', ')})`);
+
+// Dark-faced skins ink their eyes and mouth cream; the lineup's earlier skins are disposed
+const LIGHT = ['shadow', 'galaxy', 'knight', 'ninja', 'neon', 'zkorp', 'zama_ceo', 'ethereum'];
+const lineup = (ids) =>
+  lobby.evaluate((ids) => {
+    const members = ids.map((skin, i) => ({ id: 100 + i, name: skin, hue: (i / ids.length) * Math.PI * 2, skin, ready: true }));
+    window.__zf.partyScene.sync(members, 100, 100);
+  }, ids);
+const held = () => lobby.evaluate(() => window.__zf.heldSkinTextures().sort());
+await lineup(LIGHT);
+await lobby.waitForFunction(
+  (ids) => {
+    let shown = 0;
+    window.__zf.partyScene.avatars.forEach((a) => a.body.model.traverse((o) => (shown += ids.includes(o.material?.userData?.shownSkin) ? 1 : 0)));
+    return shown >= ids.length;
+  },
+  LIGHT,
+  { timeout: 60000 },
+);
+const lightHeld = await held();
+check(lightHeld.join() === [...LIGHT].sort().join(), `old lineup's textures disposed, only the worn ones held (${lightHeld.join(', ')})`);
+const inks = await lobby.evaluate(() => {
+  const out = new Set();
+  window.__zf.partyScene.avatars.forEach((a) => a.body.model.traverse((o) => o.material?.userData?.ink && out.add(o.material.userData.ink.color.value.getHexString())));
+  return [...out];
+});
+check(inks.length === 1 && inks[0] !== '000000', `dark-faced skins wear the light ink (${inks.join(', ')})`);
+await lineup(['shadow', 'galaxy', 'ninja', 'zama_ceo']); // fewer, so the faces read
+await sleep(1500);
+await shot(lobby, '02-lobby-light-ink-on-dark-faces');
+await lineup(['golden', 'galaxy']);
+await sleep(500);
+const twoHeld = await held();
+check(twoHeld.join() === 'galaxy,golden', `a lineup of two holds two textures (${twoHeld.join(', ')})`);
 await lobby.context().close();
 
 // 2. In game: local room, two demo bots in random painted skins
@@ -146,7 +180,7 @@ await game.evaluate(() => {
   }
 });
 // The galaxy hands at the bottom are the first-person arms
-await shot(game, `02-in-game-bots-${botSkins.join('-and-')}-first-person-galaxy`);
+await shot(game, `03-in-game-bots-${botSkins.join('-and-')}-first-person-galaxy`);
 if (gpu) {
   const fps = await game.evaluate(
     () =>

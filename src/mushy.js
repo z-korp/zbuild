@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
-import { uniform, dot, normalView, positionViewDirection, attribute, materialColor, vec4 } from 'three/tsl';
+import { uniform, dot, normalView, positionViewDirection, attribute, materialColor, vec4, mix } from 'three/tsl';
 import { toPeakToon } from './materials.js';
-import { isSkin, skinTextureUrl } from '../shared/skins.js';
+import { isSkin, skinOf, skinTextureUrl } from '../shared/skins.js';
 
 // Shared helpers for public/models/mushy_33anims.glb (Mixamo skeleton, 61 nodes,
 // single SkinnedMesh "mesh_char_27" with material "char25", 33 animations at 30 fps).
@@ -219,11 +219,14 @@ export function createMushyMaterial(source, { hue = null, pov = false, skin = nu
   const glow = brewGlow.mul(edge.mul(edge).mul(1.1).add(0.22));
   const emissive = mat.emissiveNode ? mat.emissiveNode.add(glow) : glow;
 
-  // Eyes and mouth (markMushyFaceInk): pure black diffuse and no emissive, so no light,
-  // rim or potion glow can lift them off black.
-  const faceSkin = attribute('faceInk', 'float').oneMinus();
-  mat.colorNode = vec4(materialColor.rgb.mul(faceSkin), materialColor.a);
-  mat.emissiveNode = emissive.mul(faceSkin);
+  // Eyes and mouth (markMushyFaceInk): painted in the skin's ink, black by default with no
+  // emissive, so no light, rim or potion glow can lift them off black. A dark-faced skin
+  // (shared/skins.js `ink: 'light'`) inks them in a soft cream that glows a little, readable at night.
+  const ink = { color: uniform(new THREE.Color(0, 0, 0)), glow: uniform(0) };
+  const faceInk = attribute('faceInk', 'float');
+  mat.colorNode = vec4(mix(materialColor.rgb, ink.color, faceInk), materialColor.a);
+  mat.emissiveNode = mix(emissive, ink.color.mul(ink.glow), faceInk);
+  mat.userData.ink = ink;
   mat.userData.brewGlow = brewGlow;
   mat.userData.baseMap = mat.map;
   setMushySkin(mat, skin);
@@ -234,8 +237,13 @@ export function createMushyMaterial(source, { hue = null, pov = false, skin = nu
 // Skin textures (shared/skins.js), fetched the first time someone in the room wears the skin and
 // shared by every Mushy wearing it. Same sampling as the GLB's own map, so swapping one for the
 // other only rebinds a texture: no shader recompiles, and the frame never waits on a download.
+// A texture nobody wears or still shows any more is disposed at once (1024 px with mipmaps is
+// about 5.6 MB of VRAM each), so a long session never piles up every skin it met.
 const skinTextures = new Map();
 const textureLoader = new THREE.TextureLoader();
+/** The live Mushy materials that wear a skin (released with releaseMushySkins). */
+const wearers = new Set();
+const LIGHT_INK = new THREE.Color(0xf6ead0);
 
 /** Skin `id`'s texture, loading (a promise) the first time it is asked for. */
 function skinTexture(id, like) {
@@ -256,7 +264,7 @@ function skinTexture(id, like) {
         return tex;
       },
       (err) => {
-        skinTextures.delete(id); // a later wear tries again
+        if (skinTextures.get(id) === entry) skinTextures.delete(id); // a later wear tries again
         console.warn(`[skins] could not load ${id}`, err?.message ?? err);
         return null;
       },
@@ -266,19 +274,55 @@ function skinTexture(id, like) {
   return entry;
 }
 
+/** Dispose the skin textures no live material wears, waits for or still shows. */
+function sweepSkinTextures() {
+  const used = new Set();
+  for (const m of wearers) used.add(m.userData.skinId).add(m.userData.shownSkin);
+  for (const [id, entry] of skinTextures) {
+    if (used.has(id)) continue;
+    skinTextures.delete(id);
+    entry.then((tex) => tex?.dispose());
+  }
+}
+
+/** Paint the eyes and mouth in skin `id`'s ink (black, or cream on a dark face). */
+function setInk(mat, id) {
+  const light = isSkin(id) && skinOf(id).ink === 'light';
+  mat.userData.ink?.color.value.copy(light ? LIGHT_INK : new THREE.Color(0, 0, 0));
+  if (mat.userData.ink) mat.userData.ink.glow.value = light ? 0.35 : 0;
+}
+
 /**
  * Dress a Mushy material in skin `id` (shared/skins.js). Until its texture arrives the material
  * keeps what it wears (the GLB's own texture at first); an unknown id or null keeps that too.
  */
 export function setMushySkin(mat, id) {
   if (!mat.userData.baseMap) return;
+  wearers.add(mat);
   mat.userData.skinId = id;
-  if (!isSkin(id)) return;
+  if (!isSkin(id)) return sweepSkinTextures();
   skinTexture(id, mat.userData.baseMap).then((tex) => {
-    if (!tex || mat.userData.skinId !== id || mat.map === tex) return; // a later pick won
+    if (!tex || mat.userData.skinId !== id || !wearers.has(mat)) return; // a later pick won, or released
     mat.map = tex;
+    mat.userData.shownSkin = id;
+    setInk(mat, id);
+    sweepSkinTextures(); // the skin it showed before may be free now
   });
 }
+
+/** A Mushy leaves for good (a player leaves, a lineup shrinks): its materials free their skins. */
+export function releaseMushySkins(root) {
+  root.traverse((o) => {
+    if (!o.isMesh || !wearers.has(o.material)) return;
+    wearers.delete(o.material);
+    o.material.map = o.material.userData.baseMap;
+    o.material.userData.skinId = o.material.userData.shownSkin = null;
+  });
+  sweepSkinTextures();
+}
+
+/** The skin textures held (loaded or loading), for tests and the VRAM budget. */
+export const heldSkinTextures = () => [...skinTextures.keys()];
 
 /** The brew-glow uniforms of every Mushy material under `root` (see createMushyMaterial). */
 export function collectBrewGlow(root) {

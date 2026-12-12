@@ -130,6 +130,7 @@ class RemotePlayer {
 
   dispose() {
     this.root.removeFromParent();
+    this.body.dispose();
   }
 }
 

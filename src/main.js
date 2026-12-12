@@ -13,7 +13,7 @@ import { updateMotes } from './motes.js';
 import { Net } from './net.js';
 import { LocalRoom } from './localRoom.js';
 import { ApprenticeKit } from './apprentice.js';
-import { MUSHY_GLB_URL } from './mushy.js';
+import { MUSHY_GLB_URL, heldSkinTextures } from './mushy.js';
 import { DemoBots } from './bots.js';
 import { LabView } from './lab.js';
 import { VfxSystem, effectPalette } from './vfx.js';
@@ -360,7 +360,7 @@ function teardownGameSession() {
   localRoom?.close();
   localRoom = null;
   if (localBody) {
-    localBody.model.removeFromParent();
+    localBody.dispose();
     localBody = null;
   }
   lab.remoteHeld.clear();
@@ -1973,6 +1973,7 @@ if (import.meta.env.DEV) {
     renderSkins,
     skinReward,
     viewmodel: () => viewmodel,
+    heldSkinTextures,
     beauty: beautyApi,
     pipeline,
     set timeScale(v) {
