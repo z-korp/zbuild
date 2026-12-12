@@ -121,7 +121,20 @@
       #party-members { list-style: none; margin: 0 0 6px; padding: 0; }
       #party-members li { display: flex; align-items: center; gap: 6px; padding: 6px 10px; margin: 4px 0; border-radius: 12px;
         background: rgba(255, 255, 255, 0.06); font-size: 14px; }
-      #party-members .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c); }
+      #party .skin-field { margin-bottom: 12px; font-size: 12px; font-weight: 700; }
+      #party .skin-field .label { display: flex; justify-content: space-between; margin-bottom: 6px; opacity: 0.85; }
+      #party-skin-name { color: #ffd76a; }
+      #party-skins { display: grid; grid-template-columns: repeat(auto-fill, minmax(30px, 1fr)); gap: 4px; }
+      #party .skin { display: grid; place-items: center; height: 32px; padding: 0; border-radius: 10px; cursor: pointer;
+        border: 2px solid rgba(209, 179, 255, 0.25); background: rgba(10, 4, 18, 0.55); transition: transform 0.08s ease, border-color 0.15s ease; }
+      #party .skin:hover { transform: translateY(-1px); border-color: rgba(209, 179, 255, 0.7); }
+      #party .skin[aria-checked='true'] { border-color: #ffd76a; background: rgba(255, 215, 106, 0.16); box-shadow: 0 0 10px rgba(255, 215, 106, 0.45); }
+      /* A little mushroom cap: spots on the cap colour, the stem colour as its rim */
+      #party .skin-cap, #party .skin-dot { display: inline-block; flex: none; border-radius: 99px 99px 4px 4px; border-bottom: 4px solid var(--stem);
+        background: radial-gradient(circle at 30% 50%, var(--spots) 0 13%, transparent 15%), radial-gradient(circle at 62% 32%, var(--spots) 0 11%, transparent 13%),
+          radial-gradient(circle at 78% 66%, var(--spots) 0 9%, transparent 11%), var(--cap); }
+      #party .skin-cap { width: 22px; height: 16px; border-bottom-width: 3px; }
+      #party .skin-dot { width: 18px; height: 13px; border-bottom-width: 3px; filter: drop-shadow(0 0 4px var(--c)); }
       #party-members code { font-size: 10px; opacity: 0.65; }
       #party-members i { opacity: 0.6; font-size: 12px; }
       #party-members .state { margin-left: auto; font-size: 11px; font-weight: 800; text-transform: uppercase; color: #9e8cb8; }
@@ -378,6 +391,10 @@
       </header>
       <section class="panel">
         <label class="field">Your name<input id="name-input" maxlength="20" placeholder="Apprentice" /></label>
+        <div class="skin-field">
+          <div class="label"><span>Your mushroom</span><span id="party-skin-name"></span></div>
+          <div id="party-skins" role="radiogroup" aria-label="Mushroom skin"></div>
+        </div>
         <div id="party-start">
           <button id="party-create" class="btn primary big">Create party</button>
           <div class="or">or join friends</div>

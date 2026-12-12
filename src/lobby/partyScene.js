@@ -19,7 +19,7 @@ const HOST = new THREE.Color(0xffd54f);
 class LobbyAvatar {
   constructor(kit, member) {
     this.id = member.id;
-    this.body = kit.create(member.hue);
+    this.body = kit.create(member.hue, member.skin);
     this.root = new THREE.Group();
     this.root.add(this.body.model);
     this.ring = new THREE.Mesh(
@@ -33,10 +33,15 @@ class LobbyAvatar {
     this.tag = null;
     this.ready = null;
     this.wave = 0;
+    this.turn = 0; // what is left of the full turn that shows off a new skin (radians)
+    this.skin = member.skin;
     this.set(member, false);
   }
 
   set(member, host) {
+    if (member.skin !== this.skin) this.turn = Math.PI * 2;
+    this.skin = member.skin;
+    this.body.setSkin(member.skin);
     const label = host ? `${member.name} ★` : member.name;
     if (this.tag?.userData.name !== label) {
       this.tag?.removeFromParent();
@@ -56,7 +61,8 @@ class LobbyAvatar {
   update(dt, t) {
     this.root.position.lerp(this.target, 1 - Math.exp(-6 * dt));
     // Face the camera, glancing around a little: they are waiting for the others
-    this.root.rotation.y = Math.sin(t * 0.6 + this.id) * 0.25;
+    this.turn = Math.max(0, this.turn - dt * 4.5);
+    this.root.rotation.y = Math.sin(t * 0.6 + this.id) * 0.25 + this.turn;
     const pulse = this.ready ? 0.75 + 0.25 * Math.sin(t * 4) : 0.6;
     this.ring.material.opacity = pulse;
     this.body.update('idle', 0, false, 1, dt, 0);

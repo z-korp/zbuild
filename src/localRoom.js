@@ -5,6 +5,7 @@
 import { Lab, NIGHT_MS } from '../shared/lab.js';
 import { INGREDIENTS, EFFECT_MS } from '../shared/grimoire.js';
 import { SPAWN, inAcid } from '../shared/level.js';
+import { isSkin, freeSkin } from '../shared/skins.js';
 
 const TICK_HZ = 20;
 const RESTART_MS = 25_000;
@@ -29,6 +30,7 @@ const publicState = (pl) => ({
   id: pl.id,
   name: pl.name,
   hue: pl.hue,
+  skin: pl.skin,
   p: pl.p,
   yaw: pl.yaw,
   pitch: pl.pitch,
@@ -119,6 +121,7 @@ export class LocalRoom {
       socket: null,
       name: `Apprentice`,
       hue: Math.random() * Math.PI * 2,
+      skin: freeSkin([...this.players.values()].map((p) => p.skin)), // until the hello names the player's pick
       p: spawnPoint(),
       yaw: 0,
       pitch: 0,
@@ -336,6 +339,7 @@ export class LocalRoom {
       case 'hello':
         if (typeof msg.name === 'string') pl.name = cleanName(msg.name) || pl.name;
         if (finite(msg.hue, 10)) pl.hue = msg.hue;
+        if (isSkin(msg.skin)) pl.skin = msg.skin;
         if (msg.bot === true) pl.bot = true;
         this._broadcast({ t: 'join', player: publicState(pl) }, pl.id);
         break;

@@ -2,12 +2,14 @@
 // Pure (no sockets, injected randomness): server/index.js wires it to the `/party` WebSocket.
 import { randomInt, randomBytes } from 'node:crypto';
 import { CODE_ALPHABET, CODE_LENGTH, MAX_PARTY } from '../shared/party.js';
+import { freeSkin } from '../shared/skins.js';
 
 /** A launched party's code keeps working this long, so a late friend still lands in the game. */
 export const STARTED_TTL_MS = 2 * 60 * 60_000;
 
 /**
- * @typedef {{ id: number, name: string, hue: number, ready: boolean, wallet: string | null }} Member
+ * @typedef {{ id: number, name: string, hue: number, skin?: string, ready: boolean, wallet: string | null }} Member
+ * A member who has not picked a skin is given one nobody in the party wears yet.
  * @typedef {{ code: string, host: number, members: Member[], room: string | null, startedAt: number,
  *   launcher?: string, chain?: { mode: 'fhevm' | 'local', reason?: string } }} Party
  * `launcher`: the launching host's network address, for the per-launcher chain budget; `chain`: what
@@ -37,7 +39,7 @@ export class Parties {
   create(member, now = Date.now()) {
     this.sweep(now);
     this.leave(member.id, now);
-    const party = { code: this.newCode(), host: member.id, members: [{ ...member, ready: false }], room: null, startedAt: 0 };
+    const party = { code: this.newCode(), host: member.id, members: [{ skin: freeSkin([]), ...member, ready: false }], room: null, startedAt: 0 };
     this.byCode.set(party.code, party);
     this.byMember.set(member.id, party);
     return party;
@@ -51,7 +53,7 @@ export class Parties {
     if (party.members.some((m) => m.id === member.id)) return party;
     if (party.members.length >= MAX_PARTY) return 'full';
     this.leave(member.id, now);
-    party.members.push({ ...member, ready: false });
+    party.members.push({ skin: freeSkin(party.members.map((m) => m.skin)), ...member, ready: false });
     this.byMember.set(member.id, party);
     return party;
   }
@@ -68,7 +70,7 @@ export class Parties {
     return this.of(id);
   }
 
-  /** @param {Partial<Pick<Member, 'name' | 'hue' | 'wallet'>>} fields */
+  /** @param {Partial<Pick<Member, 'name' | 'hue' | 'skin' | 'wallet'>>} fields */
   update(id, fields) {
     const m = this.of(id)?.members.find((x) => x.id === id);
     if (!m) return null;
@@ -128,7 +130,7 @@ export class Parties {
       host: party.host,
       room: party.room,
       chain: party.chain ?? null,
-      members: party.members.map(({ id, name, hue, ready, wallet }) => ({ id, name, hue, ready, wallet })),
+      members: party.members.map(({ id, name, hue, skin, ready, wallet }) => ({ id, name, hue, skin, ready, wallet })),
     };
   }
 }
