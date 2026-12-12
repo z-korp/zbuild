@@ -174,7 +174,7 @@ const boot = createBoot({ renderer, warm: warmScene });
 setAssetCompileHook(scheduleCompile);
 // Grass field quality: ?grass=off|low|high (default high); J cycles it in game.
 const grassLabel = Object.assign(document.createElement('div'), { id: 'grass-quality' });
-grassLabel.style.cssText = 'position:fixed;top:50px;left:4px;font:11px monospace;color:#cfe;opacity:.75;pointer-events:none';
+grassLabel.style.cssText = 'position:fixed;bottom:4px;left:4px;font:11px monospace;color:#cfe;opacity:.75;pointer-events:none';
 document.body.appendChild(grassLabel);
 const { grass, ready: worldReady } = buildWorld(scene, {
   grassQuality: new URLSearchParams(location.search).get('grass') ?? 'high',
@@ -300,7 +300,7 @@ const localAct = { name: null, seq: 0 };
 let viewmodel = null;
 
 /** Potion effect on the local player, as the server applied it. */
-const effect = { fx: NEUTRAL, until: 0 };
+const effect = { fx: NEUTRAL, until: 0, ms: 0 };
 let effectMs = 30_000;
 let commitment = null;
 /** What this browser saw of the round, for the end-of-round check on Sepolia (src/web3/verifyReveal.js). */
@@ -859,6 +859,7 @@ function onDrank(msg, thrown = false) {
 function setEffect(fx, ms) {
   effect.fx = fx.backfire ? NEUTRAL : { scale: fx.scale, gravity: fx.gravity, speed: fx.speed };
   effect.until = ms ? performance.now() + ms : 0;
+  effect.ms = ms || 0;
 }
 
 // --- Input ------------------------------------------------------------------
@@ -1746,6 +1747,7 @@ function updateHud() {
   renderEffect(hud.effect, {
     description: left ? describeEffect({ ...effect.fx, backfire: false }) : '',
     seconds: left,
+    total: effect.ms / 1000,
   });
 }
 
