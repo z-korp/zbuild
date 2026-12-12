@@ -1247,6 +1247,7 @@ body:has(#skin-reward.visible) #reveal {
   #skin-reward .skin-name {
     animation: none !important;
   }
+}
 
 /* Sound settings (title and pause menus): music / effects volume and mute */
 .sound-settings {
