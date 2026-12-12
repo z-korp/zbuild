@@ -154,6 +154,37 @@ test('relay', async (t) => {
     const a2 = await join(room, token);
     assert.equal(a2.welcome.resumed, undefined, 'a new seat');
     assert.notEqual(a2.welcome.id, a.welcome.id);
+    // What they held fell to the ground, for anyone to pick up
+    assert.equal(a2.lab.ground.length, 1, 'the held ingredient lies where they stood');
+    await Promise.all([a2.close(), b.close()]);
+  });
+
+  await t.test('the lab as the others left it: ingredients on the ground, cauldron locked by a brew', async () => {
+    const room = `labstate${Date.now()}`;
+    const token = seat('a');
+    const a = await join(room, token);
+    const b = await join(room, seat('b'));
+    // B puts an ingredient down, then brews: the cauldron locks for a while
+    await forage(b, 3);
+    b.send({ t: 'discard', p: [2, 0, 3] });
+    await b.next('lab', (m) => m.ground.length === 1);
+    for (const i of [0, 1]) {
+      await forage(b, i);
+      await pourAtCauldron(b);
+    }
+    await a.close();
+    b.send({ t: 'brew' });
+    await b.next('brewed');
+    // A comes back during the brew: same seat, the ground item and the lock as everyone sees them
+    const a2 = await join(room, token);
+    assert.equal(a2.welcome.resumed, true);
+    assert.equal(a2.lab.ground.length, 1);
+    assert.equal(a2.lab.brewing, true, 'cauldron locked');
+    await forage(a2, 2);
+    a2.send({ t: 'state', p: [CAULDRON[0] + 1, 0, CAULDRON[2]] });
+    await sleep(60);
+    a2.send({ t: 'pour' });
+    await a2.next('busy');
     await Promise.all([a2.close(), b.close()]);
   });
 

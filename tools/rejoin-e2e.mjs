@@ -133,7 +133,10 @@ await shot(B, '03-bob-alice-gone');
 A = await open(ctxA, 'Alice');
 const welcome = await ev(A, () => window.__e2e.last.welcome);
 check(welcome.resumed === true && welcome.id === idA, `Alice resumed her seat (id ${welcome.id})`);
-await A.waitForFunction(() => window.__zf.lab.belt.length === 1, null, { timeout: 5000 });
+await A.waitForFunction(() => window.__zf.lab.belt.length === 1, null, { timeout: 5000 }).catch(async (e) => {
+  console.log(await ev(A, () => [window.__zf.lab.belt, window.__zf.lab.hand, JSON.stringify(window.__e2e.last.welcome.you), window.__e2e.last.inventory]));
+  throw e;
+});
 const afterA = await ev(A, () => ({ hand: window.__zf.lab.hand, belt: [...window.__zf.lab.belt], notes: window.__zf.notebook.entries.size, p: window.__zf.player.position.toArray() }));
 console.log('Alice after rejoining', afterA);
 check(afterA.hand === before.hand, 'held item back');
