@@ -15,8 +15,9 @@ ssh "$HOST" "set -e; cp -a $DIR $DIR.bak-$STAMP && echo backup: $DIR.bak-$STAMP
   rm -f $DIR/server/*.js $DIR/shared/*.js; mkdir -p $DIR/contracts/abi $DIR/contracts/src"
 scp -q server/*.js server/package.json server/package-lock.json "$HOST:$DIR/server/"
 scp -q shared/*.js "$HOST:$DIR/shared/"
-# FHEVM mode: the contract's ABI and index/decode helpers (server/sepoliaChain.js, server/fhevmGrimoire.js);
+# FHEVM mode: the contracts' ABIs (grimoire + MushySkins) and index/decode helpers (server/sepoliaChain.js,
+# server/fhevmGrimoire.js);
 # Node >= 22.18 imports the .ts helper directly (type stripping)
-scp -q contracts/abi/BlindBrewGrimoire.json "$HOST:$DIR/contracts/abi/"
+scp -q contracts/abi/BlindBrewGrimoire.json contracts/abi/MushySkins.json "$HOST:$DIR/contracts/abi/"
 scp -q contracts/src/blindBrewGrimoire.ts "$HOST:$DIR/contracts/src/"
 ssh "$HOST" "cd $DIR/server && npm ci --omit=dev --silent && chown -R zfusion:zfusion $DIR && systemctl restart zfusion-ws && sleep 1 && systemctl is-active zfusion-ws"

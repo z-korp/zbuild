@@ -707,3 +707,6 @@ setInterval(() => {
 }, 1000 / TICK_HZ);
 
 console.log(`${GAME_NAME} relay on ws://${HOST}:${PORT}${DEV ? ' (ZF_DEV test hooks on)' : ''}`);
+// Startup summary for the deploy check (journalctl): the grimoire mode and whether skins are minted
+console.log(`[grimoire] mode ${makeGrimoire.onChain ? `fhevm, contract ${makeGrimoire.chain.address}` : 'local'}`);
+console.log(`[skins] rewards ${skinRewards ? (skinRewards.mode === 'mock' ? 'mock (ZF_DEV)' : `on, MushySkins ${makeGrimoire.chain.skins.address}`) : 'off'}`);
