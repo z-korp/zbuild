@@ -525,6 +525,10 @@ function receive(msg) {
       jumpToNotes = true;
       renderBelt();
       break;
+    case 'busy':
+      // The relay refused a pour: a brew in progress locks the cauldron
+      cauldronBusy();
+      break;
     case 'brewing':
       audio.blip('brew');
       vfx.cauldronBrewComplete(lab.brew.colour.value.getHex());
@@ -828,6 +832,13 @@ const verbs = {
     if (lab.hand) {
       const heldId = lab.hand;
       const pouring = lab.nearCauldron(player.position);
+      if (pouring && lab.brewing) return cauldronBusy();
+      if (!pouring) {
+        // Put it down in front of you: it stays there for anyone to pick up again
+        const p = ahead(0.8);
+        viewmodel?.act('pickup', { target: new THREE.Vector3(...p), at: refreshHeld });
+        return net?.send({ t: 'discard', p });
+      }
       viewmodel?.act('throw', {
         at: () => {
           if (pouring) {
@@ -839,7 +850,7 @@ const verbs = {
           refreshHeld();
         },
       });
-      net?.send({ t: pouring ? 'pour' : 'discard' });
+      net?.send({ t: 'pour' });
       return;
     }
     const stoneId = quest.aimedStone(camera, player.position);
@@ -847,7 +858,9 @@ const verbs = {
       viewmodel?.act('grab', { target: quest.stones[stoneId].root.position.clone(), at: refreshHeld });
       return net?.send({ t: 'takeStone', id: stoneId });
     }
-    const potion = lab.aimedPotion(camera, player.position);
+    // The potion or dropped ingredient under the crosshair, whichever it hits first
+    const pickup = lab.aimedPickup(camera, player.position);
+    const potion = pickup?.potion ?? null;
     if (potion !== null) {
       if (lab.belt.length < 3) {
         lab.deferPickup({ potion });
@@ -860,6 +873,18 @@ const verbs = {
         });
       }
       return net?.send({ t: 'pick', id: potion });
+    }
+    const dropped = pickup?.ground;
+    if (dropped) {
+      lab.deferPickup({ ground: dropped.id });
+      viewmodel?.act('pickup', {
+        target: new THREE.Vector3(...dropped.p),
+        at: () => {
+          lab.commitPickup();
+          refreshHeld();
+        },
+      });
+      return net?.send({ t: 'gather', id: dropped.id });
     }
     const aimed = lab.aimedForage(camera, player.position);
     if (aimed) {
@@ -1572,6 +1597,12 @@ if (DIRECT_ROOM) {
   document.body.classList.remove('in-lobby');
   overlay.classList.remove('hidden');
 }
+/** Feedback for a pour the cauldron refuses while it brews (the relay enforces it too). */
+function cauldronBusy() {
+  audio.blip('locked');
+  banner('<b>The cauldron is brewing</b><br><small>Wait for the potion before adding ingredients</small>', 2.5);
+}
+
 function banner(html, seconds = 5) {
   showBanner(hud.banner, html, seconds);
 }
@@ -1590,16 +1621,21 @@ function updateHud() {
       const stoneId = hand ? null : quest.aimedStone(camera, player.position);
       if (stoneId !== null) parts.push('[E] take the portal stone');
       else if (hand) {
-        parts.push(lab.nearCauldron(player.position) ? `[E] pour ${ingredientNames.get(hand)} into the cauldron` : `[E] drop ${ingredientNames.get(hand)}`);
+        if (!lab.nearCauldron(player.position)) parts.push(`[E] drop ${ingredientNames.get(hand)}`);
+        else parts.push(lab.brewing ? 'The cauldron is brewing: wait for the potion' : `[E] pour ${ingredientNames.get(hand)} into the cauldron`);
       } else {
-        if (lab.aimedPotion(camera, player.position) !== null) parts.push(lab.belt.length < 3 ? '[E] pick up the potion' : 'satchel full');
+        const pickup = lab.aimedPickup(camera, player.position);
+        if (pickup?.potion != null) parts.push(lab.belt.length < 3 ? '[E] pick up the potion' : 'satchel full');
         else {
-          const aimed = lab.aimedForage(camera, player.position);
-          if (aimed) parts.push(`[E] take ${aimed.ing.name}`);
+          const dropped = pickup?.ground;
+          const aimed = dropped ? null : lab.aimedForage(camera, player.position);
+          if (dropped) parts.push(`[E] pick up ${ingredientNames.get(dropped.ingredient) ?? dropped.ingredient}`);
+          else if (aimed) parts.push(`[E] take ${aimed.ing.name}`);
         }
         if (lab.belt.length) parts.push(aimedTeammate() !== null ? '[click] drink · [G] throw at this teammate' : '[click] drink · [G] throw · [Q] put down');
       }
-      if (lab.nearCauldron(player.position) && lab.cauldron?.length) {
+      if (lab.nearCauldron(player.position) && lab.brewing && !hand) parts.push('The cauldron is brewing: no ingredients until the potion is ready');
+      else if (lab.nearCauldron(player.position) && lab.cauldron?.length) {
         const inside = lab.cauldron.map((id) => ingredientNames.get(id) ?? id).join(' + ');
         parts.push(`Cauldron: ${inside}${lab.cauldron.length >= 2 ? ' · [R] brew' : ''} · [X] empty`);
       }

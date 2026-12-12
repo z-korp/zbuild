@@ -25,6 +25,9 @@ so a late friend still gets in. `?room=<name>` skips the lobby (dev and test too
 E take / pour / pick up / carry a portal stone / set it in the portal, R brew, X empty the cauldron, 1-3 pick a potion, click drink,
 G throw at a teammate, Q put down, N grimoire (click turns the page), I encrypted-state
 inspector, K back to the clearing, Enter chat.
+While a potion brews (and, on chain, until it is sealed and any drink of it decrypted) the cauldron
+takes no ingredient: the relay refuses the pour and the player keeps it. An ingredient put down
+(E away from the cauldron) stays on the ground for anyone to pick up again.
 
 ## Wallet without pop-ups
 

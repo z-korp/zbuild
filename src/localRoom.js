@@ -219,12 +219,16 @@ export class LocalRoom {
           this._changed();
         }
         break;
-      case 'pour':
-        if (lab.pour(pl)) {
+      case 'pour': {
+        const poured = lab.pour(pl);
+        // A brew in progress locks the cauldron: the pourer keeps the ingredient and is told why
+        if (poured === 'busy') this._send(pl, { t: 'busy' });
+        else if (poured) {
           this._inventory(pl);
           this._changed();
         }
         break;
+      }
       case 'empty':
         if (lab.empty(pl)) this._changed();
         break;
@@ -244,7 +248,17 @@ export class LocalRoom {
         }
         break;
       case 'discard':
-        if (lab.discard(pl)) this._inventory(pl);
+        // The ingredient stays on the ground where it was put down, for anyone to pick up
+        if (lab.discard(pl, vec3(msg.p) ?? pl.p)) {
+          this._inventory(pl);
+          this._changed();
+        }
+        break;
+      case 'gather':
+        if (Number.isInteger(msg.id) && lab.gather(pl, msg.id)) {
+          this._inventory(pl);
+          this._changed();
+        }
         break;
       case 'drop':
         if (lab.drop(pl, vec3(msg.p) ?? pl.p, slot(msg.slot))) {
@@ -378,7 +392,8 @@ export class LocalRoom {
     if (this.closed) return;
     const players = [...this.players.values()];
     if (!players.length) return;
-    if (this.lab.regrow(now)) this._broadcast(this._labMessage(now));
+    const unlocked = this.lab.brewSettled(now); // the cauldron takes ingredients again
+    if (this.lab.regrow(now) || unlocked) this._broadcast(this._labMessage(now));
     for (const pl of this.lab.expire(players, now)) this._send(pl, { t: 'faded' });
     for (const pl of players) {
       if (pl.stone != null && inAcid(pl.p) && this.lab.fall(pl)) {
