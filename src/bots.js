@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { CAULDRON, FORAGE_SPOTS, SPAWN } from '../shared/level.js';
 import { collide } from './world.js';
+import { SKINS } from '../shared/skins.js';
 
 // Demo players (?bots=N): each bot is a real connection to the relay, driven from this page.
 // Everyone in the room sees them as ordinary apprentices: they forage ingredients out in the
@@ -19,6 +20,7 @@ class Bot {
   constructor(url, index, count, socketFactory = (u) => new WebSocket(u)) {
     this.name = `Bot ${NAMES[index % NAMES.length]}`;
     this.hue = ((index + 0.5) / count) * Math.PI * 2;
+    this.skin = SKINS[Math.floor(Math.random() * SKINS.length)].id; // any painted skin: bots show them off
     this.p = new THREE.Vector3(rand(SPAWN.minX, SPAWN.maxX), 0, rand(SPAWN.minZ, SPAWN.maxZ));
     this.yaw = 0;
     this.anim = 'idle';
@@ -42,7 +44,7 @@ class Bot {
 
   connect() {
     this.ws = this.socketFactory(this.url);
-    this.ws.onopen = () => this.send({ t: 'hello', hue: this.hue, name: this.name, bot: true });
+    this.ws.onopen = () => this.send({ t: 'hello', hue: this.hue, name: this.name, skin: this.skin, bot: true });
     this.ws.onmessage = (e) => this.receive(JSON.parse(e.data));
     this.ws.onclose = () => (this.ws = null);
   }

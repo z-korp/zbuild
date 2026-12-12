@@ -7,6 +7,7 @@ import {
   MUSHY_SCALE,
   attachMushySockets,
   createMushyMaterial,
+  setMushySkin,
   filterArmsOnlyGeometry,
   normalizeMushyArmature,
 } from './mushy.js';
@@ -792,6 +793,13 @@ export class Viewmodel {
     });
 
     return group;
+  }
+
+  /** Wear skin `id` (shared/skins.js) on the arms, as the player's own Mushy wears it. */
+  setSkin(id) {
+    this.model.traverse((o) => {
+      if (o.isMesh) setMushySkin(o.material, id);
+    });
   }
 
   /** Collect bone references, rest transforms, and exact limb lengths for one Mushy arm. */

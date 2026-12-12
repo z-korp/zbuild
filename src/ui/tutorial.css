@@ -263,8 +263,10 @@
   margin: 0;
   text-align: center;
 }
-.tut-skin svg {
+.tut-skin img {
   width: 78%;
+  aspect-ratio: 1;
+  object-fit: contain;
   filter: drop-shadow(0 2px 2px rgba(42, 29, 18, 0.35));
 }
 .tut-skin figcaption {

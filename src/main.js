@@ -31,7 +31,7 @@ import { MockChain } from './web3/mockChain.js';
 import { PartyScene } from './lobby/partyScene.js';
 import { PartyClient } from './lobby/partyClient.js';
 import { normalizeCode, isCode } from '../shared/party.js';
-import { SKINS, DEFAULT_SKIN, isSkin, skinOf, freeSkin } from '../shared/skins.js';
+import { SKINS, STARTER_SKINS, DEFAULT_SKIN, isSkin, skinOf, freeSkin, skinThumbUrl } from '../shared/skins.js';
 import { SkinRewardCard, readOwnedSkins } from './web3/skins.js';
 import { copyText } from './ui/clipboard.js';
 import {
@@ -322,6 +322,7 @@ const localNetState = () => ({
 
 Promise.all([mushyPromise, bookPromise]).then(([mushyGltf, bookGltf]) => {
   viewmodel = new Viewmodel(mushyGltf, bookGltf);
+  if (localBody) viewmodel.setSkin(localBody.skin);
   viewmodel.addLadleTo(scene);
   addViewmodelPass(viewmodel);
   viewmodel.onAct = (name) => {
@@ -373,6 +374,7 @@ function attachLocalBody(kit, hue, skin) {
     o.layers.set(PLAYER_BODY_LAYER);
   });
   player.add(localBody.model);
+  viewmodel?.setSkin(skin);
 }
 
 /**
@@ -1331,11 +1333,9 @@ function storedSkin() {
     return null;
   }
 }
-/** A skin's little cap swatch (the lobby's picker and member list). */
-const skinSwatch = (id, cls = 'skin-dot') => {
-  const skin = skinOf(id);
-  return `<span class="${cls}" style="--cap: ${skin.cap}; --spots: ${skin.spots}; --stem: ${skin.stem}" title="${esc(skin.name)}"></span>`;
-};
+/** A skin's little render (the lobby's picker and member list). */
+const skinSwatch = (id, cls = 'skin-dot') =>
+  `<img class="${cls}" src="${skinThumbUrl(id)}" alt="" title="${esc(skinOf(id).name)}" loading="lazy" decoding="async" draggable="false">`;
 const skinRow = document.getElementById('party-skins');
 skinRow.innerHTML = SKINS.map(
   (s) => `<button type="button" class="skin" role="radio" data-skin="${s.id}" aria-label="${esc(s.name)}">${skinSwatch(s.id, 'skin-cap')}</button>`,
@@ -1344,8 +1344,11 @@ const skinName = document.getElementById('party-skin-name');
 function renderSkins() {
   const current = lobby.skin ?? DEFAULT_SKIN;
   for (const b of skinRow.children) {
-    b.setAttribute('aria-checked', String(b.dataset.skin === current));
-    b.classList.toggle('owned', lobby.owned.has(b.dataset.skin));
+    const id = b.dataset.skin;
+    // The starters, the skins the wallet owns, and whatever the player wears
+    b.hidden = !(STARTER_SKINS.includes(id) || lobby.owned.has(id) || id === current);
+    b.setAttribute('aria-checked', String(id === current));
+    b.classList.toggle('owned', lobby.owned.has(id));
     b.title = `${skinOf(b.dataset.skin).name}${lobby.owned.has(b.dataset.skin) ? ' · you own this skin (NFT)' : ''}`;
   }
   skinName.textContent = `${skinOf(current).name}${lobby.owned.has(current) ? ' · owned' : ''}`;
@@ -1357,6 +1360,16 @@ async function refreshOwnedSkins(owner) {
   } catch {}
   if (!owner) return;
   lobby.owned = await readOwnedSkins(owner);
+  // A skin kept from another wallet: back to a starter
+  if (lobby.skinPicked && !STARTER_SKINS.includes(lobby.skin) && !lobby.owned.has(lobby.skin)) {
+    lobby.skin = freeSkin([]);
+    lobby.skinPicked = false;
+    try {
+      localStorage.removeItem('zfusion-skin');
+    } catch {}
+    if (lobby.view) lobby.party.send('profile', { skin: lobby.skin });
+    else renderSolo();
+  }
   renderSkins();
 }
 skinRow.addEventListener('click', (e) => {

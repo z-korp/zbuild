@@ -2,6 +2,7 @@ import './tutorial.css';
 import { GRIMOIRE_CONTRACT } from '../../shared/contract.js';
 import { INGREDIENTS, MIN_INGREDIENTS, MAX_INGREDIENTS, UNSTABLE_AT } from '../../shared/grimoire.js';
 import { NIGHT_MS, BELT_SIZE } from '../../shared/lab.js';
+import { SKINS, STARTER_SKINS, skinOf, skinThumbUrl } from '../../shared/skins.js';
 
 // The apprentice's primer: an open book shown over the title screen on a first visit, reopened
 // from the menus ("How to play"). Click the right page (or →) to turn forward, the left page (or ←)
@@ -20,28 +21,13 @@ const ink = (id) => {
   return `<span class="tut-ing" style="--c:${i.color}">${i.name}</span>`;
 };
 
-/** Mushy skins shown in chapter III: cap, spots, stem (sRGB). */
-const SKINS = [
-  ['Toadstool', '#e62626', '#f2f2f2', '#ffb050'],
-  ['Bluecap', '#2f6fe0', '#ffd84a', '#f0dcb4'],
-  ['Violet', '#8a3fd8', '#a6f06e', '#e2cdf2'],
-  ['Golden', '#f5b915', '#fff6cf', '#d08a30'],
-  ['Shadow', '#23283a', '#3fe8cc', '#93a3ae'],
-  ['Bubblegum', '#ff6fb4', '#ffffff', '#ffd5e8'],
-  ['Moss', '#3d9a3a', '#eef7b4', '#b98a52'],
-  ['Ember', '#ff7417', '#4a1c08', '#ffd27a'],
-];
+/** A few of the Mushy skins (shared/skins.js) shown in chapter III. */
+const SHOWN_SKINS = ['golden', 'galaxy', 'lava', 'knight', 'pirate', 'robot', 'crystal', 'zama_hero'];
 
-const mushroom = ([name, cap, spots, stem]) => `
+const mushroom = (id) => `
   <figure class="tut-skin">
-    <svg viewBox="0 0 64 64" aria-hidden="true">
-      <path d="M22 36 Q20 52 24 56 L40 56 Q44 52 42 36 Z" fill="${stem}" stroke="#2a1d12" stroke-width="2"/>
-      <circle cx="28" cy="45" r="1.8" fill="#2a1d12"/><circle cx="36" cy="45" r="1.8" fill="#2a1d12"/>
-      <path d="M6 38 Q8 10 32 8 Q56 10 58 38 Q32 44 6 38 Z" fill="${cap}" stroke="#2a1d12" stroke-width="2"/>
-      <circle cx="20" cy="26" r="4" fill="${spots}"/><circle cx="34" cy="18" r="4.5" fill="${spots}"/>
-      <circle cx="46" cy="29" r="3.5" fill="${spots}"/><circle cx="30" cy="32" r="2.5" fill="${spots}"/>
-    </svg>
-    <figcaption>${name}</figcaption>
+    <img src="${skinThumbUrl(id)}" alt="" loading="lazy" decoding="async">
+    <figcaption>${skinOf(id).name}</figcaption>
   </figure>`;
 
 const nightMinutes = Math.round(NIGHT_MS / 60_000);
@@ -144,8 +130,8 @@ const PAGES = [
       <div class="tut-chapter">Chapter III</div>
       <h2>Rewards</h2>
       <p class="tut-drop">Apprentices who beat the spectre are remembered. Win a night and you will earn a random Mushy skin, minted to your wallet as an NFT.</p>
-      <div class="tut-skins">${SKINS.map(mushroom).join('')}</div>
-      <p class="tut-small tut-soon">The skin NFT is not minted yet: these are the skins it will draw from.</p>`,
+      <div class="tut-skins">${SHOWN_SKINS.map(mushroom).join('')}</div>
+      <p class="tut-small tut-soon">${SKINS.length} painted skins to draw from. ${STARTER_SKINS.length} of them are free to wear from the start.</p>`,
   },
   {
     chapter: 'III',
