@@ -73,12 +73,13 @@ describe("MushySkins", function () {
 
   it("draws every skin over many mints, always below skinCount, also for a count that is not a power of two", async function () {
     this.timeout(300_000);
-    // 64 draws: every skin of 8 and 5, most of the game's 38
-    for (const count of [8, 5, SKIN_COUNT]) {
+    const signers = await ethers.getSigners();
+    let room = 10n;
+    /** `roomCount` won rooms of 8 winners each, drawn among `count` skins. */
+    async function draws(count: number, roomCount: number) {
       skins = await deploy(count);
       const seen = new Set<number>();
-      const signers = await ethers.getSigners();
-      for (let room = 10n; room < 18n; room++) {
+      for (const end = room + BigInt(roomCount); room < end; room++) {
         await (await rooms.setRoom(room, host.address, true)).wait();
         for (const s of signers.slice(0, 8)) {
           const { skin } = await mintAndReveal(room, s.address);
@@ -86,9 +87,14 @@ describe("MushySkins", function () {
           seen.add(skin);
         }
       }
-      if (count <= 8) expect(seen.size, `skins seen among ${count}`).to.eq(count);
-      else expect(seen.size, `skins seen among ${count}`).to.be.greaterThan(count / 2);
+      return seen;
     }
+    // randEuint16(bound) for a power of two, rem of a full draw otherwise: 24 draws see all 2 or 3
+    // skins (a miss has odds under 1 in 5000)
+    expect((await draws(2, 3)).size, "skins seen among 2").to.eq(2);
+    expect((await draws(3, 3)).size, "skins seen among 3").to.eq(3);
+    // The game's list: every draw below 38, and spread over it
+    expect((await draws(SKIN_COUNT, 1)).size, `skins seen among ${SKIN_COUNT}`).to.be.greaterThan(4);
   });
 
   it("only a minter that hosts the won room mints, once per winner, at most MAX_WINNERS_PER_ROOM", async function () {

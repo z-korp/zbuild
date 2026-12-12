@@ -139,7 +139,10 @@ describe("BlindBrewGrimoire", function () {
       this.timeout(600_000);
       const sets = game.profileSets();
       const sorted = sets.map((s) => [...s].sort((a, b) => a - b).join());
-      const ROOMS = 30;
+      // Under coverage the instrumented FHE calls are far slower and only the lines count: a few rooms,
+      // permutation checks only (the statistics run in plain npm test)
+      const coverage = !!process.env.SOLIDITY_COVERAGE;
+      const ROOMS = coverage ? 4 : 30;
       const perms = new Set<string>();
       const indexBits = [new Set<number>(), new Set<number>(), new Set<number>(), new Set<number>(), new Set<number>()];
       const sources = Array.from({ length: 8 }, () => new Set<number>());
@@ -160,6 +163,7 @@ describe("BlindBrewGrimoire", function () {
         perms.add(`${index}:${perm.join()}`);
         if (perm.every((from, pos) => from === pos)) identities++;
       }
+      if (coverage) return;
       expect(identities, "rooms left in the set's catalogue order").to.be.lessThan(3);
       expect(perms.size, "distinct draws").to.be.greaterThan(ROOMS - 3);
       sources.forEach((from, pos) => expect(from.size, `position ${pos} draws from`).to.be.greaterThanOrEqual(4));
