@@ -5,7 +5,7 @@ import { createPublicClient, http } from 'viem';
 import { sepolia } from 'viem/chains';
 import SKINS_ABI from '../../contracts/abi/MushySkins.json' with { type: 'json' };
 import { SKINS_CONTRACT } from '../../shared/skinsContract.js';
-import { SKINS, skinOf } from '../../shared/skins.js';
+import { SKINS, skinOf, skinThumbUrl } from '../../shared/skins.js';
 import { SEPOLIA } from '../../shared/fheTelemetry.js';
 
 const RPC_URL = import.meta.env?.VITE_SEPOLIA_RPC_URL || 'https://ethereum-sepolia-rpc.publicnode.com';
@@ -34,11 +34,10 @@ const short = (a) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const txLink = (tx, label) =>
   tx ? `<a href="${SEPOLIA.explorer}/tx/${esc(tx)}" target="_blank" rel="noopener">${esc(label)} <code>${esc(tx.slice(0, 10))}…</code></a>` : '';
 
-/** A big mushroom cap in a skin's colours (or a sealed, unknown one). */
+/** A render of Mushy wearing the skin (or a sealed, unknown one). */
 const cap = (id) => {
   if (!id) return '<div class="cap sealed" aria-label="Sealed skin"><span>?</span></div>';
-  const s = skinOf(id);
-  return `<div class="cap" style="--cap: ${s.cap}; --spots: ${s.spots}; --stem: ${s.stem}" aria-label="${esc(s.name)}"></div>`;
+  return `<img class="cap" src="${skinThumbUrl(id)}" alt="${esc(skinOf(id).name)}">`;
 };
 
 /**

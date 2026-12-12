@@ -1325,20 +1325,16 @@ body:has(#skin-reward.visible) #reveal {
   perspective: 400px;
 }
 #skin-reward .cap {
+  width: 104px;
+  height: 104px;
+  object-fit: contain;
+}
+#skin-reward .cap.sealed {
   width: 112px;
   height: 78px;
   border-radius: 99px 99px 12px 12px;
-  border-bottom: 14px solid var(--stem);
-  background:
-    radial-gradient(circle at 30% 50%, var(--spots) 0 13%, transparent 15%),
-    radial-gradient(circle at 62% 32%, var(--spots) 0 11%, transparent 13%),
-    radial-gradient(circle at 78% 66%, var(--spots) 0 9%, transparent 11%), var(--cap);
+  border-bottom: 14px solid #3b4152;
   box-shadow: inset 0 -8px 16px rgba(0, 0, 0, 0.25);
-}
-#skin-reward .cap.sealed {
-  --cap: #232837;
-  --spots: transparent;
-  --stem: #3b4152;
   display: grid;
   place-items: center;
   font: 700 38px var(--font-display);

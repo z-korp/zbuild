@@ -60,6 +60,9 @@ contract MushySkins is ERC721Enumerable, Ownable, ZamaEthereumConfig {
     IBlindBrewRooms public immutable GRIMOIRE;
     /// @notice How many skins a draw picks from (ids 0 to skinCount - 1).
     uint8 public skinCount;
+    /// @notice Where the skin pictures live: a token's image is imageBaseURI + skin id + ".webp"
+    /// ("unrevealed.webp" until revealSkin), e.g. the game's public/models/skins/nft/ folder.
+    string public imageBaseURI;
     /// @notice Tokens minted so far; token ids run from 1 to minted.
     uint256 public minted;
 
@@ -92,6 +95,10 @@ contract MushySkins is ERC721Enumerable, Ownable, ZamaEthereumConfig {
     /// @param skinCount The new number of skins.
     event SkinCountChanged(uint8 skinCount);
 
+    /// @notice The skin pictures moved.
+    /// @param imageBaseURI The new base URI.
+    event ImageBaseURIChanged(string imageBaseURI);
+
     /// @notice The caller is not a minter (setMinter).
     error NotMinter();
     /// @notice Only the won room's host may mint its rewards.
@@ -113,14 +120,17 @@ contract MushySkins is ERC721Enumerable, Ownable, ZamaEthereumConfig {
     /// @param grimoire_ BlindBrewGrimoire's address.
     /// @param skinCount_ How many skins the game has (shared/skins.js SKINS.length).
     /// @param minters_ The relay wallets allowed to mint from the start.
+    /// @param imageBaseURI_ Where the skin pictures live (see imageBaseURI).
     constructor(
         address grimoire_,
         uint8 skinCount_,
-        address[] memory minters_
+        address[] memory minters_,
+        string memory imageBaseURI_
     ) ERC721("Blind Brew Mushy Skins", "MUSHY") Ownable(msg.sender) {
         if (skinCount_ == 0) revert InvalidSkinCount();
         GRIMOIRE = IBlindBrewRooms(grimoire_);
         skinCount = skinCount_;
+        imageBaseURI = imageBaseURI_;
         for (uint256 i = 0; i < minters_.length; i++) _setMinter(minters_[i], true);
     }
 
@@ -183,6 +193,13 @@ contract MushySkins is ERC721Enumerable, Ownable, ZamaEthereumConfig {
         emit SkinCountChanged(count);
     }
 
+    /// @notice Move the skin pictures (a new host, a new folder). Every token's image follows.
+    /// @param base The new base URI, ending with "/".
+    function setImageBaseURI(string calldata base) external onlyOwner {
+        imageBaseURI = base;
+        emit ImageBaseURIChanged(base);
+    }
+
     /// @notice A token's public state.
     /// @param tokenId The token.
     /// @return roomId The won room it rewards.
@@ -209,7 +226,7 @@ contract MushySkins is ERC721Enumerable, Ownable, ZamaEthereumConfig {
         }
     }
 
-    /// @notice On-chain metadata: the token's skin id and room, or "unrevealed".
+    /// @notice On-chain metadata: the token's skin id, its picture and its room, or "unrevealed".
     /// @param tokenId The token.
     /// @return uri A data: URI holding the JSON metadata.
     function tokenURI(uint256 tokenId) public view override returns (string memory uri) {
@@ -222,7 +239,10 @@ contract MushySkins is ERC721Enumerable, Ownable, ZamaEthereumConfig {
             '{"name":"Mushy skin #',
             Strings.toString(tokenId),
             '","description":"A mushroom skin won in Blind Brew, drawn by FHEVM encrypted randomness.",',
-            '"attributes":[{"trait_type":"skin","value":"',
+            '"image":"',
+            imageBaseURI,
+            skin,
+            '.webp","attributes":[{"trait_type":"skin","value":"',
             skin,
             '"},{"trait_type":"room","value":"',
             Strings.toString(s.roomId),

@@ -15,6 +15,11 @@
         "internalType": "address[]",
         "name": "minters_",
         "type": "address[]"
+      },
+      {
+        "internalType": "string",
+        "name": "imageBaseURI_",
+        "type": "string"
       }
     ],
     "stateMutability": "nonpayable",
@@ -270,6 +275,19 @@
     "anonymous": false,
     "inputs": [
       {
+        "indexed": false,
+        "internalType": "string",
+        "name": "imageBaseURI",
+        "type": "string"
+      }
+    ],
+    "name": "ImageBaseURIChanged",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
         "indexed": true,
         "internalType": "address",
         "name": "relay",
@@ -501,6 +519,19 @@
         "internalType": "address",
         "name": "",
         "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "imageBaseURI",
+    "outputs": [
+      {
+        "internalType": "string",
+        "name": "",
+        "type": "string"
       }
     ],
     "stateMutability": "view",
@@ -769,6 +800,19 @@
       }
     ],
     "name": "setApprovalForAll",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "string",
+        "name": "base",
+        "type": "string"
+      }
+    ],
+    "name": "setImageBaseURI",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"

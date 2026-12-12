@@ -5,7 +5,8 @@ import { ethers, fhevm } from "hardhat";
 
 import { BlindBrewGrimoire__factory, MockRooms, MushySkins, MushySkins__factory } from "../types";
 
-const SKIN_COUNT = 8;
+const SKIN_COUNT = 38;
+const IMAGES = "https://example.test/models/skins/nft/";
 const WON = 1n;
 const LOST = 2n;
 
@@ -26,7 +27,7 @@ describe("MushySkins", function () {
 
   async function deploy(skinCount = SKIN_COUNT, grimoire?: string): Promise<MushySkins> {
     const factory = (await ethers.getContractFactory("MushySkins")) as MushySkins__factory;
-    return factory.deploy(grimoire ?? (await rooms.getAddress()), skinCount, [host.address]);
+    return factory.deploy(grimoire ?? (await rooms.getAddress()), skinCount, [host.address], IMAGES);
   }
 
   beforeEach(async function () {
@@ -72,11 +73,13 @@ describe("MushySkins", function () {
 
   it("draws every skin over many mints, always below skinCount, also for a count that is not a power of two", async function () {
     this.timeout(300_000);
-    for (const count of [SKIN_COUNT, 5]) {
+    const signers = await ethers.getSigners();
+    let room = 10n;
+    /** `roomCount` won rooms of 8 winners each, drawn among `count` skins. */
+    async function draws(count: number, roomCount: number) {
       skins = await deploy(count);
       const seen = new Set<number>();
-      const signers = await ethers.getSigners();
-      for (let room = 10n; room < 18n; room++) {
+      for (const end = room + BigInt(roomCount); room < end; room++) {
         await (await rooms.setRoom(room, host.address, true)).wait();
         for (const s of signers.slice(0, 8)) {
           const { skin } = await mintAndReveal(room, s.address);
@@ -84,8 +87,14 @@ describe("MushySkins", function () {
           seen.add(skin);
         }
       }
-      expect(seen.size, `skins seen among ${count}`).to.eq(count);
+      return seen;
     }
+    // randEuint16(bound) for a power of two, rem of a full draw otherwise: 24 draws see all 2 or 3
+    // skins (a miss has odds under 1 in 5000)
+    expect((await draws(2, 3)).size, "skins seen among 2").to.eq(2);
+    expect((await draws(3, 3)).size, "skins seen among 3").to.eq(3);
+    // The game's list: every draw below 38, and spread over it
+    expect((await draws(SKIN_COUNT, 1)).size, `skins seen among ${SKIN_COUNT}`).to.be.greaterThan(4);
   });
 
   it("only a minter that hosts the won room mints, once per winner, at most MAX_WINNERS_PER_ROOM", async function () {
@@ -142,6 +151,7 @@ describe("MushySkins", function () {
     const json = async () =>
       JSON.parse(Buffer.from((await skins.tokenURI(1n)).split(",")[1], "base64").toString("utf8"));
     expect((await json()).name).to.eq("Mushy skin #1");
+    expect((await json()).image).to.eq(`${IMAGES}unrevealed.webp`);
     expect((await json()).attributes).to.deep.eq([
       { trait_type: "skin", value: "unrevealed" },
       { trait_type: "room", value: "1" },
@@ -151,6 +161,7 @@ describe("MushySkins", function () {
     await (await skins.revealSkin(1n, dec.abiEncodedClearValues, dec.decryptionProof)).wait();
     const { skin } = await skins.skinInfo(1n);
     expect((await json()).attributes[0]).to.deep.eq({ trait_type: "skin", value: String(skin) });
+    expect((await json()).image).to.eq(`${IMAGES}${skin}.webp`);
     await expect(skins.tokenURI(9n)).to.be.revertedWithCustomError(skins, "ERC721NonexistentToken");
   });
 
@@ -169,7 +180,7 @@ describe("MushySkins", function () {
     await expect(skins.setMinter(other.address, false)).to.emit(skins, "MinterSet").withArgs(other.address, false);
     await expect(skins.connect(other).mintSkin(77n, other.address)).to.be.revertedWithCustomError(skins, "NotMinter");
     const factory = (await ethers.getContractFactory("MushySkins")) as MushySkins__factory;
-    const two = await factory.deploy(await rooms.getAddress(), SKIN_COUNT, [host.address, other.address]);
+    const two = await factory.deploy(await rooms.getAddress(), SKIN_COUNT, [host.address, other.address], IMAGES);
     expect([await two.minters(host.address), await two.minters(other.address)]).to.deep.eq([true, true]);
   });
 
@@ -180,10 +191,22 @@ describe("MushySkins", function () {
       "OwnableUnauthorizedAccount",
     );
     await expect(skins.setSkinCount(7)).to.be.revertedWithCustomError(skins, "InvalidSkinCount");
-    await expect(skins.setSkinCount(12)).to.emit(skins, "SkinCountChanged").withArgs(12);
-    expect(await skins.skinCount()).to.eq(12);
+    await expect(skins.setSkinCount(40)).to.emit(skins, "SkinCountChanged").withArgs(40);
+    expect(await skins.skinCount()).to.eq(40);
     await (await skins.mintSkin(WON, player.address)).wait();
-    expect((await skins.skinInfo(1n)).drawnAmong).to.eq(12);
+    expect((await skins.skinInfo(1n)).drawnAmong).to.eq(40);
+  });
+
+  it("the owner moves the skin pictures; nobody else can", async function () {
+    expect(await skins.imageBaseURI()).to.eq(IMAGES);
+    await expect(skins.connect(player).setImageBaseURI("https://evil.test/")).to.be.revertedWithCustomError(
+      skins,
+      "OwnableUnauthorizedAccount",
+    );
+    await expect(skins.setImageBaseURI("ipfs://cid/")).to.emit(skins, "ImageBaseURIChanged").withArgs("ipfs://cid/");
+    await (await skins.mintSkin(WON, player.address)).wait();
+    const meta = JSON.parse(Buffer.from((await skins.tokenURI(1n)).split(",")[1], "base64").toString("utf8"));
+    expect(meta.image).to.eq("ipfs://cid/unrevealed.webp");
   });
 
   it("supports the ERC-721 and enumerable interfaces", async function () {

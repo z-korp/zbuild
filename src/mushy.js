@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
-import { uniform, dot, normalView, positionViewDirection, attribute, materialColor, vec3, vec4, max, min, mix, smoothstep } from 'three/tsl';
+import { uniform, dot, normalView, positionViewDirection, attribute, materialColor, vec4 } from 'three/tsl';
 import { toPeakToon } from './materials.js';
-import { skinOf } from '../shared/skins.js';
+import { isSkin, skinTextureUrl } from '../shared/skins.js';
 
 // Shared helpers for public/models/mushy_33anims.glb (Mixamo skeleton, 61 nodes,
 // single SkinnedMesh "mesh_char_27" with material "char25", 33 animations at 30 fps).
@@ -222,63 +222,62 @@ export function createMushyMaterial(source, { hue = null, pov = false, skin = nu
   // Eyes and mouth (markMushyFaceInk): pure black diffuse and no emissive, so no light,
   // rim or potion glow can lift them off black.
   const faceSkin = attribute('faceInk', 'float').oneMinus();
-  const swap = skinSwapNode(materialColor.rgb);
-  mat.colorNode = vec4(swap.color.mul(faceSkin), materialColor.a);
+  mat.colorNode = vec4(materialColor.rgb.mul(faceSkin), materialColor.a);
   mat.emissiveNode = emissive.mul(faceSkin);
   mat.userData.brewGlow = brewGlow;
-  mat.userData.skin = swap.uniforms;
+  mat.userData.baseMap = mat.map;
   setMushySkin(mat, skin);
 
   return mat;
 }
 
-/**
- * Skin palette swap (shared/skins.js) on texture_25.png's colour blocks, in one shader for every
- * skin (only uniforms change, so a new pick never recompiles anything):
- *   - the cap family, red through pink to the white spots (blue/green about equal, or red far
- *     over green), becomes
- *     mix(cap, spots) along the red to white axis (green/red), so the spots' soft edges stay soft;
- *   - the stem family, the saturated orange of the stem and gills (blue well under green),
- *     becomes the stem colour;
- *   - the peach face and hands (blue/green ~0.7, green/red ~0.78) and the dark grey shoes keep
- *     the texture's colours.
- * Each keeps the texel's brightness against its block's reference, so brush strokes stay.
- */
-function skinSwapNode(base) {
-  const uniforms = {
-    on: uniform(0),
-    cap: uniform(new THREE.Color()),
-    spots: uniform(new THREE.Color()),
-    stem: uniform(new THREE.Color()),
-  };
-  const s = base.max(1e-4).pow(1 / 2.2); // ~sRGB, where the texture's blocks were painted
-  const hi = max(max(s.r, s.g), s.b);
-  const lit = smoothstep(0.1, 0.25, hi); // the black atlas padding stays out
-  const bg = s.b.div(s.g.max(1e-3));
-  const gr = s.g.div(s.r.max(1e-3));
-  // Cap family: blue about green (red to white), or red well over green (the cap's red where the
-  // texture filter blends it into the orange gills, which blue/green alone would miss).
-  // The dark grey shoes are blue about green too: only bright texels count.
-  const capW = max(smoothstep(0.78, 0.9, bg), smoothstep(0.3, 0.42, gr).oneMinus()).mul(smoothstep(0.3, 0.5, hi));
-  const toSpot = smoothstep(0.2, 0.9, gr);
-  const capShade = hi.div(0.94).clamp(0, 1.25).pow(2.2);
-  const capColor = mix(uniforms.cap, uniforms.spots, toSpot).mul(capShade);
-  const stemW = smoothstep(0.52, 0.62, bg).oneMinus().mul(lit);
-  const stemShade = s.r.add(s.g).mul(0.5).div(0.84).clamp(0, 1.25).pow(2.2);
-  const stemColor = uniforms.stem.mul(stemShade);
-  const swapped = mix(mix(base, capColor, capW), stemColor, stemW);
-  return { uniforms, color: mix(base, swapped, uniforms.on) };
+// Skin textures (shared/skins.js), fetched the first time someone in the room wears the skin and
+// shared by every Mushy wearing it. Same sampling as the GLB's own map, so swapping one for the
+// other only rebinds a texture: no shader recompiles, and the frame never waits on a download.
+const skinTextures = new Map();
+const textureLoader = new THREE.TextureLoader();
+
+/** Skin `id`'s texture, loading (a promise) the first time it is asked for. */
+function skinTexture(id, like) {
+  let entry = skinTextures.get(id);
+  if (!entry) {
+    entry = textureLoader.loadAsync(skinTextureUrl(id)).then(
+      (tex) => {
+        tex.flipY = false; // glTF UV convention, as the GLB's own map
+        tex.colorSpace = THREE.SRGBColorSpace;
+        if (like) {
+          tex.wrapS = like.wrapS;
+          tex.wrapT = like.wrapT;
+          tex.magFilter = like.magFilter;
+          tex.minFilter = like.minFilter;
+          tex.anisotropy = like.anisotropy;
+        }
+        tex.needsUpdate = true;
+        return tex;
+      },
+      (err) => {
+        skinTextures.delete(id); // a later wear tries again
+        console.warn(`[skins] could not load ${id}`, err?.message ?? err);
+        return null;
+      },
+    );
+    skinTextures.set(id, entry);
+  }
+  return entry;
 }
 
-/** Dress a Mushy material in skin `id` (shared/skins.js); the original skin is the texture itself. */
+/**
+ * Dress a Mushy material in skin `id` (shared/skins.js). Until its texture arrives the material
+ * keeps what it wears (the GLB's own texture at first); an unknown id or null keeps that too.
+ */
 export function setMushySkin(mat, id) {
-  const u = mat.userData.skin;
-  if (!u) return;
-  const skin = skinOf(id);
-  u.on.value = skin.original ? 0 : 1;
-  u.cap.value.set(skin.cap);
-  u.spots.value.set(skin.spots);
-  u.stem.value.set(skin.stem);
+  if (!mat.userData.baseMap) return;
+  mat.userData.skinId = id;
+  if (!isSkin(id)) return;
+  skinTexture(id, mat.userData.baseMap).then((tex) => {
+    if (!tex || mat.userData.skinId !== id || mat.map === tex) return; // a later pick won
+    mat.map = tex;
+  });
 }
 
 /** The brew-glow uniforms of every Mushy material under `root` (see createMushyMaterial). */
