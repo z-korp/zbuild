@@ -1,9 +1,9 @@
 # Portal quest models
 
 glTF 2.0 binary, Y-up, metres, front = +Z, transforms applied (anchors and stone spots keep a
-translation, which is their pivot). Renders: `docs/portal-quest-renders/` (Blender renders of
+translation, which is their pivot). Renders: `docs/design/portal-quest-renders/` (Blender renders of
 the exported GLBs placed in the forest layout of `shared/level.js`, plus `game/` screenshots
-from `tools/portal-quest-captures.mjs`).
+from `tools/qa/portal-quest-captures.mjs`).
 
 Node `extras` (Blender custom properties) tag what the game needs:
 `pq_kind` = `portal_frame | portal_active | carry_stone | stone_spot | stone_anchor | hazard_surface`.

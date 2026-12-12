@@ -41,7 +41,7 @@ const RESTART_MS = 25_000;
 const SEAT_GRACE_MS = Number(process.env.SEAT_GRACE_MS) > 0 ? Number(process.env.SEAT_GRACE_MS) : 120_000;
 /** Length of the night until midnight (ms); NIGHT_MS=60000 for a one-minute test night. */
 const NIGHT = Number(process.env.NIGHT_MS) > 0 ? Number(process.env.NIGHT_MS) : NIGHT_MS;
-/** Test automation only (tools/portal-quest-captures.mjs): ZF_DEV=1 accepts 'dev' messages. Never in production. */
+/** Test automation only (tools/qa/portal-quest-captures.mjs): ZF_DEV=1 accepts 'dev' messages. Never in production. */
 const DEV = process.env.ZF_DEV === '1';
 /** GRIMOIRE_MODE=fhevm: the grimoire is BlindBrewGrimoire.sol on Sepolia; default: local sealed grimoire. */
 const makeGrimoire = await grimoireFactory(process.env);
@@ -606,7 +606,7 @@ wss.on('connection', (ws, req) => {
           g.ready = (handle) => Date.now() >= (readyAt.get(handle) ?? 0);
         }
         if (msg.openPortal === true) {
-          // Skip the stone quest (tools/skin-nft-captures.mjs): every socket holds its stone
+          // Skip the stone quest (tools/qa/skin-nft-captures.mjs): every socket holds its stone
           lab.sockets = lab.sockets.map((_, i) => i);
           changed();
         }

@@ -2,9 +2,9 @@
 // Each skin is one 1024 px WebP on the UV layout of mushy_33anims.glb, public/models/skins/<id>.webp,
 // loaded only when someone in the room wears it (src/mushy.js); the eyes and mouth stay black
 // whatever the texture (markMushyFaceInk). public/models/skins/manifest.json is the Blender bot's
-// list of the same skins, and tools/skin-images.mjs makes each skin's thumbnail and NFT image.
+// list of the same skins, and tools/assets/skin-images.mjs makes each skin's thumbnail and NFT image.
 //
-// Adding a skin is one line at the end of the list, then node tools/skin-images.mjs: a skin's
+// Adding a skin is one line at the end of the list, then node tools/assets/skin-images.mjs: a skin's
 // index is its id in the MushySkins NFT (contracts/), so never reorder or remove one (the
 // contract's owner then raises skinCount with setSkinCount). `starter` skins are free to wear;
 // the others are worn once the player's wallet holds them as MushySkins tokens (the relay checks,

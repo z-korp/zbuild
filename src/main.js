@@ -63,7 +63,7 @@ document.title = GAME_NAME;
 document.getElementById('game-name').textContent = GAME_NAME;
 
 // --- Renderer / scene -------------------------------------------------------
-// ?gputime=1 turns on WebGPU timestamp queries (tools/grass-captures.mjs reads GPU frame time).
+// ?gputime=1 turns on WebGPU timestamp queries (GPU frame time for profiling).
 const renderer = new THREE.WebGPURenderer({ antialias: true, trackTimestamp: new URLSearchParams(location.search).has('gputime') });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
 renderer.setSize(window.innerWidth, window.innerHeight);
