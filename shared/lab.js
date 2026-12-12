@@ -209,6 +209,14 @@ export class Lab {
     stone.p = [...spot.stone];
   }
 
+  /**
+   * Player went back to the clearing on their own: a carried stone does not come along (it would
+   * skip the acid), it stays where they stood. Returns true when a stone was put down.
+   */
+  goHome(pl) {
+    return pl.stone != null && this.dropStone(pl, pl.p);
+  }
+
   /** Player fell in the acid: the stone they carried goes back to its challenge spot. */
   fall(pl) {
     const stone = this.stones[pl.stone];

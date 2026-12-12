@@ -68,6 +68,8 @@ class Bot {
     } else if (msg.t === 'lab') {
       this.potions = msg.potions;
       this.picked = new Set(msg.picked ?? []);
+    } else if (msg.t === 'moved') {
+      this.p.fromArray(msg.p);
     } else if (msg.t === 'restart') {
       this.p.fromArray(msg.spawn);
       this.plan = [];
