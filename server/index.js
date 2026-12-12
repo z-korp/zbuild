@@ -48,6 +48,8 @@ const NIGHT = Number(process.env.NIGHT_MS) > 0 ? Number(process.env.NIGHT_MS) : 
  * 'state' set a player anywhere (no movement check, server/movement.js). Never in production.
  */
 const DEV = process.env.ZF_DEV === '1';
+/** Movement check on (always, except ZF_DEV without MOVE_CHECK=1: QA of the check with the dev hooks). */
+const MOVE_CHECK = !DEV || process.env.MOVE_CHECK === '1';
 /** GRIMOIRE_MODE=fhevm: the grimoire is BlindBrewGrimoire.sol on Sepolia; default: local sealed grimoire. */
 const makeGrimoire = await grimoireFactory(process.env);
 /**
@@ -490,7 +492,7 @@ wss.on('connection', (ws, req) => {
       case 'state': {
         const p = vec3(msg.p);
         // Test automation (ZF_DEV) puts players anywhere at once; nobody else does (issue #80)
-        if (p && DEV) place(pl, p);
+        if (p && !MOVE_CHECK) place(pl, p);
         else if (p) {
           // Where the client says it is, checked against what its body could do
           const now = Date.now();
