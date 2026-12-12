@@ -263,6 +263,24 @@ test('stones open by the public rule on the proven effect, for every potion and 
   assert.ok(opened > 0, 'some potions open stones');
 });
 
+test('wonRoom: the room id once the third stone is recorded on chain (RoomWon), null before', async () => {
+  const chain = mockChain();
+  const g = createFhevmGrimoire({ chain, ...fast });
+  assert.equal(await g.wonRoom(), null, 'no stone yet');
+  const open = new Set();
+  for (const recipe of allRecipes()) {
+    if (open.size === STONES.length) break;
+    const potion = g.mix(recipe);
+    const effect = await g.drink(potion);
+    if (effect.backfire) continue;
+    for (const spot of STONES) if (!open.has(spot) && g.unlocks(spot, { ...withoutChain(effect), potion })) open.add(spot);
+  }
+  assert.equal(open.size, STONES.length, 'a fair table opens every stone');
+  const roomId = await g.wonRoom();
+  assert.equal(String(roomId), g.info().roomId);
+  assert.equal(g.info().won, true);
+});
+
 test('no potion, an unknown one or an unknown spot opens nothing, without a chain call', async () => {
   const chain = mockChain();
   const g = createFhevmGrimoire({ chain, ...fast });

@@ -9,6 +9,7 @@ import { sepolia } from '@zama-fhe/sdk/chains';
 import { createConfig } from '@zama-fhe/sdk/ethers';
 import { node } from '@zama-fhe/sdk/node';
 import GRIMOIRE_ABI from '../contracts/abi/BlindBrewGrimoire.json' with { type: 'json' };
+import SKINS_ABI from '../contracts/abi/MushySkins.json' with { type: 'json' };
 import { decodeEffect } from '../contracts/src/blindBrewGrimoire.ts';
 import { retry } from './retry.js';
 
@@ -72,7 +73,7 @@ export function alreadyDone(err, iface) {
   const revert = decodeRevert(err, iface);
   if (!revert) return false;
   if (revert.name === 'WrongPotionState' || revert.name === 'WrongRoomState') return revert.args[0] === DONE_STATE;
-  return revert.name === 'StoneAlreadyOpen';
+  return revert.name === 'StoneAlreadyOpen' || revert.name === 'AlreadyRevealed';
 }
 
 /** The contract's custom error in `err` ({ name, args }), or null. */
@@ -107,20 +108,22 @@ export function describeError(err, iface) {
 }
 
 /**
- * @param {{ rpcUrl: string, privateKey: string, address: string, relayerApiKey?: string,
- *   confirmations?: number }} options
+ * @param {{ rpcUrl: string, privateKey: string, address: string, skinsAddress?: string | null,
+ *   relayerApiKey?: string, confirmations?: number }} options
+ * `skinsAddress`: the MushySkins contract (shared/skinsContract.js); none, no skin rewards.
  * `confirmations`: blocks to wait per transaction. One: a stale load-balanced RPC that estimates the
  * next call before it sees this block fails the estimation, which send() tries again (estimateGasPolicy).
  * `log.info` gets one line per step of each transaction, with its timing (never a key).
  * `relayerApiKey`: the Zama relayer API key, sent as its x-api-key header (server side only).
  * @returns {Promise<import('./fhevmGrimoire.js').GrimoireChain>}
  */
-export async function connectSepolia({ rpcUrl, privateKey, address, relayerApiKey, confirmations = 1, log = console }) {
+export async function connectSepolia({ rpcUrl, privateKey, address, skinsAddress, relayerApiKey, confirmations = 1, log = console }) {
   const provider = new JsonRpcProvider(rpcUrl);
   const wallet = new Wallet(privateKey, provider);
   // One wallet serves every room: the nonce manager keeps their concurrent transactions in order
   const signer = new NonceManager(wallet);
   const contract = new Contract(address, GRIMOIRE_ABI, signer);
+  const skins = skinsAddress ? new Contract(skinsAddress, SKINS_ABI, signer) : null;
   const { chainId } = await provider.getNetwork();
   if (Number(chainId) !== sepolia.id) throw new Error(`SEPOLIA_RPC_URL is chain ${chainId}, not Sepolia (${sepolia.id})`);
   const fheChain = { ...sepolia, network: rpcUrl, ...(relayerApiKey && { auth: { __type: 'ApiKeyHeader', value: relayerApiKey } }) };
@@ -129,28 +132,28 @@ export async function connectSepolia({ rpcUrl, privateKey, address, relayerApiKe
 
   // The relay's chain log: one line per step of each transaction (never a key or a secret value)
   const say = (line) => log.info(`[chain] ${new Date().toISOString()} ${line}`);
-  const why = (err) => describeError(err, contract.interface);
+  const why = (err, on = contract) => describeError(err, on.interface);
 
   /**
    * Send `method(...args)` and wait for its receipt. `progress({ step: 'checked' })` fires once its
    * gas estimate passed, that is once the contract ran the call (for a finalize*, the KMS proof
    * check) on the latest state without reverting; `progress({ step: 'mining', tx })` once the
-   * transaction is out, so the HUD can link it while the block comes.
+   * transaction is out, so the HUD can link it while the block comes. `on`: the contract called.
    */
-  async function send(method, args, progress = () => {}) {
+  async function send(method, args, progress = () => {}, on = contract) {
     const started = Date.now();
     // Estimated apart, before the nonce manager hands out a nonce: a failed estimation inside
     // sendTransaction would leave a nonce gap that stalls every later transaction of the wallet
-    const gasLimit = await retry(() => contract[method].estimateGas(...args), {
+    const gasLimit = await retry(() => on[method].estimateGas(...args), {
       tries: 5,
       delayMs: 3000,
-      policy: (err) => estimateGasPolicy(err, contract.interface),
-      onRetry: (err, attempt, ms) => say(`${method} estimateGas failed (${why(err)}), retry ${attempt} in ${ms} ms`),
+      policy: (err) => estimateGasPolicy(err, on.interface),
+      onRetry: (err, attempt, ms) => say(`${method} estimateGas failed (${why(err, on)}), retry ${attempt} in ${ms} ms`),
     });
     progress({ step: 'checked' });
     let tx;
     try {
-      tx = await retry(() => contract[method](...args, { gasLimit }), {
+      tx = await retry(() => on[method](...args, { gasLimit }), {
         tries: 3,
         delayMs: 1000,
         policy: nonceRetryPolicy,
@@ -214,18 +217,18 @@ export async function connectSepolia({ rpcUrl, privateKey, address, relayerApiKe
     }
   }
 
-  /** Args of the first `name` event the contract emitted in `receipt`, or null. */
-  function event(receipt, name) {
+  /** Args of the first `name` event the contract `on` emitted in `receipt`, or null. */
+  function event(receipt, name, on = contract) {
     for (const log of receipt.logs) {
-      if (log.address.toLowerCase() !== address.toLowerCase()) continue;
-      const parsed = contract.interface.parseLog(log);
+      if (log.address.toLowerCase() !== on.target.toLowerCase()) continue;
+      const parsed = on.interface.parseLog(log);
       if (parsed?.name === name) return parsed.args;
     }
     return null;
   }
 
-  function mustEvent(receipt, name) {
-    const args = event(receipt, name);
+  function mustEvent(receipt, name, on = contract) {
+    const args = event(receipt, name, on);
     if (!args) throw new Error(`${name} not emitted (${receipt.hash})`);
     return args;
   }
@@ -237,10 +240,10 @@ export async function connectSepolia({ rpcUrl, privateKey, address, relayerApiKe
    * then reverts. The contract stored that result after checking the same proof, so it is the
    * answer: `stored()` reads it (null while not finalized), and only a finalize nobody mined fails.
    */
-  async function finalizedBy(method, err, stored) {
+  async function finalizedBy(method, err, stored, on = contract) {
     const result = await stored().catch(() => null);
     if (!result) throw err;
-    say(`${method} already finalized by another sender (${why(err)}): the stored result counts`);
+    say(`${method} already finalized by another sender (${why(err, on)}): the stored result counts`);
     return { ...result, txHash: null };
   }
 
@@ -316,6 +319,41 @@ export async function connectSepolia({ rpcUrl, privateKey, address, relayerApiKe
         });
       }
       return { table: [...mustEvent(receipt, 'GrimoireRevealed').table], txHash: receipt.hash };
+    },
+
+    /**
+     * MushySkins (contracts/contracts/MushySkins.sol), null when none is deployed. This wallet hosts
+     * every room, so it may mint the rewards of the rooms it won on chain.
+     */
+    skins: skins && {
+      address: skinsAddress,
+      describeError: (err) => describeError(err, skins.interface),
+
+      /** Mint `to`'s token for won room `roomId`; its skin is drawn encrypted, public to decrypt. */
+      async mintSkin(roomId, to, progress) {
+        const receipt = await send('mintSkin', [roomId, to], progress, skins);
+        const { tokenId, drawHandle } = mustEvent(receipt, 'SkinDrawn', skins);
+        return { tokenId, handle: drawHandle, txHash: receipt.hash };
+      },
+
+      /** Publish a token's skin with its KMS proof (permissionless: another sender may be first). */
+      async revealSkin(tokenId, decrypted, progress) {
+        let receipt;
+        try {
+          receipt = await send('revealSkin', [tokenId, decrypted.abiEncodedClearValues, decrypted.decryptionProof], progress, skins);
+        } catch (err) {
+          return finalizedBy(
+            'revealSkin',
+            err,
+            async () => {
+              const info = await skins.skinInfo(tokenId);
+              return info.revealed && { skin: Number(info.skin) };
+            },
+            skins,
+          );
+        }
+        return { skin: Number(mustEvent(receipt, 'SkinRevealed', skins).skin), txHash: receipt.hash };
+      },
     },
 
     async publicDecrypt(handles) {

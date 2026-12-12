@@ -270,6 +270,17 @@ export function createFhevmGrimoire({ chain, onChange = () => {}, onTelemetry = 
       return revealing;
     },
 
+    /**
+     * The on-chain room id once it is won (RoomWon mined: every stone recorded with a proven
+     * effect), after waiting for the stones still being recorded; null when the chain did not
+     * record the win. What a MushySkins reward needs (server/skinRewards.js).
+     */
+    async wonRoom() {
+      const roomId = await room.catch(() => null);
+      await Promise.allSettled(stoneRecords.values());
+      return status.won ? roomId : null;
+    },
+
     /** On-chain status for room snapshots: no secret in it, only ids, counts and transactions. */
     info() {
       const count = (state) => [...potions.values()].filter((p) => p.state === state).length;

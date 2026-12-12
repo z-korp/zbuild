@@ -135,6 +135,10 @@
           radial-gradient(circle at 78% 66%, var(--spots) 0 9%, transparent 11%), var(--cap); }
       #party .skin-cap { width: 22px; height: 16px; border-bottom-width: 3px; }
       #party .skin-dot { width: 18px; height: 13px; border-bottom-width: 3px; filter: drop-shadow(0 0 4px var(--c)); }
+      /* A skin the connected wallet owns as an NFT: a little gold gem in the corner */
+      #party .skin { position: relative; }
+      #party .skin.owned::after { content: ''; position: absolute; top: 2px; right: 2px; width: 7px; height: 7px; border-radius: 2px;
+        transform: rotate(45deg); background: linear-gradient(135deg, #fff4b8, #ffb300); box-shadow: 0 0 6px #ffd76a; }
       #party-members code { font-size: 10px; opacity: 0.65; }
       #party-members i { opacity: 0.6; font-size: 12px; }
       #party-members .state { margin-left: auto; font-size: 11px; font-weight: 800; text-transform: uppercase; color: #9e8cb8; }
@@ -389,6 +393,7 @@
     <div id="fx-midnight"></div>
     <div id="gameover"></div>
     <div id="reveal"></div>
+    <div id="skin-reward" role="dialog" aria-live="polite" aria-label="Mushy skin reward"></div>
     <div id="party">
       <header class="brand">
         <h1>Blind Brew</h1>

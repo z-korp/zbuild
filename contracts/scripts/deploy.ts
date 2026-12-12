@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import hre, { ethers } from "hardhat";
 
-import { verifyOnSourcify } from "./verify-sourcify";
+import { verifyOnEtherscan, verifyOnSourcify } from "./verify-sourcify";
 
 const CONFIRMATIONS = Number(process.env.CONFIRMATIONS ?? 5);
 
@@ -50,29 +50,7 @@ async function main() {
     );
   }
 
-  if (process.env.ETHERSCAN_API_KEY) {
-    // Tolerate re-runs against an already verified address (as z-korp/Perudo's deploy task does).
-    // Etherscan may not have indexed the bytecode yet: retry a few times before giving up.
-    for (let attempt = 1; ; attempt++) {
-      try {
-        await hre.run("verify:verify", { address, constructorArguments: [] });
-        break;
-      } catch (e) {
-        const msg = (e as Error).message;
-        if (/already verified/i.test(msg)) {
-          console.log("already verified");
-          break;
-        }
-        if (attempt >= 6) throw e;
-        console.log(`verify attempt ${attempt} failed (${msg.slice(0, 100)}), retrying in 20 s`);
-        await new Promise((r) => setTimeout(r, 20_000));
-      }
-    }
-  } else {
-    console.warn(
-      "ETHERSCAN_API_KEY unset: skipped verification (npx hardhat verify --network sepolia " + address + ")",
-    );
-  }
+  await verifyOnEtherscan(address);
   // Second proof of the source, needs no key
   console.log(`Sourcify verified (${await verifyOnSourcify(deployment.chainId, address)})`);
 }

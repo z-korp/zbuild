@@ -3,6 +3,7 @@
 
 import { createGrimoire } from './grimoire.js';
 import { GRIMOIRE_CONTRACT } from '../shared/contract.js';
+import { SKINS_CONTRACT } from '../shared/skinsContract.js';
 
 /**
  * The grimoire factory selected by the environment: GRIMOIRE_MODE=fhevm plays against the
@@ -23,11 +24,14 @@ export async function grimoireFactory(env = process.env) {
     privateKey: env.GRIMOIRE_PRIVATE_KEY,
     // The deployed contract, written by contracts/scripts/deploy.ts
     address: GRIMOIRE_CONTRACT.address,
+    // MushySkins, written by contracts/scripts/deploy-skins.ts (null: no skin rewards)
+    skinsAddress: SKINS_CONTRACT?.address ?? null,
     relayerApiKey: env.RELAYER_API_KEY || undefined,
   });
   // `local`: a room not allowed to spend the wallet (server/chainBudget.js) plays the local grimoire
   const factory = ({ onChange, onTelemetry, onRevoked, local } = {}) =>
     local ? createGrimoire({ onTelemetry }) : createFhevmGrimoire({ chain, onChange, onTelemetry, onRevoked });
   factory.onChain = true;
+  factory.chain = chain;
   return factory;
 }
