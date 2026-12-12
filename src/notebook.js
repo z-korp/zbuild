@@ -20,7 +20,7 @@ export class Notebook {
   constructor(pages) {
     this.pages = pages;
     this.ingredients = new Map();
-    this.entries = new Map(); // recipe key -> { recipe, effects: [], pending }
+    this.entries = new Map(); // recipe key -> { recipe, effects: [], drinkers: [], pending }
     this.mine = new Map(); // potion id -> recipe key (potions this player brewed)
     this.render();
   }
@@ -39,14 +39,14 @@ export class Notebook {
   /** This player brewed potion `id` from `recipe`. */
   brewed(id, recipe) {
     const key = [...recipe].sort().join('+');
-    if (!this.entries.has(key)) this.entries.set(key, { recipe: [...recipe].sort(), effects: [], pending: 0 });
+    if (!this.entries.has(key)) this.entries.set(key, { recipe: [...recipe].sort(), effects: [], drinkers: [], pending: 0 });
     this.entries.get(key).pending += 1;
     this.mine.set(id, key);
     this.render();
   }
 
-  /** Someone drank potion `id`; if this player brewed it, the effect is now known. */
-  drank(id, effect) {
+  /** `who` drank potion `id`; if this player brewed it, the effect is now known. */
+  drank(id, effect, who) {
     const key = this.mine.get(id);
     if (!key) return null;
     this.mine.delete(id);
@@ -54,6 +54,7 @@ export class Notebook {
     entry.pending -= 1;
     const text = describeEffect(effect);
     if (!entry.effects.includes(text)) entry.effects.push(text);
+    if (who && !entry.drinkers.includes(who)) entry.drinkers.push(who);
     this.render();
     return entry.recipe;
   }

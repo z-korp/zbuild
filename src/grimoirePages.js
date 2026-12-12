@@ -11,13 +11,15 @@ import { trackImage } from './ui/boot.js';
 // Layout (minimum 6 pages / 3 spreads):
 //   Spread 0 (Pages 0-1): Frontispiece & Cryptographic Seal  |  The Three Portal Stones (Quest Clues)
 //   Spread 1 (Pages 2-3): Herbarium · West Woods (4 reagents) |  Herbarium · East Woods (4 reagents)
-//   Spread 2+ (Pages 4+): Apprentice's Brewing Notes (3 recipes per page, expanding automatically)
+//   Spread 2+ (Pages 4+): Your Brews, one line per recipe tried (6 per page, expanding automatically)
 
 const W = 896;
 const H = 1280;
 const GW = 448;
 const GH = 640;
-const PER_PAGE = 3;
+const PER_PAGE = 6; // brews listed per notes page
+const NOTES_TOP = 176;
+const ROW_H = 164;
 const NOTES_START_PAGE = 4;
 
 const INK = '#1e1007';
@@ -290,7 +292,7 @@ export class GrimoirePages {
 
   /**
    * Update notebook content from src/notebook.js.
-   * @param {{ recipe: string[], effects: string[], pending: number }[]} entries oldest first
+   * @param {{ recipe: string[], effects: string[], drinkers: string[], pending: number }[]} entries oldest first
    * @param {Map<string, { name: string, color: string }>} ingredients
    */
   update(entries, ingredients) {
@@ -538,7 +540,7 @@ export class GrimoirePages {
       : i === 1 ? 'PORTAL QUEST'
       : i === 2 ? 'HERBARIUM · WEST'
       : i === 3 ? 'HERBARIUM · EAST'
-      : 'BREWING NOTES';
+      : 'YOUR BREWS';
     ctx.save();
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(72, 44, 22, 0.65)';
@@ -597,16 +599,12 @@ export class GrimoirePages {
     // Hand-inked Apprentice Guide
     ctx.save();
     ctx.textAlign = 'center';
-    ctx.font = `italic 600 28px ${FONT_SERIF}`;
-    ctx.fillStyle = INK_SOFT;
-    ctx.fillText('“Every forest reagent hides its secret power.”', cx, 526);
-
     const steps = [
       ['I.', 'Forage 2 or 3 reagents in the Night Forest'],
       ['II.', 'Toss in the cauldron & stir [R] to brew'],
       ['III.', 'Drink to unveil — or toss [G] at an ally!'],
     ];
-    let sy = 588;
+    let sy = 560;
     ctx.textAlign = 'left';
     for (const [num, line] of steps) {
       ctx.font = `700 30px ${FONT_TITLE}`;
@@ -637,11 +635,7 @@ export class GrimoirePages {
     ctx.restore();
 
     // Bottom Cryptographic Seal & Progress + Glossy Violet-Crimson Wax Seal
-    const sealY = 918;
-    const placedCount = (this.quest.sockets ?? []).filter((s) => s !== null).length;
-    const drunkCount = this.entries.filter((e) => e.effects.length > 0).length;
-    const pendingCount = this.entries.reduce((acc, e) => acc + (e.pending || 0), 0);
-
+    const sealY = 960;
     ctx.save();
     ctx.textAlign = 'left';
     ctx.font = `700 24px ${FONT_TITLE}`;
@@ -655,17 +649,7 @@ export class GrimoirePages {
 
     ctx.font = `italic 500 23px ${FONT_SERIF}`;
     ctx.fillStyle = INK_MUTED;
-    ctx.fillText('Locked before nightfall · Verified at dawn', x0 + 24, sealY + 106);
-
-    ctx.font = `700 28px ${FONT_HAND}`;
-    ctx.fillStyle = INK;
-    ctx.fillText(`Portal Stones: ${placedCount} / 3`, x0 + 24, sealY + 162);
-    ctx.fillText(`Formulas Noted: ${this.entries.length} (${drunkCount} unveiled)`, x0 + 24, sealY + 204);
-    if (pendingCount > 0) {
-      ctx.fillStyle = INK_VIOLET;
-      ctx.font = `italic 600 24px ${FONT_HAND}`;
-      ctx.fillText(`+ ${pendingCount} sealed flask${pendingCount > 1 ? 's' : ''} undrunk`, x0 + 24, sealY + 240);
-    }
+    ctx.fillText('Checked against the reveal at the end', x0 + 24, sealY + 106);
     ctx.restore();
 
     // Embossed crimson-plum Wax Seal on bottom-right
@@ -802,10 +786,6 @@ export class GrimoirePages {
           ctx.font = `700 23px ${FONT_HAND}`;
           ctx.fillStyle = INK_CRIMSON;
           ctx.fillText(`✗ Wouldn't budge! Needs another potion`, tx, y + 182);
-        } else {
-          ctx.font = `italic 500 22px ${FONT_SERIF}`;
-          ctx.fillStyle = INK_MUTED;
-          ctx.fillText('Required potion effect is encrypted', tx, y + 180);
         }
       }
 
@@ -840,7 +820,7 @@ export class GrimoirePages {
     ctx.fillText(sideIdx === 0 ? 'Herbarium · West' : 'Herbarium · East', cx, 104);
     ctx.font = `italic 500 24px ${FONT_SERIF}`;
     ctx.fillStyle = INK_VIOLET;
-    ctx.fillText('Reagent properties are sealed in cipher — brew to deduce', cx, 136);
+    ctx.fillText('What your brews taught you about each reagent', cx, 136);
     ctx.restore();
 
     const cardW = (innerW - 24) / 2;
@@ -875,7 +855,7 @@ export class GrimoirePages {
 
         // Botanical watercolor spot illustration (subtle multiply pass gives crisp dip-pen contrast)
         const img = loadedImages.get(`ing_${id}`);
-        const imgSize = 200;
+        const imgSize = 236;
         const ix = cardX + (cardW - imgSize) / 2;
         const iy = topY + 10;
         if (img) {
@@ -891,69 +871,33 @@ export class GrimoirePages {
 
         // Reagent Name
         ctx.textAlign = 'center';
-        ctx.font = `700 30px ${FONT_HAND}`;
+        ctx.font = `700 34px ${FONT_HAND}`;
         ctx.fillStyle = darken(ing.color);
-        ctx.fillText(ing.name, cardX + cardW / 2, topY + 236);
+        ctx.fillText(ing.name, cardX + cardW / 2, topY + 284);
 
         // Small ink flourish underline
         ctx.strokeStyle = 'rgba(92, 56, 26, 0.35)';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.moveTo(cardX + 48, topY + 248);
-        ctx.lineTo(cardX + cardW - 48, topY + 248);
+        ctx.moveTo(cardX + 48, topY + 298);
+        ctx.lineTo(cardX + cardW - 48, topY + 298);
         ctx.stroke();
 
-        // Confidential / Sealed 4-property cipher strip (Size, Gravity, Speed, Instability)
-        const propGlyphs = ['Sz', 'Gr', 'Sp', 'In'];
-        const runes = ['ᚠ', 'ᚺ', 'ᛉ', 'ᛟ', 'ᛏ', 'ᛒ', 'ᚲ', 'ᛞ'];
-        const stripX = cardX + 16;
-        const stripW = cardW - 32;
-        const stripY = topY + 264;
-        this._drawSealedCipherBar(
-          ctx,
-          gctx,
-          stripX,
-          stripY,
-          stripW,
-          72,
-          propGlyphs.map((p, k) => `${p}:${runes[(id.charCodeAt(0) + k * 3) % runes.length]}`).join('  '),
-          true
-        );
-
-        // Live Apprentice Observation (derived strictly from player's own drunk potions!)
-        const noteY = topY + 372;
-        if (obs.brews === 0) {
-          ctx.font = `italic 500 24px ${FONT_SERIF}`;
-          ctx.fillStyle = INK_MUTED;
-          ctx.fillText('Untested reagent', cardX + cardW / 2, noteY + 8);
-          ctx.font = `italic 500 20px ${FONT_SERIF}`;
-          ctx.fillText('Forage & brew to observe', cardX + cardW / 2, noteY + 38);
-        } else if (obs.exploded > 0 && obs.tags.length === 0) {
-          ctx.font = `700 25px ${FONT_HAND}`;
-          ctx.fillStyle = INK_CRIMSON;
-          ctx.fillText('Careful: volatile!', cardX + cardW / 2, noteY + 6);
-          ctx.font = `500 22px ${FONT_HAND}`;
-          ctx.fillStyle = INK_SOFT;
-          ctx.fillText(`Exploded in ${obs.exploded} brew${obs.exploded > 1 ? 's' : ''}`, cardX + cardW / 2, noteY + 38);
-        } else if (obs.tags.length > 0) {
+        // What this player's own drunk brews showed (never a server secret)
+        const noteY = topY + 352;
+        const mid = cardX + cardW / 2;
+        const [text, ink] =
+          obs.tags.length ? [obs.tags.slice(0, 3).join(' · '), INK]
+          : obs.exploded ? ['Explodes!', INK_CRIMSON]
+          : obs.brews ? ['Drink it to find out', INK_VIOLET]
+          : ['Not tried yet', INK_MUTED];
+        ctx.fillStyle = ink;
+        fitFont(ctx, text, cardW - 24, 30, FONT_HAND, 700);
+        ctx.fillText(text, mid, noteY);
+        if (obs.tags.length && obs.exploded) {
           ctx.font = `700 24px ${FONT_HAND}`;
-          ctx.fillStyle = INK;
-          const summary = obs.tags.slice(0, 3).join(' · ');
-          ctx.fillText(`Seen: ${summary}`, cardX + cardW / 2, noteY + 6);
-          ctx.font = `600 21px ${FONT_HAND}`;
-          ctx.fillStyle = obs.exploded > 0 ? INK_CRIMSON : INK_TEAL;
-          ctx.fillText(
-            obs.exploded > 0 ? `${obs.brews} brews (⚠ volatile!)` : `Tested in ${obs.brews} brew${obs.brews > 1 ? 's' : ''}`,
-            cardX + cardW / 2,
-            noteY + 38
-          );
-        } else {
-          ctx.font = `italic 600 24px ${FONT_HAND}`;
-          ctx.fillStyle = INK_VIOLET;
-          ctx.fillText('In a sealed flask…', cardX + cardW / 2, noteY + 6);
-          ctx.font = `italic 500 21px ${FONT_SERIF}`;
-          ctx.fillStyle = INK_MUTED;
-          ctx.fillText('Drink to note effect', cardX + cardW / 2, noteY + 38);
+          ctx.fillStyle = INK_CRIMSON;
+          ctx.fillText('⚠ can explode', mid, noteY + 40);
         }
 
         ctx.restore();
@@ -964,179 +908,99 @@ export class GrimoirePages {
   // ==================== PAGES 4+: APPRENTICE'S BREWING NOTES ====================
 
   _drawBrewingNotes(ctx, gctx, x0, x1, cx, entries, first, notePageIdx) {
+    if (!entries.length && notePageIdx > 0) return; // a blank right page stays blank
     const innerW = x1 - x0;
 
-    // Header
     ctx.save();
     ctx.textAlign = 'center';
-    ctx.font = `700 38px ${FONT_TITLE}`;
+    ctx.font = `700 40px ${FONT_TITLE}`;
     ctx.fillStyle = INK;
-    ctx.fillText(notePageIdx === 0 ? 'Brewing Notes' : 'Brewing Notes · cont.', cx, 104);
-    ctx.font = `italic 500 24px ${FONT_SERIF}`;
+    ctx.fillText(notePageIdx === 0 ? 'Your Brews' : 'Your Brews · cont.', cx, 104);
+    ctx.font = `italic 500 25px ${FONT_SERIF}`;
     ctx.fillStyle = INK_SOFT;
-    const totalLabel = this.entries.length
-      ? `${this.entries.length} private formula${this.entries.length > 1 ? 's' : ''} recorded`
-      : 'Your private experiments are inked here';
-    ctx.fillText(totalLabel, cx, 136);
-    this._drawDivider(ctx, cx, 152, innerW * 0.72);
+    const n = this.entries.length;
+    ctx.fillText(n ? `${n} recipe${n > 1 ? 's' : ''} tried this game` : 'Recipes you brew are listed here', cx, 138);
+    this._drawDivider(ctx, cx, 156, innerW * 0.72);
     ctx.restore();
 
-    // Faint hand-ruled ledger lines across the writing field
-    ctx.save();
-    ctx.strokeStyle = 'rgba(116, 80, 44, 0.14)';
-    ctx.lineWidth = 1.6;
-    for (let ly = 212; ly < H - 96; ly += 48) {
-      ctx.beginPath();
-      ctx.moveTo(x0 + 14, ly);
-      ctx.lineTo(x1 - 14, ly);
-      ctx.stroke();
-    }
-    ctx.restore();
-
-    // Empty state (either first notes page with 0 brews, or blank trailing right page)
     if (!entries.length) {
-      this._drawEmptyNotesPage(ctx, gctx, x0, x1, cx, notePageIdx === 0);
+      this._drawEmptyNotesPage(ctx, gctx, cx);
       return;
     }
 
-    let y = 174;
-    const cardH = 312;
-    const gap = 22;
-
-    entries.forEach((e, k) => {
-      const idx = first + k;
-      const isBoom = e.effects.includes('EXPLOSION');
-      const hasEffect = e.effects.length > 0;
-      const fxTheme = classifyEffectTheme(e.effects);
-
-      ctx.save();
-      // Subtle recipe card border & watercolor wash
-      ctx.fillStyle = isBoom
-        ? 'rgba(164, 40, 28, 0.08)'
-        : hasEffect
-          ? 'rgba(255, 250, 232, 0.28)'
-          : 'rgba(92, 48, 146, 0.08)';
-      ctx.strokeStyle = isBoom
-        ? 'rgba(156, 36, 26, 0.42)'
-        : hasEffect
-          ? 'rgba(112, 74, 34, 0.34)'
-          : 'rgba(104, 58, 162, 0.38)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.roundRect(x0 + 8, y, innerW - 16, cardH, 12);
-      ctx.fill();
-      ctx.stroke();
-
-      // Left column: hand-drawn dynamic Potion Flask illustration!
-      this._drawPotionFlask(ctx, gctx, x0 + 88, y + 148, {
-        exploded: isBoom,
-        pendingOnly: !hasEffect && e.pending > 0,
-        liquidColor: fxTheme.liquid,
-        glowColor: fxTheme.glow,
-      });
-
-      // Entry Roman numeral badge above flask
-      ctx.textAlign = 'center';
-      ctx.font = `700 26px ${FONT_TITLE}`;
-      ctx.fillStyle = INK_SOFT;
-      ctx.fillText(`${ROMAN[idx] ?? `${idx + 1}`}.`, x0 + 88, y + 40);
-
-      // Reset alignment to left for the recipe formula & effects column!
-      ctx.textAlign = 'left';
-
-      // Right column: ingredient formula + effects + margin scribble
-      const tx = x0 + 174;
-      const maxTextW = x1 - tx - 26;
-
-      // Ingredient names in darkened ink with watercolor dots
-      let curX = tx;
-      let curY = y + 54;
-      e.recipe.forEach((id, n) => {
-        const ing = this.ingredients.get(id) ?? DEFAULT_REAGENTS[id];
-        const name = ing?.name ?? id;
-        const col = ing?.color ?? '#666';
-
-        ctx.font = `700 31px ${FONT_HAND}`;
-        if (n > 0) {
-          ctx.fillStyle = INK_SOFT;
-          const plusW = ctx.measureText('+ ').width;
-          if (curX + plusW + 24 + ctx.measureText(name).width > tx + maxTextW) {
-            curY += 44;
-            curX = tx;
-          }
-          ctx.fillText('+ ', curX, curY);
-          curX += plusW;
-        }
-
-        // Tiny hand-drawn watercolor dot beside ingredient
-        ctx.fillStyle = col;
-        ctx.beginPath();
-        ctx.arc(curX + 8, curY - 10, 7, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = INK;
-        ctx.lineWidth = 1.4;
-        ctx.stroke();
-        curX += 22;
-
-        ctx.fillStyle = darken(col);
-        ctx.fillText(name, curX, curY);
-        curX += ctx.measureText(`${name} `).width;
-      });
-
-      // Subtle ink separator under formula
-      const divY = curY + 18;
-      ctx.strokeStyle = 'rgba(104, 66, 30, 0.25)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(tx, divY);
-      ctx.lineTo(x1 - 28, divY);
-      ctx.stroke();
-
-      // Effects list (crystal clear, readable at a glance)
-      let ey = divY + 46;
-      for (const fx of e.effects) {
-        if (fx === 'EXPLOSION') {
-          ctx.font = `700 34px ${FONT_HAND}`;
-          ctx.fillStyle = INK_CRIMSON;
-          ctx.fillText('✸ BOOM! Volatile explosion!', tx, ey);
-          ey += 44;
-        } else {
-          ctx.font = `700 31px ${FONT_HAND}`;
-          ctx.fillStyle = fxTheme.ink;
-          ey = wrap(ctx, `→  ${fx}`, tx, ey, maxTextW, 42);
-        }
-      }
-
-      // Pending (un-drunk) sealed draught cipher
-      if (e.pending > 0) {
-        const label =
-          e.pending > 1
-            ? `${e.pending} SEALED FLASKS · DRINK TO UNVEIL`
-            : 'SEALED DRAUGHT · DRINK TO UNVEIL';
-        this._drawSealedCipherBar(ctx, gctx, tx, Math.min(ey - 18, y + cardH - 84), maxTextW, 48, label);
-      }
-
-      // Tilted handwritten margin scribble for notable effects
-      if (fxTheme.marginNote) {
-        ctx.save();
-        ctx.translate(x1 - 36, y + cardH - 34);
-        ctx.rotate(-0.07);
-        ctx.textAlign = 'right';
-        ctx.font = `700 24px ${FONT_HAND}`;
-        ctx.fillStyle = isBoom ? INK_CRIMSON : INK_TEAL;
-        ctx.fillText(`✎ ${fxTheme.marginNote}`, 0, 0);
-        ctx.restore();
-      }
-
-      ctx.restore();
-      y += cardH + gap;
-    });
+    entries.forEach((e, k) => this._drawBrewRow(ctx, gctx, x0, x1, NOTES_TOP + k * ROW_H, e));
   }
 
-  _drawEmptyNotesPage(ctx, gctx, x0, x1, cx, isFirstNotesPage) {
-    const innerW = x1 - x0;
+  /** One brewed recipe on one line: ingredient icons, what it did, who drank it. */
+  _drawBrewRow(ctx, gctx, x0, x1, y, e) {
+    const theme = classifyEffectTheme(e.effects);
+    const isBoom = e.effects.includes('EXPLOSION');
     ctx.save();
-    // Centered hand-drawn mystery sealed flask
+
+    // Effect colour stripe on the margin, and a faint rule under the row
+    ctx.fillStyle = theme.liquid;
+    ctx.beginPath();
+    ctx.roundRect(x0 + 8, y + 14, 8, ROW_H - 30, 4);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(104, 66, 30, 0.22)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x0 + 8, y + ROW_H - 4);
+    ctx.lineTo(x1 - 8, y + ROW_H - 4);
+    ctx.stroke();
+
+    // Ingredient icons
+    const icon = 92;
+    e.recipe.forEach((id, n) => {
+      const ix = x0 + 30 + n * (icon + 4);
+      const iy = y + 14;
+      const img = loadedImages.get(`ing_${id}`);
+      if (img) {
+        ctx.drawImage(img, ix, iy, icon, icon);
+        ctx.save();
+        ctx.globalCompositeOperation = 'multiply';
+        ctx.globalAlpha = 0.4;
+        ctx.drawImage(img, ix, iy, icon, icon);
+        ctx.restore();
+      } else {
+        const ing = this.ingredients.get(id) ?? DEFAULT_REAGENTS[id];
+        ctx.save();
+        ctx.translate(ix + icon / 2, iy + icon / 2);
+        ctx.scale(0.7, 0.7);
+        this._drawFallbackIngredient(ctx, 0, 0, ing?.color ?? '#666');
+        ctx.restore();
+      }
+    });
+
+    // What it did, wrapped at a readable size, then who drank it
+    const tx = x0 + 330;
+    const maxW = x1 - tx - 16;
+    const measure = (text, px) => {
+      ctx.font = `700 ${px}px ${FONT_HAND}`;
+      return ctx.measureText(text).width;
+    };
+    const row = brewRowText(e, measure, maxW);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = e.effects.length ? theme.ink : INK_VIOLET;
+    ctx.font = `700 ${row.size}px ${FONT_HAND}`;
+    row.lines.forEach((line, k) => {
+      ctx.fillText(line, tx, y + (row.lines.length > 1 ? 52 + k * 40 : 70));
+    });
+    if (isBoom) {
+      gctx.fillStyle = 'rgba(255, 110, 64, 0.16)';
+      gctx.fillRect(tx - 6, y + 24, maxW, 56);
+    }
+
+    if (row.sub) {
+      ctx.fillStyle = INK_SOFT;
+      fitFont(ctx, row.sub, maxW, 29, FONT_SERIF, 600, 'italic ');
+      ctx.fillText(row.sub, tx, y + 132);
+    }
+    ctx.restore();
+  }
+
+  _drawEmptyNotesPage(ctx, gctx, cx) {
+    ctx.save();
     this._drawPotionFlask(ctx, gctx, cx, 460, {
       exploded: false,
       pendingOnly: true,
@@ -1144,36 +1008,14 @@ export class GrimoirePages {
       glowColor: '#b57aff',
       scale: 1.45,
     });
-
     ctx.textAlign = 'center';
-    if (isFirstNotesPage) {
-      ctx.font = `700 34px ${FONT_HAND}`;
-      ctx.fillStyle = INK;
-      ctx.fillText('No draughts brewed yet…', cx, 678);
-      ctx.font = `italic 500 27px ${FONT_SERIF}`;
-      ctx.fillStyle = INK_SOFT;
-      ctx.fillText('Gather 2 or 3 reagents from the forest,', cx, 728);
-      ctx.fillText('toss them in the cauldron, and stir [R].', cx, 768);
-      ctx.fillText('Drink your brew to unveil its secret effect!', cx, 808);
-    } else {
-      ctx.font = `700 32px ${FONT_HAND}`;
-      ctx.fillStyle = INK_SOFT;
-      ctx.fillText('Blank Folio', cx, 678);
-      ctx.font = `italic 500 26px ${FONT_SERIF}`;
-      ctx.fillStyle = INK_MUTED;
-      ctx.fillText('More experiments will be inked here as you brew.', cx, 726);
-    }
-
-    // Glowing arcane cipher block at bottom
-    this._drawSealedCipherBar(
-      ctx,
-      gctx,
-      x0 + 64,
-      878,
-      innerW - 128,
-      58,
-      '✦ ᚠᚺᛉ · PRIVATE FORMULAS SEALED · ᛟᛞ ✦'
-    );
+    ctx.font = `700 36px ${FONT_HAND}`;
+    ctx.fillStyle = INK;
+    ctx.fillText('No brews yet', cx, 690);
+    ctx.font = `italic 500 28px ${FONT_SERIF}`;
+    ctx.fillStyle = INK_SOFT;
+    ctx.fillText('Put 2 or 3 reagents in the cauldron,', cx, 742);
+    ctx.fillText('stir [R], then drink to see what it does.', cx, 782);
     ctx.restore();
   }
 
@@ -1606,22 +1448,22 @@ export class GrimoirePages {
 
 function classifyEffectTheme(effects) {
   if (!effects?.length) {
-    return { liquid: '#7c4dff', glow: 'rgba(182, 126, 255, 0.8)', ink: INK_VIOLET, marginNote: '' };
+    return { liquid: '#7c4dff', ink: INK_VIOLET };
   }
   const joined = effects.join(' ');
   if (/EXPLOSION/.test(joined)) {
-    return { liquid: '#d93829', glow: 'rgba(255, 110, 64, 0.85)', ink: INK_CRIMSON, marginNote: "Don't shake!" };
+    return { liquid: '#d93829', ink: INK_CRIMSON };
   }
   if (/giant/i.test(joined)) {
-    return { liquid: '#3eb858', glow: 'rgba(104, 245, 130, 0.72)', ink: '#1c6b32', marginNote: 'High reach!' };
+    return { liquid: '#3eb858', ink: '#1c6b32' };
   }
   if (/small/i.test(joined)) {
-    return { liquid: '#e058b0', glow: 'rgba(255, 120, 210, 0.72)', ink: '#8f246c', marginNote: 'Tiny fit!' };
+    return { liquid: '#e058b0', ink: '#8f246c' };
   }
   if (/gravity ×0\./i.test(joined) || /speed ×[12]/i.test(joined)) {
-    return { liquid: '#2ba6e0', glow: 'rgba(92, 224, 255, 0.75)', ink: '#145a82', marginNote: 'Long leap!' };
+    return { liquid: '#2ba6e0', ink: '#145a82' };
   }
-  return { liquid: '#9a8c78', glow: 'rgba(200, 185, 150, 0.35)', ink: INK_SOFT, marginNote: 'Mild brew' };
+  return { liquid: '#9a8c78', ink: INK_SOFT };
 }
 
 /** Darken an ingredient hex colour directly in sRGB so even yellow/cyan reads as rich ink on parchment. */
@@ -1649,17 +1491,73 @@ function lighten(hex, amount = 0.25) {
   return `#${lr.toString(16).padStart(2, '0')}${lg.toString(16).padStart(2, '0')}${lb.toString(16).padStart(2, '0')}`;
 }
 
-/** Word-wrapped text; returns the next line's baseline. */
-function wrap(ctx, text, x, y, width, lineHeight) {
+const BREW_FX_PX = 44;
+const BREW_FX_WRAPPED_PX = 36;
+
+/**
+ * Text of one "Your Brews" row: the effect lines, wrapped at a fixed readable
+ * size (at most two lines, extra effects summed up as "+ N other effects"),
+ * and the line saying who drank it. `measure(text, px)` gives a text width.
+ */
+export function brewRowText(entry, measure, maxW) {
+  const labels = entry.effects.length
+    ? entry.effects.map((fx) => (fx === 'EXPLOSION' ? '✸ BOOM! It explodes' : fx))
+    : ['? not drunk yet'];
+  const wrap = (text, px) => wrapWords(text, (t) => measure(t, px), maxW);
+
+  let size = BREW_FX_PX;
+  let lines = labels.length === 1 ? wrap(labels[0], size) : [];
+  if (lines.length !== 1) {
+    size = BREW_FX_WRAPPED_PX;
+    const fits = (t) => measure(t, size) <= maxW;
+    lines = labels.flatMap((l) => wrap(l, size));
+    if (lines.length > 2 && labels.length > 1) {
+      const n = labels.length - 1;
+      lines = [ellipsize(wrap(labels[0], size), fits), `+ ${n} other effect${n > 1 ? 's' : ''}`];
+    } else if (lines.length > 2) {
+      lines = [lines[0], ellipsize(lines.slice(1), fits)];
+    }
+  }
+
+  const drinkers = (entry.drinkers ?? []).map((w) => (w === 'You' ? 'you' : w));
+  const parts = [];
+  if (drinkers.length) parts.push(`drunk by ${drinkers.join(', ')}`);
+  if (entry.pending > 0) parts.push(`${entry.pending} flask${entry.pending > 1 ? 's' : ''} left`);
+  return { size, lines, sub: parts.join(' · ') };
+}
+
+/** Greedy word wrap; `width(text)` measures a candidate line. */
+function wrapWords(text, width, maxW) {
+  const lines = [];
   let line = '';
   for (const word of text.split(' ')) {
     const next = line ? `${line} ${word}` : word;
-    if (ctx.measureText(next).width > width && line) {
-      ctx.fillText(line, x, y);
-      y += lineHeight;
+    if (line && width(next) > maxW) {
+      lines.push(line);
       line = word;
-    } else line = next;
+    } else {
+      line = next;
+    }
   }
-  if (line) ctx.fillText(line, x, y);
-  return y + lineHeight;
+  if (line) lines.push(line);
+  return lines;
+}
+
+/** First of `lines`, with "…" when the rest is cut, dropping words until it fits. */
+function ellipsize(lines, fits) {
+  if (lines.length === 1) return lines[0];
+  const words = lines.join(' ').split(' ');
+  let cut = lines[0].split(' ').length;
+  while (cut > 1 && !fits(`${words.slice(0, cut).join(' ')}…`)) cut -= 1;
+  return `${words.slice(0, cut).join(' ')}…`;
+}
+
+/** Set `ctx.font` at `size`, shrunk until `text` fits in `width` (never below 60 %). */
+function fitFont(ctx, text, width, size, family, weight, style = '') {
+  let px = size;
+  ctx.font = `${style}${weight} ${px}px ${family}`;
+  while (px > size * 0.6 && ctx.measureText(text).width > width) {
+    px -= 1;
+    ctx.font = `${style}${weight} ${px}px ${family}`;
+  }
 }

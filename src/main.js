@@ -781,9 +781,9 @@ function onDrank(msg, thrown = false) {
     else vfx.potionReaction(burstAt, msg.effect, { isLocal });
   }
 
-  const recipe = notebook.drank(msg.potion, msg.effect);
-  if (recipe) jumpToNotes = true;
   const who = isLocal ? 'You' : net?.remotes.get(msg.target)?.name ?? '?';
+  const recipe = notebook.drank(msg.potion, msg.effect, who);
+  if (recipe) jumpToNotes = true;
   const what = describeEffect(msg.effect);
   const fromRecipe = recipe ? `<br><small>your recipe: ${recipe.map((id) => ingredientNames.get(id) ?? id).join(' + ')}</small>` : '';
   if (isLocal) {

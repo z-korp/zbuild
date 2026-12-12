@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { GrimoirePages } from '../src/grimoirePages.js';
+import { GrimoirePages, brewRowText } from '../src/grimoirePages.js';
 import { Notebook } from '../src/notebook.js';
 import { Viewmodel } from '../src/viewmodel.js';
 
@@ -33,7 +33,7 @@ test('GrimoirePages manages 3 base spreads (Quest, Herbarium, Notes) and expands
   assert.equal(pages.spreadForSection('herbarium'), 1);
   assert.equal(pages.spreadForSection('notes'), 2);
 
-  // Add 7 distinct brewed recipes -> 3 notes pages (4 + 3 = 7 pages -> 4 spreads)
+  // Add 13 distinct brewed recipes -> 3 notes pages of 6 lines (4 + 3 = 7 pages -> 4 spreads)
   const recipes = [
     ['amethyst', 'bluecap'],
     ['crimsonroot', 'skullcandle'],
@@ -42,6 +42,12 @@ test('GrimoirePages manages 3 base spreads (Quest, Herbarium, Notes) and expands
     ['amethyst', 'pumpkin'],
     ['bluecap', 'moonfin'],
     ['crimsonroot', 'grovehoney'],
+    ['marshfrog', 'skullcandle'],
+    ['bluecap', 'pumpkin'],
+    ['amethyst', 'moonfin'],
+    ['grovehoney', 'skullcandle'],
+    ['crimsonroot', 'pumpkin'],
+    ['bluecap', 'marshfrog', 'moonfin'],
   ];
   recipes.forEach((r, idx) => nb.brewed(idx + 1, r));
   assert.equal(pages.count, 7);
@@ -78,6 +84,46 @@ test('GrimoirePages deduces player-observed ingredient notes strictly from own d
   const obs2 = pages.deduceIngredientNotes('bluecap');
   assert.equal(obs2.brews, 2);
   assert.equal(obs2.exploded, 1);
+});
+
+test('Notebook lists who drank each of this player\'s brews, once per name', () => {
+  const pages = new GrimoirePages();
+  const nb = new Notebook(pages);
+  nb.brewed(1, ['moonfin', 'bluecap']);
+  nb.brewed(2, ['bluecap', 'moonfin']);
+  nb.brewed(3, ['bluecap', 'moonfin']);
+  const effect = { scale: 2, gravity: 1, speed: 1, backfire: false };
+  nb.drank(1, effect, 'You');
+  nb.drank(2, effect, 'Ana');
+  nb.drank(3, effect, 'Ana');
+  assert.equal(nb.drank(99, effect, 'Bo'), null, 'someone else\'s potion is not in this notebook');
+  assert.deepEqual(pages.entries, [
+    { recipe: ['bluecap', 'moonfin'], effects: ['giant ×2'], drinkers: ['You', 'Ana'], pending: 0 },
+  ]);
+});
+
+test('Brew rows wrap long effects at a readable size and sum up extra effects', () => {
+  const measure = (text, px) => text.length * px * 0.5; // fixed-width stand-in
+  const maxW = 400;
+  const base = { recipe: ['bluecap'], drinkers: [], pending: 0 };
+
+  const short = brewRowText({ ...base, effects: ['giant ×2'], drinkers: ['You', 'Ana'] }, measure, maxW);
+  assert.deepEqual(short, { size: 44, lines: ['giant ×2'], sub: 'drunk by you, Ana' });
+
+  const long = brewRowText({ ...base, effects: ['giant ×2 · low-grav ×0.4 · fast ×1.5'] }, measure, maxW);
+  assert.equal(long.size, 36, 'long effect wraps instead of shrinking');
+  assert.ok(long.lines.length === 2 && long.lines.every((l) => measure(l, 36) <= maxW));
+  assert.equal(long.lines.join(' '), 'giant ×2 · low-grav ×0.4 · fast ×1.5');
+
+  const many = brewRowText(
+    { ...base, effects: ['giant ×2 · low-grav ×0.4', 'tiny ×0.5', 'EXPLOSION'], pending: 2 },
+    measure,
+    maxW,
+  );
+  assert.equal(many.size, 36);
+  assert.deepEqual(many.lines, ['giant ×2 · low-grav…', '+ 2 other effects']);
+  assert.equal(many.sub, '2 flasks left');
+  assert.ok(!/brewed by/.test(short.sub + long.sub + many.sub));
 });
 
 test('GrimoirePages tracks cryptographic commitment seal and public portal quest state', () => {
