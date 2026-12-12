@@ -505,9 +505,9 @@ export const CYLINDERS = [
  * Giant Reach, and Tiny Form without any single recipe doing everything.
  */
 export const POTION_GOALS = [
-  { id: 'leap', label: 'Long leap', passes: (r) => r.leap >= 6.25 },
-  { id: 'giant', label: 'High reach', passes: (r) => r.climb >= 1.7 },
-  { id: 'tiny', label: 'Tiny form', passes: (r) => r.height <= 0.95 },
-];
+  { id: 'leap', label: 'Long leap', gauge: 'leap', metric: 'leap', need: 6.25 },
+  { id: 'giant', label: 'High reach', gauge: 'reach', metric: 'climb', need: 1.7 },
+  { id: 'tiny', label: 'Tiny form', gauge: 'height', metric: 'height', need: 0.95, atMost: true },
+].map((g) => ({ ...g, passes: (r) => (g.atMost ? r[g.metric] <= g.need : r[g.metric] >= g.need) }));
 
 export const near = (a, b, range) => Math.hypot(a[0] - b[0], a[2] - b[2]) <= range;

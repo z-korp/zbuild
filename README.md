@@ -154,9 +154,12 @@ and that every effect is proven when it is drunk.
    click **Ready!**, and the host clicks **Launch game** (alone works too: one player can win a
    round). **Connect wallet** is optional: it signs
    one message in the lobby and never asks anything during play.
-2. Forage ingredients in the clearing and pour 2 or 3 into the cauldron to brew a potion.
+2. Forage ingredients in the clearing (you carry up to 3, a whole recipe) and pour 2 or 3 into the
+   cauldron to brew a potion.
 3. Drink it (or throw it at a teammate) to learn its effect for 30 s: bigger or smaller, lighter
-   or heavier, faster or slower; too unstable and it explodes. In an on-chain round your satchel
+   or heavier, faster or slower; too unstable and it explodes. The effect is told in steps
+   (`small −3 · fast +1`, the sum of what each ingredient is worth) with the stone it opens, so
+   recipes can be added and subtracted to deduce the table. In an on-chain round your satchel
    also shows a padlocked **private note** on each potion you brewed: whether it will explode.
    Only you can read it, so you can drink it, hand it to a friend, or bluff.
 4. Each portal stone sits where an ordinary apprentice cannot go: an island across an acid pool

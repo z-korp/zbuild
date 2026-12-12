@@ -22,7 +22,7 @@ import { collectBrewGlow, setBrewGlow } from './mushy.js';
 //             a ring pulses at its feet on each beat; others see all of it on the drinker
 
 /** Shortest build-up before the effect lands, seconds (a local room answers at once). */
-export const MIN_BUILD = 0.9;
+export const MIN_BUILD = 0.6;
 /** A build-up nobody resolved (lost message, fizzled for someone else) fades after this. */
 const MAX_BUILD = 45;
 const POP_TIME = 0.7;

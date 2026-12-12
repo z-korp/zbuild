@@ -98,7 +98,13 @@ test('Notebook lists who drank each of this player\'s brews, once per name', () 
   nb.drank(3, effect, 'Ana');
   assert.equal(nb.drank(99, effect, 'Bo'), null, 'someone else\'s potion is not in this notebook');
   assert.deepEqual(pages.entries, [
-    { recipe: ['bluecap', 'moonfin'], effects: ['giant ×2'], drinkers: ['You', 'Ana'], pending: 0 },
+    {
+      recipe: ['bluecap', 'moonfin'],
+      effects: ['giant +3 · opens the ledge'],
+      gauges: 'leap 5.91/6.25 m · ✓ reach 2.15/1.7 m · height 3.2 ≤ 0.95 m',
+      drinkers: ['You', 'Ana'],
+      pending: 0,
+    },
   ]);
 });
 

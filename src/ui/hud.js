@@ -185,9 +185,9 @@ export function renderClock(el, { clock, countdown, placed, open, late }) {
 }
 
 /** What the player holds (top-left), one line: name and its key. */
-export function renderHeldItem(el, { hand, stone, ingredients }) {
+export function renderHeldItem(el, { hand, pouch = [], stone, ingredients }) {
   if (!el) return;
-  const key = stone !== null ? `stone:${stone}` : hand ? `hand:${hand}` : '';
+  const key = stone !== null ? `stone:${stone}` : hand ? `hand:${[hand, ...pouch].join()}` : '';
   if (el.dataset.key === key) return;
   el.dataset.key = key;
   if (!key) {
@@ -202,7 +202,9 @@ export function renderHeldItem(el, { hand, stone, ingredients }) {
       ? `<img class="hud-icon held-icon" src="${HUD_ART}crystal.webp" alt="" />`
       : `<img class="hud-icon held-icon" src="${HUD_ART}herb.webp" alt="" /><span class="held-dot" style="--item-color:${esc(ing?.color ?? '#d7a54c')}"></span>`;
   el.className = stone !== null ? 'is-stone' : '';
-  el.innerHTML = `${icon}<span class="held-name">${esc(name)}</span>`;
+  // Behind the one in hand: the rest of the recipe carried in the pouch, in the order it comes out
+  const more = stone !== null ? '' : pouch.map((id) => `<span class="held-more"><span class="held-dot" style="--item-color:${esc(ingredients.get(id)?.color ?? '#d7a54c')}"></span>${esc(ingredients.get(id)?.name ?? id)}</span>`).join('');
+  el.innerHTML = `${icon}<span class="held-name">${esc(name)}</span>${more}`;
 }
 
 /** Potion quick-slots (under the held item): number + recipe, the selected one highlighted. */

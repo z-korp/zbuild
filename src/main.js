@@ -54,6 +54,7 @@ import { initTutorial } from './ui/tutorial.js';
 import { BASE, body, createJumpState, NEUTRAL, stepHorizontalVelocity, stepJump } from '../shared/physics.js';
 import { HOME, CAULDRON, STONE_SPOTS, PORTAL, inAcid } from '../shared/level.js';
 import { NIGHT_MS } from '../shared/lab.js';
+import { stoneGauges, gaugeText, opensText } from '../shared/effectRead.js';
 
 // The game: a co-op alchemy party game in a moonlit Night Forest. A secret grimoire, drawn by
 // the server, gives every ingredient hidden properties; forage ingredients in the woods, bring
@@ -535,11 +536,13 @@ function receive(msg) {
       }
       break;
     case 'inventory': {
-      const poured = lab.hand && !msg.hand && lab.nearCauldron(player.position);
+      const pouch = msg.pouch ?? [];
+      const carried = (msg.hand ? 1 : 0) + pouch.length;
+      const poured = carried < lab.carried && lab.nearCauldron(player.position);
       const stone = msg.stone ?? null;
-      const gained = (msg.hand && !lab.hand) || msg.belt.length > lab.belt.length || (stone !== null && lab.stone === null);
+      const gained = carried > lab.carried || msg.belt.length > lab.belt.length || (stone !== null && lab.stone === null);
       if (!(lab.stone !== null && stone === null && quest.canSet(player.position, lab.stone))) audio.blip(poured ? 'pour' : gained ? 'pickup' : 'drop');
-      lab.setInventory(msg.hand, msg.belt, stone);
+      lab.setInventory(msg.hand, msg.belt, stone, pouch);
       // An action in progress swaps the hand's content at its key moment (release, grab)
       if (!viewmodel?.oneShot?.at) refreshHeld();
       renderBelt();
@@ -607,7 +610,9 @@ function receive(msg) {
         }
       }
       if (nearestSpot) pages.noteLockedAttempt(nearestSpot);
-      banner('<b>The stone will not budge.</b><br>This spot calls for a different potion.', 3);
+      // Say what this stone asks and how far the taker is from it (the public stone rule)
+      const gauge = stoneGauges(effect.until ? effect.fx : null).find((g) => g.spot === nearestSpot);
+      banner(`<b>The stone will not budge.</b><br>${gauge ? `Your ${gaugeText(gauge)}.` : 'This spot calls for a different potion.'}`, 4);
       break;
     }
     case 'socketed':
@@ -668,7 +673,7 @@ function resumeSeat(you) {
   for (const b of you.brewed) notebook.brewed(b.id, b.recipe);
   for (const b of you.brewed) if (b.note) readNote(b.id, b.note);
   for (const d of you.drunk) notebook.drank(d.potion, d.effect);
-  lab.setInventory(you.hand, you.belt, you.stone);
+  lab.setInventory(you.hand, you.belt, you.stone, you.pouch);
   refreshHeld();
   renderBelt();
   if (you.fx?.ms > 0) setEffect(you.fx, you.fx.ms);
@@ -899,7 +904,10 @@ function onDrank(msg, thrown = false) {
       setTimeout(() => audio.effect(msg.effect), 280); // after the pop: what the potion does
     }
   } else audio.blip(boom ? 'boom' : 'splash');
-  banner(`<b>${who}: ${boom ? 'the potion EXPLODES!' : what}</b>${fromRecipe}`, 4);
+  // The drinker learns at once which stone this effect opens and how far it is from the others:
+  // no walk to a stone just to test a potion
+  const reads = isLocal && !boom ? `<br>${esc(opensText(msg.effect))}<br><small>${stoneGauges(msg.effect).map((g) => `${g.opens ? '✓ ' : ''}${esc(gaugeText(g))}`).join(' · ')}</small>` : '';
+  banner(`<b>${who}: ${boom ? 'the potion EXPLODES!' : what}</b>${reads}${fromRecipe}`, isLocal && !boom ? 7 : 4);
 }
 
 function setEffect(fx, ms) {
@@ -927,7 +935,10 @@ const verbs = {
       }
       return;
     }
-    if (lab.hand) {
+    // With room left to carry, an ingredient under the crosshair is taken before the one in
+    // hand is put down (never by the cauldron: there E pours)
+    const more = lab.hand && lab.canCarry && !lab.nearCauldron(player.position) ? lab.aimedPickup(camera, player.position)?.ground ?? lab.aimedForage(camera, player.position) : null;
+    if (lab.hand && !more) {
       const heldId = lab.hand;
       const pouring = lab.nearCauldron(player.position);
       if (pouring && lab.brewing) return cauldronBusy();
@@ -951,7 +962,7 @@ const verbs = {
       net?.send({ t: 'pour' });
       return;
     }
-    const stoneId = quest.aimedStone(camera, player.position);
+    const stoneId = lab.hand ? null : quest.aimedStone(camera, player.position);
     if (stoneId !== null) {
       viewmodel?.act('grab', { target: quest.stones[stoneId].root.position.clone(), at: refreshHeld });
       return net?.send({ t: 'takeStone', id: stoneId });
@@ -1820,7 +1831,11 @@ function updateHud() {
       const stoneId = hand ? null : quest.aimedStone(camera, player.position);
       if (stoneId !== null) parts.push('[E] take the portal stone');
       else if (hand) {
-        if (!lab.nearCauldron(player.position)) parts.push(`[E] drop ${ingredientNames.get(hand)}`);
+        const dropped = lab.canCarry && !lab.nearCauldron(player.position) ? lab.aimedPickup(camera, player.position)?.ground : null;
+        const aimed = lab.canCarry && !lab.nearCauldron(player.position) && !dropped ? lab.aimedForage(camera, player.position) : null;
+        if (dropped) parts.push(`[E] pick up ${ingredientNames.get(dropped.ingredient) ?? dropped.ingredient}`);
+        else if (aimed) parts.push(`[E] take ${aimed.ing.name}`);
+        else if (!lab.nearCauldron(player.position)) parts.push(`[E] drop ${ingredientNames.get(hand)}`);
         else parts.push(lab.brewing ? 'The cauldron is brewing: wait for the potion' : `[E] pour ${ingredientNames.get(hand)} into the cauldron`);
       } else {
         const pickup = lab.aimedPickup(camera, player.position);
@@ -1844,7 +1859,7 @@ function updateHud() {
   }
   renderHint(hud.hint, parts);
   renderBookHint(hud.bookHint, !paused && !!viewmodel?.bookOpen);
-  renderHeldItem(hud.held, { hand: lab.hand, stone: lab.stone, ingredients: notebook.ingredients });
+  renderHeldItem(hud.held, { hand: lab.hand, pouch: lab.pouch, stone: lab.stone, ingredients: notebook.ingredients });
 
   // Night clock: 22:00 to midnight
   const nightLeft = night.ended ? 0 : Math.max(0, night.deadline - performance.now());
@@ -1864,7 +1879,7 @@ function updateHud() {
 
   const left = effect.until ? Math.max(0, Math.ceil((effect.until - performance.now()) / 1000)) : 0;
   renderEffect(hud.effect, {
-    description: left ? describeEffect({ ...effect.fx, backfire: false }) : '',
+    description: left ? `${describeEffect({ ...effect.fx, backfire: false })} · ${opensText(effect.fx)}` : '',
     seconds: left,
     total: effect.ms / 1000,
   });
@@ -1945,7 +1960,7 @@ renderer.setAnimationLoop((t) => {
   }
   const aimedId = !viewmodel?.bookOpen && lab.belt.length && !lab.hand ? aimedTeammate() : null;
   const target = viewmodel?.bookOpen ? null : lab.focusedTarget(camera, player.position, aimedId !== null ? net?.remotes.get(aimedId)?.root : null);
-  const aimedForage = !viewmodel?.bookOpen && !lab.hand && !target ? lab.aimedForage(camera, player.position) : null;
+  const aimedForage = !viewmodel?.bookOpen && lab.canCarry && !target ? lab.aimedForage(camera, player.position) : null;
   vfx.setHighlight(target, dt);
   brewFx.update(dt, {
     localId: lab.myId,

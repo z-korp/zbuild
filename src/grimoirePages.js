@@ -340,10 +340,10 @@ export class GrimoirePages {
         }
         if (/giant/i.test(fx)) seenTags.add('giant');
         if (/small/i.test(fx)) seenTags.add('tiny');
-        if (/gravity ×0\./i.test(fx)) seenTags.add('low-grav');
-        if (/gravity ×[12]/i.test(fx)) seenTags.add('heavy');
-        if (/speed ×[12]/i.test(fx)) seenTags.add('swift');
-        if (/speed ×0\./i.test(fx)) seenTags.add('slow');
+        if (/light/i.test(fx)) seenTags.add('low-grav');
+        if (/heavy/i.test(fx)) seenTags.add('heavy');
+        if (/fast/i.test(fx)) seenTags.add('swift');
+        if (/slow/i.test(fx)) seenTags.add('slow');
         if (/no effect/i.test(fx)) seenTags.add('inert');
       }
     }
@@ -980,11 +980,13 @@ export class GrimoirePages {
       return ctx.measureText(text).width;
     };
     const row = brewRowText(e, measure, maxW);
+    const hasGauges = Boolean(e.gauges);
     ctx.textAlign = 'left';
     ctx.fillStyle = e.effects.length ? theme.ink : INK_VIOLET;
     ctx.font = `700 ${row.size}px ${FONT_HAND}`;
     row.lines.forEach((line, k) => {
-      ctx.fillText(line, tx, y + (row.lines.length > 1 ? 52 + k * 40 : 70));
+      const top = hasGauges ? (row.lines.length > 1 ? 46 + k * 38 : 62) : row.lines.length > 1 ? 52 + k * 40 : 70;
+      ctx.fillText(line, tx, y + top);
     });
     if (isBoom) {
       gctx.fillStyle = 'rgba(255, 110, 64, 0.16)';
@@ -993,8 +995,13 @@ export class GrimoirePages {
 
     if (row.sub) {
       ctx.fillStyle = INK_SOFT;
-      fitFont(ctx, row.sub, maxW, 29, FONT_SERIF, 600, 'italic ');
-      ctx.fillText(row.sub, tx, y + 132);
+      fitFont(ctx, row.sub, maxW, hasGauges ? 25 : 29, FONT_SERIF, 600, 'italic ');
+      ctx.fillText(row.sub, tx, y + (hasGauges ? 116 : 132));
+    }
+    if (hasGauges) {
+      ctx.fillStyle = e.gauges.includes('✓') ? INK_TEAL : INK_SOFT;
+      fitFont(ctx, e.gauges, x1 - (x0 + 30) - 16, 24, FONT_SERIF, 600);
+      ctx.fillText(e.gauges, x0 + 30, y + 148);
     }
     ctx.restore();
   }
@@ -1460,7 +1467,7 @@ function classifyEffectTheme(effects) {
   if (/small/i.test(joined)) {
     return { liquid: '#e058b0', ink: '#8f246c' };
   }
-  if (/gravity ×0\./i.test(joined) || /speed ×[12]/i.test(joined)) {
+  if (/light|fast/i.test(joined)) {
     return { liquid: '#2ba6e0', ink: '#145a82' };
   }
   return { liquid: '#9a8c78', ink: INK_SOFT };

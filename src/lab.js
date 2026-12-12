@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { color, sin, time } from 'three/tsl';
 import { CAULDRON, FORAGE_SPOTS, FORAGE_RANGE, CAULDRON_RANGE } from '../shared/level.js';
+import { CARRY_SIZE } from '../shared/lab.js';
 import { cauldronLiquid } from './liquids.js';
 import { BREW_RADIUS, BREW_SURFACE, dress, dressIngredient } from './assets.js';
 import { TOON_GRADIENT, rimLightNode } from './materials.js';
@@ -94,6 +95,7 @@ export class LabView {
     this.myId = null;
     this.carrySocket = null; // right palm of the first-person arms
     this.hand = null; // ingredient id in the local player's hand
+    this.pouch = []; // ingredients carried behind it (shared/lab.js CARRY_SIZE in all)
     this.stone = null; // portal stone id carried by the local player
     this.belt = []; // potion ids in the local player's satchel
     this.selected = 0; // satchel slot used by drink / throw / drop
@@ -321,12 +323,23 @@ export class LabView {
     return best;
   }
 
-  /** The local player's inventory (server 'inventory' message): an ingredient, satchel potions. */
-  setInventory(hand, belt, stone = null) {
+  /** The local player's inventory (server 'inventory' message): ingredients, satchel potions. */
+  setInventory(hand, belt, stone = null, pouch = []) {
     this.hand = hand;
+    this.pouch = pouch;
     this.stone = stone;
     this.belt = belt;
     this.selected = Math.min(this.selected, Math.max(0, belt.length - 1));
+  }
+
+  /** Ingredients carried, in hand and pouch. */
+  get carried() {
+    return (this.hand ? 1 : 0) + this.pouch.length;
+  }
+
+  /** Room for one more ingredient (never while carrying a portal stone). */
+  get canCarry() {
+    return this.stone === null && this.carried < CARRY_SIZE;
   }
 
   /** What the right hand should show: 'ingredient' (an ingredient or a portal stone), 'potion' or null. */

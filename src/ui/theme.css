@@ -404,6 +404,20 @@ body.midnight-seq :is(.hud, #crosshair, #chat-log, #fx-vignette, #chat-input, #g
   background: var(--item-color);
   box-shadow: 0 0 0 1.5px var(--hud-ink);
 }
+#held-item {
+  flex-wrap: wrap;
+}
+#held-item .held-more {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--hud-u) * 5);
+  font-size: calc(var(--hud-u) * 15);
+  font-weight: 600;
+  opacity: 0.85;
+}
+#held-item .held-more .held-dot {
+  margin-left: 0;
+}
 #belt {
   display: grid;
   gap: calc(var(--hud-u) * 4);
