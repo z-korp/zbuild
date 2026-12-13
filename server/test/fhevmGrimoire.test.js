@@ -49,7 +49,7 @@ function mockChain({ early = false, revert = new Set(), ...options } = {}) {
   chain.mined = () => gates.splice(0).forEach((open) => open());
   const checked = { finalizeDrink: (r) => ({ effect: r.effect }) };
   // Like server/sepoliaChain.js: a transaction's `progress` hears it is out, before its receipt
-  for (const name of ['createRoom', 'brew', 'drink', 'finalizeDrink', 'openStone', 'revealGrimoire', 'finalizeReveal']) {
+  for (const name of ['createRoom', 'brew', 'sealClue', 'drink', 'finalizeDrink', 'openStone', 'revealGrimoire', 'finalizeReveal']) {
     const call = chain[name];
     chain[name] = async (...args) => {
       const progress = typeof args.at(-1) === 'function' ? args.pop() : undefined;
@@ -94,7 +94,7 @@ function mockContract({ failDecrypts = 0 } = {}) {
       calls.push('createRoom');
       const roomId = BigInt(rooms.size + 1);
       const rows = INGREDIENTS.map(({ id }) => handle(pack(TABLE[id])));
-      rooms.set(roomId, { rows, potions: [], stones: new Set(), state: 'active' });
+      rooms.set(roomId, { rows, potions: [], clues: new Map(), stones: new Set(), state: 'active' });
       return { roomId, handle: rows[0], txHash: tx() };
     },
     async brew(roomId, ids, brewer) {
@@ -103,6 +103,14 @@ function mockContract({ failDecrypts = 0 } = {}) {
       room.potions.push({ ids, state: 'brewed', handle: handle(sumsOf(ids)) });
       const noteHandle = brewer ? handle(effectFor(sumsOf(ids)).backfire) : null;
       return { potionId: BigInt(room.potions.length - 1), handle: room.potions.at(-1).handle, noteHandle, txHash: tx() };
+    },
+    async sealClue(roomId, player) {
+      calls.push(`sealClue ${player}`);
+      const room = rooms.get(roomId);
+      if (room.clues.has(player)) throw new Error('ClueAlreadySealed');
+      // One field of one row: a handle of its own, granted to the player alone (never public)
+      room.clues.set(player, handle(values.get(room.rows[room.clues.size]) & 31));
+      return { handle: room.clues.get(player), txHash: tx() };
     },
     async discard(roomId, potionId) {
       calls.push(`discard ${potionId}`);
@@ -212,6 +220,46 @@ test('a brew for a session address seals a tasting note the relay can only point
   await assert.rejects(chain.publicDecrypt([note.handle]));
   assert.equal(await g.tastingNote(bots), null, 'no brewer, no note');
   assert.equal(await g.tastingNote('p_unknown'), null);
+});
+
+test('a clue is sealed on chain for the player\'s session address: the relay only learns where it is', async () => {
+  const chain = mockChain();
+  const events = [];
+  const g = createFhevmGrimoire({ chain, onTelemetry: (e) => events.push(e), ...fast });
+  const ada = '0x00000000000000000000000000000000000000Ad';
+  const bob = '0x00000000000000000000000000000000000000B0';
+  const where = await g.clue('seat-ada', 'Ada', ada);
+  assert.deepEqual(where, { roomId: '1', contract: chain.address, chainId: 11155111 }, 'no value, no handle: the browser reads clueOf itself');
+  assert.equal(await g.clue('seat-ada', 'Ada', ada), where, 'a rejoin reads the same clue, sealed once');
+  assert.equal(await g.clue('seat-anon', 'Anon', null), null, 'no session address, no clue');
+  await g.clue('seat-anon', 'Anon', bob); // their session checked out since: now they get one
+  assert.deepEqual(chain.calls.filter((c) => c.startsWith('sealClue')), [`sealClue ${ada}`, `sealClue ${bob}`]);
+  // Granted to the player alone: the relay cannot publicly decrypt it
+  const sealed = events.filter((e) => e.op === 'clue' && e.stage === 'sealed');
+  assert.equal(sealed.length, 2);
+  await assert.rejects(chain.publicDecrypt([sealed[0].handle]));
+  assert.deepEqual(stagesOf(events, 'clue'), ['pending', 'sealed', 'pending', 'sealed']);
+  checkEvents(events);
+});
+
+test('clues: at most MAX_CLUES per room, and a failed seal answers null', async () => {
+  const chain = mockChain();
+  const g = createFhevmGrimoire({ chain, ...fast });
+  const address = (k) => `0x${String(k + 1).padStart(40, '0')}`;
+  for (let k = 0; k < 8; k++) assert.ok(await g.clue(`seat-${k}`, `P${k}`, address(k)));
+  assert.equal(await g.clue('seat-late', 'Late', address(8)), null);
+  assert.equal(chain.calls.filter((c) => c.startsWith('sealClue')).length, 8);
+
+  // The same session key in a second seat: the contract refuses, the relay answers null and the
+  // round plays on (no chain error for the HUD)
+  const logged = [];
+  const events = [];
+  const other = createFhevmGrimoire({ chain: mockChain(), onTelemetry: (e) => events.push(e), ...fast, log: { error: (m) => logged.push(m) } });
+  assert.ok(await other.clue('seat-a', 'A', address(0)));
+  assert.equal(await other.clue('seat-b', 'B', address(0)), null);
+  assert.match(logged.join(), /sealClue: ClueAlreadySealed/);
+  assert.equal(other.info().error, null);
+  assert.deepEqual(stagesOf(events, 'clue'), ['pending', 'sealed', 'pending', 'failed']);
 });
 
 test('mix answers at once and brews on chain in the background, catalogue index as ingredient id', async () => {

@@ -41,18 +41,20 @@ import {
   renderClock,
   renderHeldItem,
   renderBeltSlots,
+  renderPrivateClue,
   renderHint,
   renderBookHint,
   renderEffect,
   renderGameOver,
   celebrateVictory,
-  showBanner,
+  createBannerController,
   pushChatLine,
 } from './ui/hud.js';
 import { createBoot } from './ui/boot.js';
 import { initTutorial } from './ui/tutorial.js';
 import { BASE, body, createJumpState, NEUTRAL, stepHorizontalVelocity, stepJump } from '../shared/physics.js';
 import { SPAWN, CAULDRON, STONE_SPOTS, PORTAL, inAcid } from '../shared/level.js';
+import { INGREDIENTS } from '../shared/grimoire.js';
 import { NIGHT_MS } from '../shared/lab.js';
 
 // The game: a co-op alchemy party game in a moonlit Night Forest. A secret grimoire, drawn by
@@ -266,6 +268,7 @@ const overlayUI = initOverlayUI({
 fps.addEventListener('lock', () => {
   overlayUI.markEntered();
   overlay.classList.add('hidden');
+  banners.flush();
   armDebugMidnight();
 });
 /** ?midnight=1: strike midnight 2.5 s into each night, once the player is in (review shortcut). */
@@ -351,6 +354,8 @@ kitPromise.then((kit) => {
 });
 
 function teardownGameSession() {
+  clearTimeout(offchainNoticeTimer);
+  offchainNoticeTimer = null;
   demoBots?.close();
   demoBots = null;
   net?.close();
@@ -369,6 +374,8 @@ function teardownGameSession() {
   brewLoader.clear();
   commitment = null;
   roundSeen = { drinks: [] };
+  setClue(null);
+  banners.clear();
   endMidnight();
   hud.reveal.classList.remove('visible');
 }
@@ -509,6 +516,7 @@ function receive(msg) {
       pages.title = net?.name ? `${net.name}'s Grimoire` : "Mushy's Grimoire";
       notebook.setIngredients(msg.ingredients);
       ingredientNames = new Map(msg.ingredients.map((i) => [i.id, i.name]));
+      if (privateClue) renderPrivateClue(hud.clue, privateClue, ingredientNames);
       player.position.fromArray(msg.spawn);
       if (msg.resumed) resumeSeat(msg.you);
       // Reconnected, but the relay no longer knows this round (it restarted): a new round begins
@@ -552,6 +560,10 @@ function receive(msg) {
     case 'note':
       // FHEVM: the potion's private tasting note is sealed for this player's session key
       readNote(msg.potion, msg.note);
+      break;
+    case 'clue':
+      // This player's private clue for the round: one fact about the grimoire, theirs alone
+      readClue(msg.clue);
       break;
     case 'busy':
       // The relay refused a pour: a brew in progress locks the cauldron
@@ -688,13 +700,14 @@ function newRound(spawn, text) {
   lab.setInventory(null, [], null);
   refreshHeld();
   notebook.clear();
+  setClue(null);
   pages.setQuestState({ resetLocks: true });
   spread = 0;
   jumpToNotes = false;
   renderBelt();
   banner(text, 5);
 }
-let ingredientNames = new Map();
+let ingredientNames = new Map(INGREDIENTS.map((i) => [i.id, i.name]));
 /** The round's end message (victory or midnight), completed by 'revealed' in FHEVM mode. */
 let ended = null;
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -1526,7 +1539,17 @@ function renderParty(view) {
     // The relay's wallet budget refused this party: say so, not only in the HUD's mode pill
     if (view.chain?.mode === 'local' && view.chain.reason && lobby.chainNotice !== view.room) {
       lobby.chainNotice = view.room;
-      setTimeout(() => banner(`<b>This round plays off chain</b><br>${esc(view.chain.reason)}: the grimoire is sealed in the relay.`, 8), 1500);
+      const reason = esc(view.chain.reason);
+      clearTimeout(offchainNoticeTimer);
+      offchainNoticeTimer = setTimeout(() => {
+        offchainNoticeTimer = null;
+        banner(`<b>This round plays off chain</b><br>${reason}: the grimoire is sealed in the relay.`, 8, {
+          key: 'offchain',
+          defer: true,
+          queue: true,
+          priority: -1,
+        });
+      }, 1500);
     }
     return;
   }
@@ -1725,6 +1748,7 @@ const hud = {
   reveal: document.getElementById('reveal'),
   held: document.getElementById('held-item'),
   belt: document.getElementById('belt'),
+  clue: document.getElementById('private-clue'),
   crosshair: document.getElementById('crosshair'),
   vignette: document.getElementById('fx-vignette'),
   clock: document.getElementById('hud-clock'),
@@ -1732,6 +1756,24 @@ const hud = {
   midnight: document.getElementById('fx-midnight'),
   gameover: document.getElementById('gameover'),
 };
+
+/** This player's private clue for the round (renderPrivateClue), null before it arrives. */
+let privateClue = null;
+let offchainNoticeTimer = null;
+
+/** True when `#hud-banner` is actually visible to the player (not behind `#boot`, menus or modal). */
+const canSeeHud = () =>
+  !window.bootScreen?.active &&
+  !document.body.classList.contains('booting') &&
+  lobby.entered &&
+  !document.body.classList.contains('in-lobby') &&
+  !document.body.classList.contains('tutorial-open') &&
+  overlay.classList.contains('hidden') &&
+  !hud.reveal.classList.contains('visible') &&
+  !midnight;
+
+const banners = createBannerController(hud.banner, { canShow: canSeeHud });
+window.addEventListener('bootdone', () => banners.flush());
 
 // Game over buttons. Play again: a local night restarts at once; a shared room restarts on the
 // relay's timer, so the button only says when.
@@ -1766,11 +1808,12 @@ function cauldronBusy() {
   banner('<b>The cauldron is brewing</b><br><small>Wait for the potion before adding ingredients</small>', 2.5);
 }
 
-function banner(html, seconds = 5) {
-  showBanner(hud.banner, html, seconds);
+function banner(html, seconds = 5, opts) {
+  banners.show(html, seconds, opts);
 }
 
 function updateHud() {
+  banners.flush();
   const paused = !overlay.classList.contains('hidden');
   const hand = lab.hand;
   const parts = [];
@@ -1853,6 +1896,45 @@ async function readNote(potion, note) {
   if (notebook.notes.get(potion) !== 'reading') return;
   notebook.note(potion, state);
   renderBelt();
+}
+
+const CLUE_BANNER = '<b>You hold a private clue</b><br>Each player has a different one: tell your team!';
+
+function announceClue() {
+  banner(CLUE_BANNER, 6, { key: 'clue', defer: true, priority: 1 });
+}
+
+function setClue(clue) {
+  privateClue = clue;
+  if (!clue) banners.drop('clue');
+  renderPrivateClue(hud.clue, clue, ingredientNames);
+}
+
+/**
+ * The round's private clue (issue #86). Local grimoire: the relay sent it in clear, to this player
+ * alone. FHEVM: the relay only says in which room; this browser reads the clue the contract
+ * granted to its session key and decrypts it (Zama user decryption, no wallet prompt).
+ */
+async function readClue(clue) {
+  if (!clue?.contract) {
+    if (privateClue?.state !== 'ready') announceClue();
+    return setClue({ state: 'ready', sealed: false, ingredient: clue.ingredient, property: clue.property, value: clue.value });
+  }
+  const account = lobby.wallet?.account;
+  if (!account || privateClue) return; // already read, or being read (a rejoin asks again)
+  const reading = { state: 'reading' };
+  setClue(reading);
+  let read;
+  try {
+    const { readPrivateClue } = await import('./web3/privateClue.js');
+    read = { state: 'ready', sealed: true, ...(await readPrivateClue(account, clue)) };
+  } catch (err) {
+    console.warn('[clue] user decryption failed:', err?.message ?? err);
+    read = { state: 'unreadable' };
+  }
+  if (privateClue !== reading) return; // a new round began while the decryption ran
+  setClue(read);
+  if (read.state === 'ready') announceClue();
 }
 
 /** Satchel slots: the potion's recipe and private note when this player brewed it, otherwise a mystery. */
@@ -2022,6 +2104,7 @@ if (import.meta.env.DEV) {
     },
     onEnterGame() {
       overlayUI.markEntered();
+      banners.flush();
     },
     showPause() {
       overlayUI.markEntered();

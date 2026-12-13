@@ -355,6 +355,7 @@ export class LocalRoom {
         if (finite(msg.hue, 10)) pl.hue = msg.hue;
         if (isSkin(msg.skin)) pl.skin = msg.skin;
         if (msg.bot === true) pl.bot = true;
+        this._giveClue(pl);
         this._broadcast({ t: 'join', player: publicState(pl) }, pl.id);
         break;
       case 'chat': {
@@ -363,6 +364,12 @@ export class LocalRoom {
         break;
       }
     }
+  }
+
+  /** The player's private clue for this round, as the relay sends it (server/index.js giveClue). */
+  _giveClue(pl) {
+    const clue = pl.bot ? null : this.lab.grimoire.clue(pl.id, pl.name);
+    if (clue) this._send(pl, { t: 'clue', clue });
   }
 
   _handleClose(pl) {
@@ -386,6 +393,7 @@ export class LocalRoom {
       this._send(pl, { t: 'restart', spawn: pl.p, commitment: this.lab.grimoire.commitment });
     }
     this._broadcast(this._labMessage(now));
+    for (const pl of this.players.values()) this._giveClue(pl);
   }
 
   tick(now = Date.now()) {

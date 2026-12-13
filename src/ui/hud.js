@@ -1,5 +1,5 @@
 import { ICONS } from './icons.js';
-import { stoneRule } from '../../shared/grimoire.js';
+import { INGREDIENTS, stoneRule } from '../../shared/grimoire.js';
 import { normalizeCode, isCode } from '../../shared/party.js';
 import { copyText } from './clipboard.js';
 
@@ -204,6 +204,48 @@ const LOCK_SVG =
 /** What the brewer's private note says, by its decryption state (notebook.notes). */
 const NOTE_TEXT = { reading: 'Decrypting your private note…', unstable: 'Unstable: it will explode', stable: 'Stable: no explosion', unreadable: 'Private note unreadable' };
 
+/** Display names of the public ingredient catalogue, used before `welcome` fills the room map. */
+const INGREDIENT_NAMES = new Map(INGREDIENTS.map((i) => [i.id, i.name]));
+
+const resolveIngredientName = (id, ingredientNames) => ingredientNames?.get(id) ?? INGREDIENT_NAMES.get(id) ?? id;
+
+/** A clue's property in words: what a negative and a positive value do to the drinker. */
+const CLUE_WORDS = {
+  size: ['Size', 'smaller', 'bigger'],
+  gravity: ['Gravity', 'lighter', 'heavier'],
+  speed: ['Speed', 'slower', 'faster'],
+  instability: ['Instability', 'steadier', 'more explosive'],
+};
+
+/** "Size -3: makes a potion smaller", the one fact a private clue states. */
+export function describeClue({ property, value }) {
+  const [label, less, more] = CLUE_WORDS[property];
+  const signed = value > 0 ? `+${value}` : value < 0 ? `−${-value}` : '0';
+  return `${label} ${signed}: ${value ? `makes a potion ${value < 0 ? less : more}` : `no effect on ${label.toLowerCase()}`}`;
+}
+
+/**
+ * This player's private clue for the round (issue #86): one property of one ingredient, which no
+ * other player holds. `clue`: null (none), or { state: 'reading' | 'unreadable' }, or
+ * { state: 'ready', ingredient, property, value, sealed }; `sealed`: decrypted from the chain by
+ * this browser (FHEVM) rather than sent by the relay (local grimoire).
+ */
+export function renderPrivateClue(el, clue, ingredientNames) {
+  if (!el) return;
+  if (!clue) {
+    el.innerHTML = '';
+    return;
+  }
+  const head = `<small class="clue-head">${LOCK_SVG}Your private clue<em>only you can read this</em></small>`;
+  const body =
+    clue.state === 'ready'
+      ? `<b>${esc(resolveIngredientName(clue.ingredient, ingredientNames))}</b><span>${esc(describeClue(clue))}</span><small class="clue-foot">Each player holds a different one: tell your team (${'<kbd class="keycap">Enter</kbd>'})</small>`
+      : `<span class="clue-wait">${clue.state === 'reading' ? 'Decrypting your private clue…' : 'Private clue unreadable'}</span>`;
+  el.title = clue.sealed === false ? 'Sent to you alone by the game server (local grimoire).' : 'The contract granted this value to your session key alone; your browser decrypted it.';
+  el.className = clue.state;
+  el.innerHTML = head + body;
+}
+
 /**
  * Satchel slots: the recipe of a potion this player brewed, and under it their private tasting
  * note (FHEVM: decrypted in this browser only, "only you can read this").
@@ -216,7 +258,7 @@ export function renderBeltSlots(el, { belt, selected, mine, notes = new Map(), i
       const label = key
         ? key
             .split('+')
-            .map((k) => ingredientNames.get(k) ?? k)
+            .map((k) => resolveIngredientName(k, ingredientNames))
             .join(' + ')
         : 'Mystery elixir';
       const state = key && notes.get(id);
@@ -276,16 +318,105 @@ export function renderEffect(el, { description, seconds, total = 0 }) {
 
 let bannerTimer = null;
 
-/** Short announcement near the top of the screen; danger and portal events get their own tone. */
-export function showBanner(el, html, seconds = 5) {
-  if (!el) return;
+function applyBanner(el, html) {
   const plain = html.replace(/<[^>]+>/g, '');
   el.classList.toggle('tone-danger', /midnight|trembles|explodes|acid burns/i.test(plain));
   el.classList.toggle('tone-portal', /portal awakens|went through/i.test(plain));
   el.innerHTML = html;
   el.classList.add('visible');
+}
+
+/** Short announcement near the top of the screen; danger and portal events get their own tone. */
+export function showBanner(el, html, seconds = 5) {
+  if (!el) return;
+  applyBanner(el, html);
   clearTimeout(bannerTimer);
   bannerTimer = setTimeout(() => el.classList.remove('visible'), seconds * 1000);
+}
+
+/**
+ * Banner queue for `#hud-banner`.
+ * - `defer: true` holds a banner until `canShow()` is true (boot screen gone, menus hidden) and
+ *   `flush()` is called, so startup banners never expire unseen behind `#boot` or the title screen.
+ * - `queue: true` waits behind any currently visible banner instead of overwriting it (e.g. a
+ *   lower-priority off-chain notice after the private clue banner).
+ * - `priority` orders queued banners (higher first); `key` deduplicates queued banners.
+ */
+export function createBannerController(
+  el,
+  { canShow = () => true, setTimeout: schedule = setTimeout, clearTimeout: cancel = clearTimeout } = {},
+) {
+  let active = null;
+  const pending = [];
+
+  const enqueue = (entry) => {
+    if (entry.key) {
+      const existing = pending.findIndex((p) => p.key === entry.key);
+      if (existing !== -1) pending.splice(existing, 1);
+    }
+    const at = pending.findIndex((p) => p.priority < entry.priority);
+    if (at === -1) pending.push(entry);
+    else pending.splice(at, 0, entry);
+  };
+
+  const display = (entry) => {
+    if (!el) return;
+    if (active) cancel(active.timer);
+    applyBanner(el, entry.html);
+    const current = {
+      key: entry.key,
+      priority: entry.priority,
+      timer: schedule(() => {
+        if (active !== current) return;
+        active = null;
+        el.classList.remove('visible');
+        flush();
+      }, entry.seconds * 1000),
+    };
+    active = current;
+  };
+
+  const flush = () => {
+    if (!el || active || !pending.length) return;
+    const idx = pending.findIndex((p) => !p.defer || canShow());
+    if (idx === -1) return;
+    display(pending.splice(idx, 1)[0]);
+  };
+
+  const show = (html, seconds = 5, { defer = false, queue = false, priority = 0, key = null } = {}) => {
+    if (!el) return;
+    const entry = { html, seconds, key, priority, defer };
+    if (defer && !canShow()) {
+      enqueue(entry);
+      return;
+    }
+    if (queue && (active || pending.length)) {
+      enqueue(entry);
+      return;
+    }
+    if (key) {
+      const idx = pending.findIndex((p) => p.key === key);
+      if (idx !== -1) pending.splice(idx, 1);
+    }
+    display(entry);
+  };
+
+  const drop = (key) => {
+    for (let i = pending.length - 1; i >= 0; i--) {
+      if (pending[i].key === key) pending.splice(i, 1);
+    }
+  };
+
+  const clear = () => {
+    pending.length = 0;
+    if (active) {
+      cancel(active.timer);
+      active = null;
+    }
+    el?.classList.remove('visible');
+  };
+
+  return { show, flush, drop, clear };
 }
 
 /** Append a chat line to the bottom-left log; lines fade after 12 s. */

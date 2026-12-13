@@ -11,7 +11,7 @@ import { normalize, reduce, emptyTelemetry, isPending, txUrl, addressUrl, short,
 
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-const OP_LABEL = { createRoom: 'Create room', brew: 'Brew', drink: 'Drink', unlock: 'Stone opened', reveal: 'Reveal grimoire' };
+const OP_LABEL = { createRoom: 'Create room', brew: 'Brew', drink: 'Drink', unlock: 'Stone opened', reveal: 'Reveal grimoire', clue: 'Private clue' };
 const STAGE_LABEL = { pending: 'sending', sealed: 'sealed', decrypting: 'decrypting', verified: 'verified', failed: 'failed' };
 /** What the status pill says while an operation waits on the chain. */
 const WAITING = {

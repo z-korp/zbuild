@@ -106,6 +106,14 @@ const PAGES = [
   {
     chapter: 'II',
     html: `
+      <h2>Each of you knows one thing</h2>
+      <p>When the night begins, every apprentice is handed <strong>one private clue</strong>: one true rune of one ingredient, such as <em>${ink('marshfrog')} · Size −3: makes a potion smaller</em>. It sits padlocked at the top left of your screen: <strong>only you can read this</strong>.</p>
+      <p>No two apprentices get the same clue. So talk: say yours aloud or in the chat (${kbd('Enter')}), and a party of four starts the night with four runes instead of none.</p>
+      <p class="tut-small">On Sepolia the contract picks each clue and grants it to your session key alone; your browser decrypts it (Zama <em>user decryption</em>, no wallet pop-up). The game server never sees it. Without a chain, the server sends you yours and nobody else's.</p>`,
+  },
+  {
+    chapter: 'II',
+    html: `
       <h2>The three hidden stones</h2>
       <ul class="tut-stones">
         <li><span class="rune" style="--c:#4ea8e8"></span><strong>Acid Island</strong>, west: a rock in a pool of acid. Needs a <em>long leap</em>.</li>

@@ -14,6 +14,8 @@ export {
   isFair,
   drawTable,
   STONE_RULE,
+  MAX_CLUES,
+  clueSubject,
   stoneRule,
   opensStone,
   commit,
