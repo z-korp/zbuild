@@ -400,6 +400,8 @@ suites, the contract lint and the game build (`.github/workflows/`).
   [`assets-incoming/forest-cc0/LICENSES.md`](assets-incoming/forest-cc0/LICENSES.md),
   [`assets-incoming/cc0-ingredients/LICENSES.md`](assets-incoming/cc0-ingredients/LICENSES.md),
   [`assets/cc0/portal-quest/LICENSES.md`](assets/cc0/portal-quest/LICENSES.md).
+- **Environment decor textures:** 6 seamless 512×512 hand-painted WebP textures generated with
+  Gemini / Nano Banana 3 for Blind Brew ([`public/textures/decor/CREDITS.md`](public/textures/decor/CREDITS.md)).
 - **Characters:** Mushy, the first-person hands and grimoire (`apprenti_fp.glb`) and the giant
   spectre are the team's own Blender models, animated on Mixamo rigs.
 - **Fonts:** Cinzel, Cinzel Decorative, EB Garamond, Alegreya Sans, Courier Prime and Kalam, all

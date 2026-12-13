@@ -37,6 +37,7 @@ import {
 } from 'three/tsl';
 import { fx, hearthFlicker } from './beauty.js';
 import { groundDetail } from './groundDetail.js';
+import { getDecorTexture, triplanarDecorNode } from './decorTextures.js';
 
 // Shared Peak-style stylized toon material system and procedural TSL shaders.
 // Bright, luminous shadow floor (no muddy dark purple), warm sunlit plaster & flagstones,
@@ -155,22 +156,84 @@ export function toPeakToon(
   return mat;
 }
 
-/** Rich dark forged-iron material for the cauldron body (crisp cel bands + warm hearth bounce). */
+/** Rich dark forged-iron material for the cauldron body (hand-painted hammered iron + crisp cel bands + warm hearth bounce). */
 export function createCauldronIronMaterial(hex = 0x1b1d28) {
   const mat = new THREE.MeshToonNodeMaterial({
-    color: hex,
+    color: 0xffffff,
     gradientMap: TOON_GRADIENT,
   });
+  const ironTex = triplanarDecorNode(getDecorTexture('cauldronIron'), 1.35, { space: 'local', sharpness: 3.5 });
+  const ironLuma = dot(ironTex, vec3(0.299, 0.587, 0.114));
+  // Preserve dark forged-iron silhouette while keeping hammered facets & pewter brush strokes readable
+  const ironTint = new THREE.Color(hex).lerp(new THREE.Color(0x707a94), 0.52);
+  mat.colorNode = ironTex.mul(color(ironTint)).mul(1.75);
+
   const underBounce = smoothstep(0.22, -0.78, normalWorld.y).mul(smoothstep(1.12, 0.04, positionWorld.y));
   const flicker = hearthFlicker(sin(time.mul(6.2)).mul(0.08).add(sin(time.mul(10.7)).mul(0.05)).add(0.95));
-  const emberGlow = color(0xff7422).mul(underBounce).mul(flicker).mul(0.42);
+  const hammeredCatch = mix(float(0.84), float(1.22), smoothstep(0.06, 0.28, ironLuma));
+  const emberGlow = color(0xff7422).mul(underBounce).mul(flicker).mul(hammeredCatch).mul(0.42);
   // Firelight licking up the belly from the hearth (src/hearthFire.js): a hard toon band up to the
   // flickering flame height, then a soft warm fade above it
   const fireTop = float(0.46).add(sin(time.mul(7.3)).mul(0.05)).add(sin(time.mul(12.1)).mul(0.03));
   const sideFacing = smoothstep(0.6, -0.1, normalWorld.y);
   const lickBand = step(positionWorld.y, fireTop).mul(0.32).add(smoothstep(fireTop.add(0.3), fireTop, positionWorld.y).mul(0.14));
-  const fireLick = color(0xff6a1c).mul(lickBand).mul(sideFacing).mul(flicker);
+  const fireLick = color(0xff6a1c).mul(lickBand).mul(sideFacing).mul(flicker).mul(hammeredCatch);
   mat.emissiveNode = rimLightNode(0.18, 3.1, 0xb8d8ff, 0x3b4860, 1).add(emberGlow).add(fireLick);
+  return mat;
+}
+
+/**
+ * Hand-painted carved runestone & mossy rock shader for the ancient Portal Arch (`portal.glb`).
+ * Uses object-space triplanar TSL so the UV-less arch mesh gets zero stretching while preserving
+ * glowing runes, socket readability, and crisp moonlight/hearth rim response.
+ */
+export function createPortalArchMaterial(kind = 'stone') {
+  const mat = new THREE.MeshToonNodeMaterial({
+    color: 0xffffff,
+    gradientMap: TOON_GRADIENT,
+  });
+
+  let texNode;
+  let tintHex;
+  let liftScale;
+  let rimStrength;
+  if (kind === 'stoneDark') {
+    texNode = triplanarDecorNode(getDecorTexture('portalRunestone'), 0.28, { space: 'local', sharpness: 4.5 });
+    tintHex = 0x748fb4;
+    liftScale = 1.26;
+    rimStrength = 0.16;
+  } else if (kind === 'rock') {
+    texNode = triplanarDecorNode(getDecorTexture('mossyRock'), 0.42, { space: 'local', sharpness: 4.0 });
+    tintHex = 0xb8d0e6;
+    liftScale = 1.32;
+    rimStrength = 0.14;
+  } else if (kind === 'moss') {
+    texNode = triplanarDecorNode(getDecorTexture('forestSoil'), 0.65, { space: 'local', sharpness: 3.0 });
+    tintHex = 0x5c9c6c;
+    liftScale = 1.35;
+    rimStrength = 0.12;
+  } else {
+    texNode = triplanarDecorNode(getDecorTexture('portalRunestone'), 0.24, { space: 'local', sharpness: 4.5 });
+    tintHex = 0xc6dcf4;
+    liftScale = 1.34;
+    rimStrength = 0.2;
+  }
+
+  // Grounded base AO + faint creeping moss near pillar feet
+  const baseFactor = smoothstep(0.0, 1.5, positionLocal.y);
+  mat.aoNode = mix(float(0.68), float(1.0), baseFactor);
+  let col = texNode.mul(color(tintHex)).mul(float(liftScale));
+  if (kind === 'stone' || kind === 'stoneDark') {
+    const footMoss = float(1.0).sub(smoothstep(0.1, 1.55, positionLocal.y)).mul(0.32);
+    col = mix(col, col.mul(color(0x76a884)), footMoss);
+  }
+  mat.colorNode = col;
+
+  // Keep the portal arch crisp moonlit slate-blue (no distant orange wash turning blue stone magenta)
+  const topSheen = smoothstep(0.45, 0.92, normalWorld.y).mul(0.05);
+  mat.emissiveNode = rimLightNode(rimStrength, 2.8, 0xc2e2ff, 0x2c4a6b, 1)
+    .add(color(0x7eb2e8).mul(topSheen))
+    .add(color(0x182b44).mul(0.16));
   return mat;
 }
 
@@ -350,6 +413,15 @@ export function createForestGroundMaterial(trailTexture, detailTexture = null, w
   const micro = grainFine.r;
   const needles = grainFine.b;
 
+  // Hand-painted seamless woodland soil texture sampled via two rotated irrational-ratio octaves
+  // (breaks any visible repeat while adding tactile gouache brushwork to both moss and packed trails)
+  const paintedSoilMap = getDecorTexture('forestSoil');
+  const soilPaintA = texture(paintedSoilMap, uvBroad.mul(0.32)).rgb;
+  const soilPaintB = texture(paintedSoilMap, uvFine.mul(0.16)).rgb;
+  const soilPaint = mix(soilPaintA, soilPaintB, float(0.38));
+  const soilPaintLuma = dot(soilPaint, vec3(0.299, 0.587, 0.114));
+  const soilDetailFactor = mix(float(0.68), float(1.32), smoothstep(0.08, 0.36, soilPaintLuma));
+
   const deepNeedles = color(0x1f3833);
   const forestMoss = color(0x2d5442);
   const clearingGrass = color(0x3b6a4c);
@@ -358,7 +430,8 @@ export function createForestGroundMaterial(trailTexture, detailTexture = null, w
   let grass = mix(deepNeedles, forestMoss, smoothstep(0.3, 0.64, patch));
   grass = mix(grass, clearingGrass, smoothstep(0.64, 0.88, patch).mul(0.68));
   grass = mix(grass, gladeHighlight, mask.g.mul(0.78));
-  // Subtle organic moss-fleck grain
+  // Blend painterly forest floor brushwork & organic moss-fleck grain
+  grass = mix(grass, grass.mul(soilPaint.mul(2.15).add(0.28)), float(0.46));
   grass = grass.mul(mix(float(0.94), float(1.06), smoothstep(0.25, 0.75, fine.mul(0.6).add(needles.mul(0.4)))));
 
   // Fallen golden-russet leaves around the SE Ancient Elder Oak & maple/birch groves (detail.g)
@@ -382,7 +455,9 @@ export function createForestGroundMaterial(trailTexture, detailTexture = null, w
     edge: mix(painted.edge, slabs.edge, fx.slabs),
     moonSheen: mix(painted.moonSheen, slabs.moonSheen, fx.slabs),
   };
-  let ground = mix(grass, path.color, path.edge);
+  // Enrich worn dirt paths & clearing earth with painterly gouache stroke modulation (keeps warm earth tone clean)
+  const pathPainted = path.color.mul(mix(float(1.0), soilDetailFactor, float(0.84)));
+  let ground = mix(grass, pathPainted, path.edge);
 
   // Dark damp mossy mud & pebbles around the tranquil pond bank
   const pondBank = smoothstep(0.14, 0.66, mask.b);
@@ -547,18 +622,39 @@ export function createQuaterniusFoliageMaterial(
 }
 
 /**
- * Quaternius CC0 Stylized Bark TSL shader: preserves hand-painted furrowed bark textures,
- * adds readable night shadow floor lift, cool moonlit rim, and warm hearth glow near clearing.
+ * Quaternius CC0 Stylized Bark TSL shader enhanced with hand-painted enchanted woodland bark:
+ * projects seamless vertical bark grain cleanly via triplanar TSL, adds readable night shadow
+ * floor lift, cool moonlit rim, and warm hearth glow near clearing.
  */
 export function createQuaterniusBarkMaterial(
   sourceMap = null,
-  { colorHex = 0xd8c6b6, liftHex = 0x2a201a, liftStrength = 0.22, rimStrength = 0.16, aoMaxY = 2.6 } = {}
+  {
+    colorHex = 0xd8c6b6,
+    liftHex = 0x2a201a,
+    liftStrength = 0.22,
+    rimStrength = 0.16,
+    aoMaxY = 2.6,
+    decorBlend = 0.85,
+    barkScale = 1.15,
+    triplanarSpace = 'local',
+  } = {}
 ) {
   const mat = new THREE.MeshToonNodeMaterial({
-    color: colorHex,
-    map: sourceMap ?? null,
+    color: 0xffffff,
     gradientMap: TOON_GRADIENT,
   });
+
+  const paintedBark = triplanarDecorNode(getDecorTexture('enchantedBark'), barkScale, {
+    space: triplanarSpace,
+    sharpness: 4.0,
+  }).mul(1.55);
+  const tintCol = color(colorHex);
+  if (sourceMap) {
+    const srcCol = texture(sourceMap, uv()).rgb;
+    mat.colorNode = mix(srcCol, paintedBark, float(decorBlend)).mul(tintCol);
+  } else {
+    mat.colorNode = mix(vec3(1.0), paintedBark, float(decorBlend)).mul(tintCol);
+  }
 
   // Grounded base AO near trunk roots
   mat.aoNode = mix(float(0.66), float(1.0), smoothstep(0.0, float(aoMaxY), positionLocal.y));
@@ -575,20 +671,38 @@ export function createQuaterniusBarkMaterial(
 }
 
 /**
- * Quaternius CC0 Painted Mossy Rock TSL shader: preserves painted mossy boulder texture,
- * adds cool moonlit top specular/rim, grounded base AO, and warm campfire bounce near clearing.
- * `sheen` scales the moonlit top sheen; big boulders seen up close want it (and the rim) low, or
- * their large flat faces read as glossy.
+ * Quaternius CC0 Painted Mossy Rock TSL shader enhanced with seamless hand-painted triplanar stone:
+ * supports both natural mossy granite (`mossyRock`) and carved ancient runestone (`portalRunestone`),
+ * preserving per-instance tinting, cool moonlit top sheen/rim, base AO, and warm campfire bounce.
  */
 export function createQuaterniusRockMaterial(
   sourceMap = null,
-  { colorHex = 0xcad8e6, rimStrength = 0.19, sheen = 0.08 } = {}
+  {
+    colorHex = 0xcad8e6,
+    rimStrength = 0.19,
+    sheen = 0.08,
+    decorKey = 'mossyRock',
+    decorBlend = 0.76,
+    triplanarScale = 0.44,
+    triplanarSpace = 'world',
+  } = {}
 ) {
   const mat = new THREE.MeshToonNodeMaterial({
-    color: colorHex,
-    map: sourceMap ?? null,
+    color: 0xffffff,
     gradientMap: TOON_GRADIENT,
   });
+
+  const paintedRock = triplanarDecorNode(getDecorTexture(decorKey), triplanarScale, {
+    space: triplanarSpace,
+    sharpness: 4.0,
+  }).mul(1.38);
+  const tintCol = color(colorHex);
+  if (sourceMap) {
+    const srcCol = texture(sourceMap, uv()).rgb;
+    mat.colorNode = mix(srcCol, paintedRock, float(decorBlend)).mul(tintCol);
+  } else {
+    mat.colorNode = mix(vec3(1.0), paintedRock, float(decorBlend)).mul(tintCol);
+  }
 
   mat.aoNode = mix(float(0.62), float(1.0), smoothstep(0.0, 0.85, positionLocal.y));
 

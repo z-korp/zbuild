@@ -10,6 +10,7 @@ import {
   positionWorld,
   smoothstep,
   texture,
+  uv,
   vec2,
   vec3,
   vec4,
@@ -18,6 +19,7 @@ import { TREES } from '../shared/level.js';
 import { canvasSampler, buildExclusions, mulberry32 } from './grass.js';
 import { TOON_GRADIENT, rimLightNode } from './materials.js';
 import { groundDetail } from './groundDetail.js';
+import { getDecorTexture } from './decorTextures.js';
 import { onToggle } from './beauty.js';
 
 const CONTACT_SPAN = 68;
@@ -605,7 +607,11 @@ export function createGroundRelief(scene, { trailTex, worldSpan, groundElevation
   const edgeRough = smoothstep(0.056, 0.004, positionLocal.y);
   stone.roughnessNode = mix(float(0.46), float(0.95), grainA.b.mul(0.65).add(edgeRough.mul(0.35)));
   const mossCreep = smoothstep(0.036, -0.02, positionLocal.y).mul(grainA.b).mul(0.52);
-  let stoneTint = mix(color(0xffffff), color(0x5b7c5a), mossCreep);
+  const flagstonePaint = texture(getDecorTexture('flagstone'), suvA.mul(0.76)).rgb;
+  // Slightly accentuate the painted slate cracks & gouache grain so stones read crisply up close
+  const flagstoneCrisp = flagstonePaint.sub(0.32).mul(1.38).add(0.42).clamp(0.18, 1.35);
+  let stoneTint = mix(vec3(1.0), flagstoneCrisp.mul(1.32), float(0.9));
+  stoneTint = mix(stoneTint, stoneTint.mul(color(0x5b7c5a)), mossCreep);
   stoneTint = stoneTint.mul(mix(float(0.90), float(1.10), stoneHeight));
   stoneTint = mix(stoneTint, stoneTint.mul(vec3(1.18, 1.04, 0.88)), hearthWarmth.mul(0.62));
   stone.colorNode = stoneTint;
@@ -636,8 +642,10 @@ export function createGroundRelief(scene, { trailTex, worldSpan, groundElevation
   mossMat.emissiveNode = color(0xff7d2a).mul(hearthWarmth.mul(0.03));
   instances(group, 'path_seam_moss', mossCushionGeometry(), mossMat, mossPads);
 
-  // Exposed gnarled roots with bark micro-relief
+  // Exposed gnarled roots with hand-painted enchanted bark & micro-relief
   const bark = new THREE.MeshStandardNodeMaterial({ roughness: 0.90 });
+  const rootBarkPaint = texture(getDecorTexture('enchantedBark'), vec2(uv().y.mul(1.2), uv().x.mul(2.4))).rgb;
+  bark.colorNode = rootBarkPaint.mul(1.55);
   const barkSlope = texture(slopeMap, positionWorld.xz.mul(3.4)).ba.sub(0.5).mul(2.0);
   bark.normalNode = normalView.add(cameraViewMatrix.mul(vec4(barkSlope.x.mul(0.45), float(0), barkSlope.y.mul(0.45), float(0))).xyz).normalize();
   bark.emissiveNode = rimLightNode(0.048, 3.2, 0x9ec0eb, 0x22303e, 0.35);

@@ -5,6 +5,8 @@ import {
   toPeakToon,
   createCauldronIronMaterial,
   createEmberMaterial,
+  createQuaterniusBarkMaterial,
+  createQuaterniusRockMaterial,
 } from './materials.js';
 import { addHearthFire } from './hearthFire.js';
 
@@ -26,6 +28,32 @@ export const BREW_RADIUS = 0.48 * CAULDRON_SCALE;
 const cauldronBody = createCauldronIronMaterial(0x1b1d28);
 const cauldronRim = createCauldronIronMaterial(0x262a38);
 const hearthEmbers = createEmberMaterial();
+const firePitStoneLight = createQuaterniusRockMaterial(null, {
+  colorHex: 0xb6c2d6,
+  rimStrength: 0.14,
+  sheen: 0.04,
+  decorBlend: 0.88,
+  triplanarScale: 1.25,
+  triplanarSpace: 'local',
+});
+const firePitStoneDark = createQuaterniusRockMaterial(null, {
+  colorHex: 0x7c8aa2,
+  rimStrength: 0.12,
+  sheen: 0.03,
+  decorBlend: 0.88,
+  triplanarScale: 1.25,
+  triplanarSpace: 'local',
+});
+const firePitLogs = createQuaterniusBarkMaterial(null, {
+  colorHex: 0xa4826a,
+  liftHex: 0x332218,
+  liftStrength: 0.24,
+  rimStrength: 0.14,
+  aoMaxY: 0.6,
+  decorBlend: 0.85,
+  barkScale: 1.65,
+  triplanarSpace: 'local',
+});
 
 const ITEM_STYLE = { rim: 0.24, warmStone: false };
 
@@ -241,6 +269,18 @@ function loadSanctuaryCauldron(scene, [cx, , cz]) {
           o.material = hearthEmbers;
           o.castShadow = false;
           o.receiveShadow = false;
+        } else if (o.name === 'FirePit_Stones' || o.material?.name === 'Stone_Light') {
+          o.material = firePitStoneLight;
+          o.castShadow = true;
+          o.receiveShadow = true;
+        } else if (o.name === 'FirePit_StonesDark' || o.material?.name === 'Stone_Dark') {
+          o.material = firePitStoneDark;
+          o.castShadow = true;
+          o.receiveShadow = true;
+        } else if (o.name === 'FirePit_Logs' || o.material?.name === 'Wood') {
+          o.material = firePitLogs;
+          o.castShadow = true;
+          o.receiveShadow = true;
         } else {
           o.material = toPeakToon(o.material, { rim: 0.15, rimWarm: 0xb8d8ff, rimCool: 0x3b4860, warmStone: false });
           o.castShadow = true;
