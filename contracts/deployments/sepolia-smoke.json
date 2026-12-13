@@ -1,209 +1,104 @@
 {
-  "address": "0x77690ed6949B1fc79084fE243B746e05D5D860b7",
+  "address": "0xB86CE16D938CD04c979E38c34630595A034dAC15",
   "roomId": 1,
   "steps": [
     {
       "step": "createRoom",
-      "tx": "0xdd220ca72f5e9921b899e0a88ee42584f377894347cbe4aa74ef8ee83cc747bf",
-      "gasUsed": 5199197
+      "tx": "0xc289a6ccb32fe6f2384e539a445da959cb7f5f692ba1dc6174f7b1a18f4463ee",
+      "gasUsed": 5199098
+    },
+    {
+      "step": "sealClue",
+      "tx": "0xf0e648da27b5b210b25eb4120bf6ed401ae9d1df71b3c713fe406123e03c7672",
+      "gasUsed": 569511
     },
     {
       "step": "brew",
-      "tx": "0xd8e1c43cac059bcfd8168ed5db434550c6cd338d7a3181163bf36b65458f1fb4",
-      "gasUsed": 818118
+      "tx": "0xd05ea314c66e112fa7c0a0d3641aca65af9767df88e4fcac9046c94b4eb6d478",
+      "gasUsed": 818120
     },
     {
       "step": "drink",
-      "tx": "0x048f1bf4294fe8fa57a946dbb8205171493946f22f16f6b87f31cb76d158e472",
+      "tx": "0xed68783e39637f29c73637c8790325c5e2aa90fe7c60265166dfe13d3475cb90",
       "gasUsed": 391021
     },
     {
       "step": "finalizeDrink",
-      "tx": "0x30e20a6fc1c941ded73b67d1acef926b6ff64cdab5cba67328418d468a586b32",
-      "gasUsed": 494192
+      "tx": "0x0953cbf8126afc66735ddf85c8d091617a2f386ce56566626ce243429810b018",
+      "gasUsed": 494168
     },
     {
       "step": "openStone",
-      "tx": "0x452301ab68e4d77ee60816c8acfe528a3296bb7ff437561a497566bd437190f5",
-      "gasUsed": 37685
-    },
-    {
-      "step": "brew",
-      "tx": "0x2959e0610aad2f39c7caafe0b843736fec3e14e56f683645f9ad1bacffaff197",
-      "gasUsed": 840976
-    },
-    {
-      "step": "drink",
-      "tx": "0x232329df5d63faea15b159cf8076e0662009b516280ff23ce1749c1e22075b11",
-      "gasUsed": 391021
-    },
-    {
-      "step": "finalizeDrink",
-      "tx": "0xfddcb749a08e5e07af2068416545617e025466b902dc1c74b2d91035a4b05765",
-      "gasUsed": 493605
-    },
-    {
-      "step": "brew",
-      "tx": "0x7095f37b5153df0939aba6eb7e17412eee58c4f017b27a1197370fdca23196b5",
-      "gasUsed": 836992
-    },
-    {
-      "step": "drink",
-      "tx": "0xc056d19c6bf196fddf2204dd3a2ed2731043208a0b0777986d0d9ae5d424ed1a",
-      "gasUsed": 391017
-    },
-    {
-      "step": "finalizeDrink",
-      "tx": "0x5577cbc893252619ea90351bbe7b79e88d346e94402bc563172ce10b73ededbf",
-      "gasUsed": 493605
-    },
-    {
-      "step": "brew",
-      "tx": "0xb9afc46000da7e93f26bb9a3dfc9ea4113190c72c2b294ccc1b77256918c08db",
-      "gasUsed": 836992
-    },
-    {
-      "step": "drink",
-      "tx": "0xa60ef1061e6f0a499e7d1d05b88b86eb823b8abf84d018cfad522f625f2a36ea",
-      "gasUsed": 391021
-    },
-    {
-      "step": "finalizeDrink",
-      "tx": "0x6add35e1e7653b4b411e08142657d3bd7a036bd919f4ab06f41dcabe73638098",
-      "gasUsed": 494144
-    },
-    {
-      "step": "brew",
-      "tx": "0x113bb78eba7e950f233f961a88eb4fefd8d56394fb49c2f87af4977c0a0b953c",
-      "gasUsed": 840992
-    },
-    {
-      "step": "drink",
-      "tx": "0xe1686d873722f52b3bd2e7a43c8d550db25b2d084cf394a06d38064336e7ecd5",
-      "gasUsed": 391017
-    },
-    {
-      "step": "finalizeDrink",
-      "tx": "0x15a43b74fc956dd484f807bf43201f6c2ff7324b0bfc26e8e959b637deda3e37",
-      "gasUsed": 493605
-    },
-    {
-      "step": "brew",
-      "tx": "0xbc2a4c19ef9e8141b282e551edb9a96886e83343a9ad445d4fe9dff6b9716079",
-      "gasUsed": 844980
-    },
-    {
-      "step": "drink",
-      "tx": "0x2290cf551748e53fb4abbfe307d06139b59120010e0666dd9cf83c674768e3e0",
-      "gasUsed": 391021
-    },
-    {
-      "step": "finalizeDrink",
-      "tx": "0x1562db6a336e9d6e88cec5618eca6da31e5385e5b7430df2055925724962fe35",
-      "gasUsed": 494180
+      "tx": "0xb58f45aaaa0ffb394f48033cb6c9b5e8cd04fcbbc01438fe4a3099eaca0a3048",
+      "gasUsed": 37725
     },
     {
       "step": "openStone",
-      "tx": "0x2e2eb7b4727300486fc0ab27f018039f0c494f91a72fd13c411671b61b921a2b",
-      "gasUsed": 37689
+      "tx": "0xa41cb204a514b7bb6ea8554346277c152e643c2088b190c4a4f0548e628c75b3",
+      "gasUsed": 37737
     },
     {
       "step": "brew",
-      "tx": "0xa4dba41073f91fe8ef4f765968974c0f0a94aae2da3fb25a53608c9e526e6625",
-      "gasUsed": 818118
+      "tx": "0x3a76dd267621852217c41ca64d6096f4eb5b39e48d52c24040ca860257995dad",
+      "gasUsed": 818120
     },
     {
       "step": "drink",
-      "tx": "0x245112cea994296f2a983ea3d009fba7a019f7c76f9c104b4c75cb94197a2e93",
+      "tx": "0xaa584d448153924325979e5b922ed9a5e3bee2ae4576b45d526f6f1b62f9a9e7",
       "gasUsed": 391021
     },
     {
       "step": "finalizeDrink",
-      "tx": "0x9cf001fc0b0e00a214aa8c85274c10e0a0b1a710f6216aa0567bdd7bd8f13d11",
-      "gasUsed": 494156
+      "tx": "0x0644af8f184291bacdd5ea9880064e555100a808d2e81a27e11fc7a169367cb7",
+      "gasUsed": 494168
     },
     {
       "step": "openStone",
-      "tx": "0xd7d45fa20ae0b8c65377e67d93861f02abfdec29c57f14960550a0c0100e598f",
-      "gasUsed": 39161
+      "tx": "0xbfffe8f9ec50f1d75d26cd7b5432ea6330ceba27c930981fa950fa732cf802a6",
+      "gasUsed": 38838
     },
     {
       "step": "revealGrimoire",
-      "tx": "0xfcce1c83ef61960e093f40458bdd752ca43f95d07b80aadfb9e35ac4e31a8fda",
+      "tx": "0xd203e7bd6b357a5011c2a195785e4d0b403532d93d8607cf6d81fe38fd2f2864",
       "gasUsed": 1032520
     },
     {
       "step": "finalizeReveal",
-      "tx": "0x9f66d42e689603e5b92542d69a50a6398f2ad92ed04ee479f8a94b2eaac84704",
-      "gasUsed": 523225
+      "tx": "0x361e369cf20246ca142e2d0b143741926dc1f4bbac4b606cef5f21cd1b7c0514",
+      "gasUsed": 523191
     }
   ],
+  "clue": {
+    "ingredient": "crimsonroot",
+    "property": "gravity",
+    "value": -2
+  },
   "potions": [
     {
       "recipe": [6, 6],
       "effect": {
         "size": 4,
-        "gravity": 6,
-        "speed": -4,
+        "gravity": 0,
+        "speed": 4,
         "backfire": false
       }
     },
     {
-      "recipe": [0, 5, 5],
-      "effect": {
-        "size": 0,
-        "gravity": 0,
-        "speed": 0,
-        "backfire": true
-      }
-    },
-    {
-      "recipe": [1, 1, 1],
-      "effect": {
-        "size": 0,
-        "gravity": 0,
-        "speed": 0,
-        "backfire": true
-      }
-    },
-    {
-      "recipe": [2, 2, 2],
-      "effect": {
-        "size": 3,
-        "gravity": 3,
-        "speed": -6,
-        "backfire": false
-      }
-    },
-    {
-      "recipe": [3, 3, 4],
-      "effect": {
-        "size": 0,
-        "gravity": 0,
-        "speed": 0,
-        "backfire": true
-      }
-    },
-    {
-      "recipe": [0, 4, 7],
+      "recipe": [5, 5],
       "effect": {
         "size": -4,
-        "gravity": 0,
-        "speed": -2,
-        "backfire": false
-      }
-    },
-    {
-      "recipe": [1, 1],
-      "effect": {
-        "size": 0,
-        "gravity": -4,
-        "speed": 2,
+        "gravity": 6,
+        "speed": 0,
         "backfire": false
       }
     }
   ],
   "opened": [
+    {
+      "stone": "island",
+      "potionId": 1,
+      "recipe": [6, 6]
+    },
     {
       "stone": "ledge",
       "potionId": 1,
@@ -211,13 +106,8 @@
     },
     {
       "stone": "burrow",
-      "potionId": 6,
-      "recipe": [0, 4, 7]
-    },
-    {
-      "stone": "island",
-      "potionId": 7,
-      "recipe": [1, 1]
+      "potionId": 2,
+      "recipe": [5, 5]
     }
   ],
   "won": true,
@@ -226,58 +116,58 @@
       {
         "id": "bluecap",
         "size": -2,
-        "gravity": -1,
-        "speed": -2,
-        "instability": -1
-      },
-      {
-        "id": "crimsonroot",
-        "size": 0,
-        "gravity": -2,
+        "gravity": 3,
         "speed": 1,
         "instability": 1
       },
       {
+        "id": "crimsonroot",
+        "size": -3,
+        "gravity": -2,
+        "speed": -1,
+        "instability": 3
+      },
+      {
         "id": "marshfrog",
-        "size": 1,
-        "gravity": 1,
-        "speed": -2,
-        "instability": -1
+        "size": -3,
+        "gravity": 0,
+        "speed": 3,
+        "instability": 3
       },
       {
         "id": "moonfin",
-        "size": 2,
+        "size": -1,
         "gravity": 0,
-        "speed": -3,
-        "instability": 2
+        "speed": 2,
+        "instability": -3
       },
       {
         "id": "amethyst",
-        "size": -1,
+        "size": 3,
         "gravity": 1,
         "speed": 2,
-        "instability": 1
+        "instability": 2
       },
       {
         "id": "skullcandle",
-        "size": -1,
-        "gravity": -1,
-        "speed": -3,
-        "instability": 3
+        "size": -2,
+        "gravity": 3,
+        "speed": 0,
+        "instability": 1
       },
       {
         "id": "grovehoney",
         "size": 2,
-        "gravity": 3,
-        "speed": -2,
-        "instability": 1
+        "gravity": 0,
+        "speed": 2,
+        "instability": -3
       },
       {
         "id": "pumpkin",
-        "size": -1,
-        "gravity": 0,
-        "speed": -2,
-        "instability": -1
+        "size": 2,
+        "gravity": -2,
+        "speed": -3,
+        "instability": -3
       }
     ]
   }

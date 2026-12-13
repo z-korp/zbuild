@@ -50,14 +50,14 @@ wallet to claim it; the relay pays the mint).
 
 | Contract (Sepolia, chain 11155111) | Address |
 | --- | --- |
-| `BlindBrewGrimoire` (encrypted table, brews, drinks, stones, win, reveal, private tasting notes) | [`0x77690ed6949B1fc79084fE243B746e05D5D860b7`](https://sepolia.etherscan.io/address/0x77690ed6949B1fc79084fE243B746e05D5D860b7#events) |
-| `MushySkins` (skin NFT for the winners of a room won on chain) | [`0xA58E9a3f7aD3cA1b9ec23A646E0D7804eb0624FA`](https://sepolia.etherscan.io/address/0xA58E9a3f7aD3cA1b9ec23A646E0D7804eb0624FA) |
+| `BlindBrewGrimoire` (encrypted table, brews, drinks, stones, win, reveal, private tasting notes, private clues) | [`0xB86CE16D938CD04c979E38c34630595A034dAC15`](https://sepolia.etherscan.io/address/0xB86CE16D938CD04c979E38c34630595A034dAC15#events) |
+| `MushySkins` (skin NFT for the winners of a room won on chain) | [`0x4252Bf4A82d29374Bc00D1fBa193d0AfF9B602c3`](https://sepolia.etherscan.io/address/0x4252Bf4A82d29374Bc00D1fBa193d0AfF9B602c3) |
 | Relay wallet (sends and pays every game transaction) | [`0xB14B608641dA8b58b0c41dA421185EC1c135BAe2`](https://sepolia.etherscan.io/address/0xB14B608641dA8b58b0c41dA421185EC1c135BAe2) |
 
 Example round: room 20, played by one player alone on the live site on 12 December 2026 (7 drinks,
 3 stones, won in 5 min 27 s; every transaction below is the relay wallet's), on the previous
 deployment [`0xd4f3eAac…`](https://sepolia.etherscan.io/address/0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D#events), the same contract
-before the brewer's private tasting note was added.
+before private tasting notes and private clues were added.
 
 | Step | Transaction | What it shows |
 | --- | --- | --- |
@@ -89,8 +89,8 @@ inside the contract with `FHE.randEuint8` (one of 32 public fair profile sets) a
 Fisher-Yates shuffle with `FHE.randEuint16`
 ([`_drawTable`](contracts/contracts/BlindBrewGrimoire.sol)); the contract never grants any address
 the right to decrypt it (its only `FHE.allow`s are a brewer's own tasting note and a player's one-field clue). Its source is verified on
-[Etherscan](https://sepolia.etherscan.io/address/0x77690ed6949B1fc79084fE243B746e05D5D860b7#code)
-and [Sourcify](https://repo.sourcify.dev/11155111/0x77690ed6949B1fc79084fE243B746e05D5D860b7). The
+[Etherscan](https://sepolia.etherscan.io/address/0xB86CE16D938CD04c979E38c34630595A034dAC15#code)
+and [Sourcify](https://repo.sourcify.dev/11155111/0xB86CE16D938CD04c979E38c34630595A034dAC15). The
 browser also refuses a room created more than 180 s before the round, or one with a potion drunk
 before its first drink, so a relay cannot replay a room whose table it already learned. Details:
 [Fairness: what you can check](#fairness-what-you-can-check).
