@@ -88,7 +88,7 @@ screen. Then check one drink against it: potion 4 was Skull Candle x3, and 3 x (
 inside the contract with `FHE.randEuint8` (one of 32 public fair profile sets) and an encrypted
 Fisher-Yates shuffle with `FHE.randEuint16`
 ([`_drawTable`](contracts/contracts/BlindBrewGrimoire.sol)); the contract never grants any address
-the right to decrypt it (its only `FHE.allow` is a brewer's own tasting note). Its source is verified on
+the right to decrypt it (its only `FHE.allow`s are a brewer's own tasting note and a player's one-field clue). Its source is verified on
 [Etherscan](https://sepolia.etherscan.io/address/0x77690ed6949B1fc79084fE243B746e05D5D860b7#code)
 and [Sourcify](https://repo.sourcify.dev/11155111/0x77690ed6949B1fc79084fE243B746e05D5D860b7). The
 browser also refuses a room created more than 180 s before the round, or one with a potion drunk
@@ -117,6 +117,7 @@ only by brewing and drinking.
 | A brewed potion's property sums | 1 `euint32` per potion (`FHE.add`) | Never | Derivable from the table |
 | A drunk potion's effect | 1 `euint32` (`FHE.select`): the size, gravity and speed sums, or only "backfire" | When drunk; never the instability sum | Derivable |
 | A potion's tasting note: will it explode? | 1 `ebool` per potion (`FHE.ge`), granted to its brewer alone | To its brewer only, by user decryption | Never published (derivable from the table) |
+| A player's clue: one property of one ingredient | 1 `euint32` per player (`FHE.shr`, `FHE.and`), granted to that player alone | To that player only, by user decryption | Never published (it is in the table) |
 
 Not secret: the recipes (the cauldron is in the middle of the clearing) and the stone rule (which
 kind of effect opens which stone is fixed by the level). What a drink reveals is what every player
@@ -140,6 +141,19 @@ nor the end-of-round reveal makes it public. The contract tests check this for t
 player and public decryption. Why: the brewer knows something the others do not, and can drink the
 potion, hand it to a friend, or bluff. Bots brew with no note.
 
+**Private decryption: one clue per player, the co-op mechanic.** With only public effects, one
+player can solve a round alone. So `sealClue(roomId, player)` grants each player one field of the
+table, one property of one ingredient, by the same `FHE.allow` and user decryption as the tasting
+note ([`src/web3/privateClue.js`](src/web3/privateClue.js)). The contract, not the relay, picks the
+subject: clue `k` of room `r` is about ingredient `(r + 3k) % 8` and property `(r + k) % 4`
+(`clueSubject`), so the players of a room hold facts about different ingredients, and the browser
+reads `clueOf(roomId, itself)` from Sepolia, so the relay cannot pass one clue off as another. Only
+FHE makes this work: on a transparent chain everyone reads every clue, and a server that deals the
+clues knows them all. Here each player is the only one who can read theirs, and the team gets it
+only by talking. The cost in secrecy is bounded and public: one clue per address, `MAX_CLUES` = 8
+per room, each grant a `ClueSealed` event. A relay that named keys of its own as players would
+learn at most 8 of the table's 32 values, and anyone can count the grants against the players.
+
 **Entropy, honestly.** The table is one of 32 fair profile sets times 8! ways to assign profiles to
 ingredients: 1,290,240 tables, about 20.3 bits. That keeps every draw solvable and `createRoom`
 within Zama's HCU limits, and it is not meant to resist brute force: each drink publishes three
@@ -154,19 +168,23 @@ and that every effect is proven when it is drunk.
    click **Ready!**, and the host clicks **Launch game** (alone works too: one player can win a
    round). **Connect wallet** is optional: it signs
    one message in the lobby and never asks anything during play.
-2. Forage ingredients in the clearing (you carry up to 3, a whole recipe) and pour 2 or 3 into the
+2. When the night begins, each player gets **one private clue**: one true property of one
+   ingredient ("Marsh Frog · Size −3: makes a potion smaller"), padlocked at the top left, and a
+   different one for each player. Only you can read yours, so tell your team (chat or voice): four
+   players start with four facts.
+3. Forage ingredients in the clearing (you carry up to 3, a whole recipe) and pour 2 or 3 into the
    cauldron to brew a potion.
-3. Drink it (or throw it at a teammate) to learn its effect for 30 s: bigger or smaller, lighter
+4. Drink it (or throw it at a teammate) to learn its effect for 30 s: bigger or smaller, lighter
    or heavier, faster or slower; too unstable and it explodes. The effect is told in steps
    (`small −3 · fast +1`, the sum of what each ingredient is worth) with the stone it opens, so
    recipes can be added and subtracted to deduce the table. In an on-chain round your satchel
    also shows a padlocked **private note** on each potion you brewed: whether it will explode.
    Only you can read it, so you can drink it, hand it to a friend, or bluff.
-4. Each portal stone sits where an ordinary apprentice cannot go: an island across an acid pool
+5. Each portal stone sits where an ordinary apprentice cannot go: an island across an acid pool
    (needs a long leap), a high ledge (needs a high reach) and a narrow burrow (needs a tiny
    form). Find the recipes, fetch the stones, set them in the portal arch, and walk through
    together.
-5. The night runs from 22:00 to midnight in 11 minutes. At midnight the giant spectre takes
+6. The night runs from 22:00 to midnight in 11 minutes. At midnight the giant spectre takes
    everyone still in the forest. Win or lose, the grimoire is then revealed and checked.
 
 ![Carrying a portal stone back as midnight nears](docs/readme/stone.jpg)
@@ -217,7 +235,8 @@ without trusting the relay (`src/web3/verifyReveal.js`), and shows a verdict:
 - the table shown at the end is the one `finalizeReveal` decrypted.
 
 In local mode (no chain) the relay publishes a SHA-256 seal of the salted grimoire at the start,
-and the browser checks the revealed grimoire against it.
+and the browser checks the revealed grimoire against it. The private clues exist there too, by the
+same rule: the relay (or the offline room) sends each player theirs, in clear and to them alone.
 
 ![The unsealed grimoire at the end of a round, with the seal check](docs/readme/reveal.jpg)
 

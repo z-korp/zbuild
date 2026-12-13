@@ -17,10 +17,10 @@ import { web } from '@zama-fhe/sdk/web';
 import { GRIMOIRE_CONTRACT } from '../../shared/contract.js';
 import { RPC_URL } from './verifyReveal.js';
 
-/** One SDK per session account: its transport key pair and permit are reused for every note. */
+/** One SDK per session account: its transport key pair and permit are reused for every note and clue. */
 const sdks = new WeakMap();
 
-function sdkFor(account) {
+export function sdkFor(account) {
   if (!sdks.has(account)) {
     const transport = http(RPC_URL);
     const chain = { ...sepoliaFhe, network: RPC_URL };

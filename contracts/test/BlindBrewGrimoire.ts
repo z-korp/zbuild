@@ -5,7 +5,7 @@ import { expect } from "chai";
 import { ethers, fhevm } from "hardhat";
 
 import { BlindBrewGrimoire, BlindBrewGrimoire__factory } from "../types";
-import { Game, jsGoalMask, loadGame, sumOf, toTable } from "./helpers/game";
+import { Game, jsGoalMask, loadGame, sumOf, toTable, unpack } from "./helpers/game";
 
 // Indexes shared with the game: ingredients in server/grimoire.js INGREDIENTS order, goals in
 // shared/level.js POTION_GOALS order, stones in STONE_SPOTS order.
@@ -98,6 +98,8 @@ describe("BlindBrewGrimoire", function () {
       expect(await grimoire.UNSTABLE_AT()).to.eq(game.UNSTABLE_AT);
       expect(await grimoire.RANGE()).to.eq(game.RANGE);
       expect(await grimoire.STONE_COUNT()).to.eq(game.STONE_SPOTS.length);
+      expect(await grimoire.PROPERTY_COUNT()).to.eq(game.PROPERTIES.length);
+      expect(await grimoire.MAX_CLUES()).to.eq(game.MAX_CLUES);
       expect(game.POTION_GOALS.map((g) => g.id)).to.deep.eq(["leap", "giant", "tiny"]);
       expect(game.STONE_SPOTS.map((s) => s.id)).to.deep.eq(Object.keys(STONE));
     });
@@ -553,10 +555,11 @@ describe("BlindBrewGrimoire", function () {
     it("the brewer alone decrypts its potion's note, and it tells whether the potion backfires", async function () {
       this.timeout(300_000);
       const roomId = await createRoom();
-      // Enough recipes that a fair table gives both outcomes (isFair: 10%..45% unstable)
-      const recipes = game.allRecipes().map((r) => r.map((id) => game.INGREDIENTS.findIndex((i) => i.id === id)));
+      // Cover every ingredient with both 2- and 3-ingredient recipes; on any fair table
+      // (isFair: 10%..45% unstable), at least one [i,i,i] has instability <= 0 and one >= 3.
+      const recipes = [[0, 1], [2, 3], [4, 5], [6, 7], ...Array.from({ length: 8 }, (_, i) => [i, i, i])];
       const seen = new Set<boolean>();
-      for (const ids of recipes.slice(0, 24)) {
+      for (const ids of recipes) {
         const tx = await grimoire.brew(roomId, ids, player.address);
         const potionId = (await grimoire.roomInfo(roomId)).potionCount;
         const { brewer, noteHandle } = await grimoire.tastingNote(roomId, potionId);
@@ -614,6 +617,113 @@ describe("BlindBrewGrimoire", function () {
     });
   });
 
+  // ------------------------------------------------------------------ private clue
+
+  describe("private clue (one fact of the table per player)", function () {
+    /** sealClue for `who`, then what clueOf() says of it. */
+    async function sealClue(roomId: bigint, who: HardhatEthersSigner) {
+      const tx = await grimoire.sealClue(roomId, who.address);
+      await tx.wait();
+      const { isSealed, ingredient, property, clueHandle } = await grimoire.clueOf(roomId, who.address);
+      return { tx, isSealed, ingredient, property, clueHandle };
+    }
+
+    it("clueSubject() is the game's clueSubject(): 8 different ingredients per room, for any room", async function () {
+      for (const roomId of [1n, 2n, 7n, 31n, 32n, 33n, 1000003n, 2n ** 200n]) {
+        const ingredients = new Set<bigint>();
+        for (let index = 0; index < game.MAX_CLUES; index++) {
+          const [ingredient, property] = await grimoire.clueSubject(roomId, index);
+          const js = game.clueSubject(roomId, index);
+          expect(game.INGREDIENTS[Number(ingredient)].id, `room ${roomId} clue ${index}`).to.eq(js.ingredient);
+          expect(game.PROPERTIES[Number(property)]).to.eq(js.property);
+          ingredients.add(ingredient);
+        }
+        expect(ingredients.size).to.eq(game.MAX_CLUES);
+      }
+    });
+
+    it("each player decrypts its own clue, and it is that field of the revealed table", async function () {
+      this.timeout(300_000);
+      const roomId = await createRoom();
+      const players = (await ethers.getSigners()).slice(1, 1 + game.MAX_CLUES);
+      const clues: { ingredient: number; property: number; value: number }[] = [];
+      for (const [index, who] of players.entries()) {
+        const { tx, isSealed, ingredient, property, clueHandle } = await sealClue(roomId, who);
+        expect(isSealed).to.eq(true);
+        expect([ingredient, property]).to.deep.eq([...(await grimoire.clueSubject(roomId, index))]);
+        await expect(tx)
+          .to.emit(grimoire, "ClueSealed")
+          .withArgs(roomId, who.address, index, ingredient, property, clueHandle);
+        const field = await fhevm.userDecryptEuint(FhevmType.euint32, clueHandle, address, who);
+        clues.push({ ingredient: Number(ingredient), property: Number(property), value: Number(field) - game.RANGE });
+        expect(await grimoire.clueCount(roomId)).to.eq(index + 1);
+      }
+      // Every clue is about a different ingredient, and tells the truth about the table
+      expect(new Set(clues.map((c) => c.ingredient)).size).to.eq(game.MAX_CLUES);
+      const { rows } = await revealAndFinalize(roomId);
+      for (const c of clues) expect(c.value).to.eq(unpack(game, rows[c.ingredient])[game.PROPERTIES[c.property]]);
+    });
+
+    it("no other address can decrypt a clue: not the host, not another player, not the public", async function () {
+      const roomId = await createRoom();
+      const mine = (await sealClue(roomId, player)).clueHandle;
+      const theirs = (await sealClue(roomId, stranger)).clueHandle;
+      expect(mine).to.not.eq(theirs);
+
+      const refused = async () => {
+        await expect(fhevm.userDecryptEuint(FhevmType.euint32, mine, address, host)).to.be.rejected;
+        await expect(fhevm.userDecryptEuint(FhevmType.euint32, mine, address, stranger)).to.be.rejected;
+        await expect(fhevm.userDecryptEuint(FhevmType.euint32, theirs, address, player)).to.be.rejected;
+        await expect(fhevm.publicDecrypt([mine])).to.be.rejected;
+      };
+      await refused();
+      // The grant covers that one field, never the table row it was cut from
+      for (const row of await grimoire.revealHandles(roomId))
+        await expect(fhevm.userDecryptEuint(FhevmType.euint32, row, address, player)).to.be.rejected;
+
+      // The end-of-round reveal publishes the table, never the clue handles
+      await revealAndFinalize(roomId);
+      await refused();
+      expect(typeof (await fhevm.userDecryptEuint(FhevmType.euint32, mine, address, player))).to.eq("bigint");
+    });
+
+    it("one clue per player and MAX_CLUES per room, sealed by the host of an active room only", async function () {
+      const roomId = await createRoom();
+      expect(await grimoire.clueCount(roomId)).to.eq(0);
+      expect([...(await grimoire.clueOf(roomId, player.address))]).to.deep.eq([false, 0n, 0n, ethers.ZeroHash]);
+
+      await expect(grimoire.sealClue(roomId, ethers.ZeroAddress)).to.be.revertedWithCustomError(
+        grimoire,
+        "InvalidPlayer",
+      );
+      await expect(grimoire.connect(player).sealClue(roomId, player.address)).to.be.revertedWithCustomError(
+        grimoire,
+        "NotHost",
+      );
+      await expect(grimoire.sealClue(99, player.address)).to.be.revertedWithCustomError(grimoire, "UnknownRoom");
+
+      const players = (await ethers.getSigners()).slice(1, 2 + game.MAX_CLUES);
+      for (const who of players.slice(0, game.MAX_CLUES)) await sealClue(roomId, who);
+      await expect(grimoire.sealClue(roomId, player.address)).to.be.revertedWithCustomError(
+        grimoire,
+        "ClueAlreadySealed",
+      );
+      await expect(grimoire.sealClue(roomId, players[game.MAX_CLUES].address)).to.be.revertedWithCustomError(
+        grimoire,
+        "NoClueLeft",
+      );
+      expect(await grimoire.clueCount(roomId)).to.eq(game.MAX_CLUES);
+
+      // A clue of one room says nothing in another, and none is sealed once the round is over
+      const other = await createRoom();
+      expect((await grimoire.clueOf(other, player.address)).isSealed).to.eq(false);
+      await revealAndFinalize(other);
+      await expect(grimoire.sealClue(other, player.address))
+        .to.be.revertedWithCustomError(grimoire, "WrongRoomState")
+        .withArgs(ROOM.Revealed);
+    });
+  });
+
   // ------------------------------------------------------------------ gas
 
   describe("gas benchmark", function () {
@@ -631,6 +741,7 @@ describe("BlindBrewGrimoire", function () {
       await record("brew (2 ingredients)", grimoire.brew(roomId, [0, 1], NO_BREWER));
       await record("brew (3 ingredients)", grimoire.brew(roomId, [2, 3, 4], NO_BREWER));
       await record("brew (3 + tasting note)", grimoire.brew(roomId, [2, 3, 4], player.address));
+      await record("sealClue", grimoire.sealClue(roomId, player.address));
       await record("drink", grimoire.drink(roomId, 2n));
       const dec = await fhevm.publicDecrypt([(await grimoire.potionInfo(roomId, 2n)).effectHandle]);
       await record("finalizeDrink", grimoire.finalizeDrink(roomId, 2n, dec.abiEncodedClearValues, dec.decryptionProof));

@@ -6,6 +6,8 @@
 //   mix(ingredients)      -> brew(): an FHE.add over the table, kept as a ciphertext; with the
 //                            brewer's session address, also a private tasting note (is it
 //                            unstable?) that the contract grants to that address alone
+//   clue(key, by, player) -> sealClue(): one property of one ingredient, picked by the contract
+//                            and granted to the player's session address alone
 //   drink(handle)         -> drink() + Zama relayer public decryption + finalizeDrink(), which
 //                            checks the KMS proof on chain: only the potion's effect comes out
 //   unlocks(spot, fx)     -> the public stone rule on the proven effect, answered at once; the first
@@ -29,7 +31,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { retry } from './retry.js';
 import { effectOf, isRecipe, opensStone } from './grimoire.js';
-import { ingredientIndexes, revealedTable, STONES, toGameSums } from '../contracts/src/blindBrewGrimoire.ts';
+import { ingredientIndexes, MAX_CLUES, revealedTable, STONES, toGameSums } from '../contracts/src/blindBrewGrimoire.ts';
 
 /** Telemetry digest of a KMS decryption proof (the proof itself is long and already on chain). */
 const proofDigest = (proof) => `0x${createHash('sha256').update(String(proof)).digest('hex')}`;
@@ -41,6 +43,7 @@ const proofDigest = (proof) => `0x${createHash('sha256').update(String(proof)).d
  *   chainId: number, address: string,
  *   createRoom(): Promise<{ roomId: bigint, handle: string, txHash: string }>,
  *   brew(roomId: bigint, ingredientIds: number[], brewer: string | null): Promise<{ potionId: bigint, handle: string, noteHandle: string | null, txHash: string }>,
+ *   sealClue(roomId: bigint, player: string): Promise<{ handle: string, txHash: string }>,
  *   discard(roomId: bigint, potionId: bigint): Promise<{ txHash: string }>,
  *   drink(roomId: bigint, potionId: bigint): Promise<{ handle: string, txHash: string }>,
  *   finalizeDrink(roomId: bigint, potionId: bigint, ingredientCount: number, decrypted: Decrypted): Promise<{ effect: PotionEffect, txHash: string | null }>,
@@ -72,6 +75,8 @@ export function createFhevmGrimoire({ chain, onChange = () => {}, onTelemetry = 
   const stoneRecords = new Map();
   /** @type {Map<string, { state: 'brewing' | 'sealed' | 'decrypting' | 'drunk' | 'discarded' | 'failed', brewed: Promise<{ potionId: bigint }>, handle?: string, tx?: string }>} */
   const potions = new Map();
+  /** Private clues sealed on chain, by player key (their seat): MAX_CLUES at most, as the contract allows. */
+  const clues = new Map();
   let revealing = null;
   let ops = 0;
 
@@ -165,6 +170,37 @@ export function createFhevmGrimoire({ chain, onChange = () => {}, onTelemetry = 
       potions.set(handle, potion);
       onChange();
       return handle;
+    },
+
+    /**
+     * The private clue of the player `key` (their seat), sealed on chain for `player`, their
+     * verified session address: resolves to where it is ({ roomId, contract, chainId }), for that
+     * player's browser to read clueOf() and decrypt it (Zama user decryption). This relay never
+     * learns its value. Null without a session address, once MAX_CLUES are sealed, or on a failure.
+     */
+    clue(key, by, player = null) {
+      if (!clues.has(key)) {
+        if (!player || clues.size >= MAX_CLUES) return Promise.resolve(null);
+        const stage = operation('clue', by);
+        stage('pending', { step: 'sending' });
+        const sealed = room
+          .then((roomId) => retry(() => chain.sealClue(roomId, player, mining(stage, 'pending')), retrying))
+          .then(
+            ({ handle, txHash }) => {
+              stage('sealed', { handle, tx: txHash });
+              return { roomId: status.roomId, contract: chain.address, chainId: chain.chainId };
+            },
+            (err) => {
+              // A round plays on without a clue: not a chain error for the HUD (a contract
+              // deployed before sealClue existed refuses every one of them)
+              stage('failed');
+              log.error(`[grimoire] sealClue: ${chain.describeError?.(err) ?? err?.shortMessage ?? err?.message ?? err}`);
+              return null;
+            },
+          );
+        clues.set(key, sealed);
+      }
+      return clues.get(key);
     },
 
     /** Resolves to the verified effect, or null for an unknown or drunk handle, or a chain failure. */
