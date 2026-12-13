@@ -83,23 +83,25 @@ npm run coverage       # solidity-coverage over the same suite
 npm run lint
 ```
 
-Coverage (`npm run coverage`, CI prints it): 100 % of statements (129/129), lines (195/195), branches (86/86) and
-functions (28/28) of `BlindBrewGrimoire.sol`.
+Coverage (`npm run coverage`, CI prints it): 100 % across both contracts — statements (169/169), lines (247/247),
+branches (118/118) and functions (39/39): `BlindBrewGrimoire.sol` (129/129, 195/195, 86/86, 28/28) and `MushySkins.sol`
+(40/40, 52/52, 32/32, 11/11).
 
 Gas and HCU as measured on the FHEVM mock (`npm test`): the HCU figures come from the Hardhat plugin's accounting with
 the v0.14 host contracts, not from Sepolia. Mock gas includes the cleartext mock's on-chain FHE executors, so it
 overstates Sepolia gas; `npm run smoke:sepolia` records the real gas per call in `deployments/sepolia-smoke.json`.
 
-| Call                 |   Mock gas |     HCU global / depth |
-| -------------------- | ---------: | ---------------------: |
-| createRoom           | 12 126 066 | 11 169 280 / 2 227 032 |
-| brew (2 ingredients) |    240 169 |      125 000 / 125 000 |
-| brew (3 ingredients) |    315 838 |      250 000 / 250 000 |
-| sealClue             |    324 846 |        64 000 / 64 000 |
-| drink                |    469 957 |      203 032 / 171 000 |
-| finalizeDrink        |    284 694 |                      0 |
-| revealGrimoire       |    323 474 |                      0 |
-| finalizeReveal       |    314 245 |                      0 |
+| Call                    |   Mock gas |     HCU global / depth |
+| ----------------------- | ---------: | ---------------------: |
+| createRoom              | 12 165 798 | 11 169 280 / 2 227 032 |
+| brew (2 ingredients)    |    240 427 |      125 000 / 125 000 |
+| brew (3 ingredients)    |    316 107 |      250 000 / 250 000 |
+| brew (3 + tasting note) |    509 851 |      366 000 / 366 000 |
+| sealClue                |    324 846 |        64 000 / 64 000 |
+| drink                   |    450 109 |      203 032 / 171 000 |
+| finalizeDrink           |    285 279 |                      0 |
+| revealGrimoire          |    323 496 |                      0 |
+| finalizeReveal          |    314 233 |                      0 |
 
 The per-transaction limits Zama documents are 20 000 000 HCU global and 5 000 000 depth (configurable in its `HCULimit`
 contract); the tests hold every call under them, and `createRoom` (56 % of the global figure) succeeds on Sepolia.
@@ -126,6 +128,11 @@ The deployer wallet is also the room host the smoke test uses. The game server's
   (before private clues) and
   [`0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D`](https://sepolia.etherscan.io/address/0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D#code)
   (before private tasting notes).
+- `MushySkins`:
+  [`0x4252Bf4A82d29374Bc00D1fBa193d0AfF9B602c3`](https://sepolia.etherscan.io/address/0x4252Bf4A82d29374Bc00D1fBa193d0AfF9B602c3#code),
+  block 12329258 (`deployments/sepolia-skins.json`, `../shared/skinsContract.js`), wired to the `BlindBrewGrimoire`
+  above with 38 skins and verified on Etherscan and
+  [Sourcify](https://repo.sourcify.dev/11155111/0x4252Bf4A82d29374Bc00D1fBa193d0AfF9B602c3).
 - A winning round (`deployments/sepolia-smoke.json`, room 1): `createRoom`, `sealClue` for a throwaway session key with
   user decryption of the private clue (and a check that the host is refused), then `brew` for that key, user decryption
   of the potion's tasting note (and a check that the host is refused), `drink`, relayer `publicDecrypt` +
