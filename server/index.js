@@ -3,7 +3,7 @@
 // snapshots at a fixed rate. Clients never receive an ingredient's properties or a potion's
 // contents: only potion objects, and an effect once a potion is drunk.
 import { WebSocketServer } from 'ws';
-import { Lab, NIGHT_MS } from './lab.js';
+import { Lab, NIGHT_MS, inventoryOf } from './lab.js';
 import { INGREDIENTS, EFFECT_MS } from './grimoire.js';
 import { grimoireFactory } from './grimoireMode.js';
 import { SPAWN, HOME, inAcid } from '../shared/level.js';
@@ -198,6 +198,7 @@ function restart(room) {
   // Away players too: they come back to the new round, not with last round's potions
   for (const pl of room.seats.values()) {
     pl.hand = null;
+    pl.pouch = [];
     pl.belt = [];
     pl.stone = null;
     pl.through = false;
@@ -227,7 +228,7 @@ function dunk(room, pl) {
   const stone = room.lab.fall(pl);
   place(pl, HOME, true);
   send(pl.ws, { t: 'moved', p: pl.p, acid: true });
-  send(pl.ws, { t: 'inventory', hand: pl.hand, belt: pl.belt, stone: pl.stone });
+  send(pl.ws, { t: 'inventory', ...inventoryOf(pl) });
   if (stone) broadcast(room, labMessage(room));
 }
 
@@ -378,7 +379,7 @@ wss.on('connection', (ws, req) => {
             const players = [...created.players.values()];
             for (const pl of created.lab.revoke(ev, players)) {
               if (ev.kind === 'drink') send(pl.ws, { t: 'faded' });
-              send(pl.ws, { t: 'inventory', hand: pl.hand, belt: pl.belt, stone: pl.stone });
+              send(pl.ws, { t: 'inventory', ...inventoryOf(pl) });
             }
             broadcast(created, labMessage(created));
           },
@@ -427,6 +428,7 @@ wss.on('connection', (ws, req) => {
       actSeq: 0,
       book: false,
       hand: null,
+      pouch: [],
       belt: [],
       stone: null,
       through: false,
@@ -456,9 +458,7 @@ wss.on('connection', (ws, req) => {
       you: {
         yaw: me.yaw,
         pitch: me.pitch,
-        hand: me.hand,
-        belt: me.belt,
-        stone: me.stone,
+        ...inventoryOf(me),
         through: me.through,
         fx: me.fx && { scale: me.fx.scale, gravity: me.fx.gravity, speed: me.fx.speed, ms: me.fx.until - now },
         brewed: me.brewed,
@@ -474,7 +474,7 @@ wss.on('connection', (ws, req) => {
   broadcast(room, { t: 'join', player: publicState(me) }, me.id);
 
   const changed = () => broadcast(room, labMessage(room));
-  const inventory = () => send(me.ws, { t: 'inventory', hand: me.hand, belt: me.belt, stone: me.stone });
+  const inventory = () => send(me.ws, { t: 'inventory', ...inventoryOf(me) });
   const slot = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
 
   ws.on('message', (raw) => {

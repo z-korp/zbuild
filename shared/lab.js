@@ -31,19 +31,40 @@ export const NIGHT_MS = 11 * 60_000;
 /** Potions a player can carry in their satchel, on top of one ingredient in hand. */
 export const BELT_SIZE = 3;
 /**
- * Shortest brew (ms): the cauldron takes no ingredient for this long after a brew, even when the
- * grimoire seals at once (src/brewLoader.js materializes the potion meanwhile). With the FHEVM
+ * Ingredients a player carries at once: one in hand and the rest in the pouch behind it, enough
+ * for a whole recipe, so a potion is one foraging trip. Pouring or putting down the one in hand
+ * brings the next one out.
+ */
+export const CARRY_SIZE = MAX_INGREDIENTS;
+/** What a player carries, as the relay tells them ('inventory' message, resumed seat). */
+export const inventoryOf = (pl) => ({ hand: pl.hand, pouch: pl.pouch ?? [], belt: pl.belt, stone: pl.stone });
+/** Take `ingredient`: in hand, or behind it in the pouch. False when the player carries CARRY_SIZE. */
+function carry(pl, ingredient) {
+  pl.pouch ??= [];
+  if (!pl.hand) pl.hand = ingredient;
+  else if (pl.pouch.length < CARRY_SIZE - 1) pl.pouch.push(ingredient);
+  else return false;
+  return true;
+}
+/** The ingredient in hand is gone: the next one comes out of the pouch. */
+function nextInHand(pl) {
+  pl.hand = pl.pouch?.shift() ?? null;
+}
+/**
+ * Shortest brew (ms), the length of the brewer's stir: the cauldron takes no ingredient for this
+ * long after a brew, even when the grimoire seals at once (src/brewLoader.js materializes the
+ * potion meanwhile). With the FHEVM
  * grimoire it stays locked on until the potion is sealed on chain and any decryption of it is done.
  */
-export const BREW_MS = 2_000;
+export const BREW_MS = 1_200;
 /** Ingredients lying on the ground at once; dropping one more takes the oldest away. */
 export const MAX_GROUND = 32;
 
 /**
- * @typedef {{ id: number, name: string, p: number[], hand: string | null, belt: number[],
+ * @typedef {{ id: number, name: string, p: number[], hand: string | null, pouch?: string[], belt: number[],
  *   stone?: number | null, through?: boolean, bot?: boolean, session?: string | null,
  *   fx: null | { scale: number, gravity: number, speed: number, until: number, potion?: string } }} LabPlayer
- * `hand` is an ingredient id, `belt` potion ids, `stone` the portal stone carried, `through`
+ * `hand` is an ingredient id, `pouch` the ingredients carried behind it, `belt` potion ids, `stone` the portal stone carried, `through`
  * whether they already walked through the open portal, `session` their verified session address
  * (the only one granted their potions' tasting notes). `fx.potion` is the grimoire handle of the
  * potion behind the effect: the FHEVM grimoire asks the contract about that potion.
@@ -238,12 +259,15 @@ export class Lab {
     return changed;
   }
 
-  /** Gather an ingredient from forest spot `index`; the spot vanishes briefly and softly regrows. */
+  /**
+   * Gather an ingredient from forest spot `index`, up to CARRY_SIZE carried; the spot vanishes
+   * briefly and softly regrows.
+   */
   take(pl, index, now = Date.now()) {
     this.regrow(now);
     const spot = FORAGE_SPOTS[index];
-    if (pl.hand || pl.stone != null || !spot || this.regrowing.has(index) || !near(pl.p, spot.pos, FORAGE_RANGE)) return false;
-    pl.hand = INGREDIENTS[spot.ingredientIndex]?.id ?? spot.id;
+    if (pl.stone != null || !spot || this.regrowing.has(index) || !near(pl.p, spot.pos, FORAGE_RANGE)) return false;
+    if (!carry(pl, INGREDIENTS[spot.ingredientIndex]?.id ?? spot.id)) return false;
     this.regrowing.set(index, now + FORAGE_RESPAWN_MS);
     return true;
   }
@@ -273,7 +297,7 @@ export class Lab {
     if (!pl.hand || !near(pl.p, CAULDRON, CAULDRON_RANGE) || this.cauldron.length >= MAX_INGREDIENTS) return false;
     if (this.brewBusy(now)) return 'busy';
     this.cauldron.push(pl.hand);
-    pl.hand = null;
+    nextInHand(pl);
     return true;
   }
 
@@ -323,16 +347,16 @@ export class Lab {
       this.ground.set(id, { id, ingredient: pl.hand, p: [at[0], Math.max(0, at[1] ?? 0), at[2]] });
       if (this.ground.size > MAX_GROUND) this.ground.delete(this.ground.keys().next().value);
     }
-    pl.hand = null;
+    nextInHand(pl);
     return true;
   }
 
-  /** Pick up ingredient `id` lying on the ground, hands free and within reach. */
+  /** Pick up ingredient `id` lying on the ground, within reach and with room to carry it. */
   gather(pl, id) {
     const item = this.ground.get(id);
-    if (this.over || !item || pl.hand || pl.stone != null || !near(pl.p, item.p, PICK_RANGE)) return false;
+    if (this.over || !item || pl.stone != null || !near(pl.p, item.p, PICK_RANGE)) return false;
+    if (!carry(pl, item.ingredient)) return false;
     this.ground.delete(id);
-    pl.hand = item.ingredient;
     return true;
   }
 
@@ -371,9 +395,9 @@ export class Lab {
     return { id: potion.id, effect };
   }
 
-  /** Player left: their ingredient and potions fall where they stood. */
+  /** Player left: their ingredients and potions fall where they stood. */
   release(pl) {
-    this.discard(pl);
+    while (pl.hand) this.discard(pl);
     while (pl.belt.length) this.drop(pl, pl.p);
     if (pl.stone != null) this.dropStone(pl, pl.p);
   }

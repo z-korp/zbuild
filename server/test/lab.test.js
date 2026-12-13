@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Lab } from '../lab.js';
-import { BREW_MS, MAX_GROUND } from '../../shared/lab.js';
+import { BREW_MS, MAX_GROUND, CARRY_SIZE, inventoryOf } from '../../shared/lab.js';
 import { createGrimoire, EFFECT_MS, stoneRule } from '../grimoire.js';
 import { CAULDRON, FORAGE_SPOTS, FORAGE_ZONES, FORAGE_RESPAWN_MS, FOREST_RADIUS, STONE_SPOTS, PORTAL, ACID } from '../../shared/level.js';
 
@@ -28,7 +28,7 @@ test('ingredients come from nearby forest spots, vanish briefly, and softly regr
   const pl = player(1, [...FORAGE_SPOTS[3].pos]);
   assert.ok(l.take(pl, 3, 1000));
   assert.equal(pl.hand, 'moonfin');
-  assert.ok(!l.take(pl, 3, 1000), 'hands full');
+  assert.ok(!l.take(pl, 3, 1000), 'that spot is picked');
   assert.deepEqual(l.public(1000).picked, [3]);
 
   // Another player cannot re-pick the exact same spot until it regrows, but can pick a neighboring copy in the same patch
@@ -46,6 +46,50 @@ test('ingredients come from nearby forest spots, vanish briefly, and softly regr
 
   const far = player(4, [0, 0, -20]);
   assert.ok(!l.take(far, 3, 50_000), 'too far from the spot');
+});
+
+test('a whole recipe is carried in one trip: one ingredient in hand, two in the pouch, poured in order', () => {
+  const l = lab();
+  const spots = ['moonfin', 'marshfrog', 'moonfin', 'marshfrog'].map((id, n) => FORAGE_SPOTS.filter((s) => s.id === id)[n >> 1]);
+  const pl = player(1);
+  const took = spots.map((s) => {
+    pl.p = [...s.pos];
+    return l.take(pl, s.index, 1000);
+  });
+  assert.deepEqual(took, [true, true, true, false], `carries ${CARRY_SIZE}, not one more`);
+  assert.equal(pl.hand, 'moonfin');
+  assert.deepEqual(pl.pouch, ['marshfrog', 'moonfin']);
+  assert.ok(!l.public(1000).picked.includes(spots[3].index), 'a refused spot is not picked');
+  assert.deepEqual(inventoryOf(pl), { hand: 'moonfin', pouch: ['marshfrog', 'moonfin'], belt: [], stone: null });
+
+  // Putting the one in hand down brings the next one out
+  assert.ok(l.discard(pl));
+  assert.equal(pl.hand, 'marshfrog');
+  assert.deepEqual(pl.pouch, ['moonfin']);
+  assert.ok(l.gather(pl, l.public(1000).ground[0].id), 'and it goes back behind the others');
+  assert.deepEqual(pl.pouch, ['moonfin', 'moonfin']);
+
+  pl.p = [...CAULDRON];
+  for (let n = 0; n < 3; n++) assert.equal(l.pour(pl, 1000), true);
+  assert.deepEqual(l.cauldron, ['marshfrog', 'moonfin', 'moonfin'], 'poured in the order carried');
+  assert.equal(pl.hand, null);
+  assert.deepEqual(pl.pouch, []);
+  assert.deepEqual(l.brew(pl, 1000).recipe, ['marshfrog', 'moonfin', 'moonfin']);
+});
+
+test('a player with ingredients left takes no stone, and a leaver drops every one of them', async () => {
+  const l = lab();
+  const pl = player(1, [...FORAGE_SPOTS[0].pos]);
+  assert.ok(l.take(pl, 0, 1000));
+  pl.p = [...FORAGE_SPOTS[8].pos];
+  assert.ok(l.take(pl, 8, 1000));
+  pl.fx = { scale: 1, gravity: 0.3, speed: 2.5 };
+  pl.p = [...l.stones[0].p];
+  assert.equal(await l.takeStone(pl, 0), false, 'hands full');
+  l.release(pl);
+  assert.equal(pl.hand, null);
+  assert.deepEqual(pl.pouch, []);
+  assert.equal(l.public(1000).ground.length, 2);
 });
 
 test('brewing needs 2-3 ingredients and gives the brewer the recipe, not the values', () => {
@@ -402,8 +446,10 @@ test('a dropped ingredient stays on the ground for anyone to pick up again', () 
   assert.equal(l.gather(far, item.id), false, 'out of reach');
   const mate = player(3, [...at]);
   mate.hand = 'bluecap';
-  assert.equal(l.gather(mate, item.id), false, 'hands full');
+  mate.pouch = ['bluecap', 'bluecap'];
+  assert.equal(l.gather(mate, item.id), false, 'hand and pouch full');
   mate.hand = null;
+  mate.pouch = [];
   assert.equal(l.gather(mate, item.id), true);
   assert.equal(mate.hand, ingredient);
   assert.deepEqual(l.public(1000).ground, []);

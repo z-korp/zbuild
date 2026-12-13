@@ -1,26 +1,21 @@
 import { renderRevealLedger } from './ui/hud.js';
+import { describeEffect, gaugesLine, opened, opensText } from '../shared/effectRead.js';
+
+export { describeEffect };
 
 // The player's private notebook (recipes they brewed and what those potions did, written on the
 // pages of the POV grimoire by grimoirePages.js) and the end-of-game grimoire reveal, with the
 // check of the reveal against the commitment the server published when the game started.
 
-/** Human-readable effect. */
-export function describeEffect(e) {
-  if (!e) return '?';
-  if (e.backfire) return 'EXPLOSION';
-  const parts = [];
-  if (e.scale !== 1) parts.push(e.scale < 1 ? `small ×${e.scale}` : `giant ×${e.scale}`);
-  if (e.gravity !== 1) parts.push(`gravity ×${e.gravity}`);
-  if (e.speed !== 1) parts.push(`speed ×${e.speed}`);
-  return parts.length ? parts.join(' · ') : 'no effect';
-}
+/** What the notebook writes for a drunk potion: its effect in steps, and the stone it opens if any. */
+export const noteEffect = (e) => (e.backfire || !opened(e).length ? describeEffect(e) : `${describeEffect(e)} · ${opensText(e)}`);
 
 export class Notebook {
   /** @param {import('./grimoirePages.js').GrimoirePages} pages where the notebook is written */
   constructor(pages) {
     this.pages = pages;
     this.ingredients = new Map();
-    this.entries = new Map(); // recipe key -> { recipe, effects: [], drinkers: [], pending }
+    this.entries = new Map(); // recipe key -> { recipe, effects: [], gauges: '', drinkers: [], pending }
     this.mine = new Map(); // potion id -> recipe key (potions this player brewed)
     /** potion id -> private tasting note (FHEVM): 'reading' | 'unstable' | 'stable' | 'unreadable' */
     this.notes = new Map();
@@ -42,7 +37,7 @@ export class Notebook {
   /** This player brewed potion `id` from `recipe`. */
   brewed(id, recipe) {
     const key = [...recipe].sort().join('+');
-    if (!this.entries.has(key)) this.entries.set(key, { recipe: [...recipe].sort(), effects: [], drinkers: [], pending: 0 });
+    if (!this.entries.has(key)) this.entries.set(key, { recipe: [...recipe].sort(), effects: [], gauges: '', drinkers: [], pending: 0 });
     this.entries.get(key).pending += 1;
     this.mine.set(id, key);
     this.render();
@@ -61,8 +56,10 @@ export class Notebook {
     this.notes.delete(id);
     const entry = this.entries.get(key);
     entry.pending -= 1;
-    const text = describeEffect(effect);
+    const text = noteEffect(effect);
     if (!entry.effects.includes(text)) entry.effects.push(text);
+    const gauges = gaugesLine(effect);
+    if (gauges && !entry.gauges) entry.gauges = gauges;
     if (who && !entry.drinkers.includes(who)) entry.drinkers.push(who);
     this.render();
     return entry.recipe;

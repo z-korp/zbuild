@@ -28,7 +28,9 @@ E take / pour / pick up / carry a portal stone / set it in the portal, R brew, X
 G throw at a teammate, Q put down, N grimoire (click turns the page), I encrypted-state
 inspector, K back to the clearing, Enter chat.
 While a potion brews (and, on chain, until it is sealed and any drink of it decrypted) the cauldron
-takes no ingredient: the relay refuses the pour and the player keeps it. An ingredient put down
+takes no ingredient: the relay refuses the pour and the player keeps it. A player carries up to 3
+ingredients (`CARRY_SIZE`: one in hand, the rest in the pouch behind it), so a recipe is one
+foraging trip; pouring or putting down the one in hand brings the next one out. An ingredient put down
 (E away from the cauldron) stays on the ground for anyone to pick up again.
 
 **Leaving and coming back.** A reload, a dropped network or a closed tab reopened from the same
@@ -76,6 +78,11 @@ page) that wander, forage, brew, pick up potions and drink them.
 - 2 or 3 ingredients in the cauldron make a potion. The client only gets a potion object,
   never values. The recipe is not secret: everyone sees what goes into the cauldron, and it is
   written in the brewer's notebook.
+- The drinker is told the effect in whole steps per property (`small −3 · light −2 · fast +1`,
+  the sums of the ingredients' values, `shared/effectRead.js`), which stone it opens, and a gauge
+  per stone: leap, reach and height against what the stone needs. The notebook keeps the steps,
+  the stone opened and the three stone gauges. All of it comes from the effect the drink revealed
+  and the public stone rule.
 - Drinking a potion (or being hit by a thrown one) reveals its effect: scale `2^(S/3)`,
   gravity `×(1 + 0.2 G)`, speed `×(1 + 0.25 V)` for 30 s; instability ≥ 3: explosion.
 - Level: the Night Forest, a clearing around the cauldron with four zones where the
@@ -127,8 +134,8 @@ page) that wander, forage, brew, pick up potions and drink them.
 ## QA tools
 
 `tools/*.test.mjs` are the unit tests `npm test` runs. `tools/qa/` holds end-to-end runs that drive
-a real browser with Playwright against a relay; they write screenshots and logs to `qa-out/`
-(git-ignored). Each script's header gives its command line.
+a real browser with Playwright against a relay, plus headless benches; they write screenshots and
+logs to `qa-out/` (git-ignored). Each script's header gives its command line.
 
 | Script | What it checks |
 |---|---|
@@ -140,6 +147,8 @@ a real browser with Playwright against a relay; they write screenshots and logs 
 | `portal-quest-captures.mjs` | The three stones, the portal, the win and the midnight spectre. |
 | `skin-nft-captures.mjs`, `painted-skin-captures.mjs` | The skin reward after a win; each Mushy wears its own painted skin. |
 | `frame-pacing-bench.mjs` | Frame time distribution while walking the clearing. |
+| `pacing-bench.mjs` | Plays scripted solo rounds on the real rules with a virtual clock and prints seconds per try, drinks per round and win rate before midnight (`--before`, `--chain`). |
+| `pacing-captures.mjs` | Verifies the 3-ingredient pouch HUD, step readout, three stone gauges and grimoire Your Brews in a headless browser. |
 
 `ZF_DEV=1` on the relay accepts `dev` messages (set a potion effect, shorten the night) for these
 scripts. Never set it in production. `party-lobby-captures.mjs` and `fhe-hud-captures.mjs` need

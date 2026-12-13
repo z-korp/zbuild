@@ -98,7 +98,13 @@ test('Notebook lists who drank each of this player\'s brews, once per name', () 
   nb.drank(3, effect, 'Ana');
   assert.equal(nb.drank(99, effect, 'Bo'), null, 'someone else\'s potion is not in this notebook');
   assert.deepEqual(pages.entries, [
-    { recipe: ['bluecap', 'moonfin'], effects: ['giant ×2'], drinkers: ['You', 'Ana'], pending: 0 },
+    {
+      recipe: ['bluecap', 'moonfin'],
+      effects: ['giant +3 · opens the ledge'],
+      gauges: 'leap 5.91/6.25 m · ✓ reach 2.15/1.7 m · height 3.2 ≤ 0.95 m',
+      drinkers: ['You', 'Ana'],
+      pending: 0,
+    },
   ]);
 });
 
@@ -124,6 +130,18 @@ test('Brew rows wrap long effects at a readable size and sum up extra effects', 
   assert.deepEqual(many.lines, ['giant ×2 · low-grav…', '+ 2 other effects']);
   assert.equal(many.sub, '2 flasks left');
   assert.ok(!/brewed by/.test(short.sub + long.sub + many.sub));
+
+  // Worst-case 3-axis effects with clamp bounds and stone unlocks never truncate the opened stone
+  for (const [fx, expectedStone] of [
+    ['small ≤−4 · light −2 · slow ≤−2 · opens the burrow', 'opens the burrow'],
+    ['giant ≥+4 · light ≤−4 · fast ≥+6 · opens the acid island and the ledge', 'opens the acid island and the ledge'],
+  ]) {
+    const row = brewRowText({ ...base, effects: [fx] }, measure, maxW);
+    assert.equal(row.lines.length, 2, fx);
+    assert.ok(row.lines.every((l) => measure(l, row.size) <= maxW), `every line fits maxW: ${row.lines.join(' | ')}`);
+    assert.equal(row.lines[1], expectedStone, `stone unlock stays intact: ${row.lines.join(' | ')}`);
+    assert.ok(!row.lines.join(' ').includes('…'), `never ellipsized: ${row.lines.join(' | ')}`);
+  }
 });
 
 test('GrimoirePages tracks cryptographic commitment seal and public portal quest state', () => {

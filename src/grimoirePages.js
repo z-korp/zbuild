@@ -340,10 +340,10 @@ export class GrimoirePages {
         }
         if (/giant/i.test(fx)) seenTags.add('giant');
         if (/small/i.test(fx)) seenTags.add('tiny');
-        if (/gravity ×0\./i.test(fx)) seenTags.add('low-grav');
-        if (/gravity ×[12]/i.test(fx)) seenTags.add('heavy');
-        if (/speed ×[12]/i.test(fx)) seenTags.add('swift');
-        if (/speed ×0\./i.test(fx)) seenTags.add('slow');
+        if (/light/i.test(fx)) seenTags.add('low-grav');
+        if (/heavy/i.test(fx)) seenTags.add('heavy');
+        if (/fast/i.test(fx)) seenTags.add('swift');
+        if (/slow/i.test(fx)) seenTags.add('slow');
         if (/no effect/i.test(fx)) seenTags.add('inert');
       }
     }
@@ -980,11 +980,14 @@ export class GrimoirePages {
       return ctx.measureText(text).width;
     };
     const row = brewRowText(e, measure, maxW);
+    const hasGauges = Boolean(e.gauges);
     ctx.textAlign = 'left';
     ctx.fillStyle = e.effects.length ? theme.ink : INK_VIOLET;
     ctx.font = `700 ${row.size}px ${FONT_HAND}`;
+    const lineStep = Math.max(30, Math.round(row.size * 1.12));
     row.lines.forEach((line, k) => {
-      ctx.fillText(line, tx, y + (row.lines.length > 1 ? 52 + k * 40 : 70));
+      const top = hasGauges ? (row.lines.length > 1 ? 46 + k * lineStep : 62) : row.lines.length > 1 ? 52 + k * lineStep : 70;
+      ctx.fillText(line, tx, y + top);
     });
     if (isBoom) {
       gctx.fillStyle = 'rgba(255, 110, 64, 0.16)';
@@ -993,8 +996,13 @@ export class GrimoirePages {
 
     if (row.sub) {
       ctx.fillStyle = INK_SOFT;
-      fitFont(ctx, row.sub, maxW, 29, FONT_SERIF, 600, 'italic ');
-      ctx.fillText(row.sub, tx, y + 132);
+      fitFont(ctx, row.sub, maxW, hasGauges ? 25 : 29, FONT_SERIF, 600, 'italic ');
+      ctx.fillText(row.sub, tx, y + (hasGauges ? 116 : 132));
+    }
+    if (hasGauges) {
+      ctx.fillStyle = e.gauges.includes('✓') ? INK_TEAL : INK_SOFT;
+      fitFont(ctx, e.gauges, x1 - (x0 + 30) - 16, 24, FONT_SERIF, 600);
+      ctx.fillText(e.gauges, x0 + 30, y + 148);
     }
     ctx.restore();
   }
@@ -1460,7 +1468,7 @@ function classifyEffectTheme(effects) {
   if (/small/i.test(joined)) {
     return { liquid: '#e058b0', ink: '#8f246c' };
   }
-  if (/gravity ×0\./i.test(joined) || /speed ×[12]/i.test(joined)) {
+  if (/light|fast/i.test(joined)) {
     return { liquid: '#2ba6e0', ink: '#145a82' };
   }
   return { liquid: '#9a8c78', ink: INK_SOFT };
@@ -1493,10 +1501,12 @@ function lighten(hex, amount = 0.25) {
 
 const BREW_FX_PX = 44;
 const BREW_FX_WRAPPED_PX = 36;
+const BREW_FX_MIN_PX = 20;
 
 /**
- * Text of one "Your Brews" row: the effect lines, wrapped at a fixed readable
- * size (at most two lines, extra effects summed up as "+ N other effects"),
+ * Text of one "Your Brews" row: the effect lines, wrapped at a readable size
+ * (at most two lines, keeping any "opens the <stone>" clause intact and never
+ * truncating a single effect; extra effects summed up as "+ N other effects"),
  * and the line saying who drank it. `measure(text, px)` gives a text width.
  */
 export function brewRowText(entry, measure, maxW) {
@@ -1509,13 +1519,47 @@ export function brewRowText(entry, measure, maxW) {
   let lines = labels.length === 1 ? wrap(labels[0], size) : [];
   if (lines.length !== 1) {
     size = BREW_FX_WRAPPED_PX;
-    const fits = (t) => measure(t, size) <= maxW;
-    lines = labels.flatMap((l) => wrap(l, size));
-    if (lines.length > 2 && labels.length > 1) {
-      const n = labels.length - 1;
-      lines = [ellipsize(wrap(labels[0], size), fits), `+ ${n} other effect${n > 1 ? 's' : ''}`];
-    } else if (lines.length > 2) {
-      lines = [lines[0], ellipsize(lines.slice(1), fits)];
+    if (labels.length === 1) {
+      const label = labels[0];
+      const splitAt = label.indexOf(' · opens ');
+      const steps = splitAt > 0 ? label.slice(0, splitAt) : null;
+      const opens = splitAt > 0 ? label.slice(splitAt + 3) : null;
+      let fitted = false;
+      if (steps) {
+        // Put the stone unlock cleanly on line 2, shrinking until both lines fit intact
+        for (let px = BREW_FX_WRAPPED_PX; px >= BREW_FX_MIN_PX; px -= 2) {
+          if (measure(steps, px) <= maxW && measure(opens, px) <= maxW) {
+            size = px;
+            lines = [steps, opens];
+            fitted = true;
+            break;
+          }
+        }
+      }
+      if (!fitted) {
+        for (let px = BREW_FX_WRAPPED_PX; px >= BREW_FX_MIN_PX; px -= 2) {
+          const wrapped = wrap(label, px);
+          if (wrapped.length <= 2) {
+            size = px;
+            lines = wrapped;
+            fitted = true;
+            break;
+          }
+        }
+      }
+      if (!fitted) {
+        size = BREW_FX_MIN_PX;
+        const wrapped = wrap(label, size);
+        const fits = (t) => measure(t, size) <= maxW;
+        lines = [wrapped[0], ellipsize(wrapped.slice(1), fits)];
+      }
+    } else {
+      const fits = (t) => measure(t, size) <= maxW;
+      lines = labels.flatMap((l) => wrap(l, size));
+      if (lines.length > 2) {
+        const n = labels.length - 1;
+        lines = [ellipsize(wrap(labels[0], size), fits), `+ ${n} other effect${n > 1 ? 's' : ''}`];
+      }
     }
   }
 

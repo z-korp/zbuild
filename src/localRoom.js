@@ -2,7 +2,7 @@
 // server/index.js with zero WebSocket relay and zero wallet required. Both the local player (Net)
 // and optional demo bots (?bots=N) connect via lightweight in-memory LocalSocket endpoints.
 
-import { Lab, NIGHT_MS } from '../shared/lab.js';
+import { Lab, NIGHT_MS, inventoryOf } from '../shared/lab.js';
 import { INGREDIENTS, EFFECT_MS } from '../shared/grimoire.js';
 import { SPAWN, inAcid } from '../shared/level.js';
 import { isSkin, freeSkin } from '../shared/skins.js';
@@ -130,6 +130,7 @@ export class LocalRoom {
       actSeq: 0,
       book: false,
       hand: null,
+      pouch: [],
       belt: [],
       stone: null,
       through: false,
@@ -179,7 +180,7 @@ export class LocalRoom {
   }
 
   _inventory(pl) {
-    this._send(pl, { t: 'inventory', hand: pl.hand, belt: pl.belt, stone: pl.stone });
+    this._send(pl, { t: 'inventory', ...inventoryOf(pl) });
   }
 
   _changed() {
@@ -385,6 +386,7 @@ export class LocalRoom {
     this.lab.reset(now);
     for (const pl of this.players.values()) {
       pl.hand = null;
+      pl.pouch = [];
       pl.belt = [];
       pl.stone = null;
       pl.through = false;

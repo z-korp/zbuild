@@ -18,7 +18,7 @@ import { potionMesh } from './lab.js';
 // the clip height and glow are uniforms. A handful of pooled vfx particles per second.
 
 /** Shortest materialization, seconds (a local room seals at once). */
-export const MIN_FILL = 1.6;
+export const MIN_FILL = 1;
 const FINISH = 0.35; // seconds from "ready" to full once the creep is done
 const HOVER = 1.5; // vial base height above the ground
 const SCALE = 1.45;

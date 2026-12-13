@@ -1,7 +1,7 @@
 import './tutorial.css';
 import { GRIMOIRE_CONTRACT } from '../../shared/contract.js';
 import { INGREDIENTS, MIN_INGREDIENTS, MAX_INGREDIENTS, UNSTABLE_AT } from '../../shared/grimoire.js';
-import { NIGHT_MS, BELT_SIZE } from '../../shared/lab.js';
+import { NIGHT_MS, BELT_SIZE, CARRY_SIZE } from '../../shared/lab.js';
 import { SKINS, STARTER_SKINS, skinOf, skinThumbUrl } from '../../shared/skins.js';
 
 // The apprentice's primer: an open book shown over the title screen on a first visit, reopened
@@ -97,11 +97,11 @@ const PAGES = [
     html: `
       <h2>Gather, brew, drink</h2>
       <ol class="tut-steps">
-        <li><strong>Gather.</strong> ${INGREDIENTS.length} ingredients grow in the four corners of the woods: ${INGREDIENTS.map((i) => ink(i.id)).join(', ')}. ${kbd('E')} picks one up.</li>
+        <li><strong>Gather.</strong> ${INGREDIENTS.length} ingredients grow in the four corners of the woods: ${INGREDIENTS.map((i) => ink(i.id)).join(', ')}. ${kbd('E')} picks one up, and you carry up to ${CARRY_SIZE}: a whole recipe in one trip.</li>
         <li><strong>Brew.</strong> Pour ${MIN_INGREDIENTS} or ${MAX_INGREDIENTS} into the cauldron with ${kbd('E')} (the same one twice is allowed), then ${kbd('R')}. ${kbd('X')} empties the pot.</li>
         <li><strong>Drink.</strong> You carry up to ${BELT_SIZE} potions. ${kbd('1–3')} selects one, a click drinks it, ${kbd('G')} throws it at a teammate. You may grow or shrink, float or run fast for a while. Too much instability (${UNSTABLE_AT} or more) and it <em>backfires</em>.</li>
       </ol>
-      <p class="tut-small">Every recipe and the effect it gave is written in your in-game grimoire (${kbd('N')}): the party learns the sealed table one drink at a time.</p>`,
+      <p class="tut-small">An effect is told in steps, <em>small −3 · fast +1</em>: the sum of what each ingredient is worth. It also says which stone it opens and how far it is from the others. Every recipe and its effect is written in your in-game grimoire (${kbd('N')}): add and subtract recipes to learn the sealed table one drink at a time.</p>`,
   },
   {
     chapter: 'II',
