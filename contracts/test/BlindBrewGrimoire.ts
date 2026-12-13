@@ -498,17 +498,29 @@ describe("BlindBrewGrimoire", function () {
       expect((await grimoire.roomInfo(roomId)).state).to.eq(ROOM.Revealing);
     });
 
-    it("closes the round: no brew, drink, discard or second reveal afterwards", async function () {
+    it("closes the round: no brew, sealClue, drink, discard or second reveal once revealing or revealed", async function () {
       const roomId = await createRoom();
       const potionId = await brew(roomId, [0, 1]);
-      await revealAndFinalize(roomId);
+      await (await grimoire.revealGrimoire(roomId)).wait();
       for (const call of [
-        grimoire.brew(roomId, [0, 1], NO_BREWER),
-        grimoire.drink(roomId, potionId),
-        grimoire.discard(roomId, potionId),
-        grimoire.revealGrimoire(roomId),
+        () => grimoire.brew(roomId, [0, 1], NO_BREWER),
+        () => grimoire.sealClue(roomId, player.address),
+        () => grimoire.drink(roomId, potionId),
+        () => grimoire.discard(roomId, potionId),
+        () => grimoire.revealGrimoire(roomId),
       ])
-        await expect(call).to.be.revertedWithCustomError(grimoire, "WrongRoomState").withArgs(ROOM.Revealed);
+        await expect(call()).to.be.revertedWithCustomError(grimoire, "WrongRoomState").withArgs(ROOM.Revealing);
+
+      const dec = await fhevm.publicDecrypt([...(await grimoire.revealHandles(roomId))]);
+      await (await grimoire.finalizeReveal(roomId, dec.abiEncodedClearValues, dec.decryptionProof)).wait();
+      for (const call of [
+        () => grimoire.brew(roomId, [0, 1], NO_BREWER),
+        () => grimoire.sealClue(roomId, player.address),
+        () => grimoire.drink(roomId, potionId),
+        () => grimoire.discard(roomId, potionId),
+        () => grimoire.revealGrimoire(roomId),
+      ])
+        await expect(call()).to.be.revertedWithCustomError(grimoire, "WrongRoomState").withArgs(ROOM.Revealed);
       await expect(grimoire.revealGrimoire(99)).to.be.revertedWithCustomError(grimoire, "UnknownRoom");
     });
 

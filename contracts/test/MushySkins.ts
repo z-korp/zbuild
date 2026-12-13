@@ -107,6 +107,9 @@ describe("MushySkins", function () {
     );
     await expect(skins.mintSkin(LOST, player.address)).to.be.revertedWithCustomError(skins, "RoomNotWon");
     await expect(skins.mintSkin(99n, player.address)).to.be.revertedWithCustomError(skins, "NotRoomHost");
+    await expect(skins.mintSkin(WON, ethers.ZeroAddress)).to.be.revertedWithCustomError(skins, "ERC721InvalidReceiver");
+    expect(await skins.winnersOf(WON)).to.eq(0);
+    expect(await skins.minted()).to.eq(0);
     await (await skins.mintSkin(WON, player.address)).wait();
     await expect(skins.mintSkin(WON, player.address)).to.be.revertedWithCustomError(skins, "AlreadyRewarded");
 
