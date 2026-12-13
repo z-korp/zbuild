@@ -555,10 +555,11 @@ describe("BlindBrewGrimoire", function () {
     it("the brewer alone decrypts its potion's note, and it tells whether the potion backfires", async function () {
       this.timeout(300_000);
       const roomId = await createRoom();
-      // Enough recipes that a fair table gives both outcomes (isFair: 10%..45% unstable)
-      const recipes = game.allRecipes().map((r) => r.map((id) => game.INGREDIENTS.findIndex((i) => i.id === id)));
+      // Cover every ingredient with both 2- and 3-ingredient recipes; on any fair table
+      // (isFair: 10%..45% unstable), at least one [i,i,i] has instability <= 0 and one >= 3.
+      const recipes = [[0, 1], [2, 3], [4, 5], [6, 7], ...Array.from({ length: 8 }, (_, i) => [i, i, i])];
       const seen = new Set<boolean>();
-      for (const ids of recipes.slice(0, 24)) {
+      for (const ids of recipes) {
         const tx = await grimoire.brew(roomId, ids, player.address);
         const potionId = (await grimoire.roomInfo(roomId)).potionCount;
         const { brewer, noteHandle } = await grimoire.tastingNote(roomId, potionId);
