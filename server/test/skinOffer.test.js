@@ -229,8 +229,9 @@ test('claimSkin supports signed wallets, manual 0x fallback, rejects invalid/bur
   assert.equal(firstStage.stage, 'minting');
   await a.close();
   const aBack = join(room, seatA);
-  await aBack.next('welcome');
-  await aBack.next('skinOffer');
+  const backWelcome = aBack.next('welcome');
+  const backOffer = aBack.next('skinOffer');
+  await Promise.all([backWelcome, backOffer]);
   const revealedAfterReconnect = await new Promise((resolve, reject) => {
     const t = setTimeout(() => reject(new Error('reconnected socket never got revealed stage')), 10000);
     const poll = setInterval(() => {
