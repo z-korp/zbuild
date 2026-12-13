@@ -143,13 +143,15 @@
       #party-members .state { margin-left: auto; font-size: 11px; font-weight: 800; text-transform: uppercase; color: #9e8cb8; }
       #party-members li.ready .state { color: #69f0ae; }
       #party-wait { text-align: center; font-size: 12px; opacity: 0.75; margin-top: 8px; }
+      #party-chain { text-align: center; font-size: 12px; margin-top: 6px; }
+      #party-chain.off { color: #ffb86b; }
       #party-error { min-height: 18px; margin-top: 8px; color: #ff8a80; font-size: 13px; text-align: center; }
       #party .wallet { margin-top: 10px; padding-top: 10px; border-top: 1px dashed rgba(209, 179, 255, 0.3); font-size: 12px; }
       #party-session { font: 11px ui-monospace, Menlo, monospace; opacity: 0.85; margin-bottom: 6px; }
       #party-session code { color: #ffe9a8; }
       #party .fine { font-size: 11px; opacity: 0.55; margin-top: 4px; }
-      /* pinned to the bottom of the scrolling panel so it stays in view once the party room grows */
-      #party .disclaimer { position: sticky; bottom: -18px; margin: 12px -18px -18px; padding: 8px 18px 12px; max-width: none;
+      /* last in the panel, in the flow: pinned (sticky) it covered Connect wallet on a short screen */
+      #party .disclaimer { margin: 12px -18px -18px; padding: 8px 18px 12px; max-width: none;
         font: 600 11px/1.4 system-ui, sans-serif; color: rgba(243, 233, 255, 0.8); text-align: center; text-shadow: none;
         background: rgb(28, 16, 44); border-top: 1px dashed rgba(209, 179, 255, 0.3); }
       @media (max-width: 720px) {
@@ -418,6 +420,7 @@
           <button id="party-ready" class="btn big">Ready!</button>
           <button id="party-launch" class="btn primary big">Launch game</button>
           <div id="party-wait"></div>
+          <div id="party-chain" role="status"></div>
         </div>
         <div id="party-error"></div>
         <footer class="wallet">

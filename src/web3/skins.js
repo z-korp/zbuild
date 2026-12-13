@@ -109,6 +109,15 @@ export class SkinRewardCard {
     this.render();
   }
 
+  /**
+   * The next night began: an offer nobody took, or a skin already revealed, leaves the screen. A
+   * claim still on its way (wallet prompt, mint, draw, reveal) stays, so its transactions show.
+   */
+  newRound() {
+    const s = this.state;
+    if (s && (s.stage === 'revealed' || (s.stage === 'offer' && !s.busy))) this.hide();
+  }
+
   hide() {
     this.state = null;
     this.el.classList.remove('visible', 'is-revealed');

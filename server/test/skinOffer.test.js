@@ -18,11 +18,13 @@ const relay = spawn(process.execPath, ['--experimental-strip-types', '--no-warni
 });
 after(() => relay.kill());
 
+const started = new Promise((resolve, reject) => {
+  relay.stdout.on('data', (d) => String(d).includes('relay on') && resolve());
+  relay.on('exit', (code) => reject(new Error(`relay exited ${code}`)));
+});
+
 async function listening() {
-  await new Promise((resolve, reject) => {
-    relay.stdout.on('data', (d) => String(d).includes('relay on') && resolve());
-    relay.on('exit', (code) => reject(new Error(`relay exited ${code}`)));
-  });
+  await started;
   for (let i = 0; i < 50; i++) {
     const ok = await new Promise((r) => {
       const ws = new WebSocket(`${URL_}/party`);
@@ -89,7 +91,8 @@ test('a winner who reloads during the end screen is offered their skin again', a
 });
 
 test('the relay refuses an NFT skin to a player whose wallet does not hold it; starters pass', async () => {
-  // The relay is up (first test); no chain in ZF_DEV: no wallet holds any NFT skin
+  await listening();
+  // No chain in ZF_DEV: no wallet holds any NFT skin
   const { SKINS } = await import('../../shared/skins.js');
   const starter = SKINS.find((s) => s.starter).id;
   const nft = SKINS.find((s) => !s.starter).id;
@@ -126,5 +129,32 @@ test('the relay refuses an NFT skin to a player whose wallet does not hold it; s
   const snap = await a.next('snap');
   const mine = snap.players.find((p) => p.name === 'Ada');
   assert.ok(mine && mine.skin !== nft && SKINS.find((s) => s.id === mine.skin).starter, `in game wears ${mine?.skin}`);
+  await a.close();
+});
+
+test('the end screen stays until a player asks to play again (issue #78)', async () => {
+  await listening();
+  const room = `again${Date.now()}`;
+  const a = join(room, `seat-again-${Math.random().toString(36).slice(2, 12)}`);
+  await a.next('welcome');
+  a.send({ t: 'dev', openPortal: true });
+  await sleep(100);
+  const won = a.next('victory');
+  const offered = a.next('skinOffer');
+  a.send({ t: 'state', p: [PORTAL.x, 0, PORTAL.z] });
+  const victory = await won;
+  assert.equal(victory.restartIn, undefined, 'no restart countdown');
+  await offered;
+  // The skin offer follows the end screen, never ahead of it
+  assert.ok(a.seen.findIndex((m) => m.t === 'skinOffer') > a.seen.findIndex((m) => m.t === 'victory'));
+  await sleep(600);
+  assert.ok(!a.seen.some((m) => m.t === 'restart'), 'no next night on its own');
+  const restarted = a.next('restart');
+  a.send({ t: 'again' });
+  await restarted;
+  // A second ask in the new night changes nothing
+  a.send({ t: 'again' });
+  await sleep(300);
+  assert.equal(a.seen.filter((m) => m.t === 'restart').length, 1);
   await a.close();
 });

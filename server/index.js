@@ -32,7 +32,6 @@ const TICK_HZ = 20;
 const MAX_PLAYERS_PER_ROOM = 8;
 const MAX_MESSAGE_BYTES = 1024;
 const MAX_MESSAGES_PER_SECOND = 60;
-const RESTART_MS = 25_000;
 /**
  * A player whose connection drops keeps their seat (character, held item, potions, stone,
  * notebook) this long, so a reload, a closed tab or a network blip lands back in the round. An
@@ -74,11 +73,13 @@ const chainBudget = new ChainBudget({
 });
 /**
  * A client's network address, for the per-launcher chain budget. Behind a reverse proxy every
- * client has the proxy's address: TRUST_PROXY=1 takes the first X-Forwarded-For entry instead
- * (only behind a proxy that sets it, or any client could claim any address).
+ * client has the proxy's address: TRUST_PROXY=1 takes the last X-Forwarded-For entry instead, the
+ * one the proxy itself wrote (Caddy's reverse_proxy replaces the header with the client's address;
+ * a proxy that appends would leave a client's own claims before it). Only behind such a proxy, or
+ * any client could claim any address.
  */
 const clientAddress = (req) =>
-  (process.env.TRUST_PROXY === '1' && String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim()) || req.socket.remoteAddress || 'unknown';
+  (process.env.TRUST_PROXY === '1' && String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1).trim()) || req.socket.remoteAddress || 'unknown';
 /** Upper-body actions a player shows others (one-shots, numbered so a repeat replays). */
 const ACTS = new Set(['grab', 'pickup', 'throw', 'drink', 'stir', 'punch', 'punchLeft', 'bookOpen', 'bookFlip', 'bookClose']);
 const ANIMS = new Set(['idle', 'walk', 'run', 'strafeLeftWalk', 'strafeRightWalk', 'strafeLeft', 'strafeRight', 'jump']);
@@ -208,11 +209,25 @@ const parties = new Parties();
 /** @type {Map<number, import('ws').WebSocket>} */
 const partySockets = new Map();
 
+/** Each party member's network address (the host's is the launcher of the party's room). */
+const partyAddresses = new Map();
+
+/**
+ * Whether the party's game will play on chain, or why not: fixed at launch, and told in the lobby
+ * before it from the host's place in the budget now, so nobody launches an off-chain round unaware.
+ */
+function partyChain(party) {
+  if (party.chain) return party.chain;
+  const refused = makeGrimoire.onChain ? chainBudget.refusal(null, partyAddresses.get(party.host)) : 'the relay runs the local grimoire';
+  return refused ? { mode: 'local', reason: refused } : { mode: 'fhevm' };
+}
+
 function sendParty(party) {
   if (!party) return;
+  const chain = partyChain(party);
   for (const m of party.members) {
     const ws = partySockets.get(m.id);
-    if (ws) send(ws, Parties.view(party, m.id));
+    if (ws) send(ws, { ...Parties.view(party, m.id), chain });
   }
 }
 
@@ -220,6 +235,7 @@ function partyConnection(ws, req) {
   const address = clientAddress(req);
   const id = nextId++;
   partySockets.set(id, ws);
+  partyAddresses.set(id, address);
   let budget = 20;
   const refill = setInterval(() => (budget = 20), 1000);
   const wantSkin = skinRequests(skinOwnership);
@@ -283,10 +299,8 @@ function partyConnection(ws, req) {
         if (typeof party === 'string') send(ws, { t: 'partyError', reason: party });
         else {
           if (!party.chain) {
-            // Told in the lobby before anyone plays: on chain, or why not
             party.launcher = address;
-            const refused = makeGrimoire.onChain ? chainBudget.refusal(party.room, address) : 'the relay runs the local grimoire';
-            party.chain = refused ? { mode: 'local', reason: refused } : { mode: 'fhevm' };
+            party.chain = partyChain(party);
           }
           sendParty(party);
         }
@@ -297,6 +311,7 @@ function partyConnection(ws, req) {
   ws.on('close', () => {
     clearInterval(refill);
     partySockets.delete(id);
+    partyAddresses.delete(id);
     sendParty(parties.leave(id));
   });
 }
@@ -668,6 +683,11 @@ wss.on('connection', (ws, req) => {
         if (text) broadcast(room, { t: 'chat', name: pl.name, text });
         break;
       }
+      case 'again':
+        // Play again: the next night (and, on chain, its createRoom) only when a player asks for
+        // it, once the grimoire is revealed; an idle end screen stays and spends nothing
+        if (room.ended && !room.ended.revealing) restart(room);
+        break;
     }
   });
 
@@ -719,29 +739,26 @@ setInterval(() => {
     const midnight = victory ? null : room.lab.checkMidnight(now);
     const end = victory ? { t: 'victory', ...victory } : midnight ? { t: 'midnight', ...midnight, grabbed: players.map((pl) => pl.id) } : null;
     if (end) {
-      if (victory) offerSkins(room);
+      // The end screen stays until a player asks to play again ('again'); a winner's skin offer
+      // comes after the grimoire is revealed, so it never covers the proof
       const ended = { ...end, team: team.map((pl) => pl.name) };
-      const restartLater = () =>
-        setTimeout(() => {
-          if ([...rooms.values()].includes(room)) restart(room); // unless everyone left meanwhile
-        }, RESTART_MS);
       if (typeof end.reveal?.then === 'function') {
         // FHEVM mode: the end shows at once; the reveal follows once its public decryption is
-        // proven on chain (null if the chain failed), and the next night counts from there
-        room.ended = { ...ended, reveal: null, revealing: true, restartIn: null };
+        // proven on chain (null if the chain failed)
+        room.ended = { ...ended, reveal: null, revealing: true };
         broadcast(room, room.ended);
         end.reveal.then(
           (reveal) => reveal,
           () => null,
         ).then((reveal) => {
-          if (room.ended) room.ended = { ...ended, reveal, revealing: false, restartIn: RESTART_MS };
-          broadcast(room, { t: 'revealed', reveal, restartIn: RESTART_MS });
-          restartLater();
+          if (room.ended?.revealing) room.ended = { ...ended, reveal, revealing: false };
+          broadcast(room, { t: 'revealed', reveal });
+          if (victory) offerSkins(room);
         });
       } else {
-        room.ended = { ...ended, restartIn: RESTART_MS };
+        room.ended = ended;
         broadcast(room, room.ended);
-        restartLater();
+        if (victory) offerSkins(room);
       }
     }
     broadcast(room, { t: 'snap', night: room.lab.nightLeft(now), players: players.map(publicState) });

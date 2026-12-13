@@ -97,12 +97,4 @@ export async function showReveal(el, msg, commitmentSeen, ingredients, seen) {
     const verified = await verifyChainReveal(msg, commitmentSeen, seen);
     if (msg.reveal?.chain === chain) renderRevealLedger(el, { msg, hash, commitmentSeen, ingredients, verified });
   }
-  if (msg.restartIn == null) return; // still revealing: the countdown starts with the reveal
-  const end = performance.now() + msg.restartIn;
-  const tick = setInterval(() => {
-    const left = Math.max(0, Math.round((end - performance.now()) / 1000));
-    const count = el.querySelector('#restart-count');
-    if (count) count.textContent = left;
-    if (!left) clearInterval(tick);
-  }, 500);
 }
