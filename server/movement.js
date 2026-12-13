@@ -15,8 +15,8 @@
 // moment after the relay: the checks take the most permissive body among the effects of the last
 // FX_GRACE_MS. Every tolerance errs towards the honest player; a cheat still gains nothing.
 
-import { BASE, NEUTRAL, body, reach } from '../shared/physics.js';
-import { ACID, BLOCKS, FOREST_RADIUS, STONE_SPOTS, inAcid } from '../shared/level.js';
+import { BASE, BURROW_CLEARANCE_RADIUS, NEUTRAL, body, reach } from '../shared/physics.js';
+import { ACID, BLOCKS, FOREST_RADIUS, STONE_SPOTS, inAcid, inBurrow, inBurrowClearance } from '../shared/level.js';
 
 /** An effect's body still counts this long after it changed (the client learns it late). */
 export const FX_GRACE_MS = 2_000;
@@ -46,6 +46,8 @@ const WALL_DROP = 0.3;
 
 const ISLAND_RADIUS = STONE_SPOTS[0].radius;
 const ACID_OUTER = ACID.radius - 0.1; // the waterline grace of inAcid()
+/** Minimum tiny body height (matches scale clamp 0.4 in shared/grimoire.js) allowed beneath the burrow roof while exiting. */
+const BURROW_MIN_EXIT_HEIGHT = BASE.height * 0.4;
 
 const sameFx = (a, b) => a.scale === b.scale && a.gravity === b.gravity && a.speed === b.speed;
 
@@ -79,6 +81,7 @@ export class MovementGuard {
     this.settleUntil = settle ? now + SETTLE_MS : now;
     this.budget = START_BUDGET;
     this.acidRun = 0;
+    this.burrowExit = inBurrow(p);
   }
 
   /** The most permissive body among the effects of the last FX_GRACE_MS (and the current one). */
@@ -122,6 +125,8 @@ export class MovementGuard {
     this.budget -= dist;
     this.acidRun = acidRun;
     this.p = p;
+    if (inBurrow(p)) this.burrowExit = true;
+    else if (this.burrowExit && !inBurrowClearance(p, BURROW_CLEARANCE_RADIUS)) this.burrowExit = false;
   }
 
   /** Check a move without accepting it (the budget refills with the time gone by). */
@@ -151,13 +156,14 @@ export class MovementGuard {
     }
 
     // Walk the segment: walls stop the move, a flight over the acid adds up
+    const allowBurrowExit = this.burrowExit || inBurrow(from);
     const steps = Math.max(1, Math.ceil(dist / SAMPLE));
     let acidRun = this.acidRun;
     let prev = from;
     for (let i = 1; i <= steps; i++) {
       const t = i / steps;
       const q = [from[0] + (target[0] - from[0]) * t, from[1] + (target[1] - from[1]) * t, from[2] + (target[2] - from[2]) * t];
-      if (throughWall(q, lim)) return { p: this.p, verdict: 'blocked' };
+      if (throughWall(q, lim, allowBurrowExit)) return { p: this.p, verdict: 'blocked' };
       const mx = (prev[0] + q[0]) / 2;
       const mz = (prev[2] + q[2]) / 2;
       acidRun = overAcid(mx, mz) ? acidRun + Math.hypot(q[0] - prev[0], q[2] - prev[2]) : 0;
@@ -170,13 +176,16 @@ export class MovementGuard {
 }
 
 /** Feet at `q` are inside a quest wall, below what the body can step onto, or under a roof. */
-function throughWall(q, lim) {
+function throughWall(q, lim, allowBurrowExit = false) {
   for (const b of BLOCKS) {
     // Bounds included: the tunnel's roof and walls share their edges, no gap between them
     const inside = q[0] >= b.min[0] && q[0] <= b.max[0] && q[2] >= b.min[2] && q[2] <= b.max[2];
     if (!inside) continue;
     if (q[1] >= b.max[1] - lim.step - WALL_DROP) continue; // on top of it, or stepping up onto it
-    if (q[1] + lim.height * 0.9 <= b.min[1]) continue; // under a roof that clears the body
+    // A player who entered the Narrow Burrow while Tiny may still walk back out beneath its low
+    // roof (b.min[1] > 0) after Tiny expires, until they step clear of the mouth.
+    const height = allowBurrowExit && b.min[1] > 0 ? Math.min(lim.height, BURROW_MIN_EXIT_HEIGHT) : lim.height;
+    if (q[1] + height * 0.9 <= b.min[1]) continue; // under a roof that clears the body
     return true;
   }
   return false;

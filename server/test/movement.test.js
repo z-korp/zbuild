@@ -137,6 +137,72 @@ test('honest: a tiny apprentice walks the tunnel to the burrow stone', () => {
   allOk(verdicts);
 });
 
+test('honest: Tiny expires inside the burrow (chamber or tunnel) -> apprentice walks out freely, then cannot re-enter', () => {
+  for (const startAt of [
+    [BURROW.stone[0], 0, BURROW.stone[2]], // inside closed chamber by the stone
+    [0, 0, 18.0], // halfway inside the low tunnel roof
+  ]) {
+    const g = new MovementGuard(HOME, 0);
+    const entered = play(g, line(HOME, startAt, runSpeed(TINY)), TINY, 0);
+    allOk(entered.verdicts);
+
+    // Tiny expires well past FX_GRACE_MS (10 s later, fx is null)
+    const afterExpiry = entered.now + FX_GRACE_MS + 10_000;
+    const exitPath = line(startAt, HOME, runSpeed(TINY));
+    const exited = play(g, exitPath, null, afterExpiry);
+    allOk(exited.verdicts);
+    assert.ok(Math.hypot(g.p[0] - HOME[0], g.p[2] - HOME[2]) < 1e-6, 'reached clearing cleanly');
+
+    // Once clear of the burrow, trying to walk back in without Tiny is blocked again
+    const reenter = play(g, line(HOME, [BURROW.stone[0], 0, BURROW.stone[2]], runSpeed()), null, exited.now + 1000);
+    assert.ok(reenter.verdicts.includes('blocked'), 'cannot re-enter burrow once clear without Tiny');
+    assert.ok(Math.hypot(g.p[0] - BURROW.stone[0], g.p[2] - BURROW.stone[2]) > STONE_RANGE);
+  }
+});
+
+test('honest: jumping while crouched under the tunnel roof after Tiny expires still passes movement check', () => {
+  const minTiny = { scale: 0.4, gravity: 1, speed: 1 };
+  const g = new MovementGuard(HOME, 0);
+  const entered = play(g, line(HOME, [0, 0, 18.0], runSpeed(minTiny)), minTiny, 0);
+  allOk(entered.verdicts);
+
+  // Tiny expires; player hops up to ceiling clearance (1.06 - 0.64 = 0.42 m) while walking out
+  const t0 = entered.now + FX_GRACE_MS + 5000;
+  const hopped = play(
+    g,
+    [
+      [0, 0.25, 17.85],
+      [0, 0.42, 17.7],
+      [0, 0.15, 17.55],
+      [0, 0, 17.4],
+      ...line([0, 0, 17.4], HOME, runSpeed(minTiny)),
+    ],
+    null,
+    t0
+  );
+  allOk(hopped.verdicts);
+});
+
+test('honest: rejoining inside the burrow after Tiny expired still allows walking out', () => {
+  const g = new MovementGuard([BURROW.stone[0], 0, BURROW.stone[2]], 0);
+  const { verdicts } = play(g, line([BURROW.stone[0], 0, BURROW.stone[2]], HOME, runSpeed(TINY)), null, 0);
+  allOk(verdicts);
+});
+
+test('cheat: creeping up to the tunnel mouth without Tiny never unlocks burrow exit', () => {
+  const g = new MovementGuard(HOME, 0);
+  const approach = play(g, line(HOME, [0, 0, 15.65], runSpeed()), null, 0);
+  allOk(approach.verdicts);
+  const intrude = play(g, line([0, 0, 15.65], [0, 0, 18.0], runSpeed()), null, approach.now);
+  assert.ok(intrude.verdicts.includes('blocked'), 'creeping to mouth edge still cannot enter without Tiny');
+});
+
+test('cheat: exiting the burrow after Tiny expires still cannot walk through tunnel side walls', () => {
+  const g = new MovementGuard([0, 0, 18.0], 0);
+  const sideways = play(g, line([0, 0, 18.0], [2.0, 0, 18.0], runSpeed(TINY)), null, 0);
+  assert.ok(sideways.verdicts.includes('blocked'), 'tunnel side walls remain solid while exiting');
+});
+
 test('honest: a giant jumps onto the ledge and walks to its stone', () => {
   const fx = GIANT;
   const b = body(fx);
