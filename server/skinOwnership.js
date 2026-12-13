@@ -1,15 +1,13 @@
-// Who may wear which Mushy skin (issue #64 follow-up): the starter skins are free; every other skin
-// is worn only by a player whose connected wallet holds it as a revealed MushySkins token. The
-// relay asks the chain (ownedSkins, a bit mask: bit i is skin i of shared/skins.js) once per wallet
-// and keeps the answer a minute, so a lobby full of skin changes costs one read per wallet.
+// Mushy skin access & on-chain NFT ownership (shared/skins.js): every valid painted skin is
+// unlocked and free to wear for every player (guest or wallet-connected). `owns(wallet, id)` still
+// tracks which skins a wallet holds as revealed MushySkins NFTs on Sepolia (cached per wallet).
 import { Contract, JsonRpcProvider } from 'ethers';
 import SKINS_ABI from '../contracts/abi/MushySkins.json' with { type: 'json' };
-import { SKINS, isSkin, skinOf } from '../shared/skins.js';
+import { SKINS, isSkin } from '../shared/skins.js';
 
 /**
  * @param {{ read: ((wallet: string) => Promise<bigint>) | null, ttlMs?: number, now?: () => number, log?: Pick<Console, 'warn'> }} opts
- * `read`: the wallet's ownedSkins mask; null when no MushySkins contract is deployed (then only
- * the starters and the skins granted here are worn).
+ * `read`: the wallet's ownedSkins mask; null when no MushySkins contract is deployed.
  */
 export function createSkinOwnership({ read, ttlMs = 60_000, now = Date.now, log = console }) {
   /** @type {Map<string, { at: number, owned: Promise<Set<string>> }>} */
@@ -38,15 +36,17 @@ export function createSkinOwnership({ read, ttlMs = 60_000, now = Date.now, log 
   }
 
   return {
-    /** Whether `wallet` (null: none connected) may wear skin `id`. */
-    async mayWear(wallet, id) {
-      if (!isSkin(id)) return false;
-      if (skinOf(id).starter) return true;
-      if (!wallet) return false;
+    /** Whether `wallet` (null: none connected) may wear skin `id`: every valid skin is unlocked. */
+    async mayWear(_wallet, id) {
+      return isSkin(id);
+    },
+    /** Whether `wallet` holds skin `id` as a revealed MushySkins NFT (or won it on this relay). */
+    async owns(wallet, id) {
+      if (!isSkin(id) || !wallet) return false;
       if (granted.get(wallet.toLowerCase())?.has(id)) return true;
       return (await owned(wallet)).has(id);
     },
-    /** A skin this relay just saw `wallet` win (revealed): wearable at once. */
+    /** A skin this relay just saw `wallet` win (revealed): counted as owned at once. */
     grant(wallet, id) {
       const key = wallet.toLowerCase();
       if (!granted.has(key)) granted.set(key, new Set());
@@ -56,16 +56,14 @@ export function createSkinOwnership({ read, ttlMs = 60_000, now = Date.now, log 
 }
 
 /**
- * One player's skin requests, latest wins: `want(skin, wallet)` resolves to `skin` once the player
- * may wear it, or null when refused or when a later request came in meanwhile (a pick made while the
- * chain read of an earlier one was still out never loses to it). `wallet` may be a promise (a
- * session still being checked); a starter does not wait for it.
+ * One player's skin requests, latest wins: `want(skin, wallet)` resolves to `skin` once accepted,
+ * or null when invalid or overtaken by a later pick.
  */
 export function skinRequests(ownership) {
   let latest = 0;
   return async (skin, wallet) => {
     const n = ++latest;
-    const ok = isSkin(skin) && (skinOf(skin).starter || (await ownership.mayWear((await wallet) ?? null, skin)));
+    const ok = isSkin(skin) && (await ownership.mayWear((await wallet) ?? null, skin));
     return ok && n === latest ? skin : null;
   };
 }

@@ -80,13 +80,13 @@ const fetched = (page) =>
     ),
   ]);
 
-// 1. Party lobby: the picker (starters only, no wallet) and a lineup of eight painted skins
+// 1. Party lobby: the picker (all 38 painted skins unlocked, no wallet) and a lineup of eight skins
 const lobby = await open('/?web3=1', 'golden');
 await lobby.click('#party-create');
 await lobby.waitForFunction(() => !!window.__zf.lobby.view?.code, null, { timeout: 20000 });
 const picker = await lobby.evaluate(() => [...document.querySelectorAll('#party-skins .skin:not([hidden])')].map((b) => b.dataset.skin));
-const starters = await lobby.evaluate(async () => (await import('/shared/skins.js')).STARTER_SKINS);
-check(picker.length === starters.length && picker.every((id) => starters.includes(id)), `no wallet: the picker shows the ${starters.length} starters (${picker.join(', ')})`);
+const allSkins = await lobby.evaluate(async () => (await import('/shared/skins.js')).SKINS.map((s) => s.id));
+check(picker.length === allSkins.length && allSkins.every((id) => picker.includes(id)), `no wallet: the picker shows all ${allSkins.length} skins (${picker.length})`);
 const LINEUP = ['golden', 'lava', 'galaxy', 'knight', 'pirate', 'robot', 'neon', 'zama_hero'];
 await lobby.evaluate((ids) => {
   const members = ids.map((skin, i) => ({ id: i, name: skin, hue: (i / ids.length) * Math.PI * 2, skin, ready: i > 0 }));

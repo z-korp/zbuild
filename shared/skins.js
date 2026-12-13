@@ -6,22 +6,23 @@
 //
 // Adding a skin is one line at the end of the list, then node tools/assets/skin-images.mjs: a skin's
 // index is its id in the MushySkins NFT (contracts/), so never reorder or remove one (the
-// contract's owner then raises skinCount with setSkinCount). `starter` skins are free to wear;
-// the others are worn once the player's wallet holds them as MushySkins tokens (the relay checks,
-// server/skinOwnership.js). `ink: 'light'` paints the eyes and mouth cream instead of black, for
-// a skin whose face is too dark for black ink to read.
+// contract's owner then raises skinCount with setSkinCount). Every skin in this list is free to
+// wear by any player in the lobby and in-game; winning an on-chain round still mints a random
+// MushySkins NFT to the player's wallet (marked with an owned badge in the lobby). `ink: 'light'`
+// paints the eyes and mouth cream instead of black, for a skin whose face is too dark for black
+// ink to read.
 
 export const SKINS = [
-  { id: 'swamp', name: 'Swamp', starter: true },
-  { id: 'yellow', name: 'Yellow', starter: true },
-  { id: 'poison', name: 'Poison', starter: true },
-  { id: 'frost', name: 'Frost', starter: true },
-  { id: 'golden', name: 'Golden', starter: true },
-  { id: 'shadow', name: 'Shadow', starter: true, ink: 'light' },
+  { id: 'swamp', name: 'Swamp' },
+  { id: 'yellow', name: 'Yellow' },
+  { id: 'poison', name: 'Poison' },
+  { id: 'frost', name: 'Frost' },
+  { id: 'golden', name: 'Golden' },
+  { id: 'shadow', name: 'Shadow', ink: 'light' },
   { id: 'zombie', name: 'Zombie' },
   { id: 'lava', name: 'Lava' },
-  { id: 'moss', name: 'Moss', starter: true },
-  { id: 'candy', name: 'Candy', starter: true },
+  { id: 'moss', name: 'Moss' },
+  { id: 'candy', name: 'Candy' },
   { id: 'galaxy', name: 'Galaxy', ink: 'light' },
   { id: 'knight', name: 'Knight', ink: 'light' },
   { id: 'tribal', name: 'Tribal' },
@@ -54,7 +55,8 @@ export const SKINS = [
 
 export const DEFAULT_SKIN = SKINS[0].id;
 
-export const STARTER_SKINS = SKINS.filter((s) => s.starter).map((s) => s.id);
+/** All unlocked skin ids: every painted skin is free to wear from the start. */
+export const STARTER_SKINS = SKINS.map((s) => s.id);
 
 export const isSkin = (id) => SKINS.some((s) => s.id === id);
 
@@ -68,8 +70,8 @@ export const skinTextureUrl = (id) => `/models/skins/${skinOf(id).id}.webp`;
 export const skinThumbUrl = (id) => `/models/skins/thumbs/${skinOf(id).id}.webp`;
 
 /**
- * A random starter skin nobody in `taken` wears (any starter once all are worn): each player
- * starts different, in a skin they may wear without owning it.
+ * A random skin nobody in `taken` wears (any skin once all are worn), so each player in a party
+ * starts in a different look.
  */
 export function freeSkin(taken, random = Math.random) {
   const list = [...taken];
