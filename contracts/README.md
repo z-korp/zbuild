@@ -117,31 +117,36 @@ The deployer wallet is also the room host the smoke test uses. The game server's
 ## Live on Sepolia
 
 - `BlindBrewGrimoire`:
-  [`0x77690ed6949B1fc79084fE243B746e05D5D860b7`](https://sepolia.etherscan.io/address/0x77690ed6949B1fc79084fE243B746e05D5D860b7#code),
-  block 12322621 (`deployments/sepolia.json`, `../shared/contract.js`). Verified on Etherscan and on
-  [Sourcify](https://repo.sourcify.dev/11155111/0x77690ed6949B1fc79084fE243B746e05D5D860b7) (`npm run deploy:sepolia`
-  does both; `scripts/verify-sourcify.ts` uses Sourcify's API v2, which hardhat-verify 2.x does not yet). The previous
-  deployment, before the private tasting note, is
-  [`0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D`](https://sepolia.etherscan.io/address/0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D#code).
-- A winning round (`deployments/sepolia-smoke.json`, room 1): createRoom, then brew for a throwaway session key, user
-  decryption of the potion's tasting note signed by that key (and a check that the host is refused), drink, relayer
-  `publicDecrypt` + `finalizeDrink`, choosing each recipe by deduction from the public effects like a player would, and
-  `openStone` for each stone a stored effect opens. Seven potions opened the ledge, the burrow and the island; the third
-  `openStone` emitted `RoomWon`. Every private note matched its proven effect. Then reveal + `finalizeReveal`; every
-  drunk effect matches the revealed table.
+  [`0xB86CE16D938CD04c979E38c34630595A034dAC15`](https://sepolia.etherscan.io/address/0xB86CE16D938CD04c979E38c34630595A034dAC15#code),
+  block 12329235 (`deployments/sepolia.json`, `../shared/contract.js`). Verified on Etherscan and on
+  [Sourcify](https://repo.sourcify.dev/11155111/0xB86CE16D938CD04c979E38c34630595A034dAC15) (`npm run deploy:sepolia`
+  does both; `scripts/verify-sourcify.ts` uses Sourcify's API v2, which hardhat-verify 2.x does not yet). Earlier
+  deployments:
+  [`0x77690ed6949B1fc79084fE243B746e05D5D860b7`](https://sepolia.etherscan.io/address/0x77690ed6949B1fc79084fE243B746e05D5D860b7#code)
+  (before private clues) and
+  [`0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D`](https://sepolia.etherscan.io/address/0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D#code)
+  (before private tasting notes).
+- A winning round (`deployments/sepolia-smoke.json`, room 1): `createRoom`, `sealClue` for a throwaway session key with
+  user decryption of the private clue (and a check that the host is refused), then `brew` for that key, user decryption
+  of the potion's tasting note (and a check that the host is refused), `drink`, relayer `publicDecrypt` +
+  `finalizeDrink`, choosing each recipe by deduction from the public effects like a player would, and `openStone` for
+  each stone a stored effect opens. Two potions opened the island, the ledge and the burrow; the third `openStone`
+  emitted `RoomWon`. Every private note matched its proven effect. Then `revealGrimoire` + `finalizeReveal`; every drunk
+  effect and the private clue match the revealed table.
 
 | Call (Sepolia)                      |   Gas used |
 | ----------------------------------- | ---------: |
-| deploy                              | 23 149 331 |
-| createRoom                          |  5 199 197 |
-| brew (2 ingredients + tasting note) |    818 118 |
+| deploy                              | 25 241 620 |
+| createRoom                          |  5 199 098 |
+| sealClue                            |    569 511 |
+| brew (2 ingredients + tasting note) |    818 120 |
 | drink                               |    391 021 |
-| finalizeDrink                       |    494 192 |
-| openStone                           |     37 685 |
+| finalizeDrink                       |    494 168 |
+| openStone                           |     37 725 |
 | revealGrimoire                      |  1 032 520 |
-| finalizeReveal                      |    523 225 |
+| finalizeReveal                      |    523 191 |
 
-The deploy's gas is almost all code deposit: the runtime code is 14 618 bytes, and `eth_estimateGas` on Sepolia for a
+The deploy's gas is almost all code deposit: the runtime code is 15 971 bytes, and `eth_estimateGas` on Sepolia for a
 creation that returns 4 096 or 8 192 bytes of code gives 6 528 306 and 12 846 181 gas, about 1 542 gas per byte of
-deployed code. 14 618 bytes at that price are about 22.5 M of the 23.1 M used; the rest is the init code's calldata and
+deployed code. 15 971 bytes at that price are about 24.6 M of the 25.2 M used; the rest is the init code's calldata and
 the constructor, which only stores Zama's coprocessor addresses.
