@@ -10,7 +10,7 @@
     <link rel="preload" as="image" href="/ui/boot-key.webp" type="image/webp" fetchpriority="high" />
     <style>
       /* Boot screen: inline so it is the first paint, before the game bundle runs (src/ui/boot.js).
-         Key visual: public/ui/boot-key.webp, rendered from the game at the spawn (tools/boot-key-visual.mjs
+         Key visual: public/ui/boot-key.webp, rendered from the game at the spawn (tools/assets/boot-key-visual.mjs
          renders it); a 32x18 blurred copy is inlined so the clearing shows from the very first frame. */
       #boot { position: fixed; inset: 0; z-index: 100000; overflow: hidden; background: #070912; color: #efe5cf;
         font: 500 15px/1.45 'Alegreya Sans', system-ui, sans-serif; transition: opacity 0.85s cubic-bezier(0.4, 0, 0.2, 1); }

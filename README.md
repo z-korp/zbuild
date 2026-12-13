@@ -8,6 +8,25 @@ included, can read it before the end of the round.
 
 > This project is not audited, endorsed or operated by Zama. Use at your own risk.
 
+**Play it:** <https://zbuild-ten.vercel.app/?web3=1> (party lobby; open the page without
+`?web3=1` for an offline game in your browser). Built for the Zama Developer Program, season 5,
+"Confidential Gaming". Judges: [verify a round in 2 minutes](#for-the-judges-verify-in-2-minutes).
+
+![Brewing at the cauldron in the night forest](docs/readme/brewing.jpg)
+
+## Contents
+
+- [For the judges: verify in 2 minutes](#for-the-judges-verify-in-2-minutes)
+- [Why it needs FHE](#why-it-needs-fhe)
+- [How to play](#how-to-play)
+- [Fairness: what you can check](#fairness-what-you-can-check)
+- [Architecture](#architecture)
+- [Contracts](#contracts)
+- [Run it locally](#run-it-locally)
+- [Tests](#tests)
+- [Repository map](#repository-map)
+- [Credits and licences](#credits-and-licences)
+
 ## For the judges: verify in 2 minutes
 
 **1. Play a round alone.** Open <https://zbuild-ten.vercel.app/?web3=1> in a recent Chrome or
@@ -76,71 +95,8 @@ browser also refuses a room created more than 180 s before the round, or one wit
 before its first drink, so a relay cannot replay a room whose table it already learned. Details:
 [Fairness: what you can check](#fairness-what-you-can-check).
 
-The example round was played headless by [`tools/solo-chain-round.mjs`](tools/solo-chain-round.mjs),
+The example round was played headless by [`tools/qa/solo-chain-round.mjs`](tools/qa/solo-chain-round.mjs),
 which runs the same solo flow on the live site and logs every transaction.
-
-**Play it:** <https://zbuild-ten.vercel.app/?web3=1> (party lobby; open the page without
-`?web3=1` for an offline game in your browser). Built for the Zama Developer Program, season 5,
-"Confidential Gaming".
-
-![Brewing at the cauldron in the night forest](docs/readme/brewing.jpg)
-
-| | |
-| --- | --- |
-| Contract | `BlindBrewGrimoire` at [`0x77690ed6949B1fc79084fE243B746e05D5D860b7`](https://sepolia.etherscan.io/address/0x77690ed6949B1fc79084fE243B746e05D5D860b7#code) on Ethereum Sepolia (chain 11155111), verified on Etherscan and [Sourcify](https://repo.sourcify.dev/11155111/0x77690ed6949B1fc79084fE243B746e05D5D860b7) |
-| Zama stack | FHEVM v0.14: `@fhevm/solidity` 0.14.9, `@zama-fhe/sdk` 4.0.0-alpha.15 (relay and Sepolia scripts) |
-| Rules | [`docs/GAME.md`](docs/GAME.md) |
-| Contract details | [`contracts/README.md`](contracts/README.md): gas, HCU, coverage, deployment |
-| Licence | MIT ([`LICENSE`](LICENSE)); assets: see [Credits](#credits-and-licences) |
-
-## Contents
-
-- [For the judges: verify in 2 minutes](#for-the-judges-verify-in-2-minutes)
-- [How to play](#how-to-play)
-- [Why it needs FHE](#why-it-needs-fhe)
-- [Fairness: what you can check](#fairness-what-you-can-check)
-- [Architecture](#architecture)
-- [Run it locally](#run-it-locally)
-- [Tests](#tests)
-- [Deploy the contract](#deploy-the-contract)
-- [Repository map](#repository-map)
-- [Credits and licences](#credits-and-licences)
-
-## How to play
-
-1. Open the [live demo](https://zbuild-ten.vercel.app/?web3=1). **Create party** gives a
-   5-character code and an invite link (`?party=<code>`); friends type the code under **Join**,
-   click **Ready!**, and the host clicks **Launch game** (alone works too: one player can win a
-   round). **Connect wallet** is optional: it signs
-   one message in the lobby and never asks anything during play.
-2. Forage ingredients in the clearing and pour 2 or 3 into the cauldron to brew a potion.
-3. Drink it (or throw it at a teammate) to learn its effect for 30 s: bigger or smaller, lighter
-   or heavier, faster or slower; too unstable and it explodes. In an on-chain round your satchel
-   also shows a padlocked **private note** on each potion you brewed: whether it will explode.
-   Only you can read it, so you can drink it, hand it to a friend, or bluff.
-4. Each portal stone sits where an ordinary apprentice cannot go: an island across an acid pool
-   (needs a long leap), a high ledge (needs a high reach) and a narrow burrow (needs a tiny
-   form). Find the recipes, fetch the stones, set them in the portal arch, and walk through
-   together.
-5. The night runs from 22:00 to midnight in 11 minutes. At midnight the giant spectre takes
-   everyone still in the forest. Win or lose, the grimoire is then revealed and checked.
-
-![Carrying a portal stone back as midnight nears](docs/readme/stone.jpg)
-
-| Key | Action |
-| --- | --- |
-| WASD, Shift, Space | Move, sprint, jump |
-| Mouse | Look; click drinks the selected potion |
-| E | Take, pour into the cauldron, pick up or carry a stone, set it in the portal |
-| R / X | Brew / empty the cauldron |
-| 1-3 | Pick a potion |
-| G / Q | Throw at a teammate / put down |
-| N | Grimoire: your private notebook of recipes and effects |
-| I | Encrypted-state inspector (online mode) |
-| K | Back to the clearing |
-| Enter | Chat |
-
-Add `&bots=2` to the URL for two demo apprentices that forage, brew and drink on their own.
 
 ## Why it needs FHE
 
@@ -190,6 +146,43 @@ within Zama's HCU limits, and it is not meant to resist brute force: each drink 
 exact sums, so a script that enumerates the 1,290,240 tables against the published effects can
 narrow them down after a handful of drinks. The point of FHE here is that nobody knows the table before play,
 and that every effect is proven when it is drunk.
+
+## How to play
+
+1. Open the [live demo](https://zbuild-ten.vercel.app/?web3=1). **Create party** gives a
+   5-character code and an invite link (`?party=<code>`); friends type the code under **Join**,
+   click **Ready!**, and the host clicks **Launch game** (alone works too: one player can win a
+   round). **Connect wallet** is optional: it signs
+   one message in the lobby and never asks anything during play.
+2. Forage ingredients in the clearing and pour 2 or 3 into the cauldron to brew a potion.
+3. Drink it (or throw it at a teammate) to learn its effect for 30 s: bigger or smaller, lighter
+   or heavier, faster or slower; too unstable and it explodes. In an on-chain round your satchel
+   also shows a padlocked **private note** on each potion you brewed: whether it will explode.
+   Only you can read it, so you can drink it, hand it to a friend, or bluff.
+4. Each portal stone sits where an ordinary apprentice cannot go: an island across an acid pool
+   (needs a long leap), a high ledge (needs a high reach) and a narrow burrow (needs a tiny
+   form). Find the recipes, fetch the stones, set them in the portal arch, and walk through
+   together.
+5. The night runs from 22:00 to midnight in 11 minutes. At midnight the giant spectre takes
+   everyone still in the forest. Win or lose, the grimoire is then revealed and checked.
+
+![Carrying a portal stone back as midnight nears](docs/readme/stone.jpg)
+
+| Key | Action |
+| --- | --- |
+| WASD, Shift, Space | Move, sprint, jump |
+| Mouse | Look; click drinks the selected potion |
+| E | Take, pour into the cauldron, pick up or carry a stone, set it in the portal |
+| R / X | Brew / empty the cauldron |
+| 1-3 | Pick a potion |
+| G / Q | Throw at a teammate / put down |
+| N | Grimoire: your private notebook of recipes and effects |
+| I | Encrypted-state inspector (online mode) |
+| K | Back to the clearing |
+| Enter | Chat |
+
+Add `&bots=2` to the URL for two demo apprentices that forage, brew and drink on their own.
+The full rules, the reconnection behaviour and the HUD are in [`docs/GAME.md`](docs/GAME.md).
 
 ## Fairness: what you can check
 
@@ -274,6 +267,40 @@ flowchart LR
 - **Zama**: the coprocessor runs the FHE operations; the relayer and KMS decrypt only handles the
   contract made public, and sign the result.
 
+## Contracts
+
+Both contracts are on Ethereum Sepolia (chain 11155111), verified on Etherscan and Sourcify; their
+addresses are in [the table above](#for-the-judges-verify-in-2-minutes) and in
+`shared/contract.js` and `shared/skinsContract.js`, which the browser and the relay both read.
+
+| Contract | Call | What it does |
+| --- | --- | --- |
+| [`BlindBrewGrimoire.sol`](contracts/contracts/BlindBrewGrimoire.sol) | `createRoom` | Draws the encrypted ingredient table (`FHE.randEuint8`, encrypted shuffle) |
+| | `brew` | Adds the ingredients' encrypted properties into one potion handle (`FHE.add`) |
+| | `drink`, `finalizeDrink` | Selects the effect or "backfire" (`FHE.select`), marks it publicly decryptable, then checks the KMS proof and stores it |
+| | `openStone` | Checks the public stone rule on a stored effect; the third stone emits `RoomWon` |
+| | `revealGrimoire`, `finalizeReveal` | Releases the whole table at the end, checked against the KMS proof |
+| [`MushySkins.sol`](contracts/contracts/MushySkins.sol) | `mintSkin`, `revealSkin` | Mints a skin NFT to a winner of a room won on chain, then reveals which skin was drawn |
+
+Zama stack: FHEVM v0.14, `@fhevm/solidity` 0.14.9, `@zama-fhe/sdk` 4.0.0-alpha.15 (relay and
+Sepolia scripts). Gas and HCU per call, coverage and the deployment record are in
+[`contracts/README.md`](contracts/README.md).
+
+**Deploy your own:**
+
+```sh
+cd contracts
+cp .env.example .env     # SEPOLIA_RPC_URL, DEPLOYER_PRIVATE_KEY (funded), ETHERSCAN_API_KEY, RELAYER_API_KEY (optional)
+npm ci
+npm run deploy:sepolia   # deploy, verify on Etherscan and Sourcify, write deployments/sepolia.json and ../shared/contract.js
+npm run smoke:sepolia    # play a full round through the Zama relayer, write deployments/sepolia-smoke.json
+```
+
+The deployed contract was created at block 12,311,075. Its smoke round, room 3, brewed and drank
+six potions, opened the three stones, emitted `RoomWon` and was revealed
+([`contracts/deployments/sepolia-smoke.json`](contracts/deployments/sepolia-smoke.json)). Gas per
+call on Sepolia and HCU per call are in [`contracts/README.md`](contracts/README.md).
+
 ## Run it locally
 
 Requirements: Node 22.18 or newer, and a recent Chrome or Edge (three.js WebGPU renderer).
@@ -322,21 +349,6 @@ draw over 30 rooms, every event, gas and HCU, and compares the on-chain goal che
 JS for all 6,859 stable sums. Coverage is 100 % of lines, branches and functions. CI runs both
 suites, the contract lint and the game build (`.github/workflows/`).
 
-## Deploy the contract
-
-```sh
-cd contracts
-cp .env.example .env     # SEPOLIA_RPC_URL, DEPLOYER_PRIVATE_KEY (funded), ETHERSCAN_API_KEY, RELAYER_API_KEY (optional)
-npm ci
-npm run deploy:sepolia   # deploy, verify on Etherscan and Sourcify, write deployments/sepolia.json and ../shared/contract.js
-npm run smoke:sepolia    # play a full round through the Zama relayer, write deployments/sepolia-smoke.json
-```
-
-The deployed contract was created at block 12,311,075. Its smoke round, room 3, brewed and drank
-six potions, opened the three stones, emitted `RoomWon` and was revealed
-([`contracts/deployments/sepolia-smoke.json`](contracts/deployments/sepolia-smoke.json)). Gas per
-call on Sepolia and HCU per call are in [`contracts/README.md`](contracts/README.md).
-
 ## Repository map
 
 | Path | What it holds |
@@ -344,11 +356,11 @@ call on Sepolia and HCU per call are in [`contracts/README.md`](contracts/README
 | `src/` | Browser game: rendering, player, cauldron, HUD, lobby (`src/lobby/`), session wallet, FHE HUD and reveal check (`src/web3/`) |
 | `server/` | WebSocket relay, party lobby, session checks, FHEVM adapter (`fhevmGrimoire.js`, `sepoliaChain.js`), chain budget |
 | `shared/` | Code both sides run: game rules (`lab.js`), local grimoire (`grimoire.js`), level and physics, deployed address (`contract.js`) |
-| `contracts/` | `BlindBrewGrimoire.sol`, tests, deploy and smoke scripts, ABI |
+| `contracts/` | `BlindBrewGrimoire.sol`, `MushySkins.sol`, tests, deploy and smoke scripts, ABI |
 | `public/` | Models, textures, fonts and UI images the game loads |
 | `assets/`, `assets-incoming/` | Blender sources and the original CC0 downloads with their licence records |
-| `tools/` | Unit tests (`*.test.mjs`) and Playwright capture scripts |
-| `docs/` | Rules (`GAME.md`) and screenshots of each feature |
+| `tools/` | Unit tests of the browser's pure modules (`*.test.mjs`, run by `npm test`), end-to-end browser runs (`tools/qa/`), asset generators (`tools/assets/`) |
+| `docs/` | Rules and internals (`GAME.md`), README pictures (`readme/`), art direction boards and renders (`design/`) |
 
 ## Credits and licences
 

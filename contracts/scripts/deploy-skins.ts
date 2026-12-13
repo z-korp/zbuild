@@ -4,7 +4,7 @@
 //   npm run deploy:skins:sepolia
 //
 // The grimoire address comes from deployments/sepolia.json, the skin count from shared/skins.js, the
-// token pictures from the live game (public/models/skins/nft/, made by tools/skin-images.mjs);
+// token pictures from the live game (public/models/skins/nft/, made by tools/assets/skin-images.mjs);
 // SKIN_IMAGES=https://host/path/ replaces that base, and the owner can move it later (setImageBaseURI).
 // Writes deployments/sepolia-skins.json and ../shared/skinsContract.js (address + chain id; the ABI
 // is contracts/abi/MushySkins.json). The deployer is the contract's owner (setSkinCount, setMinter).

@@ -6,3 +6,4 @@ server/node_modules
 .env
 .env.local
 server/.env
+qa-out

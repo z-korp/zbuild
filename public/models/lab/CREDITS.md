@@ -10,7 +10,7 @@ All CC0 1.0. Normalised copies of assets-incoming/ (branch carldouch/alchimie-as
 | ing_bluecap.glb | https://poly.pizza/m/db1tjMhmiA | Quaternius | CC0-1.0 |
 | ing_emberroot.glb | https://kenney.nl/assets/food-kit (beet.glb — Crimson Root) | Kenney (www.kenney.nl) | CC0-1.0 |
 | ing_marsh_frog.glb | https://poly.pizza/m/yK6MyLkuob (Green Frog) | AssetQuest | CC0-1.0 |
-| ing_moonfin_fish.glb | https://kenney.nl/assets/survival-kit (fish.glb — Moonfin Fish, repainted side-projection albedo embedded via tools/paint-moonfin-fish.mjs) | Kenney (www.kenney.nl) | CC0-1.0 |
+| ing_moonfin_fish.glb | https://kenney.nl/assets/survival-kit (fish.glb — Moonfin Fish, repainted side-projection albedo embedded via tools/assets/paint-moonfin-fish.mjs) | Kenney (www.kenney.nl) | CC0-1.0 |
 | ing_amethyst_shard.glb | https://poly.pizza/m/nBlnK8G6xw | Quaternius | CC0-1.0 |
 | ing_skull_candle.glb | https://poly.pizza/m/94tuTO5eJv | Kay Lousberg | CC0-1.0 |
 | ing_grove_honey.glb | https://poly.pizza/m/p92t5dG8Zd (Kenney Food Kit) | Kenney (www.kenney.nl) | CC0-1.0 |

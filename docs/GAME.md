@@ -1,13 +1,15 @@
-# Blind Brew
+# Blind Brew: rules and internals
 
-The game's name is provisional and lives in one constant, `GAME_NAME` in `shared/game.js`.
+The game's rules, its two grimoire modes and where each piece of code lives. For the FHEVM design,
+the fairness checks and how to run and test the project, read the root [`README.md`](../README.md);
+for the contract, [`contracts/README.md`](../contracts/README.md).
 
-A co-op 3D party game (2 to 8 players) for the "Confidential Gaming" bounty of the Zama
-Developer Program, season 5. The secret grimoire runs in one of two modes, chosen by the relay's
-`GRIMOIRE_MODE`: `local` keeps it sealed in the relay (`shared/grimoire.js`, SHA-256 seal), and
-`fhevm` keeps it encrypted on Sepolia in `BlindBrewGrimoire.sol` (Zama FHEVM), where nobody, the
-relay included, can read it before the end of the round. The root `README.md` explains the FHEVM
-design for judges; `contracts/README.md` the contract.
+Blind Brew is a co-op 3D party game for 1 to 8 players, built for the "Confidential Gaming" bounty
+of the Zama Developer Program, season 5. The secret grimoire runs in one of two modes, chosen by
+the relay's `GRIMOIRE_MODE`: `local` keeps it sealed in the relay (`shared/grimoire.js`, SHA-256
+seal), and `fhevm` keeps it encrypted on Sepolia in `BlindBrewGrimoire.sol` (Zama FHEVM), where
+nobody, the relay included, can read it before the end of the round. The name shown in the game
+comes from one constant, `GAME_NAME` in `shared/game.js`.
 
 ## Play
 
@@ -122,8 +124,27 @@ page) that wander, forage, brew, pick up potions and drink them.
 | `shared/physics.js`, `shared/level.js` | Effect on the body, forest layout and colliders, potion goals for the fair draw. |
 | `server/test/*.test.js`, `tools/*.test.mjs` | `npm test` (grimoire, lab, party, session, FHEVM adapter with a mock chain, reveal check); CI runs them (`.github/workflows/game.yml`). |
 
-Test automation: `ZF_DEV=1` on the relay accepts `dev` messages (set a potion effect, shorten
-the night) for `tools/portal-quest-captures.mjs`. Never set it in production.
-`tools/party-lobby-captures.mjs` (two browsers joining by code) and `tools/fhe-hud-captures.mjs`
-(5 brews and drinks, no wallet prompt) need `--headed` on macOS: headless Chromium loses its
-WebGPU device there.
+## QA tools
+
+`tools/*.test.mjs` are the unit tests `npm test` runs. `tools/qa/` holds end-to-end runs that drive
+a real browser with Playwright against a relay; they write screenshots and logs to `qa-out/`
+(git-ignored). Each script's header gives its command line.
+
+| Script | What it checks |
+|---|---|
+| `solo-chain-round.mjs` | One player wins a full FHEVM round on the live site; logs every transaction (the README's example round). |
+| `online-e2e.mjs` | Two browsers in one room on a hosted build: pour, brew, drink. |
+| `rejoin-e2e.mjs`, `party-restart-e2e.mjs` | A closed tab, a reload and a relay restart put the player back in their seat. |
+| `party-lobby-captures.mjs` | Two browsers join by code, ready up and launch; no wallet prompt during play. |
+| `fhe-hud-captures.mjs` | 5 brews and drinks with the FHE HUD and inspector; counts wallet prompts (must stay 0). |
+| `portal-quest-captures.mjs` | The three stones, the portal, the win and the midnight spectre. |
+| `skin-nft-captures.mjs`, `painted-skin-captures.mjs` | The skin reward after a win; each Mushy wears its own painted skin. |
+| `frame-pacing-bench.mjs` | Frame time distribution while walking the clearing. |
+
+`ZF_DEV=1` on the relay accepts `dev` messages (set a potion effect, shorten the night) for these
+scripts. Never set it in production. `party-lobby-captures.mjs` and `fhe-hud-captures.mjs` need
+`--headed` on macOS: headless Chromium loses its WebGPU device there.
+
+`tools/assets/` holds the scripts that made committed assets (the boot key visual, the skin
+thumbnails and NFT images, the repainted Moonfin Fish). `docs/design/` keeps the art direction
+boards and Blender renders the UI, the grimoire and the portal quest were built from.
