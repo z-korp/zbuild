@@ -39,6 +39,7 @@ function fakeClient({ state = 3, handles = tableHandles, stones = 3, preplayed =
   };
   const reads = { roomInfo: [GRIMOIRE_CONTRACT.deployer, BigInt(CREATED_AT), state, 2, (1 << stones) - 1, stones === 3], revealHandles: handles, revealedGrimoire: table };
   return {
+    getBlockNumber: async () => 20n,
     getTransactionReceipt: async ({ hash }) => ({ status: 'success', blockNumber: 1n, logs: hash === createTx ? [log] : [] }),
     readContract: async ({ functionName, args }) => {
       assert.equal(args[0], 7n);
@@ -51,11 +52,12 @@ function fakeClient({ state = 3, handles = tableHandles, stones = 3, preplayed =
     },
   };
 }
+const fast = { tries: 2, delayMs: 0 };
 const end = (over = {}) => ({ t: 'victory', stones: 3, reveal: { ...revealedTable(table), chain: { contract: address, roomId: '7', createTx } }, ...over });
 const seen = (over = {}) => ({ sealAt: (CREATED_AT + 20) * 1000, fromStart: true, drinks: [1, 2].map((id) => ({ potionId: String(id), effect: seenEffect(id) })), ...over });
 
 test('round check: the honest round passes, with its effects and stones counted', async () => {
-  assert.deepEqual(await verifyChainReveal(end(), createTx, seen(), fakeClient()), { ok: true, effects: 2, stones: 3, won: true });
+  assert.deepEqual(await verifyChainReveal(end(), createTx, seen(), fakeClient(), fast), { ok: true, effects: 2, stones: 3, won: true });
 });
 
 test('round check: a forged table, another room, a swapped seal or contract, an unrevealed room fail', async () => {
@@ -87,24 +89,56 @@ test('round check: an RPC a block behind the relay is read again until the room 
   assert.deepEqual(await verifyChainReveal(end(), createTx, seen(), client, { tries: 3, delayMs: 0 }), { ok: true, effects: 2, stones: 3, won: true });
 });
 
+test('round check: a load-balanced RPC with one node a block behind never mixes two blocks in one verdict', async () => {
+  // Node A is at block 20, where finalizeReveal landed; node B is still at 19, where the room is
+  // Decrypting and its revealedGrimoire reads zeros. Requests alternate between the two nodes.
+  // Unpinned, roomInfo could come from A (Revealed) and revealedGrimoire from B (zeros): a false red.
+  // B catches up after its first dozen answers.
+  const honest = fakeClient();
+  let calls = 0;
+  const node = () => (calls++ % 2 === 0 || calls > 24 ? 20n : 19n);
+  const at = (head, block = head) => {
+    if (block > head) throw new Error(`header not found (block ${block}, node at ${head})`);
+    return block >= 20n;
+  };
+  const client = {
+    ...honest,
+    getBlockNumber: async () => node(),
+    readContract: async (q) => {
+      const revealed = at(node(), q.blockNumber);
+      const out = await honest.readContract(q);
+      if (revealed) return out;
+      if (q.functionName === 'roomInfo') return [...out.slice(0, 2), 2, ...out.slice(3)];
+      if (q.functionName === 'revealedGrimoire') return out.map(() => 0);
+      return out;
+    },
+    getContractEvents: async (q) => {
+      assert.notEqual(q.toBlock, 'latest');
+      at(node(), q.toBlock);
+      return honest.getContractEvents(q);
+    },
+  };
+  assert.deepEqual(await verifyChainReveal(end(), createTx, seen(), client, { tries: 10, delayMs: 0 }), { ok: true, effects: 2, stones: 3, won: true });
+});
+
 test('round check: an effect other than the proven one, or never proven, fails', async () => {
   const wrong = seen();
   wrong.drinks[0].effect = { ...wrong.drinks[0].effect, scale: wrong.drinks[0].effect.scale + 0.5 };
-  assert.match((await verifyChainReveal(end(), createTx, wrong, fakeClient())).reason, /potion 1's effect differs/);
+  assert.match((await verifyChainReveal(end(), createTx, wrong, fakeClient(), fast)).reason, /potion 1's effect differs/);
   const unproven = seen({ drinks: [...seen().drinks, { potionId: '5', effect: seenEffect(1) }] });
-  assert.match((await verifyChainReveal(end(), createTx, unproven, fakeClient())).reason, /potion 5's effect was never proven/);
+  assert.match((await verifyChainReveal(end(), createTx, unproven, fakeClient(), fast)).reason, /potion 5's effect was never proven/);
 });
 
 test('round check: stones or a victory the contract never recorded fail', async () => {
-  assert.match((await verifyChainReveal(end(), createTx, seen(), fakeClient({ stones: 2 }))).reason, /3 stone\(s\) shown, 2 opened on chain/);
-  assert.match((await verifyChainReveal(end({ stones: 2 }), createTx, seen(), fakeClient({ stones: 2 }))).reason, /never recorded \(no RoomWon\)/);
-  assert.equal((await verifyChainReveal(end({ t: 'midnight', stones: 2 }), createTx, seen(), fakeClient({ stones: 2 }))).ok, true);
+  assert.match((await verifyChainReveal(end(), createTx, seen(), fakeClient({ stones: 2 }), fast)).reason, /3 stone\(s\) shown, 2 opened on chain/);
+  assert.match((await verifyChainReveal(end({ stones: 2 }), createTx, seen(), fakeClient({ stones: 2 }), fast)).reason, /never recorded \(no RoomWon\)/);
+  assert.equal((await verifyChainReveal(end({ t: 'midnight', stones: 2 }), createTx, seen(), fakeClient({ stones: 2 }), fast)).ok, true);
 });
 
 test('round check: a stale room, or one played before the round, fails for a player there from the start', async () => {
   const late = seen({ sealAt: (CREATED_AT + FRESH_ROOM_S + 60) * 1000 });
-  assert.match((await verifyChainReveal(end(), createTx, late, fakeClient())).reason, /created \d+ s before this round started/);
-  assert.match((await verifyChainReveal(end(), createTx, seen(), fakeClient({ preplayed: true }))).reason, /1 potion\(s\) were drunk in this room before/);
+  assert.match((await verifyChainReveal(end(), createTx, late, fakeClient(), fast)).reason, /created \d+ s before this round started/);
+  assert.match((await verifyChainReveal(end(), createTx, seen(), fakeClient({ preplayed: true }), fast)).reason, /1 potion\(s\) were drunk in this room before/);
   // Someone who joined mid-round cannot tell: they missed the first drinks
-  assert.equal((await verifyChainReveal(end(), createTx, { ...late, fromStart: false }, fakeClient({ preplayed: true }))).ok, true);
+  assert.equal((await verifyChainReveal(end(), createTx, { ...late, fromStart: false }, fakeClient({ preplayed: true }), fast)).ok, true);
 });
