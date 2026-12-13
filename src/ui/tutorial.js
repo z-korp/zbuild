@@ -120,7 +120,7 @@ const PAGES = [
         <li><span class="rune" style="--c:#7cc636"></span><strong>Sheer Ledge</strong>, east: on top of a crag too high to climb. Needs a <em>high reach</em>.</li>
         <li><span class="rune" style="--c:#d94898"></span><strong>Narrow Burrow</strong>, south: at the end of a low tunnel. Needs a <em>tiny form</em>.</li>
       </ul>
-      <p>A stone only leaves its spot for someone whose potion effect fits it. Carry it home with ${kbd('E')} and set it in its socket in the portal (${kbd('E')} again). ${kbd('Q')} sets it down.</p>
+      <p>A stone only leaves its spot for someone whose potion effect fits it. Carry it home with ${kbd('E')} and set it in its socket in the portal (${kbd('E')} again). ${kbd('E')} away from the portal sets it down.</p>
       <p><strong>Win:</strong> all three stones set, the portal opens, everyone walks through. <strong>Lose:</strong> midnight strikes first.</p>`,
   },
   {

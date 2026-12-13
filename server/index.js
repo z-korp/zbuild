@@ -317,43 +317,54 @@ function partyConnection(ws, req) {
       return;
     }
     if (msg?.t !== 'party') return;
-    switch (msg.op) {
-      case 'create': {
-        const before = parties.of(id);
-        const party = parties.create({ id, ...(await profile(msg, true)) });
-        if (before && before !== party) sendParty(before);
-        sendParty(party);
-        break;
-      }
-      case 'join': {
-        const code = normalizeCode(msg.code);
-        const before = parties.of(id);
-        const party = isCode(code) ? parties.join(code, { id, ...(await profile(msg, true)) }) : 'unknown';
-        if (typeof party === 'string') send(ws, { t: 'partyError', reason: party });
-        else {
+    try {
+      switch (msg.op) {
+        case 'create': {
+          const prof = await profile(msg, true);
+          if (!partySockets.has(id)) return; // disconnected while profile was checked
+          const before = parties.of(id);
+          const party = parties.create({ id, ...prof });
           if (before && before !== party) sendParty(before);
           sendParty(party);
+          break;
         }
-        break;
-      }
-      case 'ready':
-        sendParty(parties.setReady(id, msg.ready === true));
-        break;
-      case 'profile':
-        sendParty(parties.update(id, await profile(msg, false)));
-        break;
-      case 'start': {
-        const party = parties.start(id);
-        if (typeof party === 'string') send(ws, { t: 'partyError', reason: party });
-        else {
-          if (!party.chain) {
-            party.launcher = address;
-            party.chain = partyChain(party);
+        case 'join': {
+          const code = normalizeCode(msg.code);
+          const prof = isCode(code) ? await profile(msg, true) : null;
+          if (!partySockets.has(id)) return;
+          const before = parties.of(id);
+          const party = prof ? parties.join(code, { id, ...prof }) : 'unknown';
+          if (typeof party === 'string') send(ws, { t: 'partyError', reason: party });
+          else {
+            if (before && before !== party) sendParty(before);
+            sendParty(party);
           }
-          sendParty(party);
+          break;
         }
-        break;
+        case 'ready':
+          sendParty(parties.setReady(id, msg.ready === true));
+          break;
+        case 'profile': {
+          const prof = await profile(msg, false);
+          if (!partySockets.has(id)) return;
+          sendParty(parties.update(id, prof));
+          break;
+        }
+        case 'start': {
+          const party = parties.start(id);
+          if (typeof party === 'string') send(ws, { t: 'partyError', reason: party });
+          else {
+            if (!party.chain) {
+              party.launcher = address;
+              party.chain = partyChain(party);
+            }
+            sendParty(party);
+          }
+          break;
+        }
       }
+    } catch (err) {
+      console.error(`[party] message error: ${err?.message ?? err}`);
     }
   });
   ws.on('close', () => {
@@ -564,9 +575,10 @@ wss.on('connection', (ws, req) => {
           pl.brewed.push(brewed);
           // FHEVM: once sealed, where the brewer's private tasting note is. The relay only knows its
           // handle: the brewer's browser decrypts it with its session key (Zama user decryption).
-          Promise.resolve(lab.grimoire.tastingNote?.(lab.potions.get(brewed.id)?.handle))
+          const grimoire = lab.grimoire;
+          Promise.resolve(grimoire.tastingNote?.(lab.potions.get(brewed.id)?.handle))
             .then((note) => {
-              if (!note) return;
+              if (!note || room.lab.grimoire !== grimoire || room.players.get(pl.id) !== pl) return;
               brewed.note = note;
               send(pl.ws, { t: 'note', potion: brewed.id, note });
             })
@@ -606,6 +618,7 @@ wss.on('connection', (ws, req) => {
         // The potion leaves the satchel at once; its effect comes when the grimoire decrypts it
         const target = msg.target === undefined ? pl : room.players.get(msg.target);
         if (!target) break;
+        const grimoire = lab.grimoire;
         const before = pl.belt.length;
         const drinking = lab.drink(pl, target, slot(msg.slot));
         if (pl.belt.length === before) break;
@@ -615,7 +628,7 @@ wss.on('connection', (ws, req) => {
         broadcast(room, { t: 'drinking', by: pl.id, target: target.id });
         changed();
         drinking.then((result) => {
-          if (lab !== room.lab) return; // the room restarted meanwhile
+          if (room.lab.grimoire !== grimoire) return; // the room restarted meanwhile
           if (result) room.drunk.set(result.id, result.effect);
           if (result) broadcast(room, { t: 'drank', by: pl.id, target: target.id, potion: result.id, effect: result.effect });
           else broadcast(room, { t: 'fizzled', by: pl.id, target: target.id }); // the chain could not decrypt it
@@ -627,8 +640,9 @@ wss.on('connection', (ws, req) => {
         // The public stone rule on the taker's proven effect; in FHEVM mode the relay then records
         // the stone on chain (openStone), where the contract checks the rule again
         if (!Number.isInteger(msg.id)) break;
+        const grimoire = lab.grimoire;
         lab.takeStone(pl, msg.id).then((took) => {
-          if (lab !== room.lab) return; // the room restarted meanwhile
+          if (room.lab.grimoire !== grimoire) return; // the room restarted meanwhile
           if (took === 'locked') send(pl.ws, { t: 'locked', id: msg.id });
           else if (took) {
             inventory();
@@ -820,12 +834,14 @@ setInterval(() => {
       if (typeof end.reveal?.then === 'function') {
         // FHEVM mode: the end shows at once; the reveal follows once its public decryption is
         // proven on chain (null if the chain failed)
+        const grimoire = room.lab.grimoire;
         room.ended = { ...ended, reveal: null, revealing: true };
         broadcast(room, room.ended);
         end.reveal.then(
           (reveal) => reveal,
           () => null,
         ).then((reveal) => {
+          if (room.lab.grimoire !== grimoire) return;
           if (room.ended?.revealing) room.ended = { ...ended, reveal, revealing: false };
           broadcast(room, { t: 'revealed', reveal });
           if (victory) offerSkins(room);

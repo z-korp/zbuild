@@ -269,9 +269,10 @@ export class LocalRoom {
       case 'drink': {
         const target = msg.target === undefined ? pl : this.players.get(msg.target);
         if (!target) break;
+        const grimoire = lab.grimoire;
         // shared/lab.js drink() is async (the FHEVM relay awaits the chain); the local grimoire answers at once
         lab.drink(pl, target, slot(msg.slot)).then((result) => {
-          if (!result || lab !== this.lab) return;
+          if (!result || this.lab.grimoire !== grimoire) return;
           this._inventory(pl);
           this._broadcast({ t: 'drinking', by: pl.id, target: target.id });
           this._broadcast({ t: 'drank', by: pl.id, target: target.id, potion: result.id, effect: result.effect });
@@ -281,8 +282,9 @@ export class LocalRoom {
       }
       case 'takeStone': {
         if (!Number.isInteger(msg.id)) break;
+        const grimoire = lab.grimoire;
         lab.takeStone(pl, msg.id).then((took) => {
-          if (lab !== this.lab) return;
+          if (this.lab.grimoire !== grimoire) return;
           if (took === 'locked') this._send(pl, { t: 'locked', id: msg.id });
           else if (took) {
             this._inventory(pl);

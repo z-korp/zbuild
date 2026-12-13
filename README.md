@@ -128,11 +128,11 @@ sees on screen anyway; which ingredient carries which value stays for players to
 public decryption, on handles the contract marks with `FHE.makePubliclyDecryptable`: one effect
 per drink, and the whole table at the reveal.
 
-**Private decryption: the brewer's tasting note.** One value is for one player only. When the
+**Private decryption: the brewer's tasting note.** One secret is for the brewer alone. When the
 relay brews for a player, it passes that player's session address (the key their tab generated
 and signed the room with). The contract derives from the encrypted sums whether the potion is
-unstable and grants that `ebool` to that address alone, `FHE.allow(note, brewer)`: the only
-`FHE.allow` for an address in the contract (`TastingNoteSealed`, `tastingNote(roomId, potionId)`).
+unstable and grants that `ebool` to that address alone, `FHE.allow(note, brewer)` (`TastingNoteSealed`,
+`tastingNote(roomId, potionId)`).
 The brewer's browser decrypts it with Zama user decryption
 ([`src/web3/tastingNote.js`](src/web3/tastingNote.js)): the session key signs the EIP-712 request
 locally, so no wallet pops up, and the KMS re-encrypts the value for that browser. Nobody else is on
@@ -270,10 +270,11 @@ flowchart LR
   end
   G <-- WebSocket --> R
   R --> A
-  A -- createRoom, brew, drink, openStone, revealGrimoire, finalize --> C
+  A -- createRoom, sealClue, brew, drink, openStone, revealGrimoire, finalize --> C
   C -- FHE ops --> K
   A -- publicDecrypt handle --> D
   D -- cleartext + KMS signature --> A
+  G -- userDecrypt clue & note --> D
   V -- reads room, events, table --> C
 ```
 
@@ -298,7 +299,8 @@ addresses are in [the table above](#for-the-judges-verify-in-2-minutes) and in
 | Contract | Call | What it does |
 | --- | --- | --- |
 | [`BlindBrewGrimoire.sol`](contracts/contracts/BlindBrewGrimoire.sol) | `createRoom` | Draws the encrypted ingredient table (`FHE.randEuint8`, encrypted shuffle) |
-| | `brew` | Adds the ingredients' encrypted properties into one potion handle (`FHE.add`) |
+| | `sealClue` | Grants each player one field of the encrypted table to their session address alone (`FHE.allow`) |
+| | `brew` | Adds the ingredients' encrypted properties into one potion handle (`FHE.add`) and seals the brewer's private tasting note (`FHE.ge`, `FHE.allow`) |
 | | `drink`, `finalizeDrink` | Selects the effect or "backfire" (`FHE.select`), marks it publicly decryptable, then checks the KMS proof and stores it |
 | | `openStone` | Checks the public stone rule on a stored effect; the third stone emits `RoomWon` |
 | | `revealGrimoire`, `finalizeReveal` | Releases the whole table at the end, checked against the KMS proof |
@@ -318,8 +320,9 @@ npm run deploy:sepolia   # deploy, verify on Etherscan and Sourcify, write deplo
 npm run smoke:sepolia    # play a full round through the Zama relayer, write deployments/sepolia-smoke.json
 ```
 
-The deployed contract was created at block 12,311,075. Its smoke round, room 3, brewed and drank
-six potions, opened the three stones, emitted `RoomWon` and was revealed
+The deployed contract was created at block 12,329,235. Its smoke round, room 1, sealed a private
+clue, brewed and drank two potions (with private tasting notes), opened the three stones, emitted
+`RoomWon` and was revealed
 ([`contracts/deployments/sepolia-smoke.json`](contracts/deployments/sepolia-smoke.json)). Gas per
 call on Sepolia and HCU per call are in [`contracts/README.md`](contracts/README.md).
 

@@ -149,13 +149,14 @@ export class Lab {
    * @returns {Promise<boolean | 'locked'>}
    */
   async takeStone(pl, id) {
+    const grimoire = this.grimoire;
     const stone = this.stones[id];
     const reachable = () =>
-      !this.over && stone && pl.stone == null && !pl.hand && stone.holder === null && stone.at !== 'socket' &&
+      this.grimoire === grimoire && !this.over && stone && pl.stone == null && !pl.hand && stone.holder === null && stone.at !== 'socket' &&
       near(pl.p, stone.p, STONE_RANGE) && Math.abs((pl.p[1] ?? 0) - stone.p[1]) <= 1.2;
     if (!reachable()) return false;
     if (stone.at === 'home') {
-      if (!(await this.grimoire.unlocks(stone.spot, pl.fx, pl.name))) return 'locked';
+      if (!(await grimoire.unlocks(stone.spot, pl.fx, pl.name))) return this.grimoire === grimoire ? 'locked' : false;
       if (!reachable()) return false; // the game moved on while the grimoire answered
     }
     if (stone.at === 'home') stone.openedBy = pl.fx?.potion; // the answer that let it leave its spot
@@ -365,6 +366,7 @@ export class Lab {
     const id = pl.belt[slot];
     if (id === undefined || !near(pl.p, p, THROW_RANGE)) return false;
     const potion = this.potions.get(id);
+    if (!potion) return false;
     potion.holder = null;
     potion.p = p;
     pl.belt.splice(slot, 1);
@@ -380,12 +382,14 @@ export class Lab {
   async drink(pl, target, slot = 0, now) {
     const id = pl.belt[slot];
     if (id === undefined || !near(pl.p, target.p, THROW_RANGE)) return null;
+    const grimoire = this.grimoire;
     const potion = this.potions.get(id);
+    if (!potion) return null;
     this.potions.delete(id);
     pl.belt.splice(slot, 1);
-    const effect = await this.grimoire.drink(potion.handle, pl.name);
-    // The FHEVM grimoire answers seconds later: the round may have ended meanwhile
-    if (!effect || this.over) return null;
+    const effect = await grimoire.drink(potion.handle, pl.name);
+    // The FHEVM grimoire answers seconds later: the round may have ended or restarted meanwhile
+    if (!effect || this.over || this.grimoire !== grimoire) return null;
     this.drinks += 1;
     // The effect lasts EFFECT_MS from when it lands, not from the click
     const landed = now ?? Date.now();

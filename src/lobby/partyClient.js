@@ -12,10 +12,12 @@ export class PartyClient {
     this.events = events;
     this.queue = [];
     this.closed = false;
+    this._reconnectTimer = null;
     this.connect();
   }
 
   connect() {
+    if (this.closed) return;
     const ws = new WebSocket(this.url);
     this.ws = ws;
     ws.onopen = () => {
@@ -28,8 +30,9 @@ export class PartyClient {
       else if (msg.t === 'partyError') this.events.onError(msg.reason);
     };
     ws.onclose = () => {
+      if (this.closed) return;
       this.events.onStatus(false);
-      if (!this.closed) setTimeout(() => this.connect(), RECONNECT_MS);
+      this._reconnectTimer = setTimeout(() => this.connect(), RECONNECT_MS);
     };
   }
 
@@ -42,6 +45,8 @@ export class PartyClient {
   /** Leave the lobby for the game: the relay drops us from the member list. */
   close() {
     this.closed = true;
-    this.ws.close();
+    clearTimeout(this._reconnectTimer);
+    this._reconnectTimer = null;
+    this.ws?.close();
   }
 }

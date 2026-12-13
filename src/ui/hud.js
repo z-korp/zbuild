@@ -482,7 +482,7 @@ export function renderRevealLedger(el, { msg, hash, commitmentSeen, ingredients,
   const SPOT_LABELS = { island: 'Acid island', ledge: 'Sheer ledge', burrow: 'Narrow burrow' };
 
   const chain = msg.reveal?.chain;
-  const tx = (h) => `<a href="https://sepolia.etherscan.io/tx/${esc(h)}" target="_blank" rel="noopener"><code>${esc(h.slice(0, 18))}…</code></a>`;
+  const tx = (h) => (h ? `<a href="https://sepolia.etherscan.io/tx/${esc(h)}" target="_blank" rel="noopener"><code>${esc(h.slice(0, 18))}…</code></a>` : '<i>verified on chain</i>');
   let verdict;
   let seal;
   if (msg.revealing) verdict = `<span class="warn">Decrypting the grimoire on Sepolia, the Zama KMS proof is checked on chain…</span>`;

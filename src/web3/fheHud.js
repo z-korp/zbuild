@@ -19,6 +19,7 @@ const STAGE_LABEL = { pending: 'sending', sealed: 'sealed', decrypting: 'decrypt
 const LOCAL_STAGE_LABEL = { ...STAGE_LABEL, sealed: 'kept by the relay', verified: 'computed by the relay, off chain' };
 /** What the status pill says while an operation waits on the chain. */
 const WAITING = {
+  clue: 'Sealing private clue on FHEVM…',
   brew: 'Sealing encrypted brew on FHEVM…',
   drink: 'Decrypting effect via Zama KMS…',
   unlock: 'Recording the stone on chain…',
@@ -168,7 +169,7 @@ export class FheHud {
         <div class="kv"><span>ciphertext</span>${hash(room?.handle)}</div>
         <div class="kv"><span>createRoom</span>${tx(room?.tx)}</div>
         ${this.seal && !isTxHash(this.seal) /* on chain the seal is the createRoom tx, shown above */ ? `<div class="kv"><span>SHA-256 seal</span><code title="${esc(this.seal)}">${esc(short(this.seal, 10, 8))}</code></div>` : ''}
-        <p class="secret">8 ingredients × 4 properties stay encrypted. Only a drunk potion's effect is ever decrypted; a stone opens by a public rule on that proven effect, which the contract checks again when it records the stone.</p>
+        <p class="secret">8 ingredients × 4 properties stay encrypted. Publicly, only a drunk potion's effect is ever decrypted; each player's private clue and a brewer's tasting note are user-decrypted for that session alone. A stone opens by a public rule on a proven effect, which the contract checks again when it records the stone.</p>
       </section>
       <section>
         <h4>Session wallet</h4>

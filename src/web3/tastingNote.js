@@ -39,15 +39,26 @@ export function sdkFor(account) {
 
 /**
  * Decrypt a tasting note granted to `account` (a viem local account: the session key).
+ * Retries a few times on transient Zama relayer indexing lag right after `brew` mines.
  * @param {import('viem').LocalAccount} account
  * @param {{ handle: string, contract: string, chainId: number }} note what the relay forwarded
+ * @param {{ tries?: number, delayMs?: number, sdk?: object }} [opts]
  * @returns {Promise<boolean>} true when the potion is unstable (it will explode)
  */
-export async function readTastingNote(account, note) {
+export async function readTastingNote(account, note, { tries = 4, delayMs = 2500, sdk } = {}) {
   // Only a note of the contract this build ships: another contract could grant any value
   if (note.chainId !== sepolia.id || note.contract?.toLowerCase() !== GRIMOIRE_CONTRACT.address.toLowerCase()) throw new Error('tasting note from an unknown contract');
-  const values = await sdkFor(account).decryption.decryptValues([{ encryptedValue: note.handle, contractAddress: note.contract }]);
-  const value = values[note.handle] ?? Object.values(values)[0];
-  if (typeof value !== 'boolean') throw new Error('tasting note is not an ebool');
-  return value;
+  let lastErr;
+  for (let i = 0; i < Math.max(1, tries); i++) {
+    if (i) await new Promise((resolve) => setTimeout(resolve, delayMs));
+    try {
+      const values = await (sdk ?? sdkFor(account)).decryption.decryptValues([{ encryptedValue: note.handle, contractAddress: note.contract }]);
+      const value = values[note.handle] ?? Object.values(values)[0];
+      if (typeof value !== 'boolean') throw new Error('tasting note is not an ebool');
+      return value;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr;
 }
