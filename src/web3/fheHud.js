@@ -9,10 +9,14 @@
 import * as THREE from 'three/webgpu';
 import { normalize, reduce, emptyTelemetry, isPending, txUrl, addressUrl, short, SEPOLIA } from '../../shared/fheTelemetry.js';
 
+/** On chain the room's seal is its createRoom transaction hash, not a SHA-256 commitment. */
+const isTxHash = (seal) => /^0x[0-9a-f]{64}$/i.test(String(seal));
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 const OP_LABEL = { createRoom: 'Create room', brew: 'Brew', drink: 'Drink', unlock: 'Stone opened', reveal: 'Reveal grimoire' };
 const STAGE_LABEL = { pending: 'sending', sealed: 'sealed', decrypting: 'decrypting', verified: 'verified', failed: 'failed' };
+/** A relay-kept grimoire ('local' mode) proves nothing on chain: its stages say what the relay did. */
+const LOCAL_STAGE_LABEL = { ...STAGE_LABEL, sealed: 'kept by the relay', verified: 'computed by the relay, off chain' };
 /** What the status pill says while an operation waits on the chain. */
 const WAITING = {
   brew: 'Sealing encrypted brew on FHEVM…',
@@ -137,13 +141,15 @@ export class FheHud {
     const link = (url, label) => (url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(label)}</a>` : `<span>${esc(label)}</span>`);
     const hash = (h) => (h ? `<code title="${esc(h)}">${esc(short(h, 10, 8))}</code>` : '<i>—</i>');
     const tx = (h) => (h ? link(txUrl(room, h), short(h, 10, 6)) : '<i>—</i>');
+    const offChain = room?.mode === 'local';
+    const stages = offChain ? LOCAL_STAGE_LABEL : STAGE_LABEL;
     const rows = ops
       .map(
         (o) => `<li class="op st-${o.stage}">
           <div class="op-head"><b>${esc(OP_LABEL[o.op])}</b>${o.by ? ` <span class="by">${esc(o.by)}</span>` : ''}
-            <span class="stage">${esc(STAGE_LABEL[o.stage])}${isPending(o) && o.step ? ` · ${esc(STEP_LABEL[o.step])}` : ''}${o.result ? ` · ${o.result === 'yes' ? 'opens' : 'stays shut'}` : ''}</span></div>
-          <div class="kv"><span>ciphertext</span>${hash(o.handle)}</div>
-          <div class="kv"><span>tx</span>${tx(o.tx)}</div>
+            <span class="stage">${esc(stages[o.stage])}${isPending(o) && o.step ? ` · ${esc(STEP_LABEL[o.step])}` : ''}${o.result ? ` · ${o.result === 'yes' ? 'opens' : 'stays shut'}` : ''}</span></div>
+          ${offChain ? '' : `<div class="kv"><span>ciphertext</span>${hash(o.handle)}</div>
+          <div class="kv"><span>tx</span>${tx(o.tx)}</div>`}
           ${o.proof ? `<div class="kv"><span>KMS proof</span>${hash(o.proof)}</div>` : ''}
         </li>`,
       )
@@ -161,7 +167,7 @@ export class FheHud {
         <div class="kv"><span>room</span>${room?.roomId ? `<code>${esc(short(room.roomId, 10, 6))}</code>` : '<i>—</i>'}</div>
         <div class="kv"><span>ciphertext</span>${hash(room?.handle)}</div>
         <div class="kv"><span>createRoom</span>${tx(room?.tx)}</div>
-        ${this.seal ? `<div class="kv"><span>SHA-256 seal</span><code title="${esc(this.seal)}">${esc(short(this.seal, 10, 8))}</code></div>` : ''}
+        ${this.seal && !isTxHash(this.seal) /* on chain the seal is the createRoom tx, shown above */ ? `<div class="kv"><span>SHA-256 seal</span><code title="${esc(this.seal)}">${esc(short(this.seal, 10, 8))}</code></div>` : ''}
         <p class="secret">8 ingredients × 4 properties stay encrypted. Only a drunk potion's effect is ever decrypted; a stone opens by a public rule on that proven effect, which the contract checks again when it records the stone.</p>
       </section>
       <section>

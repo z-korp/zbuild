@@ -225,6 +225,8 @@ const MOVE_SPEED = {
   strafeLeft: BASE.runSpeed * 0.95,
   strafeRight: BASE.runSpeed * 0.95,
 };
+/** An ingredient aimed at within this many metres (but beyond reach) gets a "walk closer" prompt. */
+const SIGHT_RANGE = 9;
 const BODY_OFFSET = 0.18; // shadow body sits behind the eye
 
 // --- Player (first person) --------------------------------------------------
@@ -449,6 +451,7 @@ async function startGame(room) {
   camera.rotation.set(0, 0, 0); // facing the cauldron from the spawn
   fheHud.setSession(lobby.handshake);
   lobby.gameRoom = room;
+  overlayUI.setRoom(room);
   // Any prompt from here on is a bug, but for the wallet a winner connects to receive their skin
   watchWalletPrompts(() => skinReward.expectingPrompt || fheHud.walletPrompt());
 
@@ -985,8 +988,12 @@ const verbs = {
           refreshHeld();
         },
       });
-      net?.send({ t: 'take', i: aimed.index });
+      return net?.send({ t: 'take', i: aimed.index });
     }
+    // E with nothing in reach: say why, instead of doing nothing
+    const far = lab.aimedForage(camera, player.position, SIGHT_RANGE);
+    if (far) banner(`<b>Too far to reach the ${esc(far.ing.name)}</b><br><small>Walk up to it, then press E</small>`, 2);
+    else banner('<b>Nothing to take here</b><br><small>Aim at an ingredient, a potion or a stone up close, then press E</small>', 2);
   },
   brew() {
     if (!lab.nearCauldron(player.position)) return banner('<b>Get closer to the cauldron to stir</b>', 2);
@@ -1792,8 +1799,10 @@ function updateHud() {
         else {
           const dropped = pickup?.ground;
           const aimed = dropped ? null : lab.aimedForage(camera, player.position);
+          const far = dropped || aimed ? null : lab.aimedForage(camera, player.position, SIGHT_RANGE);
           if (dropped) parts.push(`[E] pick up ${ingredientNames.get(dropped.ingredient) ?? dropped.ingredient}`);
           else if (aimed) parts.push(`[E] take ${aimed.ing.name}`);
+          else if (far) parts.push(`${far.ing.name}: walk closer to take it`);
         }
         if (lab.belt.length) parts.push(aimedTeammate() !== null ? '[click] drink · [G] throw at this teammate' : '[click] drink · [G] throw · [Q] put down');
       }
