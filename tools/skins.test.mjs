@@ -48,5 +48,9 @@ test('shared/skins.js lists the Blender manifest skins, each with its texture, t
     for (const url of [skinTextureUrl(s.id), skinThumbUrl(s.id), `/models/skins/nft/${i}.webp`]) assert.ok(existsSync(`public${url}`), url);
   }
   assert.ok(existsSync('public/models/skins/nft/unrevealed.webp'));
-  assert.ok(STARTER_SKINS.length >= 8, 'a full room of 8 can start in different starters');
+  assert.deepEqual(
+    STARTER_SKINS,
+    SKINS.map((s) => s.id),
+    'all painted skins are unlocked from the start',
+  );
 });

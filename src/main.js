@@ -32,7 +32,7 @@ import { MockChain } from './web3/mockChain.js';
 import { PartyScene } from './lobby/partyScene.js';
 import { PartyClient } from './lobby/partyClient.js';
 import { normalizeCode, isCode } from '../shared/party.js';
-import { SKINS, STARTER_SKINS, DEFAULT_SKIN, isSkin, skinOf, freeSkin, skinThumbUrl } from '../shared/skins.js';
+import { SKINS, DEFAULT_SKIN, isSkin, skinOf, freeSkin, skinThumbUrl } from '../shared/skins.js';
 import { SkinRewardCard, readOwnedSkins } from './web3/skins.js';
 import { copyText } from './ui/clipboard.js';
 import {
@@ -1487,45 +1487,46 @@ function storedSkin() {
 const skinSwatch = (id, cls = 'skin-dot') =>
   `<img class="${cls}" src="${skinThumbUrl(id)}" alt="" title="${esc(skinOf(id).name)}" loading="lazy" decoding="async" draggable="false">`;
 const skinRow = document.getElementById('party-skins');
-skinRow.innerHTML = SKINS.map(
+const skinCount = document.getElementById('party-skin-count');
+const skinName = document.getElementById('party-skin-name');
+const titleSkinToggle = document.getElementById('title-skin-toggle');
+const titleSkinThumb = document.getElementById('title-skin-thumb');
+const titleSkinName = document.getElementById('title-skin-name');
+const titleSkinCount = document.getElementById('title-skin-count');
+const titleSkinRow = document.getElementById('title-skins');
+const skinButtonsHtml = SKINS.map(
   (s) => `<button type="button" class="skin" role="radio" data-skin="${s.id}" aria-label="${esc(s.name)}">${skinSwatch(s.id, 'skin-cap')}</button>`,
 ).join('');
-const skinName = document.getElementById('party-skin-name');
+skinRow.innerHTML = skinButtonsHtml;
+if (titleSkinRow) titleSkinRow.innerHTML = skinButtonsHtml;
+if (skinCount) skinCount.textContent = `(${SKINS.length})`;
+
+const skinLabel = (id) => `${skinOf(id).name}${lobby.owned.has(id) ? ' · NFT owned' : ''}`;
+
 function renderSkins() {
   const current = lobby.skin ?? DEFAULT_SKIN;
-  for (const b of skinRow.children) {
-    const id = b.dataset.skin;
-    // The starters, the skins the wallet owns, and whatever the player wears
-    b.hidden = !(STARTER_SKINS.includes(id) || lobby.owned.has(id) || id === current);
-    b.setAttribute('aria-checked', String(id === current));
-    b.classList.toggle('owned', lobby.owned.has(id));
-    b.title = `${skinOf(b.dataset.skin).name}${lobby.owned.has(b.dataset.skin) ? ' · you own this skin (NFT)' : ''}`;
+  for (const container of [skinRow, titleSkinRow]) {
+    if (!container) continue;
+    for (const b of container.children) {
+      const id = b.dataset.skin;
+      const owned = lobby.owned.has(id);
+      b.setAttribute('aria-checked', String(id === current));
+      b.classList.toggle('owned', owned);
+      b.title = `${skinOf(id).name}${owned ? ' · you own this skin (NFT)' : ''}`;
+    }
   }
-  skinName.textContent = `${skinOf(current).name}${lobby.owned.has(current) ? ' · owned' : ''}`;
-}
-/** Mark the skins `owner` holds as NFTs; with no owner, the wallet the browser already shares (no prompt). */
-async function refreshOwnedSkins(owner) {
-  try {
-    owner ??= (await injectedWallet()?.request({ method: 'eth_accounts' }))?.[0];
-  } catch {}
-  if (!owner) return;
-  lobby.owned = await readOwnedSkins(owner);
-  // A skin kept from another wallet: back to a starter
-  if (lobby.skinPicked && !STARTER_SKINS.includes(lobby.skin) && !lobby.owned.has(lobby.skin)) {
-    lobby.skin = freeSkin([]);
-    lobby.skinPicked = false;
-    try {
-      localStorage.removeItem('zfusion-skin');
-    } catch {}
-    if (lobby.view) lobby.party.send('profile', { skin: lobby.skin });
-    else renderSolo();
+  const label = skinLabel(current);
+  skinName.textContent = label;
+  if (titleSkinThumb) titleSkinThumb.src = skinThumbUrl(current);
+  if (titleSkinName) titleSkinName.textContent = label;
+  if (titleSkinCount) {
+    const open = titleSkinToggle?.getAttribute('aria-expanded') === 'true';
+    titleSkinCount.textContent = `All ${SKINS.length} ${open ? '▴' : '▾'}`;
   }
-  renderSkins();
 }
-skinRow.addEventListener('click', (e) => {
-  const id = e.target.closest('[data-skin]')?.dataset.skin;
+
+function selectSkin(id) {
   if (!isSkin(id)) return;
-  e.stopPropagation();
   lobby.skin = id;
   lobby.skinPicked = true;
   try {
@@ -1533,8 +1534,53 @@ skinRow.addEventListener('click', (e) => {
   } catch {}
   renderSkins();
   if (lobby.view) lobby.party.send('profile', { skin: id });
-  else renderSolo();
+  else if (!lobby.entered) renderSolo();
+  else {
+    if (net) net.skin = id;
+    localBody?.setSkin(id);
+    viewmodel?.setSkin(id);
+  }
+}
+
+/** Mark the skins `owner` holds as NFTs; with no owner, the wallet the browser already shares (no prompt). */
+async function refreshOwnedSkins(owner) {
+  try {
+    owner ??= (await injectedWallet()?.request({ method: 'eth_accounts' }))?.[0];
+  } catch {}
+  if (!owner) return;
+  lobby.owned = await readOwnedSkins(owner);
+  renderSkins();
+}
+
+for (const [container, nameEl] of [
+  [skinRow, skinName],
+  [titleSkinRow, titleSkinName],
+]) {
+  if (!container) continue;
+  container.addEventListener('click', (e) => {
+    const id = e.target.closest('[data-skin]')?.dataset.skin;
+    if (!isSkin(id)) return;
+    e.stopPropagation();
+    selectSkin(id);
+  });
+  container.addEventListener('pointerover', (e) => {
+    const id = e.target.closest('[data-skin]')?.dataset.skin;
+    if (isSkin(id) && nameEl) nameEl.textContent = skinLabel(id);
+  });
+  container.addEventListener('pointerleave', () => {
+    if (nameEl) nameEl.textContent = skinLabel(lobby.skin ?? DEFAULT_SKIN);
+  });
+}
+titleSkinToggle?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (!titleSkinRow) return;
+  const open = titleSkinRow.hidden;
+  titleSkinRow.hidden = !open;
+  titleSkinToggle.setAttribute('aria-expanded', String(open));
+  renderSkins();
+  if (open) titleSkinRow.querySelector('[aria-checked="true"]')?.scrollIntoView({ block: 'nearest' });
 });
+renderSkins();
 const shortAddr = (a) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 /** End of a round won on chain: the winner's Mushy skin NFT (src/web3/skins.js). */
 const skinReward = new SkinRewardCard(document.getElementById('skin-reward'), {
@@ -1680,6 +1726,7 @@ function openWeb3Lobby(joinCode = '') {
   overlay.classList.add('hidden');
   renderSession();
   renderSolo();
+  skinRow.querySelector('[aria-checked="true"]')?.scrollIntoView({ block: 'nearest' });
   refreshOwnedSkins(lobby.wallet?.owner);
   if (!lobby.party) connectParty();
   if (isCode(joinCode)) {

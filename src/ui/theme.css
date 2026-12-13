@@ -1258,6 +1258,123 @@ body.midnight-seq :is(.hud, #crosshair, #chat-log, #fx-vignette, #chat-input, #g
   white-space: nowrap;
 }
 
+/* Title screen: offline solo skin picker (all painted Mushy skins) */
+.title-skin {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.title-skin-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 10px;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.title-skin-bar:hover,
+.title-skin-bar:focus-visible {
+  border-color: var(--gold);
+  background: rgba(215, 165, 76, 0.08);
+  outline: none;
+}
+.title-skin-thumb {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  object-fit: contain;
+}
+.title-skin-meta {
+  display: grid;
+  min-width: 0;
+  line-height: 1.2;
+}
+.title-skin-label {
+  font-family: var(--font-display);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.title-skin-name {
+  font-family: var(--font-text);
+  font-size: var(--fs-md);
+  font-weight: 700;
+  color: var(--gold-hi);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.title-skin-count {
+  margin-left: auto;
+  font-family: var(--font-display);
+  font-size: var(--fs-xs);
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.title-skin-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
+  gap: 5px;
+  padding: 4px 6px 4px 2px;
+  max-height: 176px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(215, 165, 76, 0.5) rgba(0, 0, 0, 0.35);
+}
+.title-skin-grid[hidden] {
+  display: none;
+}
+.title-skin-grid::-webkit-scrollbar {
+  width: 6px;
+}
+.title-skin-grid::-webkit-scrollbar-track {
+  background: rgba(0, 0, 0, 0.35);
+  border-radius: 999px;
+}
+.title-skin-grid::-webkit-scrollbar-thumb {
+  background: rgba(215, 165, 76, 0.5);
+  border-radius: 999px;
+}
+.title-skin-grid .skin {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 46px;
+  padding: 0;
+  border-radius: 8px;
+  cursor: pointer;
+  border: 1.5px solid var(--line);
+  background: rgba(8, 10, 18, 0.65);
+  transition: transform 0.08s ease, border-color 0.15s ease;
+}
+.title-skin-grid .skin:hover,
+.title-skin-grid .skin:focus-visible {
+  transform: translateY(-1px);
+  border-color: rgba(243, 213, 146, 0.75);
+  outline: none;
+}
+.title-skin-grid .skin[aria-checked='true'] {
+  border-color: var(--gold-hi);
+  background: rgba(215, 165, 76, 0.16);
+  box-shadow: 0 0 8px rgba(215, 165, 76, 0.45);
+}
+.title-skin-grid .skin-cap {
+  width: 38px;
+  height: 38px;
+  object-fit: contain;
+  pointer-events: none;
+}
+
 /* ---------------------------------------------------------------- Mushy skin reward (src/web3/skins.js) */
 #skin-reward {
   position: fixed;

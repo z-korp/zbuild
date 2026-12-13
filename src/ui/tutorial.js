@@ -2,7 +2,7 @@ import './tutorial.css';
 import { GRIMOIRE_CONTRACT } from '../../shared/contract.js';
 import { INGREDIENTS, MIN_INGREDIENTS, MAX_INGREDIENTS, UNSTABLE_AT } from '../../shared/grimoire.js';
 import { NIGHT_MS, BELT_SIZE, CARRY_SIZE } from '../../shared/lab.js';
-import { SKINS, STARTER_SKINS, skinOf, skinThumbUrl } from '../../shared/skins.js';
+import { SKINS, skinOf, skinThumbUrl } from '../../shared/skins.js';
 
 // The apprentice's primer: an open book shown over the title screen on a first visit, reopened
 // from the menus ("How to play"). Click the right page (or →) to turn forward, the left page (or ←)
@@ -147,7 +147,7 @@ const PAGES = [
       <h2>Rewards</h2>
       <p class="tut-drop">Apprentices who beat the spectre are remembered. Win a night and you will earn a random Mushy skin, minted to your wallet as an NFT.</p>
       <div class="tut-skins">${SHOWN_SKINS.map(mushroom).join('')}</div>
-      <p class="tut-small tut-soon">${SKINS.length} painted skins to draw from. ${STARTER_SKINS.length} of them are free to wear from the start.</p>`,
+      <p class="tut-small tut-soon">All ${SKINS.length} painted skins are free to wear from the start; winning on chain mints a random one to your wallet as an NFT badge.</p>`,
   },
   {
     chapter: 'III',

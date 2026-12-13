@@ -122,21 +122,27 @@
       #party-members li { display: flex; align-items: center; gap: 6px; padding: 6px 10px; margin: 4px 0; border-radius: 12px;
         background: rgba(255, 255, 255, 0.06); font-size: 14px; }
       #party .skin-field { margin-bottom: 12px; font-size: 12px; font-weight: 700; }
-      #party .skin-field .label { display: flex; justify-content: space-between; margin-bottom: 6px; opacity: 0.85; }
-      #party-skin-name { color: #ffd76a; }
-      #party-skins { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 4px; max-height: 150px; overflow-y: auto; }
+      #party .skin-field .label { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; opacity: 0.9; }
+      #party .skin-count { font-weight: 600; opacity: 0.65; }
+      #party-skin-name { color: #ffd76a; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      #party-skins { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 5px;
+        padding: 4px 6px 4px 2px; max-height: clamp(148px, 23vh, 214px); overflow-y: auto; scrollbar-gutter: stable;
+        scrollbar-width: thin; scrollbar-color: rgba(255, 215, 106, 0.45) rgba(10, 4, 18, 0.4); }
+      #party-skins::-webkit-scrollbar { width: 6px; }
+      #party-skins::-webkit-scrollbar-track { background: rgba(10, 4, 18, 0.4); border-radius: 999px; }
+      #party-skins::-webkit-scrollbar-thumb { background: rgba(255, 215, 106, 0.45); border-radius: 999px; }
+      #party-skins::-webkit-scrollbar-thumb:hover { background: rgba(255, 215, 106, 0.7); }
       #party .skin { display: grid; place-items: center; height: 46px; padding: 0; border-radius: 10px; cursor: pointer;
         border: 2px solid rgba(209, 179, 255, 0.25); background: rgba(10, 4, 18, 0.55); transition: transform 0.08s ease, border-color 0.15s ease; }
-      #party .skin:hover { transform: translateY(-1px); border-color: rgba(209, 179, 255, 0.7); }
+      #party .skin:hover, #party .skin:focus-visible { transform: translateY(-1px); border-color: rgba(209, 179, 255, 0.75); outline: none; }
       #party .skin[aria-checked='true'] { border-color: #ffd76a; background: rgba(255, 215, 106, 0.16); box-shadow: 0 0 10px rgba(255, 215, 106, 0.45); }
       /* A little render of Mushy wearing the skin (public/models/skins/thumbs) */
       #party .skin-cap, #party .skin-dot { display: inline-block; flex: none; object-fit: contain; pointer-events: none; }
       #party .skin-cap { width: 40px; height: 40px; }
       #party .skin-dot { width: 26px; height: 26px; filter: drop-shadow(0 0 4px var(--c)); }
-      #party .skin[hidden] { display: none; }
       /* A skin the connected wallet owns as an NFT: a little gold gem in the corner */
       #party .skin { position: relative; }
-      #party .skin.owned::after { content: ''; position: absolute; top: 2px; right: 2px; width: 7px; height: 7px; border-radius: 2px;
+      #party .skin.owned::after { content: ''; position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 2px;
         transform: rotate(45deg); background: linear-gradient(135deg, #fff4b8, #ffb300); box-shadow: 0 0 6px #ffd76a; }
       #party-members code { font-size: 10px; opacity: 0.65; }
       #party-members i { opacity: 0.6; font-size: 12px; }
@@ -404,7 +410,7 @@
       <section class="panel">
         <label class="field">Your name<input id="name-input" maxlength="20" placeholder="Apprentice" /></label>
         <div class="skin-field">
-          <div class="label"><span>Your mushroom</span><span id="party-skin-name"></span></div>
+          <div class="label"><span>Your mushroom <span id="party-skin-count" class="skin-count"></span></span><span id="party-skin-name"></span></div>
           <div id="party-skins" role="radiogroup" aria-label="Mushroom skin"></div>
         </div>
         <div id="party-start">
@@ -456,6 +462,17 @@
             <input name="code" maxlength="6" placeholder="Party code" autocomplete="off" spellcheck="false" aria-label="Party code" />
             <button type="submit" class="btn">Join with code</button>
           </form>
+          <div class="title-skin local-only">
+            <button type="button" id="title-skin-toggle" class="title-skin-bar" aria-expanded="false" aria-controls="title-skins">
+              <img id="title-skin-thumb" class="title-skin-thumb" alt="" />
+              <span class="title-skin-meta">
+                <span class="title-skin-label">Your mushroom</span>
+                <span id="title-skin-name" class="title-skin-name"></span>
+              </span>
+              <span id="title-skin-count" class="title-skin-count"></span>
+            </button>
+            <div id="title-skins" class="title-skin-grid" role="radiogroup" aria-label="Mushroom skin" hidden></div>
+          </div>
         </div>
         <fieldset class="sound-settings">
           <legend>Sound</legend>

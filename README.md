@@ -44,7 +44,8 @@ browser after it read Sepolia, not the relay: for the example round below, *"Che
 this browser: the room sealed at the start, 7 effect(s) you saw, each proven by the Zama KMS, 3
 stone(s) opened by the contract and its RoomWon, and a grimoire revealed after the contract
 verified its KMS proof, exactly this one."* A winner is then offered a Mushy skin NFT (connect a
-wallet to claim it; the relay pays the mint).
+wallet to claim it; the relay pays the mint). All 38 painted Mushy skins are free to wear in the
+lobby from the start, with an owned badge marking any skin NFT held by your connected wallet.
 
 **3. Check it on Etherscan.**
 
