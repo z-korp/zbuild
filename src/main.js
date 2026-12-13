@@ -549,6 +549,10 @@ function receive(msg) {
       jumpToNotes = true;
       renderBelt();
       break;
+    case 'note':
+      // FHEVM: the potion's private tasting note is sealed for this player's session key
+      readNote(msg.potion, msg.note);
+      break;
     case 'busy':
       // The relay refused a pour: a brew in progress locks the cauldron
       cauldronBusy();
@@ -652,6 +656,7 @@ function resumeSeat(you) {
   // The notebook first: the satchel names the potions this player brewed from it
   notebook.clear();
   for (const b of you.brewed) notebook.brewed(b.id, b.recipe);
+  for (const b of you.brewed) if (b.note) readNote(b.id, b.note);
   for (const d of you.drunk) notebook.drank(d.potion, d.effect);
   lab.setInventory(you.hand, you.belt, you.stone);
   refreshHeld();
@@ -1827,12 +1832,36 @@ function updateHud() {
   });
 }
 
-/** Satchel slots: the potion's recipe when this player brewed it, otherwise a mystery. */
+/**
+ * Decrypt this player's private tasting note on a potion they brewed (issue #71): Zama user
+ * decryption signed by the session key, so no wallet prompt, and nobody else can read it.
+ */
+async function readNote(potion, note) {
+  const account = lobby.wallet?.account;
+  if (!account || notebook.notes.has(potion)) return;
+  notebook.note(potion, 'reading');
+  renderBelt();
+  let state;
+  try {
+    const { readTastingNote } = await import('./web3/tastingNote.js');
+    state = (await readTastingNote(account, note)) ? 'unstable' : 'stable';
+  } catch (err) {
+    console.warn('[note] user decryption failed:', err?.message ?? err);
+    state = 'unreadable';
+  }
+  // Still this round's potion (a restart clears the notebook while the decryption runs)
+  if (notebook.notes.get(potion) !== 'reading') return;
+  notebook.note(potion, state);
+  renderBelt();
+}
+
+/** Satchel slots: the potion's recipe and private note when this player brewed it, otherwise a mystery. */
 function renderBelt() {
   renderBeltSlots(hud.belt, {
     belt: lab.belt,
     selected: lab.selected,
     mine: notebook.mine,
+    notes: notebook.notes,
     ingredientNames,
   });
 }

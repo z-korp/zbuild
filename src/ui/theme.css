@@ -431,6 +431,35 @@ body.midnight-seq :is(.hud, #crosshair, #chat-log, #fx-vignette, #chat-input, #g
   color: #f3e6c8;
   background: var(--hud-ink);
 }
+/* The brewer's private tasting note (FHEVM user decryption): a padlock line under the recipe. */
+#belt .private-note {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 calc(var(--hud-u) * 5);
+  font-size: calc(var(--hud-u) * 13);
+  font-weight: 700;
+}
+#belt .private-note .note-lock {
+  width: calc(var(--hud-u) * 11);
+  height: calc(var(--hud-u) * 13);
+  flex: none;
+}
+#belt .private-note em {
+  font-weight: 500;
+  opacity: 0.75;
+}
+#belt .private-note.unstable {
+  color: #8a1f12;
+}
+#belt .private-note.stable {
+  color: #2f5a1e;
+}
+#belt .private-note.reading,
+#belt .private-note.unreadable {
+  font-style: italic;
+  opacity: 0.8;
+}
 
 /* Center: the interaction prompt, the HUD's focal element. A long prompt wraps inside its tag
    (the parchment stretches) instead of spilling past it. */

@@ -14,11 +14,14 @@ const POTION = { None: 0n, Brewed: 1n, Drinking: 2n, Drunk: 3n, Discarded: 4n };
 const ROOM = { None: 0n, Active: 1n, Revealing: 2n, Revealed: 3n };
 const HCU_LIMIT = 20_000_000;
 const HCU_DEPTH_LIMIT = 5_000_000;
+/** brew()'s brewer when no tasting note is wanted (a bot). */
+const NO_BREWER = ethers.ZeroAddress;
 
 describe("BlindBrewGrimoire", function () {
   let game: Game;
   let host: HardhatEthersSigner;
   let player: HardhatEthersSigner;
+  let stranger: HardhatEthersSigner;
   let grimoire: BlindBrewGrimoire;
   let address: string;
   before(async function () {
@@ -27,7 +30,7 @@ describe("BlindBrewGrimoire", function () {
       this.skip();
     }
     game = await loadGame();
-    [host, player] = await ethers.getSigners();
+    [host, player, stranger] = await ethers.getSigners();
   });
 
   beforeEach(async function () {
@@ -48,8 +51,8 @@ describe("BlindBrewGrimoire", function () {
     return grimoire.roomCount();
   }
 
-  async function brew(roomId: bigint, ids: number[]): Promise<bigint> {
-    await (await grimoire.brew(roomId, ids)).wait();
+  async function brew(roomId: bigint, ids: number[], brewer = NO_BREWER): Promise<bigint> {
+    await (await grimoire.brew(roomId, ids, brewer)).wait();
     return (await grimoire.roomInfo(roomId)).potionCount;
   }
 
@@ -226,7 +229,7 @@ describe("BlindBrewGrimoire", function () {
     it("rejects invalid recipes: too few, too many, out-of-range id", async function () {
       const roomId = await createRoom();
       for (const ids of [[], [0], [0, 1, 2, 3], [0, 8], [9, 0, 1]])
-        await expect(grimoire.brew(roomId, ids)).to.be.revertedWithCustomError(grimoire, "InvalidRecipe");
+        await expect(grimoire.brew(roomId, ids, NO_BREWER)).to.be.revertedWithCustomError(grimoire, "InvalidRecipe");
     });
 
     it("accepts repeated ingredients (repeats allowed, like the cauldron)", async function () {
@@ -239,14 +242,14 @@ describe("BlindBrewGrimoire", function () {
       const roomId = await createRoom();
       const potionId = await brew(roomId, [0, 1]);
       const asPlayer = grimoire.connect(player);
-      await expect(asPlayer.brew(roomId, [0, 1])).to.be.revertedWithCustomError(grimoire, "NotHost");
+      await expect(asPlayer.brew(roomId, [0, 1], NO_BREWER)).to.be.revertedWithCustomError(grimoire, "NotHost");
       await expect(asPlayer.drink(roomId, potionId)).to.be.revertedWithCustomError(grimoire, "NotHost");
       await expect(asPlayer.discard(roomId, potionId)).to.be.revertedWithCustomError(grimoire, "NotHost");
       // The player hosts a room of its own: that gives no right over the first one, nor the reverse
       const theirs = await createRoom(player);
-      await expect(asPlayer.brew(roomId, [0, 1])).to.be.revertedWithCustomError(grimoire, "NotHost");
-      await expect(grimoire.brew(theirs, [0, 1])).to.be.revertedWithCustomError(grimoire, "NotHost");
-      await expect(grimoire.brew(99, [0, 1])).to.be.revertedWithCustomError(grimoire, "UnknownRoom");
+      await expect(asPlayer.brew(roomId, [0, 1], NO_BREWER)).to.be.revertedWithCustomError(grimoire, "NotHost");
+      await expect(grimoire.brew(theirs, [0, 1], NO_BREWER)).to.be.revertedWithCustomError(grimoire, "NotHost");
+      await expect(grimoire.brew(99, [0, 1], NO_BREWER)).to.be.revertedWithCustomError(grimoire, "UnknownRoom");
     });
 
     it("rejects double drinking, drinking unknown or discarded potions", async function () {
@@ -301,7 +304,7 @@ describe("BlindBrewGrimoire", function () {
   describe("events", function () {
     it("every event carries the arguments the relay and the browser read", async function () {
       const roomId = await createRoom();
-      const brewTx = await grimoire.brew(roomId, [4, 5, 4]);
+      const brewTx = await grimoire.brew(roomId, [4, 5, 4], NO_BREWER);
       const potionId = (await grimoire.roomInfo(roomId)).potionCount;
       const { sumsHandle } = await grimoire.potionInfo(roomId, potionId);
       await expect(brewTx).to.emit(grimoire, "PotionBrewed").withArgs(roomId, potionId, [4, 5, 4], sumsHandle);
@@ -498,7 +501,7 @@ describe("BlindBrewGrimoire", function () {
       const potionId = await brew(roomId, [0, 1]);
       await revealAndFinalize(roomId);
       for (const call of [
-        grimoire.brew(roomId, [0, 1]),
+        grimoire.brew(roomId, [0, 1], NO_BREWER),
         grimoire.drink(roomId, potionId),
         grimoire.discard(roomId, potionId),
         grimoire.revealGrimoire(roomId),
@@ -544,6 +547,73 @@ describe("BlindBrewGrimoire", function () {
     });
   });
 
+  // ------------------------------------------------------------------ tasting note
+
+  describe("tasting note (per-player private decryption)", function () {
+    it("the brewer alone decrypts its potion's note, and it tells whether the potion backfires", async function () {
+      this.timeout(300_000);
+      const roomId = await createRoom();
+      // Enough recipes that a fair table gives both outcomes (isFair: 10%..45% unstable)
+      const recipes = game.allRecipes().map((r) => r.map((id) => game.INGREDIENTS.findIndex((i) => i.id === id)));
+      const seen = new Set<boolean>();
+      for (const ids of recipes.slice(0, 24)) {
+        const tx = await grimoire.brew(roomId, ids, player.address);
+        const potionId = (await grimoire.roomInfo(roomId)).potionCount;
+        const { brewer, noteHandle } = await grimoire.tastingNote(roomId, potionId);
+        expect(brewer).to.eq(player.address);
+        expect(noteHandle).to.not.eq(ethers.ZeroHash);
+        await expect(tx).to.emit(grimoire, "TastingNoteSealed").withArgs(roomId, potionId, player.address, noteHandle);
+
+        const unstable = await fhevm.userDecryptEbool(noteHandle, address, player);
+        const effect = await drinkAndFinalize(roomId, potionId);
+        expect(unstable, `recipe ${ids}`).to.eq(effect.backfire);
+        seen.add(unstable);
+      }
+      expect([...seen].sort()).to.deep.eq([false, true]);
+    });
+
+    it("no other address can decrypt the note: not the host, not another player, not the public", async function () {
+      const roomId = await createRoom();
+      const potionId = await brew(roomId, [0, 1, 2], player.address);
+      const { noteHandle } = await grimoire.tastingNote(roomId, potionId);
+
+      for (const who of [host, stranger]) await expect(fhevm.userDecryptEbool(noteHandle, address, who)).to.be.rejected;
+      await expect(fhevm.publicDecrypt([noteHandle])).to.be.rejected;
+      // The brewer's grant covers the note only, never the sums it was derived from
+      const { sumsHandle } = await grimoire.potionInfo(roomId, potionId);
+      await expect(fhevm.userDecryptEuint(FhevmType.euint32, sumsHandle, address, player)).to.be.rejected;
+
+      // Drinking and the end-of-round reveal publish the effect and the table, never the note
+      await drinkAndFinalize(roomId, potionId);
+      await revealAndFinalize(roomId);
+      for (const who of [host, stranger]) await expect(fhevm.userDecryptEbool(noteHandle, address, who)).to.be.rejected;
+      await expect(fhevm.publicDecrypt([noteHandle])).to.be.rejected;
+      expect(typeof (await fhevm.userDecryptEbool(noteHandle, address, player))).to.eq("boolean");
+    });
+
+    it("each brewer gets its own note: one player cannot read another's", async function () {
+      const roomId = await createRoom();
+      const mine = await brew(roomId, [0, 1], player.address);
+      const theirs = await brew(roomId, [2, 3], stranger.address);
+      const myNote = (await grimoire.tastingNote(roomId, mine)).noteHandle;
+      const theirNote = (await grimoire.tastingNote(roomId, theirs)).noteHandle;
+      await expect(fhevm.userDecryptEbool(theirNote, address, player)).to.be.rejected;
+      await expect(fhevm.userDecryptEbool(myNote, address, stranger)).to.be.rejected;
+      expect(typeof (await fhevm.userDecryptEbool(myNote, address, player))).to.eq("boolean");
+      expect(typeof (await fhevm.userDecryptEbool(theirNote, address, stranger))).to.eq("boolean");
+    });
+
+    it("a potion brewed without a brewer (a bot's) has no note and grants nothing", async function () {
+      const roomId = await createRoom();
+      const tx = await grimoire.brew(roomId, [0, 1], NO_BREWER);
+      const potionId = (await grimoire.roomInfo(roomId)).potionCount;
+      await expect(tx).to.not.emit(grimoire, "TastingNoteSealed");
+      const { brewer, noteHandle } = await grimoire.tastingNote(roomId, potionId);
+      expect(brewer).to.eq(ethers.ZeroAddress);
+      expect(noteHandle).to.eq(ethers.ZeroHash);
+    });
+  });
+
   // ------------------------------------------------------------------ gas
 
   describe("gas benchmark", function () {
@@ -558,8 +628,9 @@ describe("BlindBrewGrimoire", function () {
 
       await record("createRoom", grimoire.createRoom());
       const roomId = await grimoire.roomCount();
-      await record("brew (2 ingredients)", grimoire.brew(roomId, [0, 1]));
-      await record("brew (3 ingredients)", grimoire.brew(roomId, [2, 3, 4]));
+      await record("brew (2 ingredients)", grimoire.brew(roomId, [0, 1], NO_BREWER));
+      await record("brew (3 ingredients)", grimoire.brew(roomId, [2, 3, 4], NO_BREWER));
+      await record("brew (3 + tasting note)", grimoire.brew(roomId, [2, 3, 4], player.address));
       await record("drink", grimoire.drink(roomId, 2n));
       const dec = await fhevm.publicDecrypt([(await grimoire.potionInfo(roomId, 2n)).effectHandle]);
       await record("finalizeDrink", grimoire.finalizeDrink(roomId, 2n, dec.abiEncodedClearValues, dec.decryptionProof));

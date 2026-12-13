@@ -198,7 +198,17 @@ export function renderHeldItem(el, { hand, stone, ingredients }) {
 }
 
 /** Potion quick-slots (under the held item): number + recipe, the selected one highlighted. */
-export function renderBeltSlots(el, { belt, selected, mine, ingredientNames }) {
+/** Padlock of the private tasting note: drawn inline so it takes the slot's ink colour. */
+const LOCK_SVG =
+  '<svg class="note-lock" viewBox="0 0 12 14" aria-hidden="true"><path d="M3 6V4.2a3 3 0 0 1 6 0V6" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="1.5" y="6" width="9" height="7" rx="1.4" fill="currentColor"/></svg>';
+/** What the brewer's private note says, by its decryption state (notebook.notes). */
+const NOTE_TEXT = { reading: 'Decrypting your private note…', unstable: 'Unstable: it will explode', stable: 'Stable: no explosion', unreadable: 'Private note unreadable' };
+
+/**
+ * Satchel slots: the recipe of a potion this player brewed, and under it their private tasting
+ * note (FHEVM: decrypted in this browser only, "only you can read this").
+ */
+export function renderBeltSlots(el, { belt, selected, mine, notes = new Map(), ingredientNames }) {
   if (!el) return;
   el.innerHTML = belt
     .map((id, i) => {
@@ -209,7 +219,11 @@ export function renderBeltSlots(el, { belt, selected, mine, ingredientNames }) {
             .map((k) => ingredientNames.get(k) ?? k)
             .join(' + ')
         : 'Mystery elixir';
-      return `<div class="slot${i === selected ? ' sel' : ''}${key ? '' : ' mystery'}"><kbd class="keycap">${i + 1}</kbd><span>${esc(label)}</span></div>`;
+      const state = key && notes.get(id);
+      const note = state
+        ? `<small class="private-note ${state}" title="Private tasting note: only you can read this. The contract granted it to your session key alone.">${LOCK_SVG}${esc(NOTE_TEXT[state])}<em>only you can read this</em></small>`
+        : '';
+      return `<div class="slot${i === selected ? ' sel' : ''}${key ? '' : ' mystery'}"><kbd class="keycap">${i + 1}</kbd><span>${esc(label)}${note}</span></div>`;
     })
     .join('');
 }

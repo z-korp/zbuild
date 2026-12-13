@@ -2,7 +2,10 @@
 // createRoom -> (brew -> drink -> publicDecrypt -> finalizeDrink, then openStone for every stone the
 // stored effect opens) until the three stones are open and the room is won (RoomWon) ->
 // revealGrimoire -> publicDecrypt -> finalizeReveal, then checks every drunk effect against the
-// revealed table. Records every tx hash in deployments/sepolia-smoke.json.
+// revealed table. Every potion is brewed for a throwaway session key, as in the game: the script
+// reads each private tasting note with Zama user decryption signed by that key, checks it against
+// the proven effect, and checks that the host cannot decrypt it. Records every tx hash in
+// deployments/sepolia-smoke.json.
 //
 //   npm run smoke:sepolia
 import fs from "node:fs";
@@ -52,6 +55,12 @@ async function main() {
     ...(apiKey && { auth: { __type: "ApiKeyHeader" as const, value: apiKey } }),
   };
   const zama = new ZamaSDK(createConfig({ chains: [chain], signer: host, relayers: { [sepolia.id]: node() } }));
+  // The brewing player's session key, as in the game: it holds no funds, only signs the EIP-712
+  // user decryption request for its tasting notes.
+  const session = Wallet.createRandom(provider);
+  const sessionZama = new ZamaSDK(
+    createConfig({ chains: [chain], signer: session, relayers: { [sepolia.id]: node() } }),
+  );
   // Real Sepolia gas per call: the mock's figures include its on-chain cleartext executors.
   const steps: { step: string; tx: string; gasUsed: number }[] = [];
   // A load-balanced RPC can answer the next estimateGas from a node a block behind, which then
@@ -155,7 +164,20 @@ async function main() {
       [0, 1, 2].filter((s) => !opened.some((o) => o.stone === STONES[s])),
     );
     used.add(recipe.join());
-    const potionId: bigint = event(await send("brew", () => grimoire.brew(roomId, recipe)), "PotionBrewed").potionId;
+    const brewed = await send("brew", () => grimoire.brew(roomId, recipe, session.address));
+    const potionId: bigint = event(brewed, "PotionBrewed").potionId;
+    const noteHandle = event(brewed, "TastingNoteSealed").noteHandle as Hex;
+    const note = { encryptedValue: noteHandle, contractAddress: address as Hex };
+    const unstable = (await retry("userDecrypt", () => sessionZama.decryption.decryptValues([note])))[noteHandle];
+    if (drunk.length === 0) {
+      // The host pays for every brew yet is not on the note's ACL: the relayer refuses it
+      const hostRead = await zama.decryption.decryptValues([note]).then(
+        () => true,
+        () => false,
+      );
+      if (hostRead) throw new Error("the host decrypted a tasting note granted to the brewer alone");
+      console.log("tasting note: the host cannot decrypt it");
+    }
     const effectHandle: string = event(
       await send("drink", () => grimoire.drink(roomId, potionId)),
       "DrinkRequested",
@@ -166,6 +188,8 @@ async function main() {
     );
     const e = event(finalized, "PotionDrunk");
     const effect = { size: e.size, gravity: e.gravity, speed: e.speed, backfire: e.backfire };
+    if (unstable !== effect.backfire)
+      throw new Error(`potion ${recipe}: tasting note ${unstable}, effect ${effect.backfire}`);
     drunk.push({ recipe, effect });
     // Views read at the finalize's own block, which a node one block behind still has
     const at = { blockTag: finalized[0].blockNumber };
@@ -178,7 +202,7 @@ async function main() {
             sums.slice(0, 3).join() === [effect.size, effect.gravity, effect.speed].map(Number).join();
     });
     console.log(
-      `potion ${recipe}: size ${effect.size}, gravity ${effect.gravity}, speed ${effect.speed}, backfire ${effect.backfire}; ${candidates.length} tables still possible`,
+      `potion ${recipe}: size ${effect.size}, gravity ${effect.gravity}, speed ${effect.speed}, backfire ${effect.backfire} (private note said ${unstable ? "unstable" : "stable"}); ${candidates.length} tables still possible`,
     );
 
     for (let stone = 0; stone < STONES.length; stone++) {

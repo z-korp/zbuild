@@ -97,7 +97,8 @@ let nextId = 1;
 /**
  * @typedef {import('./lab.js').LabPlayer & { ws: import('ws').WebSocket, hue: number, skin: string, yaw: number, pitch: number,
  *   anim: string, act: string | null, actSeq: number, book: boolean, back: boolean, budget: number,
- *   sessionChecked?: boolean, wallet?: string | null, seat: string, brewed: { id: number, recipe: string[] }[],
+ *   sessionChecked?: boolean, wallet?: string | null, session?: string | null, seat: string,
+ *   brewed: { id: number, recipe: string[], note?: { handle: string, contract: string, chainId: number } }[],
  *   away?: NodeJS.Timeout }} Player
  */
 
@@ -479,6 +480,15 @@ wss.on('connection', (ws, req) => {
           // Only the brewer learns which potion came from which recipe: their private notebook
           send(ws, { t: 'brewed', ...brewed });
           pl.brewed.push(brewed);
+          // FHEVM: once sealed, where the brewer's private tasting note is. The relay only knows its
+          // handle: the brewer's browser decrypts it with its session key (Zama user decryption).
+          Promise.resolve(lab.grimoire.tastingNote?.(lab.potions.get(brewed.id)?.handle))
+            .then((note) => {
+              if (!note) return;
+              brewed.note = note;
+              send(pl.ws, { t: 'note', potion: brewed.id, note });
+            })
+            .catch(() => {});
           broadcast(room, { t: 'brewing', by: pl.name });
           changed();
         }
@@ -617,6 +627,8 @@ wss.on('connection', (ws, req) => {
           pl.sessionChecked = true;
           pl.walletChecked = verifySession(msg.session, name).then((s) => {
             pl.wallet = s ? s.owner ?? s.address : null;
+            // The session key itself: the only address granted this player's tasting notes
+            pl.session = s?.address ?? null;
           });
         }
         if (finite(msg.hue, 10)) pl.hue = msg.hue;

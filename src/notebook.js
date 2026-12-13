@@ -22,6 +22,8 @@ export class Notebook {
     this.ingredients = new Map();
     this.entries = new Map(); // recipe key -> { recipe, effects: [], drinkers: [], pending }
     this.mine = new Map(); // potion id -> recipe key (potions this player brewed)
+    /** potion id -> private tasting note (FHEVM): 'reading' | 'unstable' | 'stable' | 'unreadable' */
+    this.notes = new Map();
     this.render();
   }
 
@@ -33,6 +35,7 @@ export class Notebook {
   clear() {
     this.entries.clear();
     this.mine.clear();
+    this.notes.clear();
     this.render();
   }
 
@@ -45,11 +48,17 @@ export class Notebook {
     this.render();
   }
 
+  /** The private tasting note of potion `id`, which only this player can decrypt. */
+  note(id, state) {
+    this.notes.set(id, state);
+  }
+
   /** `who` drank potion `id`; if this player brewed it, the effect is now known. */
   drank(id, effect, who) {
     const key = this.mine.get(id);
     if (!key) return null;
     this.mine.delete(id);
+    this.notes.delete(id);
     const entry = this.entries.get(key);
     entry.pending -= 1;
     const text = describeEffect(effect);

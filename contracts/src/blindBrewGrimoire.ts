@@ -8,7 +8,11 @@
 //
 //   createGrimoire()  createRoom()                             -> RoomCreated(roomId, host, tableHandles)
 //                     commitment = the createRoom transaction; its 8 handles are revealHandles(roomId)
-//   mix(ingredients)  brew(roomId, ingredientIndexes)          -> PotionBrewed(roomId, potionId, ids, sumsHandle)
+//   mix(ingredients)  brew(roomId, ingredientIndexes, brewer)  -> PotionBrewed(roomId, potionId, ids, sumsHandle)
+//                     brewer = the player's session address (zero for a bot): its private note
+//                                                              -> TastingNoteSealed(roomId, potionId, brewer, noteHandle)
+//                     noteHandle is an ebool (true: the potion backfires) granted to `brewer` alone;
+//                     the brewer reads it with Zama user decryption, tastingNote(roomId, potionId)
 //   discard(handle)   discard(roomId, potionId)                -> PotionDiscarded
 //   drink(handle)     drink(roomId, potionId)                  -> DrinkRequested(roomId, potionId, effectHandle)
 //                     relayer.publicDecrypt([effectHandle])    -> { abiEncodedClearValues, decryptionProof }

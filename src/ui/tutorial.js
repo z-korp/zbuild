@@ -69,6 +69,14 @@ const PAGES = [
   {
     chapter: 'I',
     html: `
+      <h2>A note for the brewer alone</h2>
+      <p>One secret is yours only. When you brew in a game on Sepolia, the contract checks under the seal whether your potion will backfire, and hands that answer to <strong>your session key alone</strong>. Your satchel shows it as a padlocked <em>private note</em>: <strong>only you can read this</strong>.</p>
+      <p>Your browser decrypts it itself (Zama <em>user decryption</em>, signed by the key this tab made for you, so no wallet pops up). The other players cannot read it, nor can the game server that paid for the brew, and it is never published, even at the end.</p>
+      <p class="tut-small">Drink the potion, hand a safe one to a friend, or bluff: what you know about your own brews is your edge.</p>`,
+  },
+  {
+    chapter: 'I',
+    html: `
       <h2>Written in stone</h2>
       <p>The contract records the first taking of each portal stone, and checks that the drinker's proven effect really opens it. When all three are taken, the contract marks the room <strong>won</strong>.</p>
       <p>When the game ends, through the portal or at midnight, the seal is lifted: the whole table, every rune of every ingredient, instability included, is decrypted and published on-chain, so anyone can check every effect against it. Your browser then reads the room, each effect you saw and each stone again from Sepolia itself, and flags any lie from the server.</p>

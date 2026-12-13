@@ -31,12 +31,14 @@ wallet to claim it; the relay pays the mint).
 
 | Contract (Sepolia, chain 11155111) | Address |
 | --- | --- |
-| `BlindBrewGrimoire` (encrypted table, brews, drinks, stones, win, reveal) | [`0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D`](https://sepolia.etherscan.io/address/0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D#events) |
-| `MushySkins` (skin NFT for the winners of a room won on chain) | [`0x8a2490E3Ee18ce0e6F2Ed226Cf1552b4a4FC56F2`](https://sepolia.etherscan.io/address/0x8a2490E3Ee18ce0e6F2Ed226Cf1552b4a4FC56F2) |
+| `BlindBrewGrimoire` (encrypted table, brews, drinks, stones, win, reveal, private tasting notes) | [`0x77690ed6949B1fc79084fE243B746e05D5D860b7`](https://sepolia.etherscan.io/address/0x77690ed6949B1fc79084fE243B746e05D5D860b7#events) |
+| `MushySkins` (skin NFT for the winners of a room won on chain) | [`0xA58E9a3f7aD3cA1b9ec23A646E0D7804eb0624FA`](https://sepolia.etherscan.io/address/0xA58E9a3f7aD3cA1b9ec23A646E0D7804eb0624FA) |
 | Relay wallet (sends and pays every game transaction) | [`0xB14B608641dA8b58b0c41dA421185EC1c135BAe2`](https://sepolia.etherscan.io/address/0xB14B608641dA8b58b0c41dA421185EC1c135BAe2) |
 
 Example round: room 20, played by one player alone on the live site on 12 December 2026 (7 drinks,
-3 stones, won in 5 min 27 s; every transaction below is the relay wallet's).
+3 stones, won in 5 min 27 s; every transaction below is the relay wallet's), on the previous
+deployment [`0xd4f3eAac…`](https://sepolia.etherscan.io/address/0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D#events), the same contract
+before the brewer's private tasting note was added.
 
 | Step | Transaction | What it shows |
 | --- | --- | --- |
@@ -50,7 +52,7 @@ Example round: room 20, played by one player alone on the live site on 12 Decemb
 | `revealGrimoire` | [`0xc547f660…`](https://sepolia.etherscan.io/tx/0xc547f66006d57ac2a505345d2512e4ee4483270129b1664cc4337b48bce375f7) | `RevealRequested`: the 8 table handles made publicly decryptable |
 | `finalizeReveal` | [`0xb69c5755…`](https://sepolia.etherscan.io/tx/0xb69c57553617f20ff78ef3ca9218f7221bc14ad867d2d22b3bc1713d6e17b447) | `GrimoireRevealed`: the table in clear, after `FHE.checkSignatures` |
 
-The skin side of a won room (room 19, the same day): [`mintSkin`](https://sepolia.etherscan.io/tx/0xd37cf346f07b54fdb126a7c4c8f786909092488ff9df2f8a78cce34c744dcf1d)
+The skin side of a won room (room 19, the same day, on the previous `MushySkins`): [`mintSkin`](https://sepolia.etherscan.io/tx/0xd37cf346f07b54fdb126a7c4c8f786909092488ff9df2f8a78cce34c744dcf1d)
 and [`revealSkin`](https://sepolia.etherscan.io/tx/0x2fa049eebb0028ee7621f4b0a7bb1913065c5d431a4ee682616b500060981c4c).
 
 **4. Check a reveal yourself.** On the grimoire's
@@ -67,9 +69,9 @@ screen. Then check one drink against it: potion 4 was Skull Candle x3, and 3 x (
 inside the contract with `FHE.randEuint8` (one of 32 public fair profile sets) and an encrypted
 Fisher-Yates shuffle with `FHE.randEuint16`
 ([`_drawTable`](contracts/contracts/BlindBrewGrimoire.sol)); the contract never grants any address
-the right to decrypt it (no `FHE.allow`). Its source is verified on
-[Etherscan](https://sepolia.etherscan.io/address/0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D#code)
-and [Sourcify](https://repo.sourcify.dev/11155111/0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D). The
+the right to decrypt it (its only `FHE.allow` is a brewer's own tasting note). Its source is verified on
+[Etherscan](https://sepolia.etherscan.io/address/0x77690ed6949B1fc79084fE243B746e05D5D860b7#code)
+and [Sourcify](https://repo.sourcify.dev/11155111/0x77690ed6949B1fc79084fE243B746e05D5D860b7). The
 browser also refuses a room created more than 180 s before the round, or one with a potion drunk
 before its first drink, so a relay cannot replay a room whose table it already learned. Details:
 [Fairness: what you can check](#fairness-what-you-can-check).
@@ -85,7 +87,7 @@ which runs the same solo flow on the live site and logs every transaction.
 
 | | |
 | --- | --- |
-| Contract | `BlindBrewGrimoire` at [`0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D`](https://sepolia.etherscan.io/address/0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D#code) on Ethereum Sepolia (chain 11155111), verified on Etherscan and [Sourcify](https://repo.sourcify.dev/11155111/0xd4f3eAacf629D3Eab04479325C92bd01A723CC9D) |
+| Contract | `BlindBrewGrimoire` at [`0x77690ed6949B1fc79084fE243B746e05D5D860b7`](https://sepolia.etherscan.io/address/0x77690ed6949B1fc79084fE243B746e05D5D860b7#code) on Ethereum Sepolia (chain 11155111), verified on Etherscan and [Sourcify](https://repo.sourcify.dev/11155111/0x77690ed6949B1fc79084fE243B746e05D5D860b7) |
 | Zama stack | FHEVM v0.14: `@fhevm/solidity` 0.14.9, `@zama-fhe/sdk` 4.0.0-alpha.15 (relay and Sepolia scripts) |
 | Rules | [`docs/GAME.md`](docs/GAME.md) |
 | Contract details | [`contracts/README.md`](contracts/README.md): gas, HCU, coverage, deployment |
@@ -113,7 +115,9 @@ which runs the same solo flow on the live site and logs every transaction.
    one message in the lobby and never asks anything during play.
 2. Forage ingredients in the clearing and pour 2 or 3 into the cauldron to brew a potion.
 3. Drink it (or throw it at a teammate) to learn its effect for 30 s: bigger or smaller, lighter
-   or heavier, faster or slower; too unstable and it explodes.
+   or heavier, faster or slower; too unstable and it explodes. In an on-chain round your satchel
+   also shows a padlocked **private note** on each potion you brewed: whether it will explode.
+   Only you can read it, so you can drink it, hand it to a friend, or bluff.
 4. Each portal stone sits where an ordinary apprentice cannot go: an island across an acid pool
    (needs a long leap), a high ledge (needs a high reach) and a narrow burrow (needs a tiny
    form). Find the recipes, fetch the stones, set them in the portal arch, and walk through
@@ -156,15 +160,29 @@ only by brewing and drinking.
 | Ingredient table: 8 ingredients x size, gravity, speed, instability, each in [-3, 3] | 8 `euint32`, drawn on chain | Never | `revealGrimoire`, then anyone can decrypt it |
 | A brewed potion's property sums | 1 `euint32` per potion (`FHE.add`) | Never | Derivable from the table |
 | A drunk potion's effect | 1 `euint32` (`FHE.select`): the size, gravity and speed sums, or only "backfire" | When drunk; never the instability sum | Derivable |
+| A potion's tasting note: will it explode? | 1 `ebool` per potion (`FHE.ge`), granted to its brewer alone | To its brewer only, by user decryption | Never published (derivable from the table) |
 
 Not secret: the recipes (the cauldron is in the middle of the clearing) and the stone rule (which
 kind of effect opens which stone is fixed by the level). What a drink reveals is what every player
 sees on screen anyway; which ingredient carries which value stays for players to deduce.
 
-**Access control.** The contract never calls `FHE.allow` for an address: no player, relay or
-deployer can decrypt a handle on their own. The table and potion sums are readable by the contract
-only (`FHE.allowThis`). Values leave only through Zama public decryption, on handles the contract
-marks with `FHE.makePubliclyDecryptable`: one effect per drink, and the whole table at the reveal.
+**Access control.** The table and potion sums are readable by the contract only
+(`FHE.allowThis`): no player, relay or deployer can decrypt them. Shared values leave through Zama
+public decryption, on handles the contract marks with `FHE.makePubliclyDecryptable`: one effect
+per drink, and the whole table at the reveal.
+
+**Private decryption: the brewer's tasting note.** One value is for one player only. When the
+relay brews for a player, it passes that player's session address (the key their tab generated
+and signed the room with). The contract derives from the encrypted sums whether the potion is
+unstable and grants that `ebool` to that address alone, `FHE.allow(note, brewer)`: the only
+`FHE.allow` for an address in the contract (`TastingNoteSealed`, `tastingNote(roomId, potionId)`).
+The brewer's browser decrypts it with Zama user decryption
+([`src/web3/tastingNote.js`](src/web3/tastingNote.js)): the session key signs the EIP-712 request
+locally, so no wallet pops up, and the KMS re-encrypts the value for that browser. Nobody else is on
+the handle's ACL: not the other players, not the relay that paid for the brew, and neither drinking
+nor the end-of-round reveal makes it public. The contract tests check this for the host, another
+player and public decryption. Why: the brewer knows something the others do not, and can drink the
+potion, hand it to a friend, or bluff. Bots brew with no note.
 
 **Entropy, honestly.** The table is one of 32 fair profile sets times 8! ways to assign profiles to
 ingredients: 1,290,240 tables, about 20.3 bits. That keeps every draw solvable and `createRoom`
