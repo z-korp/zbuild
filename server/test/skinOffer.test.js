@@ -1,4 +1,4 @@
-// The skin offer after a won round (issue #44) against the real relay (server/index.js) on its own
+// The skin offer after a won round (issue #44), and who may wear an NFT skin, against the real relay (server/index.js) on its own
 // port, with ZF_DEV's simulated rewards: every winner is offered a skin, and a winner who reloads
 // during the end screen gets the offer again (rejoin, issue #49); a newcomer to the room does not.
 import { test, after } from 'node:test';
@@ -86,4 +86,45 @@ test('a winner who reloads during the end screen is offered their skin again', a
   await sleep(300);
   assert.ok(!newcomer.seen.some((m) => m.t === 'skinOffer'));
   await Promise.all([back.close(), newcomer.close()]);
+});
+
+test('the relay refuses an NFT skin to a player whose wallet does not hold it; starters pass', async () => {
+  // The relay is up (first test); no chain in ZF_DEV: no wallet holds any NFT skin
+  const { SKINS } = await import('../../shared/skins.js');
+  const starter = SKINS.find((s) => s.starter).id;
+  const nft = SKINS.find((s) => !s.starter).id;
+  // The lobby: a member asking for an NFT skin with no wallet gets a free starter instead
+  const party = new WebSocket(`${URL_}/party`);
+  const views = [];
+  party.on('message', (raw) => views.push(JSON.parse(raw)));
+  await new Promise((r) => party.on('open', r));
+  const view = async (pred) => {
+    for (let i = 0; i < 40; i++) {
+      const v = views.findLast((m) => m.t === 'party');
+      if (v && pred(v)) return v;
+      await sleep(50);
+    }
+    throw new Error('no such party view');
+  };
+  party.send(JSON.stringify({ t: 'party', op: 'create', name: 'Ada', skin: nft }));
+  const me = (v) => v.members.find((m) => m.id === v.you);
+  const first = await view((v) => me(v));
+  assert.notEqual(me(first).skin, nft);
+  assert.ok(SKINS.find((s) => s.id === me(first).skin).starter);
+  party.send(JSON.stringify({ t: 'party', op: 'profile', skin: starter }));
+  await view((v) => me(v).skin === starter);
+  party.send(JSON.stringify({ t: 'party', op: 'profile', skin: nft }));
+  await sleep(300);
+  assert.equal(me(views.findLast((m) => m.t === 'party')).skin, starter, 'the NFT skin is refused, the pick stays');
+  party.close();
+
+  // In game: the hello's NFT skin is refused, the starter stays in every snapshot
+  const a = join('skin-owner', 'a');
+  await a.next('welcome');
+  a.send({ t: 'hello', name: 'Ada', hue: 1, skin: nft });
+  await sleep(400);
+  const snap = await a.next('snap');
+  const mine = snap.players.find((p) => p.name === 'Ada');
+  assert.ok(mine && mine.skin !== nft && SKINS.find((s) => s.id === mine.skin).starter, `in game wears ${mine?.skin}`);
+  await a.close();
 });

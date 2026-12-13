@@ -12,9 +12,11 @@ import { Parties } from './party.js';
 import { ChainBudget } from './chainBudget.js';
 import { verifySession } from './session.js';
 import { normalizeCode, isCode } from '../shared/party.js';
-import { isSkin, freeSkin } from '../shared/skins.js';
+import { isSkin, freeSkin, skinOf } from '../shared/skins.js';
 import { normalize } from '../shared/fheTelemetry.js';
 import { createSkinRewards, createMockSkinRewards } from './skinRewards.js';
+import { createSkinOwnership, mushySkinsReader, skinRequests } from './skinOwnership.js';
+import { SKINS_CONTRACT } from '../shared/skinsContract.js';
 
 // server/.env (see .env.example) also when the relay runs as plain `node index.js` (the VPS's
 // systemd unit); variables already set in the environment win
@@ -52,6 +54,18 @@ const skinRewards = makeGrimoire.chain?.skins
   : DEV && !makeGrimoire.onChain
     ? createMockSkinRewards()
     : null;
+/**
+ * Who may wear which skin (server/skinOwnership.js): starters for everyone, the others only for a
+ * wallet holding them on MushySkins. A dev relay with no chain reads nothing: starters and the
+ * skins its simulated rewards grant.
+ */
+const skinOwnership = createSkinOwnership({
+  read:
+    DEV && !makeGrimoire.onChain
+      ? null
+      : mushySkinsReader({ address: SKINS_CONTRACT?.address, rpcUrl: process.env.SEPOLIA_RPC_URL || 'https://ethereum-sepolia-rpc.publicnode.com' }),
+});
+
 /** FHEVM mode: on-chain rooms at once, and on-chain rounds an hour (each spends the relay's wallet). */
 const chainBudget = new ChainBudget({
   maxRooms: Number(process.env.MAX_CHAIN_ROOMS) > 0 ? Number(process.env.MAX_CHAIN_ROOMS) : 4,
@@ -207,6 +221,7 @@ function partyConnection(ws, req) {
   partySockets.set(id, ws);
   let budget = 20;
   const refill = setInterval(() => (budget = 20), 1000);
+  const wantSkin = skinRequests(skinOwnership);
   /** The profile a member shows; the wallet only once its session signature checks out. */
   const profile = async (msg, fallback) => {
     const out = {};
@@ -214,11 +229,17 @@ function partyConnection(ws, req) {
     if (name || fallback) out.name = name || `Alchemist-${String(id).padStart(3, '0')}`;
     if (finite(msg.hue, 10)) out.hue = msg.hue;
     else if (fallback) out.hue = Math.random() * Math.PI * 2;
-    if (isSkin(msg.skin)) out.skin = msg.skin; // none: the party gives a free one (server/party.js)
     if (msg.session !== undefined) {
       const s = await verifySession(msg.session, 'party');
       out.wallet = s ? s.owner ?? s.address : null;
     } else if (fallback) out.wallet = null;
+    // A skin the wallet may wear (server/skinOwnership.js), unless a later pick overtook it; none:
+    // the party gives a free one (server/party.js)
+    const wallet = 'wallet' in out ? out.wallet : (parties.of(id)?.members.find((m) => m.id === id)?.wallet ?? null);
+    if (isSkin(msg.skin)) {
+      const skin = await wantSkin(msg.skin, wallet);
+      if (skin) out.skin = skin;
+    }
     return out;
   };
 
@@ -594,12 +615,19 @@ wss.on('connection', (ws, req) => {
         // Session wallet (shared/session.js): checked here; the FHEVM relayer (issue #4) acts for it
         if (msg.session !== undefined && !pl.sessionChecked) {
           pl.sessionChecked = true;
-          verifySession(msg.session, name).then((s) => {
+          pl.walletChecked = verifySession(msg.session, name).then((s) => {
             pl.wallet = s ? s.owner ?? s.address : null;
           });
         }
         if (finite(msg.hue, 10)) pl.hue = msg.hue;
-        if (isSkin(msg.skin)) pl.skin = msg.skin;
+        // A skin once the player may wear it: a starter at once, an NFT skin once the session's
+        // wallet proves it holds it (the snapshots carry the change); a later pick always wins.
+        // Until then the player keeps the free starter the room gave.
+        if (isSkin(msg.skin)) {
+          pl.wantSkin ??= skinRequests(skinOwnership);
+          pl.wantSkin(msg.skin, Promise.resolve(pl.walletChecked).then(() => pl.wallet)).then((skin) => skin && (pl.skin = skin));
+          if (skinOf(msg.skin).starter) pl.skin = msg.skin; // in the join broadcast below already
+        }
         if (msg.bot === true) pl.bot = true; // demo bot (?bots=N): never needed for the victory
         broadcast(room, { t: 'join', player: publicState(pl) }, pl.id);
         break;
@@ -612,7 +640,10 @@ wss.on('connection', (ws, req) => {
         verifySession(msg.session, name).then((s) => {
           if (!s?.owner) return send(ws, { t: 'skin', stage: 'failed', reason: 'Connect a wallet to receive your skin.' });
           skinRewards
-            .claim(reward.roomId, pl.id, s.owner, (stage) => send(ws, { t: 'skin', ...stage }))
+            .claim(reward.roomId, pl.id, s.owner, (stage) => {
+              if (stage.stage === 'revealed' && stage.skin) skinOwnership.grant(s.owner, stage.skin); // wearable at once
+              send(ws, { t: 'skin', ...stage });
+            })
             .catch((err) => {
               console.error(`[skins] claim of ${s.owner} for room ${reward.roomId} failed: ${err?.shortMessage ?? err?.message ?? err}`);
               send(ws, { t: 'skin', stage: 'failed', reason: 'The chain did not mint the skin. Try again.' });

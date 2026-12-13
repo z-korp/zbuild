@@ -7,6 +7,7 @@ import {
   createMushyMaterial,
   normalizeMushyArmature,
   setMushySkin,
+  releaseMushySkins,
   prepareMushyClip,
 } from './mushy.js';
 
@@ -654,7 +655,13 @@ export class Apprentice {
   }
 
   /** What the arms carry between actions (null, 'ingredient', 'potion', 'book'). */
-  /** Wear skin `id` (shared/skins.js): uniforms only, nothing recompiles. */
+  /** Leave for good: free the skin textures this Mushy wore (src/mushy.js). */
+  dispose() {
+    this.model.removeFromParent();
+    releaseMushySkins(this.model);
+  }
+
+  /** Wear skin `id` (shared/skins.js): a texture swap, nothing recompiles. */
   setSkin(id) {
     if (id === this.skin) return;
     this.skin = id;

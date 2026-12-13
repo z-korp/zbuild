@@ -100,6 +100,51 @@ await lobby.waitForFunction(
 await shot(lobby, '01-lobby-picker-and-lineup');
 const lobbyFetched = await fetched(lobby);
 check(lobbyFetched.every((f) => LINEUP.includes(f.replace('.webp', ''))), `lobby fetches only worn skins (${lobbyFetched.join(', ')})`);
+
+// Dark-faced skins ink their eyes and mouth cream; the lineup's earlier skins are disposed
+const LIGHT = ['shadow', 'galaxy', 'knight', 'ninja', 'neon', 'zkorp', 'zama_ceo', 'ethereum'];
+const lineup = (ids) =>
+  lobby.evaluate((ids) => {
+    const members = ids.map((skin, i) => ({ id: 100 + i, name: skin, hue: (i / ids.length) * Math.PI * 2, skin, ready: true }));
+    window.__zf.partyScene.sync(members, 100, 100);
+  }, ids);
+const held = () => lobby.evaluate(() => window.__zf.heldSkinTextures().sort());
+await lineup(LIGHT);
+await lobby.waitForFunction(
+  (ids) => {
+    let shown = 0;
+    window.__zf.partyScene.avatars.forEach((a) => a.body.model.traverse((o) => (shown += ids.includes(o.material?.userData?.shownSkin) ? 1 : 0)));
+    return shown >= ids.length;
+  },
+  LIGHT,
+  { timeout: 60000 },
+);
+const lightHeld = await held();
+const idle = () => lobby.evaluate(() => window.__zf.idleSkinTextures());
+const firstIdle = await idle();
+// The swap left the first lineup's 8 unworn at once: 6 wait idle (those the new lineup wears again
+// leave the list), the 2 worn longest ago are disposed
+check(
+  LIGHT.every((id) => lightHeld.includes(id)) && lightHeld.length <= LIGHT.length + 6 && firstIdle.every((id) => LINEUP.includes(id) && !LIGHT.includes(id)),
+  `unworn skins wait in an idle list of at most 6, older ones are disposed (held ${lightHeld.join(' ')}, idle ${firstIdle.join(' ')})`,
+);
+const inks = await lobby.evaluate(() => {
+  const out = new Set();
+  window.__zf.partyScene.avatars.forEach((a) => a.body.model.traverse((o) => o.material?.userData?.ink && out.add(o.material.userData.ink.color.value.getHexString())));
+  return [...out];
+});
+check(inks.length === 1 && inks[0] !== '000000', `dark-faced skins wear the light ink (${inks.join(', ')})`);
+await lineup(['shadow', 'galaxy', 'ninja', 'zama_ceo']); // fewer, so the faces read
+await sleep(1500);
+await shot(lobby, '02-lobby-light-ink-on-dark-faces');
+const before = (await fetched(lobby)).length;
+const requests = () => lobby.evaluate(() => performance.getEntriesByType('resource').filter((r) => /\/models\/skins\/[^/]+\.webp/.test(r.name)).length);
+const n0 = await requests();
+await lineup([firstIdle.at(-1), 'galaxy']); // back to a skin worn a moment ago
+await sleep(500);
+const twoHeld = await held();
+check((await requests()) === n0 && before > 0, `a recently worn skin comes back from the idle list, not the network (${firstIdle.at(-1)})`);
+check(twoHeld.length <= 2 + 6 && (await idle()).length <= 6, `held stays bounded: 2 worn + at most 6 idle (${twoHeld.length})`);
 await lobby.context().close();
 
 // 2. In game: local room, two demo bots in random painted skins
@@ -146,7 +191,7 @@ await game.evaluate(() => {
   }
 });
 // The galaxy hands at the bottom are the first-person arms
-await shot(game, `02-in-game-bots-${botSkins.join('-and-')}-first-person-galaxy`);
+await shot(game, `03-in-game-bots-${botSkins.join('-and-')}-first-person-galaxy`);
 if (gpu) {
   const fps = await game.evaluate(
     () =>
