@@ -3,6 +3,7 @@
 // snapshots at a fixed rate. Clients never receive an ingredient's properties or a potion's
 // contents: only potion objects, and an effect once a potion is drunk.
 import { WebSocketServer } from 'ws';
+import { getAddress, isAddress, zeroAddress } from 'viem';
 import { Lab, NIGHT_MS, inventoryOf } from './lab.js';
 import { INGREDIENTS, EFFECT_MS } from './grimoire.js';
 import { grimoireFactory } from './grimoireMode.js';
@@ -163,19 +164,21 @@ const spawnPoint = () => [
  * After a victory: once the chain recorded the win (RoomWon), offer every player a skin. The offer
  * outlives the restart: the room's win stays on chain, and a player may take time to connect a wallet.
  */
-async function offerSkins(room) {
+async function offerSkins(room, winnerIds) {
   if (!skinRewards) return;
   const grimoire = room.lab.grimoire;
   const roomId = skinRewards.mode === 'mock' ? `mock-${Date.now()}` : await grimoire.wonRoom?.().catch(() => null);
   if (roomId == null) return; // a local round, or the chain did not record the win: no NFT to back
-  room.reward = { roomId: String(roomId), team: new Set([...room.players.values()].filter((pl) => !pl.bot).map((pl) => pl.id)) };
+  const team = new Set(winnerIds ?? [...room.players.values()].filter((pl) => !pl.bot).map((pl) => pl.id));
+  room.reward = { roomId: String(roomId), team };
   for (const pl of room.players.values()) offerSkin(room, pl);
 }
 
-/** The skin offer, to a winner of the room's last won round (again after a rejoin). */
+/** The skin offer, to a winner of the room's last won round (again after a rejoin, with any claim state). */
 function offerSkin(room, pl) {
-  if (skinRewards && room.reward?.team.has(pl.id))
-    send(pl.ws, { t: 'skinOffer', mode: skinRewards.mode, chainId: skinRewards.chainId, contract: skinRewards.contract, roomId: room.reward.roomId });
+  if (!skinRewards || !room.reward?.team.has(pl.id)) return;
+  send(pl.ws, { t: 'skinOffer', mode: skinRewards.mode, chainId: skinRewards.chainId, contract: skinRewards.contract, roomId: room.reward.roomId });
+  for (const stage of skinRewards.stateOf?.(room.reward.roomId, pl.id) ?? []) send(pl.ws, { t: 'skin', ...stage });
 }
 
 /**
@@ -726,20 +729,31 @@ wss.on('connection', (ws, req) => {
         broadcast(room, { t: 'join', player: publicState(pl) }, pl.id);
         break;
       case 'claimSkin': {
-        // A winner names the wallet that receives their skin: the session's owner, which signed the
-        // grant (shared/session.js). The session key alone is a burner gone with the tab: refused.
-        // One claim per winning player (pl.id), whatever wallet a later claim names.
+        // A winner names the wallet that receives their skin: either the session's signed owner
+        // (EIP-712 SessionGrant) or, when playing in a browser with no wallet extension, a pasted
+        // non-zero EVM address (`to`) backed by their verified room session. The ephemeral burner
+        // session key itself is always refused. One claim per winning player (pl.id).
         const reward = room.reward;
         if (!skinRewards || !reward?.team.has(pl.id)) break;
         verifySession(msg.session, name).then((s) => {
-          if (!s?.owner) return send(ws, { t: 'skin', stage: 'failed', reason: 'Connect a wallet to receive your skin.' });
+          if (!s) return send(pl.ws, { t: 'skin', stage: 'failed', reason: 'Session could not be verified. Reload and try again.' });
+          let recipient = s.owner ? getAddress(s.owner) : null;
+          if (!recipient && typeof msg.to === 'string') {
+            const raw = msg.to.trim();
+            if (!isAddress(raw)) return send(pl.ws, { t: 'skin', stage: 'failed', reason: 'Enter a valid 0x Ethereum address.' });
+            const parsed = getAddress(raw);
+            if (parsed === zeroAddress || parsed.toLowerCase() === s.address.toLowerCase())
+              return send(pl.ws, { t: 'skin', stage: 'failed', reason: 'Enter a personal wallet address (not the burner or zero address).' });
+            recipient = parsed;
+          }
+          if (!recipient) return send(pl.ws, { t: 'skin', stage: 'failed', reason: 'Connect a wallet or enter a 0x address to receive your skin.' });
           skinRewards
-            .claim(reward.roomId, pl.id, s.owner, (stage) => {
-              send(ws, { t: 'skin', ...stage });
+            .claim(reward.roomId, pl.id, recipient, (stage) => {
+              send(pl.ws, { t: 'skin', ...stage });
             })
             .catch((err) => {
-              console.error(`[skins] claim of ${s.owner} for room ${reward.roomId} failed: ${err?.shortMessage ?? err?.message ?? err}`);
-              send(ws, { t: 'skin', stage: 'failed', reason: 'The chain did not mint the skin. Try again.' });
+              console.error(`[skins] claim of ${recipient} for room ${reward.roomId} failed: ${err?.shortMessage ?? err?.message ?? err}`);
+              send(pl.ws, { t: 'skin', stage: 'failed', reason: 'The chain did not mint the skin. Try again.' });
             });
         });
         break;
@@ -806,6 +820,7 @@ setInterval(() => {
       // The end screen stays until a player asks to play again ('again'); a winner's skin offer
       // comes after the grimoire is revealed, so it never covers the proof
       const ended = { ...end, team: team.map((pl) => pl.name) };
+      const winnerIds = victory ? team.map((pl) => pl.id) : null;
       if (typeof end.reveal?.then === 'function') {
         // FHEVM mode: the end shows at once; the reveal follows once its public decryption is
         // proven on chain (null if the chain failed)
@@ -819,12 +834,12 @@ setInterval(() => {
           if (room.lab.grimoire !== grimoire) return;
           if (room.ended?.revealing) room.ended = { ...ended, reveal, revealing: false };
           broadcast(room, { t: 'revealed', reveal });
-          if (victory) offerSkins(room);
+          if (victory) offerSkins(room, winnerIds);
         });
       } else {
         room.ended = ended;
         broadcast(room, room.ended);
-        if (victory) offerSkins(room);
+        if (victory) offerSkins(room, winnerIds);
       }
     }
     broadcast(room, { t: 'snap', night: room.lab.nightLeft(now), players: players.map(publicState) });

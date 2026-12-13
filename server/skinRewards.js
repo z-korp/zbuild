@@ -36,22 +36,56 @@ export function createSkinRewards({ chain, retryOptions, log = console }) {
   /**
    * Mint player `player`'s token for won room `roomId` to wallet `owner`, then reveal its skin.
    * `onStage(stage)` hears each step. A second claim by the same player shares the first one while
-   * it runs; after a failure it starts again from where it stopped (a mined mint is never sent
-   * twice, and once minted the token stays with its first wallet whatever `owner` says).
+   * it runs (still hearing live stages); once revealed it returns the cached reward without hitting
+   * the chain again; after a failure it starts again from where it stopped (a mined mint is never
+   * sent twice, and once minted the token stays with its first wallet whatever `owner` says).
    * @returns {Promise<SkinReward>}
    */
   function claim(roomId, player, owner, onStage = () => {}) {
     const key = `${roomId}:${player}`;
-    const entry = claims.get(key) ?? { minted: null, sentTo: null, running: null };
+    const entry = claims.get(key) ?? { minted: null, sentTo: null, revealed: null, lastStage: null, listeners: new Set(), running: null };
     claims.set(key, entry);
-    entry.running ??= run(BigInt(roomId), owner, entry, onStage).finally(() => (entry.running = null));
+    if (entry.revealed) {
+      const r = entry.revealed;
+      onStage({ owner: r.owner, stage: 'drawn', tokenId: r.tokenId, tx: r.mintTx });
+      onStage({ owner: r.owner, stage: 'revealed', tokenId: r.tokenId, skin: r.skin, tx: r.revealTx });
+      return Promise.resolve(r);
+    }
+    entry.listeners.add(onStage);
+    if (entry.running) {
+      if (entry.lastStage) onStage(entry.lastStage);
+      return entry.running;
+    }
+    entry.running = run(BigInt(roomId), owner, entry).finally(() => {
+      entry.running = null;
+      entry.listeners.clear();
+    });
     return entry.running;
   }
 
-  async function run(roomId, wallet, entry, onStage) {
+  /** Replay stages for a player who rejoined after starting or finishing a claim. */
+  function stateOf(roomId, player) {
+    const entry = claims.get(`${roomId}:${player}`);
+    if (!entry) return null;
+    if (entry.revealed) {
+      const r = entry.revealed;
+      return [
+        { owner: r.owner, stage: 'drawn', tokenId: r.tokenId, tx: r.mintTx },
+        { owner: r.owner, stage: 'revealed', tokenId: r.tokenId, skin: r.skin, tx: r.revealTx },
+      ];
+    }
+    if (entry.running && entry.lastStage) return [entry.lastStage];
+    return null;
+  }
+
+  async function run(roomId, wallet, entry) {
     // A mint once sent (even unconfirmed) binds the player's wallet: a retry never mints elsewhere
     const owner = entry.minted?.owner ?? entry.sentTo ?? wallet;
-    const stage = (s) => onStage({ owner, ...s });
+    const stage = (s) => {
+      const ev = { owner, ...s };
+      entry.lastStage = ev;
+      for (const fn of entry.listeners) fn(ev);
+    };
     const link = (name) => (p) => p?.tx && stage({ stage: name, tx: p.tx, ...(entry.minted && { tokenId: String(entry.minted.tokenId) }) });
     if (!entry.minted) {
       stage({ stage: 'minting' });
@@ -67,11 +101,13 @@ export function createSkinRewards({ chain, retryOptions, log = console }) {
     stage({ stage: 'revealing', tokenId: String(tokenId) });
     const revealed = await skins.revealSkin(tokenId, decrypted, link('revealing'));
     const skin = SKINS[revealed.skin]?.id ?? SKINS[0].id;
+    const result = { owner, tokenId: String(tokenId), skin, mintTx, revealTx: revealed.txHash };
+    entry.revealed = result;
     stage({ stage: 'revealed', tokenId: String(tokenId), skin, tx: revealed.txHash });
-    return { owner, tokenId: String(tokenId), skin, mintTx, revealTx: revealed.txHash };
+    return result;
   }
 
-  return { mode: 'fhevm', chainId: chain.chainId, contract: skins.address, claim };
+  return { mode: 'fhevm', chainId: chain.chainId, contract: skins.address, claim, stateOf };
 }
 
 /**
@@ -88,24 +124,58 @@ export function createMockSkinRewards({ delayMs = 1500, random = Math.random } =
     contract: null,
     claim(roomId, player, owner, onStage = () => {}) {
       const key = `${roomId}:${player}`;
-      if (!claims.has(key))
-        claims.set(
-          key,
-          (async () => {
-            const tokenId = String(++tokens);
-            const stage = (s) => onStage({ owner, ...s });
-            stage({ stage: 'minting' });
-            await sleep(delayMs);
-            stage({ stage: 'drawn', tokenId, tx: null });
-            await sleep(delayMs);
-            stage({ stage: 'revealing', tokenId });
-            await sleep(delayMs);
-            const skin = SKINS[Math.floor(random() * SKINS.length)].id;
-            stage({ stage: 'revealed', tokenId, skin, tx: null });
-            return { owner, tokenId, skin, mintTx: null, revealTx: null };
-          })(),
-        );
-      return claims.get(key);
+      let entry = claims.get(key);
+      if (entry?.revealed) {
+        const r = entry.revealed;
+        onStage({ owner: r.owner, stage: 'drawn', tokenId: r.tokenId, tx: null });
+        onStage({ owner: r.owner, stage: 'revealed', tokenId: r.tokenId, skin: r.skin, tx: null });
+        return Promise.resolve(r);
+      }
+      if (!entry) {
+        entry = { revealed: null, lastStage: null, listeners: new Set(), running: null };
+        claims.set(key, entry);
+      }
+      entry.listeners.add(onStage);
+      if (entry.running) {
+        if (entry.lastStage) onStage(entry.lastStage);
+        return entry.running;
+      }
+      entry.running = (async () => {
+        const tokenId = String(++tokens);
+        const stage = (s) => {
+          const ev = { owner, ...s };
+          entry.lastStage = ev;
+          for (const fn of entry.listeners) fn(ev);
+        };
+        stage({ stage: 'minting' });
+        await sleep(delayMs);
+        stage({ stage: 'drawn', tokenId, tx: null });
+        await sleep(delayMs);
+        stage({ stage: 'revealing', tokenId });
+        await sleep(delayMs);
+        const skin = SKINS[Math.floor(random() * SKINS.length)].id;
+        const result = { owner, tokenId, skin, mintTx: null, revealTx: null };
+        entry.revealed = result;
+        stage({ stage: 'revealed', tokenId, skin, tx: null });
+        return result;
+      })().finally(() => {
+        entry.running = null;
+        entry.listeners.clear();
+      });
+      return entry.running;
+    },
+    stateOf(roomId, player) {
+      const entry = claims.get(`${roomId}:${player}`);
+      if (!entry) return null;
+      if (entry.revealed) {
+        const r = entry.revealed;
+        return [
+          { owner: r.owner, stage: 'drawn', tokenId: r.tokenId, tx: null },
+          { owner: r.owner, stage: 'revealed', tokenId: r.tokenId, skin: r.skin, tx: null },
+        ];
+      }
+      if (entry.running && entry.lastStage) return [entry.lastStage];
+      return null;
     },
   };
 }

@@ -22,8 +22,50 @@ function sessionKey() {
   return key;
 }
 
-/** EIP-1193 provider injected by a browser wallet, if any. */
-export const injectedWallet = () => (typeof window !== 'undefined' ? window.ethereum ?? null : null);
+/** EIP-6963 announced providers, in discovery order. */
+const announced = [];
+const walletListeners = new Set();
+let promptCallback = null;
+
+function wrapProvider(wallet, onPrompt) {
+  if (!wallet?.request || wallet.__blindBrewWatched) return;
+  const request = wallet.request.bind(wallet);
+  wallet.request = (args) => {
+    if (PROMPTS.test(args?.method ?? '')) onPrompt(args.method);
+    return request(args);
+  };
+  wallet.__blindBrewWatched = true;
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('eip6963:announceProvider', (event) => {
+    const provider = event?.detail?.provider;
+    if (!provider?.request || announced.some((p) => p.provider === provider)) return;
+    announced.push({ info: event.detail.info ?? null, provider });
+    if (promptCallback) wrapProvider(provider, promptCallback);
+    for (const fn of walletListeners) fn(provider);
+  });
+  try {
+    window.dispatchEvent(new Event('eip6963:requestProvider'));
+  } catch {}
+}
+
+/** Notify `fn` if an EIP-6963 wallet announces itself asynchronously. */
+export function onWalletAvailable(fn) {
+  walletListeners.add(fn);
+  return () => walletListeners.delete(fn);
+}
+
+/** EIP-1193 provider from EIP-6963 discovery or legacy `window.ethereum`, if any. */
+export function injectedWallet() {
+  if (typeof window === 'undefined') return null;
+  if (!announced.length && typeof window.dispatchEvent === 'function') {
+    try {
+      window.dispatchEvent(new Event('eip6963:requestProvider'));
+    } catch {}
+  }
+  return announced[0]?.provider ?? window.ethereum ?? null;
+}
 
 export class SessionWallet {
   constructor() {
@@ -38,6 +80,11 @@ export class SessionWallet {
       const saved = JSON.parse(sessionStorage.getItem(GRANT_KEY) ?? 'null');
       if (saved?.session === this.address && saved.expires > Date.now() / 1000 + 60) Object.assign(this, { owner: saved.owner, grant: saved.grant, expires: saved.expires });
     } catch {}
+  }
+
+  /** Whether this session already has an unexpired wallet grant. */
+  hasValidGrant() {
+    return Boolean(this.owner && this.grant && this.expires > Date.now() / 1000 + 60);
   }
 
   /**
@@ -83,12 +130,7 @@ const PROMPTS = /^(eth_requestAccounts|eth_sendTransaction|eth_sign|eth_signType
  * shows this count, which must stay at 0 once the player is in the forest.
  */
 export function watchWalletPrompts(onPrompt) {
-  const wallet = injectedWallet();
-  if (!wallet?.request || wallet.__blindBrewWatched) return;
-  const request = wallet.request.bind(wallet);
-  wallet.request = (args) => {
-    if (PROMPTS.test(args?.method ?? '')) onPrompt(args.method);
-    return request(args);
-  };
-  wallet.__blindBrewWatched = true;
+  promptCallback = onPrompt;
+  for (const { provider } of announced) wrapProvider(provider, onPrompt);
+  if (typeof window !== 'undefined' && window.ethereum) wrapProvider(window.ethereum, onPrompt);
 }

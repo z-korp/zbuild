@@ -264,7 +264,9 @@ export class Net {
   }
 
   send(msg) {
-    if (this.id !== null && this.ws?.readyState === 1) this.ws.send(JSON.stringify(msg));
+    if (this.id === null || this.ws?.readyState !== 1) return false;
+    this.ws.send(JSON.stringify(msg));
+    return true;
   }
 
   /**

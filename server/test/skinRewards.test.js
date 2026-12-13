@@ -67,12 +67,42 @@ test('one claim per player: other wallets named by the same player get the first
   const rewards = createSkinRewards({ chain, log: quiet });
   const first = await rewards.claim('7', 'p1', '0xaaa');
   const owners = [];
-  const again = await rewards.claim('7', 'p1', '0xbbb', (s) => owners.push(s.owner));
+  const stages = [];
+  const again = await rewards.claim('7', 'p1', '0xbbb', (s) => (owners.push(s.owner), stages.push(s)));
   await rewards.claim('7', 'p1', '0xccc');
   assert.deepEqual(calls.mint, [[7n, '0xaaa']], 'a second wallet would take a teammate\'s place (RoomFull)');
+  assert.equal(calls.decrypt, 1, 'an already revealed token is cached and never decrypted again');
+  assert.equal(calls.reveal, 1, 'an already revealed token is never submitted to revealSkin again');
   assert.equal(again.owner, '0xaaa');
   assert.equal(again.tokenId, first.tokenId);
+  assert.equal(again.revealTx, '0xreveal', 'cached reveal preserves revealTx');
   assert.ok(owners.every((o) => o === '0xaaa'), 'the card is told the wallet that holds the token');
+  assert.deepEqual(stages.map((s) => s.stage), ['drawn', 'revealed']);
+  assert.deepEqual(
+    rewards.stateOf('7', 'p1').map((s) => s.stage),
+    ['drawn', 'revealed'],
+  );
+});
+
+test('a second listener joining mid-claim hears the current stage and all remaining stages', async () => {
+  const { chain } = fakeChain();
+  let releaseDecrypt;
+  chain.publicDecrypt = async (handles) => {
+    await new Promise((r) => (releaseDecrypt = r));
+    return { abiEncodedClearValues: `clear(${handles[0]})`, decryptionProof: '0xproof' };
+  };
+  const rewards = createSkinRewards({ chain, log: quiet });
+  const firstStages = [];
+  const secondStages = [];
+  const p1 = rewards.claim('9', 'p1', '0xaaa', (s) => firstStages.push(s.stage));
+  // Wait until mintSkin resolved and decrypt is paused
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(rewards.stateOf('9', 'p1').map((s) => s.stage), ['drawn']);
+  const p2 = rewards.claim('9', 'p1', '0xaaa', (s) => secondStages.push(s.stage));
+  assert.equal(p1, p2);
+  releaseDecrypt();
+  await p1;
+  assert.deepEqual(secondStages, ['drawn', 'revealing', 'revealed']);
 });
 
 test('a mint sent but not confirmed binds the wallet: the retry never mints to another one', async () => {
