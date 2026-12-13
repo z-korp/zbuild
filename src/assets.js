@@ -161,7 +161,7 @@ const hidden = new THREE.MeshBasicNodeMaterial({ visible: false });
  * primitives stay in place, invisible, so anything that tracks them keeps working.
  */
 export function dress(obj, name, materials, onReady) {
-  if (!MODELS[name]) return obj;
+  if (!MODELS[name] || typeof window === 'undefined') return obj;
   instance(name, materials).then(
     (model) => {
       obj.traverse((o) => {
@@ -185,6 +185,7 @@ export function dress(obj, name, materials, onReady) {
  */
 export function fitted(name, size) {
   const group = new THREE.Group();
+  if (typeof window === 'undefined') return group;
   instance(name).then(
     (model) => {
       const box = new THREE.Box3().setFromObject(model);

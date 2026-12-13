@@ -482,3 +482,38 @@ test('a dropped ingredient lands at the feet when aimed out of reach, dissolves 
   l.reset();
   assert.equal(l.ground.size, 0);
 });
+
+test('in-flight async drink and takeStone from a previous round never leak into a restarted round', async () => {
+  let resolveDrink;
+  let resolveUnlock;
+  const makeAsyncGrimoire = () => {
+    const g = createGrimoire();
+    return {
+      ...g,
+      drink: () => new Promise((r) => (resolveDrink = r)),
+      unlocks: () => new Promise((r) => (resolveUnlock = r)),
+    };
+  };
+  const l = new Lab(makeAsyncGrimoire);
+  const pl = player(1);
+  const brewed = brewOne(l, pl, 1000);
+  assert.ok(l.pick(pl, brewed.id));
+
+  // Start an async drink, then reset the round before the grimoire answers
+  const drinking = l.drink(pl, pl, 0, 2000);
+  l.reset(3000);
+  pl.fx = null;
+  resolveDrink({ scale: 2, gravity: 0.5, speed: 1.5, backfire: false });
+  assert.equal(await drinking, null);
+  assert.equal(pl.fx, null, 'stale drink must not apply effect to the new round');
+  assert.equal(l.drinks, 0, 'stale drink must not count in the new round');
+
+  // Start an async takeStone, then reset the round before unlocks() answers
+  pl.p = [...l.stones[0].p];
+  pl.fx = { scale: 1, gravity: 0.3, speed: 2.5 };
+  const taking = l.takeStone(pl, 0);
+  l.reset(4000);
+  resolveUnlock(true);
+  assert.equal(await taking, false);
+  assert.equal(pl.stone, null, 'stale takeStone must not hand out a stone in the new round');
+});

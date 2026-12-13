@@ -16,10 +16,10 @@ comes from one constant, `GAME_NAME` in `shared/game.js`.
 ```sh
 npm install && (cd server && npm install)
 (cd server && npm start)          # WebSocket relay, ws://127.0.0.1:8790
-npm run dev                        # http://localhost:5173/
+npm run dev                        # http://localhost:5173/?web3=1 (or / for offline solo)
 ```
 
-The page opens on the **party lobby**: your apprentice stands in the clearing. **Create party**
+With `?web3=1`, the page opens on the **party lobby**: your apprentice stands in the clearing. **Create party**
 gives a 5-character code (and an invite link `?party=<code>`); friends type it under **Join**,
 their apprentices line up next to yours, they click **Ready!**, and the host clicks **Launch
 game**: everyone lands in the same fresh room. A code keeps working for 2 hours after the launch,
@@ -57,7 +57,7 @@ The relay checks both signatures (`server/session.js`) before showing a member's
 - Over the cauldron while a brew is sealed: *Sealing encrypted brew on FHEVM…* (the cauldron keeps
   pulsing meanwhile); at the bottom while a decryption runs: *Decrypting effect via Zama KMS…*.
 - `I`: the inspector, with the contract, the room's ciphertext handle and `createRoom` tx, the
-  session wallet, and every brew, drink, stone opened (`openStone`) and reveal with its ciphertext handle, tx and
+  session wallet, and every private clue (`sealClue`), brew, drink, stone opened (`openStone`) and reveal with its ciphertext handle, tx and
   KMS proof (Sepolia Etherscan links once the room is on chain).
 
 The relay sends this telemetry as `{ t: 'fhe' }` messages, specified in `shared/fheTelemetry.js`
@@ -137,7 +137,7 @@ page) that wander, forage, brew, pick up potions and drink them.
 | `server/session.js`, `shared/session.js` | Session key handshake and wallet grant, signed by the client, checked by the relay. |
 | `shared/fheTelemetry.js` | FHE telemetry protocol (`{ t: 'fhe' }`), its field filter and reducer. |
 | `src/lobby/` | Party lobby: the lineup in the clearing (`partyScene.js`) and its relay connection. |
-| `src/web3/` | Session wallet, FHE HUD and inspector, mock chain. |
+| `src/web3/` | Session wallet, FHE HUD and inspector, mock chain, user decryption (`privateClue.js`, `tastingNote.js`), end-of-round Sepolia check (`verifyReveal.js`), and skin reward UI (`skins.js`). |
 | `shared/physics.js`, `shared/level.js` | Effect on the body, forest layout and colliders, potion goals for the fair draw. |
 | `server/test/*.test.js`, `tools/*.test.mjs` | `npm test` (grimoire, lab, party, session, FHEVM adapter with a mock chain, reveal check); CI runs them (`.github/workflows/game.yml`). |
 

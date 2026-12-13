@@ -129,6 +129,10 @@ class RemotePlayer {
   }
 
   dispose() {
+    if (this.nameTag) {
+      this.nameTag.material.map?.dispose();
+      this.nameTag.material.dispose();
+    }
     this.root.removeFromParent();
     this.body.dispose();
   }

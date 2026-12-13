@@ -198,3 +198,86 @@ test('a lower-priority off-chain banner queues behind an active or deferred clue
   banners.flush();
   assert.equal(el.classList.contains('visible'), false);
 });
+
+const { renderRevealLedger } = await import('../src/ui/hud.js');
+const { readPrivateClue } = await import('../src/web3/privateClue.js');
+const { readTastingNote } = await import('../src/web3/tastingNote.js');
+const { GRIMOIRE_CONTRACT } = await import('../shared/contract.js');
+
+test('renderRevealLedger handles a null finalizeTx (permissionless finalize mined by another sender)', () => {
+  const el = fakeBannerEl();
+  const msg = {
+    t: 'victory',
+    ms: 120_000,
+    stones: 3,
+    brews: 2,
+    drinks: 2,
+    team: ['Judge'],
+    commitment: `0x${'a'.repeat(64)}`,
+    reveal: {
+      table: INGREDIENTS.map((i) => ({ id: i.id, size: 0, gravity: 0, speed: 0, instability: 0 })),
+      chain: {
+        roomId: '1',
+        contract: GRIMOIRE_CONTRACT.address,
+        createTx: `0x${'a'.repeat(64)}`,
+        revealTx: `0x${'b'.repeat(64)}`,
+        finalizeTx: null,
+      },
+    },
+  };
+  renderRevealLedger(el, {
+    msg,
+    hash: null,
+    commitmentSeen: msg.commitment,
+    ingredients: new Map(INGREDIENTS.map((i) => [i.id, i])),
+    verified: { ok: true, effects: 2, stones: 3, won: true },
+  });
+  assert.match(el.innerHTML, /Checked on Sepolia by this browser/);
+  assert.match(el.innerHTML, /verified on chain/);
+});
+
+test('readPrivateClue and readTastingNote retry transient RPC/relayer lag and reject unknown contracts', async () => {
+  const account = { address: '0x1111111111111111111111111111111111111111' };
+  const handle = `0x${'1'.repeat(64)}`;
+  const where = { roomId: '1', contract: GRIMOIRE_CONTRACT.address, chainId: 11155111 };
+
+  // Unknown contract rejects immediately without calling RPC
+  await assert.rejects(
+    readPrivateClue(account, { ...where, contract: '0x0000000000000000000000000000000000000001' }, { tries: 3, delayMs: 0 }),
+    /unknown contract/,
+  );
+  await assert.rejects(
+    readTastingNote(account, { handle, contract: '0x0000000000000000000000000000000000000001', chainId: 11155111 }, { tries: 3, delayMs: 0 }),
+    /unknown contract/,
+  );
+
+  // Lagging RPC returns isSealed=false on attempt 1, then succeeds on attempt 2
+  let clueReads = 0;
+  const fakeClient = {
+    readContract: async () => (++clueReads === 1 ? [false, 0, 0, handle] : [true, 2, 0, handle]),
+  };
+  const fakeSdk = {
+    decryption: {
+      decryptValues: async () => ({ [handle]: 0n }), // biased 0 -> value -3
+    },
+  };
+  const clue = await readPrivateClue(account, where, { tries: 3, delayMs: 0, client: fakeClient, sdk: fakeSdk });
+  assert.equal(clueReads, 2);
+  assert.deepEqual(clue, { ingredient: 'marshfrog', property: 'size', value: -3 });
+
+  // Relayer fails on attempt 1, then returns boolean on attempt 2
+  let noteCalls = 0;
+  const noteSdk = {
+    decryption: {
+      decryptValues: async () => {
+        if (++noteCalls === 1) throw new Error('ACL not indexed yet');
+        return { [handle]: true };
+      },
+    },
+  };
+  assert.equal(
+    await readTastingNote(account, { handle, contract: GRIMOIRE_CONTRACT.address, chainId: 11155111 }, { tries: 3, delayMs: 0, sdk: noteSdk }),
+    true,
+  );
+  assert.equal(noteCalls, 2);
+});
