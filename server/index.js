@@ -1,4 +1,4 @@
-// Game relay: rooms in memory, clients send their own movement, the server owns
+// Game relay: rooms in memory, clients send their own movement (checked, server/movement.js), the server owns
 // the game (server/lab.js) and the secret grimoire (server/grimoire.js), and broadcasts
 // snapshots at a fixed rate. Clients never receive an ingredient's properties or a potion's
 // contents: only potion objects, and an effect once a potion is drunk.
@@ -6,7 +6,8 @@ import { WebSocketServer } from 'ws';
 import { Lab, NIGHT_MS } from './lab.js';
 import { INGREDIENTS, EFFECT_MS } from './grimoire.js';
 import { grimoireFactory } from './grimoireMode.js';
-import { SPAWN, inAcid } from '../shared/level.js';
+import { SPAWN, HOME, inAcid } from '../shared/level.js';
+import { MovementGuard } from './movement.js';
 import { GAME_NAME } from '../shared/game.js';
 import { Parties } from './party.js';
 import { ChainBudget } from './chainBudget.js';
@@ -32,6 +33,8 @@ const TICK_HZ = 20;
 const MAX_PLAYERS_PER_ROOM = 8;
 const MAX_MESSAGE_BYTES = 1024;
 const MAX_MESSAGES_PER_SECOND = 60;
+/** A player whose moves the relay refuses hears where it keeps them at most this often. */
+const CORRECT_MS = 200;
 /**
  * A player whose connection drops keeps their seat (character, held item, potions, stone,
  * notebook) this long, so a reload, a closed tab or a network blip lands back in the round. An
@@ -40,8 +43,13 @@ const MAX_MESSAGES_PER_SECOND = 60;
 const SEAT_GRACE_MS = Number(process.env.SEAT_GRACE_MS) > 0 ? Number(process.env.SEAT_GRACE_MS) : 120_000;
 /** Length of the night until midnight (ms); NIGHT_MS=60000 for a one-minute test night. */
 const NIGHT = Number(process.env.NIGHT_MS) > 0 ? Number(process.env.NIGHT_MS) : NIGHT_MS;
-/** Test automation only (tools/qa/portal-quest-captures.mjs): ZF_DEV=1 accepts 'dev' messages. Never in production. */
+/**
+ * Test automation only (tools/qa/portal-quest-captures.mjs): ZF_DEV=1 accepts 'dev' messages and lets
+ * 'state' set a player anywhere (no movement check, server/movement.js). Never in production.
+ */
 const DEV = process.env.ZF_DEV === '1';
+/** Movement check on (always, except ZF_DEV without MOVE_CHECK=1: QA of the check with the dev hooks). */
+const MOVE_CHECK = !DEV || process.env.MOVE_CHECK === '1';
 /** GRIMOIRE_MODE=fhevm: the grimoire is BlindBrewGrimoire.sol on Sepolia; default: local sealed grimoire. */
 const makeGrimoire = await grimoireFactory(process.env);
 /**
@@ -100,7 +108,7 @@ let nextId = 1;
  *   anim: string, act: string | null, actSeq: number, book: boolean, back: boolean, budget: number,
  *   sessionChecked?: boolean, wallet?: string | null, session?: string | null, seat: string,
  *   brewed: { id: number, recipe: string[], note?: { handle: string, contract: string, chainId: number } }[],
- *   away?: NodeJS.Timeout }} Player
+ *   away?: NodeJS.Timeout, guard: MovementGuard, correctedAt: number }} Player
  */
 
 const finite = (v, lim = 1e4) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= lim;
@@ -195,11 +203,32 @@ function restart(room) {
     pl.through = false;
     pl.fx = null;
     pl.brewed = [];
-    pl.p = spawnPoint();
+    place(pl, spawnPoint(), true);
     if (room.players.has(pl.id)) send(pl.ws, { t: 'restart', spawn: pl.p, commitment: room.lab.grimoire.commitment });
   }
   broadcast(room, fheRoomMessage(room));
   broadcast(room, labMessage(room));
+}
+
+/**
+ * The relay puts `pl` at `p` (spawn, home): their next moves count from there. `settle` when the
+ * client did not ask for it: the positions it sent before it hears of it are dropped quietly.
+ */
+function place(pl, p, settle = false) {
+  pl.p = [...p];
+  pl.guard.reset(pl.p, Date.now(), settle);
+}
+
+/**
+ * The relay saw `pl` in the acid, or flying over it farther than their leap: back to the
+ * clearing, and the stone they carried floats home, as when the client reports the fall itself.
+ */
+function dunk(room, pl) {
+  const stone = room.lab.fall(pl);
+  place(pl, HOME, true);
+  send(pl.ws, { t: 'moved', p: pl.p, acid: true });
+  send(pl.ws, { t: 'inventory', hand: pl.hand, belt: pl.belt, stone: pl.stone });
+  if (stone) broadcast(room, labMessage(room));
 }
 
 const cleanName = (v) => (typeof v === 'string' ? v.replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 20) : '');
@@ -378,7 +407,9 @@ wss.on('connection', (ws, req) => {
     pl.ws = ws;
     pl.budget = MAX_MESSAGES_PER_SECOND;
     if (pl.fx && pl.fx.until <= Date.now()) pl.fx = null;
+    place(pl, pl.p); // the new connection starts where the seat stood (its welcome spawn)
   } else {
+    const spawn = spawnPoint();
     /** @type {Player} */
     const fresh = {
       id: nextId++,
@@ -387,7 +418,7 @@ wss.on('connection', (ws, req) => {
       name: `Alchemist-${String(nextId).padStart(3, '0')}`,
       hue: Math.random() * Math.PI * 2,
       skin: freeSkin([...room.players.values()].map((p) => p.skin)), // until the hello names the lobby's pick
-      p: spawnPoint(),
+      p: spawn,
       yaw: 0,
       pitch: 0,
       anim: 'idle',
@@ -402,6 +433,8 @@ wss.on('connection', (ws, req) => {
       fx: null,
       brewed: [],
       budget: MAX_MESSAGES_PER_SECOND,
+      guard: new MovementGuard(spawn, Date.now()),
+      correctedAt: 0,
     };
     pl = fresh;
     room.seats.set(pl.seat, pl);
@@ -458,7 +491,23 @@ wss.on('connection', (ws, req) => {
     switch (msg?.t) {
       case 'state': {
         const p = vec3(msg.p);
-        if (p) pl.p = p;
+        // Test automation (ZF_DEV) puts players anywhere at once; nobody else does (issue #80)
+        if (p && !MOVE_CHECK) place(pl, p);
+        else if (p) {
+          // Where the client says it is, checked against what its body could do
+          const now = Date.now();
+          const moved = pl.guard.move(p, pl.fx, now);
+          // 'settling': a position sent before the client heard the relay moved it
+          if (moved.verdict === 'acid') {
+            dunk(room, pl);
+            break;
+          }
+          pl.p = moved.p;
+          if (moved.verdict !== 'ok' && moved.verdict !== 'settling' && now - pl.correctedAt >= CORRECT_MS) {
+            pl.correctedAt = now;
+            send(ws, { t: 'moved', p: pl.p });
+          }
+        }
         if (finite(msg.yaw, 100)) pl.yaw = msg.yaw;
         if (finite(msg.pitch, 10)) pl.pitch = msg.pitch;
         if (ANIMS.has(msg.anim)) pl.anim = msg.anim;
@@ -584,11 +633,20 @@ wss.on('connection', (ws, req) => {
         }
         break;
       case 'fell':
-        // The client saw its player land in the acid and sent them back to the spawn
+        // The client saw its player land in the acid and sent them back to the clearing
+        place(pl, HOME);
         if (lab.fall(pl)) {
           inventory();
           changed();
         }
+        break;
+      case 'home':
+        // Back to the clearing on the player's own: a carried stone stays where they stood
+        if (lab.goHome(pl)) {
+          inventory();
+          changed();
+        }
+        place(pl, HOME);
         break;
       case 'dev': {
         if (!DEV) break;
@@ -726,11 +784,9 @@ setInterval(() => {
     if (room.lab.regrow(now) || unlocked) broadcast(room, labMessage(room));
     for (const pl of room.lab.expire(players, now)) send(pl.ws, { t: 'faded' });
     for (const pl of players) {
-      // Missed 'fell' (or a cheat): a stone never crosses the acid in a player's hands
-      if (pl.stone != null && inAcid(pl.p) && room.lab.fall(pl)) {
-        send(pl.ws, { t: 'inventory', hand: pl.hand, belt: pl.belt, stone: pl.stone });
-        broadcast(room, labMessage(room));
-      }
+      // Missed 'fell': a stone never crosses the acid in a player's hands (the movement check
+      // catches the cheats; this keeps the rule however the player got there)
+      if (pl.stone != null && inAcid(pl.p)) dunk(room, pl);
     }
     const team = players.filter((pl) => !pl.bot);
     const wasThrough = new Set(team.filter((pl) => pl.through).map((pl) => pl.id));

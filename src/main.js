@@ -52,7 +52,7 @@ import {
 import { createBoot } from './ui/boot.js';
 import { initTutorial } from './ui/tutorial.js';
 import { BASE, body, createJumpState, NEUTRAL, stepHorizontalVelocity, stepJump } from '../shared/physics.js';
-import { SPAWN, CAULDRON, STONE_SPOTS, PORTAL, inAcid } from '../shared/level.js';
+import { HOME, CAULDRON, STONE_SPOTS, PORTAL, inAcid } from '../shared/level.js';
 import { NIGHT_MS } from '../shared/lab.js';
 
 // The game: a co-op alchemy party game in a moonlit Night Forest. A secret grimoire, drawn by
@@ -580,6 +580,13 @@ function receive(msg) {
       if (msg.target !== undefined) brewFx.cancel(msg.target);
       else brewFx.cancelBy(lab.myId);
       break;
+    case 'moved':
+      // The relay did not accept where we said we were (server/movement.js): its position wins.
+      // `acid`: it saw us in the acid (or flying over it farther than our leap) and sent us home.
+      if (msg.acid) {
+        if (player.position.distanceTo(new THREE.Vector3(...HOME)) > 0.5) burnInAcid();
+      } else placeAt(msg.p);
+      break;
     case 'faded': {
       const prevFx = { ...effect.fx };
       setEffect(NEUTRAL, 0);
@@ -1094,9 +1101,10 @@ const verbs = {
   },
   /** Click with empty hands: a playful punch (no effect on the game). */
   punch: () => viewmodel?.act('punch'),
+  /** Back to the clearing: the relay moves us there too, and keeps a carried stone where we stood. */
   home() {
-    player.position.set((SPAWN.minX + SPAWN.maxX) / 2, 0, (SPAWN.minZ + SPAWN.maxZ) / 2);
-    velocity.set(0, 0, 0);
+    net?.send({ t: 'home' });
+    placeAt(HOME);
   },
 };
 
@@ -1374,12 +1382,22 @@ function updatePlayer(dt) {
 let eye = body().eye;
 let airTime = 0;
 
+/** Put the local player at `p`, standing still. */
+function placeAt(p) {
+  player.position.fromArray(p);
+  velocity.set(0, 0, 0);
+  verticalSpeed = 0;
+}
+
 /** Touching the acid: a hiss, back to the clearing, and the stone carried floats home. */
 function fallInAcid() {
+  net?.send({ t: 'fell' });
+  burnInAcid();
+}
+function burnInAcid() {
   audio.blip('acid');
   vfx.addTrauma(0.35, '#9dff5a', 0.6);
-  net?.send({ t: 'fell' });
-  verbs.home();
+  placeAt(HOME);
   banner('<b>The acid burns!</b><br>Back to the clearing.', 3);
 }
 

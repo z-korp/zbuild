@@ -13,6 +13,8 @@ export const CLEARING_RADIUS = 8.8;
 
 /** South edge of the central clearing, facing north (-Z) straight toward the cauldron & moon. */
 export const SPAWN = { minX: -2.2, maxX: 2.2, minZ: 4.4, maxZ: 6.0 };
+/** Where "back to the clearing" (and a fall in the acid) puts a player: the middle of the spawn. */
+export const HOME = [(SPAWN.minX + SPAWN.maxX) / 2, 0, (SPAWN.minZ + SPAWN.maxZ) / 2];
 
 export const CAULDRON = [0, 0, 0];
 export const CAULDRON_RANGE = 2.4;

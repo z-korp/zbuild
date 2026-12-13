@@ -309,6 +309,12 @@ export class LocalRoom {
           this._changed();
         }
         break;
+      case 'home':
+        if (lab.goHome(pl)) {
+          this._inventory(pl);
+          this._changed();
+        }
+        break;
       case 'dev': {
         if (!this.dev) break;
         const fx = msg.fx;

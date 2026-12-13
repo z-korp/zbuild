@@ -17,7 +17,8 @@ let relay = null;
 async function startRelay() {
   relay = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings=ExperimentalWarning', 'index.js'], {
     cwd: new URL('..', import.meta.url),
-    env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', GRIMOIRE_MODE: 'local', SEAT_GRACE_MS: String(GRACE_MS) },
+    // ZF_DEV: the test puts its players by the plants and the cauldron at once (no movement check)
+    env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', GRIMOIRE_MODE: 'local', ZF_DEV: '1', SEAT_GRACE_MS: String(GRACE_MS) },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   await new Promise((resolve, reject) => {

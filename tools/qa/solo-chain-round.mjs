@@ -1,7 +1,7 @@
 // One solo on-chain round on the live site, headless (issue #72): a single player creates a party,
 // launches it alone, plays a full FHEVM round and stays for the reveal and the skin offer.
 // The lobby is clicked like a person would; the round is then played through the page's own relay
-// socket (test automation: the script sets the player's position instead of walking there), choosing
+// socket (test automation: the script sends the player's walk itself, tools/qa/walkPath.mjs), choosing
 // each recipe with tools/qa/grimoireSolver.mjs from the effects drunk so far. The page itself runs the
 // end-of-round check on Sepolia (src/web3/verifyReveal.js). Every relay message, with the
 // transaction hashes, goes to OUT/messages.jsonl; the end screen to OUT/gameover.txt and OUT/end.png.
@@ -9,7 +9,8 @@
 // Headless needs the new headless mode (channel 'chromium') for a GPU adapter on macOS.
 import { chromium } from 'playwright';
 import { mkdirSync, appendFileSync, writeFileSync } from 'node:fs';
-import { FORAGE_SPOTS, CAULDRON, STONE_SPOTS, PORTAL } from '../../shared/level.js';
+import { FORAGE_SPOTS, CAULDRON, STONE_SPOTS, PORTAL, HOME } from '../../shared/level.js';
+import { walk, SEND_HZ } from './walkPath.mjs';
 import { STONE_RULE, INGREDIENTS } from '../../shared/grimoire.js';
 import { makeSolver } from './grimoireSolver.mjs';
 
@@ -85,9 +86,19 @@ const waitFor = async (pred, ms, label) => {
 };
 const lab = async () => (await since(0)).filter((m) => m.t === 'lab').pop();
 const send = (m) => page.evaluate((x) => window.__t.room.send(JSON.stringify(x)), m);
+/** Where the relay has the player: the welcome spawn, then each walk's end. */
+let here = null;
+/** Walk to `p` (the relay checks every move, server/movement.js): one state message per step. */
 const at = async (p) => {
-  await page.evaluate((x) => (window.__t.pos = x), p);
-  await send({ t: 'state', p, yaw: 0, pitch: 0, anim: 'idle' });
+  here ??= (await since(0)).findLast((m) => m.t === 'welcome' || m.t === 'restart')?.spawn ?? HOME;
+  for (const q of walk(here, p)) {
+    await page.evaluate((x) => {
+      window.__t.pos = x;
+      window.__t.room.send(JSON.stringify({ t: 'state', p: x, yaw: 0, pitch: 0, anim: 'walk' }));
+    }, q);
+    await sleep(1000 / SEND_HZ);
+  }
+  here = p;
   await sleep(250);
 };
 const hand = async () => (await since(0)).filter((m) => m.t === 'inventory').pop()?.hand ?? null;
@@ -148,7 +159,8 @@ async function takeAndPlace(goal) {
   const id = STONE_SPOTS.findIndex((s) => s.id === spot);
   const st = (await lab()).stones[id];
   if (st.at === 'socket') return true;
-  await at([st.p[0] + 0.4, st.p[1], st.p[2]]);
+  // Stand by the stone, on the ground of its spot (the island rock, the ledge top, the burrow floor)
+  await at([st.p[0], st.at === 'home' ? STONE_SPOTS[id].height ?? 0 : 0, st.p[2]]);
   seen = await msgs();
   await send({ t: 'takeStone', id });
   const res = await waitFor((m) => (m.t === 'inventory' && m.stone === id) || (m.t === 'locked' && m.id === id), 20000, 'take stone').catch(() => null);
