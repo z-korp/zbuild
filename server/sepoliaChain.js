@@ -3,7 +3,7 @@
 // GRIMOIRE_MODE=fhevm. The server wallet is every room's host: it pays the gas, and its key stays
 // in server/.env.
 
-import { AbiCoder, Contract, JsonRpcProvider, NonceManager, Wallet, ZeroAddress } from 'ethers';
+import { AbiCoder, Contract, id, JsonRpcProvider, NonceManager, Wallet, ZeroAddress } from 'ethers';
 import { isRetryable, retryAfterSeconds, ZamaError, ZamaSDK } from '@zama-fhe/sdk';
 import { sepolia } from '@zama-fhe/sdk/chains';
 import { createConfig } from '@zama-fhe/sdk/ethers';
@@ -15,17 +15,52 @@ import { retry } from './retry.js';
 
 /** Failures that the same call cannot fix by trying again. */
 const TERMINAL_ETHERS = new Set(['CALL_EXCEPTION', 'INSUFFICIENT_FUNDS', 'INVALID_ARGUMENT', 'UNSUPPORTED_OPERATION']);
-const TERMINAL_ZAMA = new Set(['CONFIGURATION', 'TRANSACTION_REVERTED', 'HCU_BLOCK_LIMIT_EXCEEDED', 'HCU_TRANSACTION_LIMIT_EXCEEDED']);
+const TERMINAL_ZAMA = new Set(['CONFIGURATION', 'TRANSACTION_REVERTED', 'HCU_TRANSACTION_LIMIT_EXCEEDED']);
+/** Definite pre-broadcast rejections where the RPC never accepted the transaction into the mempool. */
+const PRE_BROADCAST_REJECT = new Set(['CALL_EXCEPTION', 'INSUFFICIENT_FUNDS', 'INVALID_ARGUMENT', 'UNSUPPORTED_OPERATION', 'NONCE_EXPIRED', 'REPLACEMENT_UNDERPRICED']);
+
+/** Zama HCULimit host-contract custom error 4-byte selectors (not in our contract ABI). */
+const HCU_SELECTORS = new Map([
+  [id('HCUBlockLimitExceeded()').slice(0, 10), 'HCUBlockLimitExceeded'],
+  [id('HCUTransactionLimitExceeded()').slice(0, 10), 'HCUTransactionLimitExceeded'],
+  [id('HCUTransactionDepthLimitExceeded()').slice(0, 10), 'HCUTransactionDepthLimitExceeded'],
+  [id('HCUDepthLimitExceeded()').slice(0, 10), 'HCUDepthLimitExceeded'],
+]);
+const TERMINAL_HCU = new Set(['HCUTransactionLimitExceeded', 'HCUTransactionDepthLimitExceeded', 'HCUDepthLimitExceeded']);
+
+/** First hex revert payload carried on an ethers/RPC error or its nested cause/info. */
+function errorData(err) {
+  for (const candidate of [err?.data, err?.info?.error?.data, err?.error?.data, err?.cause?.data]) {
+    if (typeof candidate === 'string' && candidate.startsWith('0x') && candidate.length >= 10) return candidate;
+  }
+  return null;
+}
+
+/** Decode a Zama HCULimit revert from its 4-byte selector, revert name, or Zama SDK error code. */
+export function decodeHcuError(err) {
+  if (err?.code === 'HCU_BLOCK_LIMIT_EXCEEDED' || err?.revert?.name === 'HCUBlockLimitExceeded') return 'HCUBlockLimitExceeded';
+  if (err?.code === 'HCU_TRANSACTION_LIMIT_EXCEEDED' || err?.revert?.name === 'HCUTransactionLimitExceeded') return 'HCUTransactionLimitExceeded';
+  if (err?.revert?.name === 'HCUTransactionDepthLimitExceeded' || err?.revert?.name === 'HCUDepthLimitExceeded') return err.revert.name;
+  const data = errorData(err);
+  return data ? (HCU_SELECTORS.get(data.slice(0, 10).toLowerCase()) ?? null) : null;
+}
+
+export const isHcuBlockLimit = (err) => decodeHcuError(err) === 'HCUBlockLimitExceeded';
+export const isTerminalHcuLimit = (err) => TERMINAL_HCU.has(decodeHcuError(err));
 
 /**
- * Retry policy for server/fhevmGrimoire.js's retry(). A transaction already sent, a revert, an
- * empty wallet or a bad config stops at once; a rate limit waits as long as the server asked (Retry-After). Everything else
- * is retried with backoff, including relayer errors the SDK marks terminal: right after a drink
- * the relayer may refuse a handle the contract just made public, until it has seen that block.
+ * Retry policy for server/fhevmGrimoire.js's retry(). A transaction already sent (or whose
+ * broadcast outcome is uncertain), a call whose adapter-level retry budget is spent, a terminal
+ * revert (including per-tx and depth HCU limits), an empty wallet or a bad config stops at once;
+ * HCUBlockLimitExceeded() and rate limits are retryable. Everything else is retried with backoff,
+ * including relayer errors the SDK marks terminal: right after a drink the relayer may refuse a
+ * handle the contract just made public, until it has seen that block.
  */
 export function retryPolicy(err) {
-  // A transaction already sent: retrying the call would send it twice
-  if (err?.sent) return { retry: false };
+  // A transaction already sent or ambiguous, or already retried to exhaustion inside send()
+  if (err?.sent || err?.ambiguous || err?.retriesExhausted) return { retry: false };
+  if (isTerminalHcuLimit(err)) return { retry: false };
+  if (isHcuBlockLimit(err)) return { retry: true };
   if (TERMINAL_ETHERS.has(err?.code) || TERMINAL_ZAMA.has(err?.code)) return { retry: false };
   const seconds = isRetryable(err) ? retryAfterSeconds(err) : undefined;
   return { retry: true, delayMs: seconds === undefined ? undefined : seconds * 1000 };
@@ -48,6 +83,11 @@ const MINE_TIMEOUT_MS = 90_000;
 const FEE_BUMPS = 2;
 /** Spot the next block promptly; ethers otherwise polls every four seconds. */
 const POLLING_INTERVAL_MS = 1000;
+/** Bounded wait for a strictly higher block height after HCUBlockLimitExceeded(). */
+const NEXT_BLOCK_MAX_WAIT_MS = 24_000;
+const ESTIMATE_TRIES = 5;
+const ESTIMATE_DELAY_MS = 3000;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /** Public RPCs can suggest a 2-wei tip, below some Sepolia builders' inclusion threshold. */
 const MIN_PRIORITY_FEE_PER_GAS = 100_000_000n; // 0.1 gwei, in test ETH
 /** Gas limit = estimate + estimate / GAS_HEADROOM_DIV (20% over), see send(). */
@@ -67,26 +107,51 @@ export function bumpFee(last, current) {
 }
 
 /**
- * Retry policy for sending one transaction: only a failed gas estimation is tried again. A
- * load-balanced RPC can estimate from a node a block behind, which reverts on stale state (seen
- * live on Sepolia: drink() reverting WrongPotionState(None) right after its brew). An estimation
- * never reaches the chain, so trying again cannot send the transaction twice.
+ * Retry policy for sending one transaction: failed gas estimations (stale RPC state or full-block
+ * HCU limit) are retried, unless the work is already done or a terminal HCU limit (per-tx or depth)
+ * was hit. An estimation never reaches the chain, so trying again cannot send the transaction twice.
  */
-export const estimateGasPolicy = (err, iface) => ({ retry: err?.action === 'estimateGas' && !alreadyDone(err, iface) });
+export const estimateGasPolicy = (err, iface, method) => {
+  if (isTerminalHcuLimit(err) || alreadyDone(err, iface, method)) return { retry: false };
+  return { retry: err?.action === 'estimateGas' || isHcuBlockLimit(err) };
+};
 
+/** RoomState.Revealing: another sender already triggered revealGrimoire. */
+const REVEALING_STATE = 2n;
 /** PotionState.Drunk and RoomState.Revealed: what a finalize another sender mined first leaves. */
 const DONE_STATE = 3n;
 
 /**
- * A revert that says the call's work was already done (by another sender's finalize, or by this
- * relay before a restart): a stale node never reports a later state than the chain's, so trying
- * again cannot help. finalizedBy() then reads the stored result.
+ * A revert that says the call's work was already done (by another sender's finalize, a third-party
+ * revealGrimoire, or by this relay before a restart): a stale node never reports a later state than
+ * the chain's, so trying again cannot help.
  */
-export function alreadyDone(err, iface) {
+export function alreadyDone(err, iface, method) {
   const revert = decodeRevert(err, iface);
   if (!revert) return false;
+  if (revert.name === 'WrongRoomState' && method === 'revealGrimoire') {
+    return revert.args[0] === REVEALING_STATE || revert.args[0] === DONE_STATE;
+  }
   if (revert.name === 'WrongPotionState' || revert.name === 'WrongRoomState') return revert.args[0] === DONE_STATE;
   return revert.name === 'StoneAlreadyOpen' || revert.name === 'AlreadyRevealed';
+}
+
+/**
+ * Wait until `provider.getBlockNumber()` is strictly greater than `failingBlock`, bounded by
+ * `maxWaitMs`. Returns the new block number, or null if the deadline expires first.
+ */
+export async function waitForNextBlock(provider, failingBlock, { maxWaitMs = NEXT_BLOCK_MAX_WAIT_MS, pollMs = POLLING_INTERVAL_MS, wait = sleep } = {}) {
+  const started = Date.now();
+  let elapsed = 0;
+  while (true) {
+    const current = await provider.getBlockNumber().catch(() => null);
+    if (current != null && current > failingBlock) return current;
+    const remaining = maxWaitMs - Math.max(elapsed, Date.now() - started);
+    if (remaining <= 0) return null;
+    const step = Math.min(pollMs, remaining);
+    await wait(step);
+    elapsed += step;
+  }
 }
 
 /** The contract's custom error in `err` ({ name, args }), or null. */
@@ -117,6 +182,8 @@ export function describeError(err, iface) {
   const revert = decodeRevert(err, iface)?.name;
   if (revert) return `reverted with ${revert}`;
   if (err instanceof ZamaError) return `${err.code}: ${err.message}`;
+  const hcu = decodeHcuError(err);
+  if (hcu) return `reverted with ${hcu}`;
   return err?.shortMessage ?? err?.message ?? String(err);
 }
 
@@ -130,7 +197,20 @@ export function describeError(err, iface) {
  * `relayerApiKey`: the Zama relayer API key, sent as its x-api-key header (server side only).
  * @returns {Promise<import('./fhevmGrimoire.js').GrimoireChain>}
  */
-export async function connectSepolia({ rpcUrl, privateKey, address, skinsAddress, relayerApiKey, confirmations = 1, log = console }) {
+export async function connectSepolia({
+  rpcUrl,
+  privateKey,
+  address,
+  skinsAddress,
+  relayerApiKey,
+  confirmations = 1,
+  log = console,
+  estimateTries = ESTIMATE_TRIES,
+  estimateDelayMs = ESTIMATE_DELAY_MS,
+  blockPollMs = POLLING_INTERVAL_MS,
+  maxBlockWaitMs = NEXT_BLOCK_MAX_WAIT_MS,
+  wait = sleep,
+}) {
   const provider = new JsonRpcProvider(rpcUrl, undefined, { pollingInterval: POLLING_INTERVAL_MS });
   const wallet = new Wallet(privateKey, provider);
   // One wallet serves every room: the nonce manager keeps their concurrent transactions in order
@@ -147,6 +227,23 @@ export async function connectSepolia({ rpcUrl, privateKey, address, skinsAddress
   const say = (line) => log.info(`[chain] ${new Date().toISOString()} ${line}`);
   const why = (err, on = contract) => describeError(err, on.interface);
 
+  const blockWaitOpts = { maxWaitMs: maxBlockWaitMs, pollMs: blockPollMs, wait };
+
+  /**
+   * Reconcile an ambiguous send/wait failure by checking whether a known transaction hash was
+   * already mined on chain. Returns the receipt if mined with status 1, throws with `{ sent: true }`
+   * if mined as a revert, or returns null if no receipt is available yet.
+   */
+  async function reconcileReceipt(method, err) {
+    const txHash = err?.transactionHash ?? err?.hash ?? err?.transaction?.hash;
+    if (typeof txHash !== 'string') return null;
+    const receipt = await provider.getTransactionReceipt(txHash).catch(() => null);
+    if (!receipt) return null;
+    if (receipt.status !== 1) throw Object.assign(new Error(`${method} reverted (${receipt.hash ?? txHash})`), { sent: true });
+    say(`${method} reconciled receipt ${receipt.hash} in block ${receipt.blockNumber}`);
+    return receipt;
+  }
+
   /**
    * Send `method(...args)` and wait for its receipt. `progress({ step: 'checked' })` fires once its
    * gas estimate passed, that is once the contract ran the call (for a finalize*, the KMS proof
@@ -155,51 +252,86 @@ export async function connectSepolia({ rpcUrl, privateKey, address, skinsAddress
    */
   async function send(method, args, progress = () => {}, on = contract) {
     const started = Date.now();
+    // Single pre-broadcast retry budget covering stale RPC state on estimateGas and
+    // HCUBlockLimitExceeded() (waiting for a strictly higher block height before retrying).
     // Estimated apart, before the nonce manager hands out a nonce: a failed estimation inside
-    // sendTransaction would leave a nonce gap that stalls every later transaction of the wallet
-    const estimated = await retry(() => on[method].estimateGas(...args), {
-      tries: 5,
-      delayMs: 3000,
-      policy: (err) => estimateGasPolicy(err, on.interface),
-      onRetry: (err, attempt, ms) => say(`${method} estimateGas failed (${why(err, on)}), retry ${attempt} in ${ms} ms`),
-    });
-    progress({ step: 'checked' });
-    // Headroom over the estimate, which is exact for the state it ran on: a concurrent transaction
-    // of the same room can change the path before this one mines (two stones set at once: the one
-    // that mines last also emits RoomWon and ran out of gas on an exact limit). Only gas used is paid.
-    const gasLimit = estimated + estimated / GAS_HEADROOM_DIV;
-    // Fetch fees before assigning a nonce. Raising only the tip would leave ethers' old max fee
-    // too small to pay it (the live RPC suggested just 2 wei).
-    const fees = sepoliaFees(await provider.getFeeData());
+    // sendTransaction would leave a nonce gap that stalls every later transaction of the wallet.
     let tx;
-    try {
-      tx = await retry(() => on[method](...args, { gasLimit, ...fees }), {
-        tries: 3,
-        delayMs: 1000,
-        policy: nonceRetryPolicy,
-        // Another sender used this wallet's nonce (a second relay, a script): read it again
-        onRetry: (err, attempt) => {
-          signer.reset();
-          say(`${method} nonce taken (${err.code}), nonce read again, retry ${attempt}`);
-        },
-      });
-    } catch (err) {
-      // The nonce manager counted this nonce before the send failed: without a reset, every later
-      // transaction of the wallet would wait behind a nonce that never comes
-      signer.reset();
-      throw err;
+    for (let attempt = 1; ; attempt++) {
+      let estimated;
+      try {
+        estimated = await on[method].estimateGas(...args);
+      } catch (err) {
+        if (!estimateGasPolicy(err, on.interface, method).retry) throw err;
+        if (attempt >= estimateTries) throw Object.assign(err, { retriesExhausted: true });
+        if (isHcuBlockLimit(err)) {
+          const failingBlock = err?.blockNumber != null ? Number(err.blockNumber) : await provider.getBlockNumber().catch(() => null);
+          say(`${method} hit HCUBlockLimitExceeded at block ${failingBlock ?? '?'}, waiting for next block (retry ${attempt}/${estimateTries - 1})`);
+          const nextBlock = failingBlock != null ? await waitForNextBlock(provider, failingBlock, blockWaitOpts) : null;
+          if (nextBlock == null) throw Object.assign(err, { retriesExhausted: true });
+        } else {
+          const ms = estimateDelayMs * 2 ** (attempt - 1);
+          say(`${method} estimateGas failed (${why(err, on)}), retry ${attempt} in ${ms} ms`);
+          await wait(ms);
+        }
+        continue;
+      }
+      progress({ step: 'checked' });
+      // Headroom over the estimate, which is exact for the state it ran on: a concurrent transaction
+      // of the same room can change the path before this one mines (two stones set at once: the one
+      // that mines last also emits RoomWon and ran out of gas on an exact limit). Only gas used is paid.
+      const gasLimit = estimated + estimated / GAS_HEADROOM_DIV;
+      // Fetch fees before assigning a nonce. Raising only the tip would leave ethers' old max fee
+      // too small to pay it (the live RPC suggested just 2 wei).
+      const fees = sepoliaFees(await provider.getFeeData());
+      try {
+        tx = await retry(() => on[method](...args, { gasLimit, ...fees }), {
+          tries: 3,
+          delayMs: 1000,
+          wait,
+          policy: nonceRetryPolicy,
+          // Another sender used this wallet's nonce (a second relay, a script): read it again
+          onRetry: (err, nonceAttempt) => {
+            signer.reset();
+            say(`${method} nonce taken (${err.code}), nonce read again, retry ${nonceAttempt}`);
+          },
+        });
+        break;
+      } catch (err) {
+        // The nonce manager counted this nonce before the send failed: without a reset, every later
+        // transaction of the wallet would wait behind a nonce that never comes
+        signer.reset();
+        if (isHcuBlockLimit(err) && err?.code === 'CALL_EXCEPTION') {
+          if (attempt >= estimateTries) throw Object.assign(err, { retriesExhausted: true });
+          const failingBlock = err?.blockNumber != null ? Number(err.blockNumber) : await provider.getBlockNumber().catch(() => null);
+          say(`${method} hit HCUBlockLimitExceeded before broadcast at block ${failingBlock ?? '?'}, waiting for next block (retry ${attempt}/${estimateTries - 1})`);
+          const nextBlock = failingBlock != null ? await waitForNextBlock(provider, failingBlock, blockWaitOpts) : null;
+          if (nextBlock == null) throw Object.assign(err, { retriesExhausted: true });
+          continue;
+        }
+        if (PRE_BROADCAST_REJECT.has(err?.code)) throw err;
+        // Ambiguous broadcast: RPC/network dropped while submitting the signed tx; it may already
+        // be in the mempool or mined. Reconcile via receipt if a hash is known, never resend.
+        const recovered = await reconcileReceipt(method, err);
+        if (recovered) return recovered;
+        throw Object.assign(err, { sent: true, ambiguous: true });
+      }
     }
     say(`${method} sent ${tx.hash} nonce ${tx.nonce}, estimated in ${Date.now() - started} ms, priority fee ${tx.maxPriorityFeePerGas} wei, max fee ${tx.maxFeePerGas} wei`);
     progress({ step: 'mining', tx: tx.hash });
+    let receipt;
     try {
-      const receipt = await mined(method, tx, progress);
-      if (receipt?.status !== 1) throw new Error(`${method} reverted (${receipt?.hash ?? tx.hash})`);
-      say(`${method} mined in block ${receipt.blockNumber}, ${confirmations} confirmations after ${Date.now() - started} ms`);
-      return receipt;
+      receipt = await mined(method, tx, progress);
     } catch (err) {
-      // Out on the chain: sending it again could do it twice (a second room, a second potion)
-      throw Object.assign(err, { sent: true });
+      receipt = await reconcileReceipt(method, { hash: tx.hash }).catch(() => null);
+      if (!receipt) {
+        // Out on the chain: sending it again could do it twice (a second room, a second potion)
+        throw Object.assign(err, { sent: true });
+      }
     }
+    if (receipt?.status !== 1) throw Object.assign(new Error(`${method} reverted (${receipt?.hash ?? tx.hash})`), { sent: true });
+    say(`${method} mined in block ${receipt.blockNumber}, ${confirmations} confirmations after ${Date.now() - started} ms`);
+    return receipt;
   }
 
   /**
@@ -337,7 +469,23 @@ export async function connectSepolia({ rpcUrl, privateKey, address, skinsAddress
     },
 
     async revealGrimoire(roomId, progress) {
-      const receipt = await send('revealGrimoire', [roomId], progress);
+      let receipt;
+      try {
+        receipt = await send('revealGrimoire', [roomId], progress);
+      } catch (err) {
+        const info = await contract.roomInfo(roomId).catch(() => null);
+        if (info?.state === REVEALING_STATE || info?.state === DONE_STATE) {
+          const handles = await contract.revealHandles(roomId).catch(() => null);
+          if (handles) {
+            const table = info.state === DONE_STATE
+              ? storedTable(info, await contract.revealedGrimoire(roomId).catch(() => []))
+              : null;
+            say(`revealGrimoire already triggered by another sender (${why(err)}): reconciling room state ${info.state}`);
+            return { handles: [...handles], txHash: null, ...(table && { table }) };
+          }
+        }
+        throw err;
+      }
       return { handles: [...mustEvent(receipt, 'RevealRequested').handles], txHash: receipt.hash };
     },
 

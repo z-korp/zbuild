@@ -1,10 +1,25 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BaseContract, FeeData, Interface, JsonRpcProvider, Network, Wallet } from 'ethers';
-import { ConfigurationError, RelayerRequestFailedError, RpcRateLimitError } from '@zama-fhe/sdk';
+import { BaseContract, FeeData, id, Interface, JsonRpcProvider, Network, Wallet } from 'ethers';
+import { ConfigurationError, HcuBlockLimitExceededError, HcuTransactionLimitExceededError, RelayerRequestFailedError, RpcRateLimitError } from '@zama-fhe/sdk';
 import GRIMOIRE_ABI from '../../contracts/abi/BlindBrewGrimoire.json' with { type: 'json' };
 import { decodeEffect } from '../../contracts/src/blindBrewGrimoire.ts';
-import { alreadyDone, bumpFee, connectSepolia, describeError, estimateGasPolicy, nonceRetryPolicy, retryPolicy, sepoliaFees, storedEffect, storedTable } from '../sepoliaChain.js';
+import {
+  alreadyDone,
+  bumpFee,
+  connectSepolia,
+  decodeHcuError,
+  describeError,
+  estimateGasPolicy,
+  isHcuBlockLimit,
+  isTerminalHcuLimit,
+  nonceRetryPolicy,
+  retryPolicy,
+  sepoliaFees,
+  storedEffect,
+  storedTable,
+  waitForNextBlock,
+} from '../sepoliaChain.js';
 
 const iface = new Interface(GRIMOIRE_ABI);
 
@@ -154,4 +169,317 @@ test('a reveal finalized by another sender: the stored table counts, only once r
   const table = [1n, 2n, 3n, 4n, 5n, 6n, 7n, 8n];
   assert.deepEqual(storedTable({ state: 3n }, table), [1, 2, 3, 4, 5, 6, 7, 8]);
   assert.equal(storedTable({ state: 2n }, table), null, 'still revealing: no table yet');
+});
+
+const HCU_BLOCK_SELECTOR = id('HCUBlockLimitExceeded()').slice(0, 10);
+const HCU_TX_SELECTOR = id('HCUTransactionLimitExceeded()').slice(0, 10);
+const HCU_DEPTH_SELECTOR = id('HCUTransactionDepthLimitExceeded()').slice(0, 10);
+const HCU_ALT_DEPTH_SELECTOR = id('HCUDepthLimitExceeded()').slice(0, 10);
+
+test('HCU errors are decoded explicitly by 4-byte selector: block limit is retryable, per-tx and depth limits are terminal', () => {
+  const blockErr = { code: 'CALL_EXCEPTION', action: 'estimateGas', data: HCU_BLOCK_SELECTOR };
+  const nestedBlockErr = { code: 'CALL_EXCEPTION', action: 'estimateGas', info: { error: { data: HCU_BLOCK_SELECTOR } } };
+  const txLimitErr = { code: 'CALL_EXCEPTION', action: 'estimateGas', data: HCU_TX_SELECTOR };
+  const depthLimitErr = { code: 'CALL_EXCEPTION', action: 'estimateGas', data: HCU_DEPTH_SELECTOR };
+  const altDepthErr = { code: 'CALL_EXCEPTION', action: 'estimateGas', data: HCU_ALT_DEPTH_SELECTOR };
+
+  assert.equal(decodeHcuError(blockErr), 'HCUBlockLimitExceeded');
+  assert.equal(decodeHcuError(nestedBlockErr), 'HCUBlockLimitExceeded');
+  assert.equal(isHcuBlockLimit(blockErr), true);
+  assert.equal(isTerminalHcuLimit(blockErr), false);
+  assert.equal(describeError(blockErr, iface), 'reverted with HCUBlockLimitExceeded');
+  assert.equal(estimateGasPolicy(blockErr, iface).retry, true);
+  assert.equal(retryPolicy(blockErr).retry, true);
+  assert.equal(retryPolicy(new HcuBlockLimitExceededError('block full')).retry, true);
+
+  for (const err of [txLimitErr, depthLimitErr, altDepthErr, new HcuTransactionLimitExceededError('too much HCU')]) {
+    assert.equal(isTerminalHcuLimit(err), true);
+    assert.equal(isHcuBlockLimit(err), false);
+    assert.equal(estimateGasPolicy(err, iface).retry, false, 'terminal HCU limit must never retry estimateGas');
+    assert.equal(retryPolicy(err).retry, false, 'terminal HCU limit must never retry in grimoire');
+  }
+  assert.equal(describeError(txLimitErr, iface), 'reverted with HCUTransactionLimitExceeded');
+  assert.equal(describeError(depthLimitErr, iface), 'reverted with HCUTransactionDepthLimitExceeded');
+  // Exhausted or ambiguous errors never trigger a second retry loop in fhevmGrimoire.js
+  assert.equal(retryPolicy(Object.assign({}, blockErr, { retriesExhausted: true })).retry, false);
+  assert.equal(retryPolicy({ code: 'NETWORK_ERROR', ambiguous: true }).retry, false);
+});
+
+test('HCUBlockLimitExceeded waits for a strictly higher block height and succeeds on the next block', async (t) => {
+  const hash = `0x${'b'.repeat(64)}`;
+  const receipt = { status: 1, hash, blockNumber: 101, logs: [] };
+  const blocks = [100, 100, 100, 101];
+  let blockReads = 0;
+  let estimates = 0;
+  let sends = 0;
+  const waits = [];
+  let provider;
+
+  t.mock.method(JsonRpcProvider.prototype, 'getNetwork', async function () {
+    provider = this;
+    return Network.from(11155111);
+  });
+  t.mock.method(JsonRpcProvider.prototype, 'getBlockNumber', async () => blocks[Math.min(blockReads++, blocks.length - 1)]);
+  t.mock.method(JsonRpcProvider.prototype, 'getFeeData', async () => new FeeData(1_000_002n, 2_000_002n, 2n));
+  t.mock.method(JsonRpcProvider.prototype, 'broadcastTransaction', async () => { throw new Error('Tests must never broadcast'); });
+  t.mock.method(BaseContract.prototype, 'getFunction', (method) => {
+    assert.equal(method, 'discard');
+    const call = async (_room, _potion, options) => {
+      sends++;
+      return { ...options, hash, nonce: 1, to: '0x0000000000000000000000000000000000000001', data: '0x', chainId: 11155111n, wait: async () => receipt };
+    };
+    call.estimateGas = async () => {
+      estimates++;
+      if (estimates === 1) throw Object.assign(new Error('block HCU full'), { code: 'CALL_EXCEPTION', action: 'estimateGas', data: HCU_BLOCK_SELECTOR });
+      assert.ok(blocks[Math.min(blockReads - 1, blocks.length - 1)] > 100, 'retry happens only after block height strictly increases');
+      return 50_000n;
+    };
+    return call;
+  });
+  t.after(() => provider?.destroy());
+
+  const chain = await connectSepolia({
+    rpcUrl: 'http://127.0.0.1:1',
+    privateKey: Wallet.createRandom().privateKey,
+    address: '0x0000000000000000000000000000000000000001',
+    log: { info() {} },
+    blockPollMs: 500,
+    maxBlockWaitMs: 5000,
+    wait: async (ms) => { waits.push(ms); },
+  });
+
+  assert.deepEqual(await chain.discard(1n, 2n), { txHash: hash });
+  assert.equal(estimates, 2);
+  assert.equal(sends, 1);
+  assert.deepEqual(waits, [500, 500], 'waited while block stayed at 100, proceeded as soon as block reached 101');
+});
+
+test('HCUBlockLimitExceeded respects bounded max wait delay and marks retriesExhausted (single retry budget)', async (t) => {
+  const waits = [];
+  let estimates = 0;
+  let provider;
+
+  t.mock.method(JsonRpcProvider.prototype, 'getNetwork', async function () {
+    provider = this;
+    return Network.from(11155111);
+  });
+  t.mock.method(JsonRpcProvider.prototype, 'getBlockNumber', async () => 500); // stuck block
+  t.mock.method(JsonRpcProvider.prototype, 'broadcastTransaction', async () => { throw new Error('Tests must never broadcast'); });
+  t.mock.method(BaseContract.prototype, 'getFunction', () => {
+    const call = async () => { throw new Error('must not send'); };
+    call.estimateGas = async () => {
+      estimates++;
+      throw Object.assign(new Error('block HCU full'), { code: 'CALL_EXCEPTION', action: 'estimateGas', data: HCU_BLOCK_SELECTOR });
+    };
+    return call;
+  });
+  t.after(() => provider?.destroy());
+
+  const chain = await connectSepolia({
+    rpcUrl: 'http://127.0.0.1:1',
+    privateKey: Wallet.createRandom().privateKey,
+    address: '0x0000000000000000000000000000000000000001',
+    log: { info() {} },
+    blockPollMs: 1000,
+    maxBlockWaitMs: 2500,
+    wait: async (ms) => { waits.push(ms); },
+  });
+
+  await assert.rejects(
+    chain.discard(1n, 2n),
+    (err) => err.retriesExhausted === true && chain.retryPolicy(err).retry === false,
+  );
+  assert.equal(estimates, 1, 'stops once maxBlockWaitMs expires without a higher block');
+  assert.deepEqual(waits, [1000, 1000, 500], 'total wait is strictly bounded by maxBlockWaitMs');
+
+  // Direct waitForNextBlock check
+  const directWaits = [];
+  const next = await waitForNextBlock({ getBlockNumber: async () => 42 }, 42, { maxWaitMs: 1500, pollMs: 600, wait: async (ms) => { directWaits.push(ms); } });
+  assert.equal(next, null);
+  assert.deepEqual(directWaits, [600, 600, 300]);
+});
+
+test('terminal HCU transaction/depth limit fails immediately without retry', async (t) => {
+  for (const selector of [HCU_TX_SELECTOR, HCU_DEPTH_SELECTOR]) {
+    let estimates = 0;
+    let sends = 0;
+    const waits = [];
+    let provider;
+
+    t.mock.method(JsonRpcProvider.prototype, 'getNetwork', async function () {
+      provider = this;
+      return Network.from(11155111);
+    });
+    t.mock.method(JsonRpcProvider.prototype, 'broadcastTransaction', async () => { throw new Error('Tests must never broadcast'); });
+    t.mock.method(BaseContract.prototype, 'getFunction', () => {
+      const call = async () => { sends++; throw new Error('must not send'); };
+      call.estimateGas = async () => {
+        estimates++;
+        throw Object.assign(new Error('terminal HCU'), { code: 'CALL_EXCEPTION', action: 'estimateGas', data: selector });
+      };
+      return call;
+    });
+
+    const chain = await connectSepolia({
+      rpcUrl: 'http://127.0.0.1:1',
+      privateKey: Wallet.createRandom().privateKey,
+      address: '0x0000000000000000000000000000000000000001',
+      log: { info() {} },
+      wait: async (ms) => { waits.push(ms); },
+    });
+
+    await assert.rejects(chain.discard(1n, 2n), (err) => chain.retryPolicy(err).retry === false);
+    assert.equal(estimates, 1, `selector ${selector} must not retry`);
+    assert.equal(sends, 0);
+    assert.deepEqual(waits, []);
+    provider?.destroy();
+    t.mock.restoreAll();
+  }
+});
+
+test('stale RPC state during estimateGas is still retried with backoff and succeeds', async (t) => {
+  const hash = `0x${'c'.repeat(64)}`;
+  const receipt = { status: 1, hash, blockNumber: 200, logs: [] };
+  let estimates = 0;
+  const waits = [];
+  let provider;
+
+  t.mock.method(JsonRpcProvider.prototype, 'getNetwork', async function () {
+    provider = this;
+    return Network.from(11155111);
+  });
+  t.mock.method(JsonRpcProvider.prototype, 'getFeeData', async () => new FeeData(1_000_002n, 2_000_002n, 2n));
+  t.mock.method(JsonRpcProvider.prototype, 'broadcastTransaction', async () => { throw new Error('Tests must never broadcast'); });
+  t.mock.method(BaseContract.prototype, 'getFunction', () => {
+    const call = async (_room, _potion, options) => ({
+      ...options, hash, nonce: 2, to: '0x0000000000000000000000000000000000000001', data: '0x', chainId: 11155111n, wait: async () => receipt,
+    });
+    call.estimateGas = async () => {
+      estimates++;
+      if (estimates === 1) {
+        throw Object.assign(new Error('stale state'), {
+          code: 'CALL_EXCEPTION', action: 'estimateGas', data: iface.encodeErrorResult('WrongPotionState', [0]),
+        });
+      }
+      return 45_000n;
+    };
+    return call;
+  });
+  t.after(() => provider?.destroy());
+
+  const chain = await connectSepolia({
+    rpcUrl: 'http://127.0.0.1:1',
+    privateKey: Wallet.createRandom().privateKey,
+    address: '0x0000000000000000000000000000000000000001',
+    log: { info() {} },
+    estimateDelayMs: 250,
+    wait: async (ms) => { waits.push(ms); },
+  });
+
+  assert.deepEqual(await chain.discard(1n, 2n), { txHash: hash });
+  assert.equal(estimates, 2);
+  assert.deepEqual(waits, [250]);
+});
+
+test('ambiguous broadcast never resends: marks sent/ambiguous when unconfirmed and reconciles receipt when mined', async (t) => {
+  const hash = `0x${'d'.repeat(64)}`;
+  const receipt = { status: 1, hash, blockNumber: 300, logs: [] };
+  let sends = 0;
+  let receiptChecks = 0;
+  let minedReceipt = null;
+  let provider;
+
+  t.mock.method(JsonRpcProvider.prototype, 'getNetwork', async function () {
+    provider = this;
+    return Network.from(11155111);
+  });
+  t.mock.method(JsonRpcProvider.prototype, 'getFeeData', async () => new FeeData(1_000_002n, 2_000_002n, 2n));
+  t.mock.method(JsonRpcProvider.prototype, 'getTransactionReceipt', async (h) => {
+    receiptChecks++;
+    assert.equal(h, hash);
+    return minedReceipt;
+  });
+  t.mock.method(JsonRpcProvider.prototype, 'broadcastTransaction', async () => { throw new Error('Tests must never broadcast'); });
+  t.mock.method(BaseContract.prototype, 'getFunction', () => {
+    const call = async () => {
+      sends++;
+      throw Object.assign(new Error('socket hang up'), { code: 'NETWORK_ERROR', transactionHash: hash });
+    };
+    call.estimateGas = async () => 50_000n;
+    return call;
+  });
+  t.after(() => provider?.destroy());
+
+  const chain = await connectSepolia({
+    rpcUrl: 'http://127.0.0.1:1',
+    privateKey: Wallet.createRandom().privateKey,
+    address: '0x0000000000000000000000000000000000000001',
+    log: { info() {} },
+    wait: async () => {},
+  });
+
+  // Case 1: no receipt found yet -> throws with sent=true, ambiguous=true, ZERO double send
+  await assert.rejects(
+    chain.discard(1n, 2n),
+    (err) => err.sent === true && err.ambiguous === true && chain.retryPolicy(err).retry === false,
+  );
+  assert.equal(sends, 1, 'must never resend after an ambiguous broadcast');
+  assert.equal(receiptChecks, 1);
+
+  // Case 2: receipt already mined on chain -> reconciles and returns it without resending
+  minedReceipt = receipt;
+  assert.deepEqual(await chain.discard(1n, 2n), { txHash: hash });
+  assert.equal(sends, 2, 'one send attempt for the second call, reconciled via receipt');
+  assert.equal(receiptChecks, 2);
+});
+
+test('concurrent revealGrimoire triggered by a third party reconciles Revealing and Revealed states cleanly', async (t) => {
+  const handles = Array.from({ length: 8 }, (_, i) => `0x${String(i + 1).padStart(64, '0')}`);
+  const table = [1n, 2n, 3n, 4n, 5n, 6n, 7n, 8n];
+  let roomState = 2n; // RoomState.Revealing
+  let estimates = 0;
+  let sends = 0;
+  let provider;
+
+  t.mock.method(JsonRpcProvider.prototype, 'getNetwork', async function () {
+    provider = this;
+    return Network.from(11155111);
+  });
+  t.mock.method(JsonRpcProvider.prototype, 'broadcastTransaction', async () => { throw new Error('Tests must never broadcast'); });
+  t.mock.method(BaseContract.prototype, 'getFunction', (method) => {
+    if (method === 'revealGrimoire') {
+      const call = async () => { sends++; throw new Error('must not send'); };
+      call.estimateGas = async () => {
+        estimates++;
+        throw Object.assign(new Error('wrong state'), {
+          code: 'CALL_EXCEPTION', action: 'estimateGas', data: iface.encodeErrorResult('WrongRoomState', [roomState]),
+        });
+      };
+      return call;
+    }
+    if (method === 'roomInfo') return async () => ({ state: roomState });
+    if (method === 'revealHandles') return async () => handles;
+    if (method === 'revealedGrimoire') return async () => table;
+    throw new Error(`unexpected method ${method}`);
+  });
+  t.after(() => provider?.destroy());
+
+  const chain = await connectSepolia({
+    rpcUrl: 'http://127.0.0.1:1',
+    privateKey: Wallet.createRandom().privateKey,
+    address: '0x0000000000000000000000000000000000000001',
+    log: { info() {} },
+    wait: async () => {},
+  });
+
+  // Third party already called revealGrimoire (Revealing): stops estimate retries at once and returns handles
+  assert.deepEqual(await chain.revealGrimoire(1n), { handles, txHash: null });
+  assert.equal(estimates, 1, 'alreadyDone stops estimateGas retries immediately for revealGrimoire');
+  assert.equal(sends, 0);
+
+  // Third party already finalized reveal too (Revealed): returns handles and stored table
+  roomState = 3n;
+  assert.deepEqual(await chain.revealGrimoire(1n), { handles, txHash: null, table: [1, 2, 3, 4, 5, 6, 7, 8] });
+  assert.equal(estimates, 2);
+  assert.equal(sends, 0);
 });

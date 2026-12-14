@@ -48,7 +48,7 @@ const proofDigest = (proof) => `0x${createHash('sha256').update(String(proof)).d
  *   drink(roomId: bigint, potionId: bigint): Promise<{ handle: string, txHash: string }>,
  *   finalizeDrink(roomId: bigint, potionId: bigint, ingredientCount: number, decrypted: Decrypted): Promise<{ effect: PotionEffect, txHash: string | null }>,
  *   openStone(roomId: bigint, potionId: bigint, stone: number): Promise<{ won: boolean, txHash: string }>,
- *   revealGrimoire(roomId: bigint): Promise<{ handles: string[], txHash: string }>,
+ *   revealGrimoire(roomId: bigint): Promise<{ handles: string[], txHash: string | null, table?: (number | bigint)[] }>,
  *   finalizeReveal(roomId: bigint, decrypted: Decrypted): Promise<{ table: (number | bigint)[], txHash: string | null }>,
  *   publicDecrypt(handles: string[]): Promise<Decrypted>,
  *   retryPolicy?: (err: unknown) => { retry: boolean, delayMs?: number },
@@ -294,7 +294,14 @@ export function createFhevmGrimoire({ chain, onChange = () => {}, onTelemetry = 
           // One batch, in the event's order (the proof is bound to it): 8 euint32 = 256 bits,
           // well within the relayer's 2048-bit limit per public decryption
           const requested = await chain.revealGrimoire(roomId, mining(stage, 'pending'));
-          stage('decrypting', { handle: requested.handles[0], tx: requested.txHash, step: 'kms' });
+          if (requested.table) {
+            stage('verified', { ...(requested.txHash && { tx: requested.txHash }) });
+            return {
+              ...revealedTable(requested.table),
+              chain: { ...grimoire.info(), revealTx: requested.txHash ?? null, finalizeTx: null },
+            };
+          }
+          stage('decrypting', { handle: requested.handles[0], ...(requested.txHash && { tx: requested.txHash }), step: 'kms' });
           // The reveal waits for its mined finalize: the verdict needs the proof checked on chain
           const { done } = await decryptAndFinalize(requested.handles, (d, progress) => chain.finalizeReveal(roomId, d, progress), stage);
           const { table, txHash, proof } = await done;
