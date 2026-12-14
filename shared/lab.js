@@ -173,9 +173,10 @@ export class Lab {
       if (!reachable()) return false; // the game moved on while the grimoire answered
     }
     // Taking a stone frees the whole hand/pouch in one action, only after it succeeds.
-    // Ingredients stay at the player's feet and can be collected again after the stone is set.
+    // Keep them recoverable even when the island stone is grabbed mid-jump over the acid.
+    const ingredientsAt = inAcid([pl.p[0], 0, pl.p[2]]) ? stone.p : pl.p;
     if (!pl.hand) nextInHand(pl);
-    while (pl.hand) this.discard(pl);
+    while (pl.hand) this.discard(pl, ingredientsAt);
     if (stone.at === 'home') stone.openedBy = pl.fx?.potion; // the answer that let it leave its spot
     stone.at = 'held';
     stone.holder = pl.id;

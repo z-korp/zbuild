@@ -84,3 +84,14 @@ test('MovementGuard blocks size -2 at the same tunnel where an eligible Tiny wal
     else assert.equal(result.p[2], STONE_SPOTS[2].stone[2]);
   }
 });
+
+test('taking the island stone mid-jump sets ingredients on the island instead of dissolving them in acid', async () => {
+  const lab = new Lab();
+  const pl = player();
+  const island = STONE_SPOTS[0].stone;
+  pl.p = [island[0] + 1.4, 0.5, island[2]];
+  pl.fx = { scale: 1, gravity: 0.3, speed: 2 };
+  assert.equal(await lab.takeStone(pl, 0), true);
+  assert.equal(lab.ground.size, 3);
+  for (const item of lab.ground.values()) assert.deepEqual(item.p, island);
+});

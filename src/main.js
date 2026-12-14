@@ -586,7 +586,7 @@ function receive(msg) {
       }
       break;
     case 'inventory': {
-      if (msg.stone != null && lab.stone === null && (lab.hand || lab.pouch.length)) banner('<b>Stone taken.</b><br>Your ingredients are on the ground at your feet.', 4);
+      if (msg.stone != null && lab.stone === null && (lab.hand || lab.pouch.length)) banner('<b>Stone taken.</b><br>Your ingredients are on the ground nearby.', 4);
       const pouch = msg.pouch ?? [];
       const carried = (msg.hand ? 1 : 0) + pouch.length;
       const poured = carried < lab.carried && lab.nearCauldron(player.position);
