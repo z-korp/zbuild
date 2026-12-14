@@ -3,7 +3,7 @@
 // GRIMOIRE_MODE=fhevm. The server wallet is every room's host: it pays the gas, and its key stays
 // in server/.env.
 
-import { AbiCoder, Contract, id, JsonRpcProvider, NonceManager, Wallet, ZeroAddress } from 'ethers';
+import { AbiCoder, Contract, id, JsonRpcProvider, NonceManager, Transaction, Wallet, ZeroAddress } from 'ethers';
 import { isRetryable, retryAfterSeconds, ZamaError, ZamaSDK } from '@zama-fhe/sdk';
 import { sepolia } from '@zama-fhe/sdk/chains';
 import { createConfig } from '@zama-fhe/sdk/ethers';
@@ -18,15 +18,25 @@ const TERMINAL_ETHERS = new Set(['CALL_EXCEPTION', 'INSUFFICIENT_FUNDS', 'INVALI
 const TERMINAL_ZAMA = new Set(['CONFIGURATION', 'TRANSACTION_REVERTED', 'HCU_TRANSACTION_LIMIT_EXCEEDED']);
 /** Definite pre-broadcast rejections where the RPC never accepted the transaction into the mempool. */
 const PRE_BROADCAST_REJECT = new Set(['CALL_EXCEPTION', 'INSUFFICIENT_FUNDS', 'INVALID_ARGUMENT', 'UNSUPPORTED_OPERATION', 'NONCE_EXPIRED', 'REPLACEMENT_UNDERPRICED']);
+const PRE_BROADCAST_REJECT_MSG = /max fee per gas less than block base fee|fee cap less than block base fee|transaction underpriced|txpool is full|intrinsic gas too low/i;
+
+function errorText(err) {
+  return [err?.shortMessage, err?.message, err?.info?.error?.message, err?.error?.message, err?.cause?.message]
+    .filter((s) => typeof s === 'string')
+    .join(' ');
+}
+
+export function isPreBroadcastRejection(err) {
+  return PRE_BROADCAST_REJECT.has(err?.code) || PRE_BROADCAST_REJECT_MSG.test(errorText(err));
+}
 
 /** Zama HCULimit host-contract custom error 4-byte selectors (not in our contract ABI). */
 const HCU_SELECTORS = new Map([
   [id('HCUBlockLimitExceeded()').slice(0, 10), 'HCUBlockLimitExceeded'],
   [id('HCUTransactionLimitExceeded()').slice(0, 10), 'HCUTransactionLimitExceeded'],
   [id('HCUTransactionDepthLimitExceeded()').slice(0, 10), 'HCUTransactionDepthLimitExceeded'],
-  [id('HCUDepthLimitExceeded()').slice(0, 10), 'HCUDepthLimitExceeded'],
 ]);
-const TERMINAL_HCU = new Set(['HCUTransactionLimitExceeded', 'HCUTransactionDepthLimitExceeded', 'HCUDepthLimitExceeded']);
+const TERMINAL_HCU = new Set(['HCUTransactionLimitExceeded', 'HCUTransactionDepthLimitExceeded']);
 
 /** First hex revert payload carried on an ethers/RPC error or its nested cause/info. */
 function errorData(err) {
@@ -40,7 +50,7 @@ function errorData(err) {
 export function decodeHcuError(err) {
   if (err?.code === 'HCU_BLOCK_LIMIT_EXCEEDED' || err?.revert?.name === 'HCUBlockLimitExceeded') return 'HCUBlockLimitExceeded';
   if (err?.code === 'HCU_TRANSACTION_LIMIT_EXCEEDED' || err?.revert?.name === 'HCUTransactionLimitExceeded') return 'HCUTransactionLimitExceeded';
-  if (err?.revert?.name === 'HCUTransactionDepthLimitExceeded' || err?.revert?.name === 'HCUDepthLimitExceeded') return err.revert.name;
+  if (err?.revert?.name === 'HCUTransactionDepthLimitExceeded') return 'HCUTransactionDepthLimitExceeded';
   const data = errorData(err);
   return data ? (HCU_SELECTORS.get(data.slice(0, 10).toLowerCase()) ?? null) : null;
 }
@@ -73,9 +83,11 @@ export function storedEffect(info) {
   return info.state === DONE_STATE /* PotionState.Drunk */ ? toEffect(info.effect) : null;
 }
 
-/** roomInfo() and revealedGrimoire(): the table finalizeReveal stored, or null while not revealed. */
+/** roomInfo() and revealedGrimoire(): the table finalizeReveal stored, or null while not revealed or incomplete. */
 export function storedTable(info, table) {
-  return info.state === DONE_STATE /* RoomState.Revealed */ ? [...table].map(Number) : null;
+  if (info?.state !== DONE_STATE /* RoomState.Revealed */) return null;
+  if (!Array.isArray(table) || table.length !== 8 || !table.some((row) => BigInt(row) !== 0n)) return null;
+  return [...table].map(Number);
 }
 
 /** How long one transaction may stay unmined before it is sent again with higher fees, and how often. */
@@ -87,6 +99,8 @@ const POLLING_INTERVAL_MS = 1000;
 const NEXT_BLOCK_MAX_WAIT_MS = 24_000;
 const ESTIMATE_TRIES = 5;
 const ESTIMATE_DELAY_MS = 3000;
+const RECONCILE_TRIES = 3;
+const RECONCILE_DELAY_MS = 1000;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /** Public RPCs can suggest a 2-wei tip, below some Sepolia builders' inclusion threshold. */
 const MIN_PRIORITY_FEE_PER_GAS = 100_000_000n; // 0.1 gwei, in test ETH
@@ -209,6 +223,8 @@ export async function connectSepolia({
   estimateDelayMs = ESTIMATE_DELAY_MS,
   blockPollMs = POLLING_INTERVAL_MS,
   maxBlockWaitMs = NEXT_BLOCK_MAX_WAIT_MS,
+  reconcileTries = RECONCILE_TRIES,
+  reconcileDelayMs = RECONCILE_DELAY_MS,
   wait = sleep,
 }) {
   const provider = new JsonRpcProvider(rpcUrl, undefined, { pollingInterval: POLLING_INTERVAL_MS });
@@ -230,18 +246,37 @@ export async function connectSepolia({
   const blockWaitOpts = { maxWaitMs: maxBlockWaitMs, pollMs: blockPollMs, wait };
 
   /**
-   * Reconcile an ambiguous send/wait failure by checking whether a known transaction hash was
-   * already mined on chain. Returns the receipt if mined with status 1, throws with `{ sent: true }`
-   * if mined as a revert, or returns null if no receipt is available yet.
+   * Reconcile an ambiguous wait failure by checking whether `txHash` was already mined on chain.
+   * Returns the receipt if mined with status 1, throws with `{ sent: true }` if mined as a revert,
+   * or returns null if no receipt is available yet.
    */
-  async function reconcileReceipt(method, err) {
-    const txHash = err?.transactionHash ?? err?.hash ?? err?.transaction?.hash;
+  async function reconcileReceipt(method, txHash) {
     if (typeof txHash !== 'string') return null;
     const receipt = await provider.getTransactionReceipt(txHash).catch(() => null);
     if (!receipt) return null;
     if (receipt.status !== 1) throw Object.assign(new Error(`${method} reverted (${receipt.hash ?? txHash})`), { sent: true });
     say(`${method} reconciled receipt ${receipt.hash} in block ${receipt.blockNumber}`);
     return receipt;
+  }
+
+  /**
+   * Reconcile an ambiguous broadcast by polling for either a mined receipt or a pending
+   * transaction for `txHash`. Returns `{ receipt }` if mined with status 1, `{ tx }` if found
+   * in the mempool, throws with `{ sent: true }` if mined as a revert, or returns null.
+   */
+  async function reconcileBroadcast(method, txHash) {
+    if (typeof txHash !== 'string') return null;
+    for (let check = 1; check <= reconcileTries; check++) {
+      const receipt = await reconcileReceipt(method, txHash);
+      if (receipt) return { receipt };
+      const pendingTx = await provider.getTransaction(txHash).catch(() => null);
+      if (pendingTx) {
+        say(`${method} reconciled pending tx ${pendingTx.hash} nonce ${pendingTx.nonce}`);
+        return { tx: pendingTx };
+      }
+      if (check < reconcileTries) await wait(reconcileDelayMs);
+    }
+    return null;
   }
 
   /**
@@ -256,36 +291,72 @@ export async function connectSepolia({
     // HCUBlockLimitExceeded() (waiting for a strictly higher block height before retrying).
     // Estimated apart, before the nonce manager hands out a nonce: a failed estimation inside
     // sendTransaction would leave a nonce gap that stalls every later transaction of the wallet.
-    let tx;
+    let estimated;
     for (let attempt = 1; ; attempt++) {
-      let estimated;
+      const beforeBlock = provider.getBlockNumber().catch(() => null);
       try {
         estimated = await on[method].estimateGas(...args);
+        break;
       } catch (err) {
         if (!estimateGasPolicy(err, on.interface, method).retry) throw err;
         if (attempt >= estimateTries) throw Object.assign(err, { retriesExhausted: true });
         if (isHcuBlockLimit(err)) {
-          const failingBlock = err?.blockNumber != null ? Number(err.blockNumber) : await provider.getBlockNumber().catch(() => null);
+          const failingBlock = await beforeBlock;
           say(`${method} hit HCUBlockLimitExceeded at block ${failingBlock ?? '?'}, waiting for next block (retry ${attempt}/${estimateTries - 1})`);
-          const nextBlock = failingBlock != null ? await waitForNextBlock(provider, failingBlock, blockWaitOpts) : null;
-          if (nextBlock == null) throw Object.assign(err, { retriesExhausted: true });
+          if (failingBlock != null) {
+            const nextBlock = await waitForNextBlock(provider, failingBlock, blockWaitOpts);
+            if (nextBlock == null) throw Object.assign(err, { retriesExhausted: true });
+          } else {
+            await wait(blockPollMs);
+          }
         } else {
           const ms = estimateDelayMs * 2 ** (attempt - 1);
           say(`${method} estimateGas failed (${why(err, on)}), retry ${attempt} in ${ms} ms`);
           await wait(ms);
         }
-        continue;
       }
-      progress({ step: 'checked' });
-      // Headroom over the estimate, which is exact for the state it ran on: a concurrent transaction
-      // of the same room can change the path before this one mines (two stones set at once: the one
-      // that mines last also emits RoomWon and ran out of gas on an exact limit). Only gas used is paid.
-      const gasLimit = estimated + estimated / GAS_HEADROOM_DIV;
-      // Fetch fees before assigning a nonce. Raising only the tip would leave ethers' old max fee
-      // too small to pay it (the live RPC suggested just 2 wei).
-      const fees = sepoliaFees(await provider.getFeeData());
-      try {
-        tx = await retry(() => on[method](...args, { gasLimit, ...fees }), {
+    }
+    progress({ step: 'checked' });
+    // Headroom over the estimate, which is exact for the state it ran on: a concurrent transaction
+    // of the same room can change the path before this one mines (two stones set at once: the one
+    // that mines last also emits RoomWon and ran out of gas on an exact limit). Only gas used is paid.
+    const gasLimit = estimated + estimated / GAS_HEADROOM_DIV;
+    // Fetch fees before assigning a nonce. Raising only the tip would leave ethers' old max fee
+    // too small to pay it (the live RPC suggested just 2 wei).
+    const fees = sepoliaFees(await provider.getFeeData());
+    let tx;
+    let broadcastTxHash = null;
+    let broadcastAttempted = false;
+    try {
+      tx = await retry(
+        async () => {
+          broadcastTxHash = null;
+          broadcastAttempted = false;
+          const fn = on[method];
+          if (typeof fn.populateTransaction === 'function') {
+            // Prepare and sign locally before broadcast so we always know txHash even when the
+            // RPC error carries no hash, and pre-broadcast failures stay retryable.
+            let signed;
+            let nonceClaimed = false;
+            try {
+              const populated = await fn.populateTransaction(...args, { gasLimit, ...fees, chainId, type: 2 });
+              const noncePromise = signer.getNonce('pending');
+              signer.increment();
+              nonceClaimed = true;
+              const nonce = await noncePromise;
+              signed = await wallet.signTransaction({ ...populated, nonce, chainId, type: 2 });
+              broadcastTxHash = Transaction.from(signed).hash;
+            } catch (prepErr) {
+              if (nonceClaimed) signer.reset();
+              throw prepErr;
+            }
+            broadcastAttempted = true;
+            return await provider.broadcastTransaction(signed);
+          }
+          broadcastAttempted = true;
+          return await fn(...args, { gasLimit, ...fees });
+        },
+        {
           tries: 3,
           delayMs: 1000,
           wait,
@@ -295,25 +366,23 @@ export async function connectSepolia({
             signer.reset();
             say(`${method} nonce taken (${err.code}), nonce read again, retry ${nonceAttempt}`);
           },
-        });
-        break;
-      } catch (err) {
-        // The nonce manager counted this nonce before the send failed: without a reset, every later
-        // transaction of the wallet would wait behind a nonce that never comes
+        },
+      );
+    } catch (err) {
+      if (!broadcastAttempted) throw err;
+      if (isPreBroadcastRejection(err)) {
         signer.reset();
-        if (isHcuBlockLimit(err) && err?.code === 'CALL_EXCEPTION') {
-          if (attempt >= estimateTries) throw Object.assign(err, { retriesExhausted: true });
-          const failingBlock = err?.blockNumber != null ? Number(err.blockNumber) : await provider.getBlockNumber().catch(() => null);
-          say(`${method} hit HCUBlockLimitExceeded before broadcast at block ${failingBlock ?? '?'}, waiting for next block (retry ${attempt}/${estimateTries - 1})`);
-          const nextBlock = failingBlock != null ? await waitForNextBlock(provider, failingBlock, blockWaitOpts) : null;
-          if (nextBlock == null) throw Object.assign(err, { retriesExhausted: true });
-          continue;
-        }
-        if (PRE_BROADCAST_REJECT.has(err?.code)) throw err;
-        // Ambiguous broadcast: RPC/network dropped while submitting the signed tx; it may already
-        // be in the mempool or mined. Reconcile via receipt if a hash is known, never resend.
-        const recovered = await reconcileReceipt(method, err);
-        if (recovered) return recovered;
+        throw err;
+      }
+      // Ambiguous broadcast: RPC/network dropped while submitting the signed tx; it may already
+      // be in the mempool or mined. Reconcile via receipt or pending tx, never resend.
+      const txHash = broadcastTxHash ?? err?.transactionHash ?? err?.hash ?? err?.transaction?.hash;
+      const recovered = await reconcileBroadcast(method, txHash);
+      if (recovered?.receipt) return recovered.receipt;
+      if (recovered?.tx) {
+        tx = recovered.tx;
+      } else {
+        signer.reset();
         throw Object.assign(err, { sent: true, ambiguous: true });
       }
     }
@@ -323,7 +392,7 @@ export async function connectSepolia({
     try {
       receipt = await mined(method, tx, progress);
     } catch (err) {
-      receipt = await reconcileReceipt(method, { hash: tx.hash }).catch(() => null);
+      receipt = await reconcileReceipt(method, tx.hash);
       if (!receipt) {
         // Out on the chain: sending it again could do it twice (a second room, a second potion)
         throw Object.assign(err, { sent: true });
@@ -477,9 +546,10 @@ export async function connectSepolia({
         if (info?.state === REVEALING_STATE || info?.state === DONE_STATE) {
           const handles = await contract.revealHandles(roomId).catch(() => null);
           if (handles) {
-            const table = info.state === DONE_STATE
-              ? storedTable(info, await contract.revealedGrimoire(roomId).catch(() => []))
+            const stored = info.state === DONE_STATE
+              ? await contract.revealedGrimoire(roomId).catch(() => null)
               : null;
+            const table = storedTable(info, stored);
             say(`revealGrimoire already triggered by another sender (${why(err)}): reconciling room state ${info.state}`);
             return { handles: [...handles], txHash: null, ...(table && { table }) };
           }

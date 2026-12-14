@@ -64,19 +64,36 @@ that potion (`StoneOpened`), and the third stone emits `RoomWon`. Nothing else i
 
 ## Threat Model & Post-Hackathon Roadmap
 
-The v1 hackathon build intentionally uses a **trusted host / relayer** model so players need zero gas, zero wallet popups during gameplay, and sub-second gameplay responsiveness while keeping the grimoire table strictly confidential (neither the server nor any player can read the table or potion sums before reveal, and every drink and reveal is KMS-proven on chain). Two trust boundaries remain explicit in v1:
+The v1 hackathon build intentionally uses a **trusted host / relayer** model so players need zero gas, zero wallet
+popups during gameplay, and brewing never waits for a block (while `drink` and `reveal` still wait for mined
+transactions and KMS decryption), with no ACL grant on the table or potion sums and every drink and reveal KMS-proven
+on chain. Two trust boundaries remain explicit in v1:
 
-- **Host-chosen roster and private grants.** `BlindBrewGrimoire` restricts `brew`, `sealClue`, `drink`, `discard` and `openStone` to the room host. A malicious host cannot read the table directly, but it chooses which session addresses receive `sealClue` grants (up to `MAX_CLUES` = 8 fields, each publicly logged via `ClueSealed`) and `TastingNoteSealed` brewer grants.
-- **Trusted minter relayer for `MushySkins`.** Because the server wallet is every room's host, `MushySkins.mintSkin(roomId, to)` trusts the host to designate winner recipient addresses for a won room (`RoomWon`), bounded by `MAX_WINNERS_PER_ROOM`.
+- **Host-chosen roster and private grants.** `BlindBrewGrimoire` restricts `brew`, `sealClue`, `drink`, `discard` and
+  `openStone` to the room host. A malicious host cannot read the table or potion sums directly, but it chooses which
+  session addresses receive `sealClue` grants (up to `MAX_CLUES` = 8 fields, each publicly logged via `ClueSealed`) and
+  unbounded per-potion `TastingNoteSealed` grants via `brew(..., brewer)` (each publicly logged).
+- **Trusted minter relayer for `MushySkins`.** Because the server wallet is every room's host,
+  `MushySkins.mintSkin(roomId, to)` trusts the host to designate winner recipient addresses for a won room (`RoomWon`),
+  bounded by `MAX_WINNERS_PER_ROOM`.
 
 Planned post-hackathon evolutions (without changing the core FHE gameplay model):
 
-- **Committed roster & extended client verification.** Commit a sorted player session roster at `createRoom` so `sealClue` and `brew` grants are bound on chain to verified room participants, and extend the client-side verifier (`src/web3/verifyReveal.js`) to audit `ClueSealed` and `TastingNoteSealed` events alongside drinks and the final table.
-- **Winner-session-signed NFT claims.** Replace host-directed `mintSkin` with an EIP-712 claim signed by a committed winner's session key (binding `roomId` and recipient wallet), eliminating open minter trust and preventing retroactive claims for non-participants.
+- **Committed roster & extended client verification.** Commit a sorted player session roster at `createRoom` so
+  `sealClue` and `brew` grants are bound on chain to verified room participants, and extend the client-side verifier
+  (`src/web3/verifyReveal.js`) to audit `ClueSealed` and `TastingNoteSealed` events alongside drinks and the final
+  table.
+- **Winner-session-signed NFT claims.** Replace host-directed `mintSkin` with an EIP-712 claim signed by a committed
+  winner's session key (binding `roomId` and recipient wallet), eliminating open minter trust and preventing
+  retroactive claims for non-participants.
 - **ABI-stable HCU & gas optimizations (already identified):**
-  - Reuse the already-computed `potion.note` (`ebool`) in `drink()` when a tasting note was sealed during `brew()` (**−116k HCU** per drunk potion).
-  - Remove the redundant `FHE.and` mask in `_unstable()` since the instability field occupies the top populated bits of the packed `euint32` (**−32k HCU** per instability check).
-  - Flatten `Effect` fields directly into `Potion` slot 0 to shrink the `Potion` struct from **5 → 4 storage slots**, saving a cold `SSTORE` on every `finalizeDrink`.
+  - Reuse the already-computed `potion.note` (`ebool`) in `drink()` when a tasting note was sealed during `brew()`
+    (**−116k HCU** per drunk player potion).
+  - Remove the redundant `FHE.and` mask in `_unstable()` since the instability field occupies the top populated bits of
+    the packed `euint32` (**−32k HCU** per instability check in `brew()` or a bot `drink()` — not additive with the
+    `−116k HCU` saving above on the same `drink()` call).
+  - Flatten `Effect` fields directly into `Potion` slot 0 to shrink the `Potion` struct from **5 → 4 storage slots**,
+    saving a cold `SSTORE` on every `finalizeDrink`.
 
 ## Licence
 
