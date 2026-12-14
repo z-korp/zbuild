@@ -207,13 +207,12 @@
       #fhe-drawer .st-sealed, #fhe-drawer .st-verified { border-left-color: #69f0ae; }
       #fhe-drawer .st-sealed .stage, #fhe-drawer .st-verified .stage { color: #69f0ae; }
       #fhe-drawer .st-failed { border-left-color: #ff5252; }
-      #fhe-status { left: 0; top: 0; display: none; align-items: center; gap: 8px; white-space: nowrap; padding: 0 calc(var(--hud-u) * 6);
+      #fhe-status { display: none; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 8px; padding: 0 calc(var(--hud-u) * 6);
         font: 600 calc(var(--hud-u) * 16)/1.2 var(--font-text); }
       #fhe-status.on { display: flex; }
       #fhe-status .step, #fhe-status .elapsed { color: #5a4128; font-size: calc(var(--hud-u) * 14); }
       #fhe-status .elapsed { font-variant-numeric: tabular-nums; min-width: 3ch; }
-      #fhe-status a { color: #6e1f1f; pointer-events: auto; font-family: ui-monospace, monospace; font-size: 12px; }
-      #fhe-status[data-anchor="bottom"], #fhe-status.docked { left: 50%; top: auto; bottom: var(--hud-stack-2); transform: translateX(-50%) !important; }
+      #fhe-status a { color: #6e1f1f; font-family: ui-monospace, monospace; font-size: 12px; }
       .spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid rgba(42, 29, 18, 0.25); border-top-color: #2a1d12;
         animation: fhe-spin 0.8s linear infinite; }
       @keyframes fhe-spin { to { transform: rotate(360deg); } }
@@ -390,14 +389,16 @@
       <div id="belt"></div>
     </div>
     <div id="fhe-pill" class="hud hud-tag"></div>
-    <div id="fhe-status" class="hud hud-tag"></div>
     <aside id="fhe-drawer" aria-label="Encrypted state inspector"></aside>
     <div id="chat-log"></div>
     <input id="chat-input" maxlength="140" placeholder="Whisper to the party… (Enter)" />
-    <div id="hud-hint" class="hud"></div>
-    <div id="hud-banner" class="hud"></div>
-    <div id="hud-effect" class="hud"></div>
-    <div id="ui-toast" aria-live="polite"></div>
+    <div id="hud-bottom">
+      <div id="hud-banner" class="hud"></div>
+      <div id="ui-toast" aria-live="polite"></div>
+      <div id="fhe-status" class="hud hud-tag"></div>
+      <div id="hud-effect" class="hud"></div>
+      <div id="hud-hint" class="hud"></div>
+    </div>
     <div id="fx-midnight"></div>
     <div id="gameover"></div>
     <div id="reveal"></div>

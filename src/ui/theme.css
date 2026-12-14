@@ -190,10 +190,9 @@ body.midnight-seq :is(.hud, #crosshair, #chat-log, #fx-vignette, #chat-input, #g
   --hud-ink: #2a1d12;
   --hud-ink-soft: #5a4128;
   --hud-tag: url('/ui/hud/tag.webp');
-  /* Bottom-centre stack, from the screen edge up: potion (vial 54u tall), then the docked chain
-     pill. Fixed slots, so they never overlap. The grimoire's controls go top right, off the book. */
-  --hud-stack-1: calc(var(--hud-u) * 18);
-  --hud-stack-2: calc(var(--hud-u) * 84);
+  /* Reserve the same side lane for chat and the centered notification stack. */
+  --hud-chat-width: min(420px, 26vw);
+  --hud-bottom-width: min(calc(var(--hud-u) * 740), calc(100vw - 2 * var(--hud-chat-width) - 76px));
   --hud-shadow: 0 1px 2px rgba(0, 0, 0, 0.95), 0 0 6px rgba(0, 0, 0, 0.8), 0 0 16px rgba(0, 0, 0, 0.5);
 }
 
@@ -519,19 +518,44 @@ body.midnight-seq :is(.hud, #crosshair, #chat-log, #fx-vignette, #chat-input, #g
   opacity: 0.8;
 }
 
-/* Center: the interaction prompt, the HUD's focal element. A long prompt wraps inside its tag
-   (the parchment stretches) instead of spilling past it. */
-#hud-hint {
+/* A single bottom-center flow: visible notices grow upward, with no empty slots or collisions.
+   Scale with height too, so simultaneous notices leave the crosshair clear on a 720p display. */
+#hud-bottom {
+  --hud-u: clamp(0.85px, min(0.04vw + 0.5px, 0.12vh), 1.35px);
+  position: fixed;
   left: 50%;
-  top: calc(50% + 30px);
-  transform: translateX(-50%);
+  bottom: max(calc(var(--hud-u) * 16), env(safe-area-inset-bottom));
+  transform: translateX(-50%) scale(var(--hud-fit, 1));
+  transform-origin: center bottom;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(var(--hud-u) * 4);
+  width: var(--hud-bottom-width);
+  pointer-events: none;
+}
+#hud-bottom > * {
+  position: static;
+  flex: none;
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+/* The book occupies the lower view. Keep all notices off its pages; its controls stay top-right. */
+body:has(#book-hint.book-open) #hud-bottom {
+  visibility: hidden;
+}
+
+/* Bottom-most: the interaction prompt. Long prompts wrap inside their parchment tag. */
+#hud-hint {
   width: max-content;
-  max-width: min(calc(var(--hud-u) * 640), calc(100vw - 40px));
   padding: 0 calc(var(--hud-u) * 8);
   font-family: var(--font-text);
   font-size: calc(var(--hud-u) * 19);
   font-weight: 600;
-  line-height: 1.45;
+  line-height: 1.3;
   text-align: center;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -547,31 +571,26 @@ body.midnight-seq :is(.hud, #crosshair, #chat-log, #fx-vignette, #chat-input, #g
   margin: 0 calc(var(--hud-u) * 3);
 }
 
-/* Top-center: short announcements, ink-gold title over a hand-drawn divider */
+/* Above the other notices: short announcements with an ink-gold title and divider. */
 #hud-banner {
-  left: 50%;
-  top: calc(var(--hud-u) * 70);
-  transform: translate(-50%, -6px);
-  max-width: min(calc(var(--hud-u) * 760), calc(100vw - 40px));
+  display: none;
   font-family: var(--font-text);
   font-size: calc(var(--hud-u) * 19);
   font-weight: 600;
-  line-height: 1.35;
+  line-height: 1.25;
   text-align: center;
   color: #f6ecd6;
-  opacity: 0;
-  transition: opacity 0.3s ease, transform 0.3s ease;
 }
 #hud-banner.visible {
-  opacity: 1;
-  transform: translate(-50%, 0);
+  display: block;
+  animation: fade-in 0.3s ease;
 }
 #hud-banner b {
   display: block;
-  padding-bottom: calc(var(--hud-u) * 12);
+  padding-bottom: calc(var(--hud-u) * 6);
   margin-bottom: calc(var(--hud-u) * 2);
   font-family: var(--font-display);
-  font-size: calc(var(--hud-u) * 27);
+  font-size: calc(var(--hud-u) * 22);
   font-weight: 700;
   color: var(--gold-hi);
   letter-spacing: 0.03em;
@@ -589,9 +608,6 @@ body.midnight-seq :is(.hud, #crosshair, #chat-log, #fx-vignette, #chat-input, #g
 
 /* Bottom-center: active potion, a vial and a tag whose ink bar drains */
 #hud-effect {
-  left: 50%;
-  bottom: var(--hud-stack-1);
-  transform: translateX(-50%);
   display: flex;
   align-items: center;
   gap: calc(var(--hud-u) * 4);
@@ -606,7 +622,8 @@ body.midnight-seq :is(.hud, #crosshair, #chat-log, #fx-vignette, #chat-input, #g
 }
 #hud-effect .fx-tag {
   display: grid;
-  grid-template-columns: auto auto;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
   column-gap: calc(var(--hud-u) * 14);
   row-gap: calc(var(--hud-u) * 4);
@@ -614,6 +631,7 @@ body.midnight-seq :is(.hud, #crosshair, #chat-log, #fx-vignette, #chat-input, #g
   font-family: var(--font-text);
   font-size: calc(var(--hud-u) * 19);
   font-weight: 700;
+  line-height: 1.2;
 }
 #hud-effect .fx-time {
   justify-self: end;
@@ -635,13 +653,9 @@ body.midnight-seq :is(.hud, #crosshair, #chat-log, #fx-vignette, #chat-input, #g
   transition: width 1s linear;
 }
 
-/* Bottom-right: toast */
+/* Toasts share the bottom flow, including copy/invite feedback while a menu is open. */
 #ui-toast {
-  position: fixed;
-  right: calc(var(--hud-u) * 18);
-  bottom: calc(var(--hud-u) * 20);
-  z-index: 60;
-  display: inline-flex;
+  display: none;
   align-items: center;
   gap: calc(var(--hud-u) * 8);
   padding: 0 calc(var(--hud-u) * 8);
@@ -649,13 +663,10 @@ body.midnight-seq :is(.hud, #crosshair, #chat-log, #fx-vignette, #chat-input, #g
   font-size: calc(var(--hud-u) * 18);
   font-weight: 600;
   pointer-events: none;
-  opacity: 0;
-  transform: translateY(8px);
-  transition: opacity 0.24s ease, transform 0.24s ease;
 }
 #ui-toast.visible {
-  opacity: 1;
-  transform: none;
+  display: flex;
+  animation: fade-in 0.24s ease;
 }
 #ui-toast .ui-icon {
   width: calc(var(--hud-u) * 20);
@@ -671,7 +682,8 @@ body.midnight-seq :is(.hud, #crosshair, #chat-log, #fx-vignette, #chat-input, #g
   z-index: 10;
   display: grid;
   gap: 4px;
-  max-width: min(420px, 42vw);
+  max-width: var(--hud-chat-width);
+  overflow-wrap: anywhere;
   pointer-events: none;
   font-size: var(--fs-sm);
   line-height: 1.35;
@@ -695,7 +707,7 @@ body.midnight-seq :is(.hud, #crosshair, #chat-log, #fx-vignette, #chat-input, #g
   bottom: 18px;
   z-index: 15;
   display: none;
-  width: min(380px, calc(100vw - 44px));
+  width: min(380px, var(--hud-chat-width));
   padding: 8px 12px;
   font-family: var(--font-ui);
   font-size: var(--fs-sm);

@@ -14,9 +14,22 @@ const HUD_ART = '/ui/hud/';
 
 const keycaps = (s) => esc(s).replace(/\[([^\]]+)\]/g, '<kbd class="keycap">$1</kbd>');
 
+/** Keep even a full stack with a detailed potion banner inside the bottom 40% of the view.
+ * Measure the untransformed flow, so fitting never feeds back into the observer's layout. */
+export function fitBottomHud(el) {
+  if (!el) return;
+  const fit = () => {
+    const available = Math.max(0, window.innerHeight * 0.4 - parseFloat(getComputedStyle(el).bottom));
+    el.style.setProperty('--hud-fit', String(Math.min(1, available / Math.max(1, el.offsetHeight))));
+  };
+  new ResizeObserver(fit).observe(el);
+  window.addEventListener('resize', fit);
+  fit();
+}
+
 let toastTimer = null;
 
-/** Show a brief toast notification at the bottom-right. */
+/** Show a brief toast notification in the bottom-center stack. */
 export function showToast(message, durationMs = 2400) {
   const el = document.getElementById('ui-toast');
   if (!el) return;
@@ -295,7 +308,7 @@ export function renderBookHint(el, open) {
     : keycaps('[N] Grimoire');
 }
 
-/** Interaction prompt under the crosshair: the HUD's focal element. */
+/** Interaction prompt at the foot of the bottom-center stack. */
 export function renderHint(el, parts) {
   if (!el) return;
   const raw = parts.join('   ');
@@ -336,7 +349,7 @@ function applyBanner(el, html) {
   el.classList.add('visible');
 }
 
-/** Short announcement near the top of the screen; danger and portal events get their own tone. */
+/** Short announcement in the bottom stack; danger and portal events get their own tone. */
 export function showBanner(el, html, seconds = 5) {
   if (!el) return;
   applyBanner(el, html);

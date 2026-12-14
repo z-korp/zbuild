@@ -37,6 +37,7 @@ import { SkinRewardCard, readOwnedSkins } from './web3/skins.js';
 import { copyText } from './ui/clipboard.js';
 import {
   initOverlayUI,
+  fitBottomHud,
   renderSeal,
   renderClock,
   renderHeldItem,
@@ -1479,7 +1480,6 @@ nameInput.addEventListener('keydown', (e) => e.stopPropagation());
 // --- Lobby: session wallet, then the forest without a single wallet pop-up ----------------------
 const fheHud = new FheHud(
   { pill: document.getElementById('fhe-pill'), drawer: document.getElementById('fhe-drawer'), status: document.getElementById('fhe-status') },
-  new THREE.Vector3(CAULDRON[0], 1.45, CAULDRON[2]),
 );
 const mockChain = new MockChain(
   (msg) => fheHud.receive(msg),
@@ -1875,6 +1875,7 @@ chatInput.addEventListener('keydown', (e) => {
 });
 
 // --- HUD ----------------------------------------------------------------------
+fitBottomHud(document.getElementById('hud-bottom'));
 const hud = {
   hint: document.getElementById('hud-hint'),
   banner: document.getElementById('hud-banner'),
@@ -2162,7 +2163,7 @@ renderer.setAnimationLoop((t) => {
   updateHud();
   if (!lobby.entered) partyScene.update(dt, camera);
   if (viewmodel) viewmodel.scene.visible = lobby.entered && !midnight;
-  fheHud.update(camera, innerWidth, innerHeight);
+  fheHud.update();
   if (fheHud.brewing && (sealPulse -= dt) <= 0) {
     sealPulse = 1.1;
     vfx.cauldronSealing(lab.brew.colour.value.getHex());

@@ -4,9 +4,7 @@
 //   #fhe-pill    top centre: sealed grimoire, chain mode, pending operations. [I] opens:
 //   #fhe-drawer  inspector: contract, room ciphertext handle, session wallet, every operation
 //                with its ciphertext handle, transaction and KMS proof (explorer links on chain)
-//   #fhe-status  diegetic pill over the cauldron while a brew is sealed, at the bottom while a
-//                decryption is pending: the chain latency reads as part of the brewing
-import * as THREE from 'three/webgpu';
+//   #fhe-status  bottom-center stack: pending brewing and decryption, clear of the crosshair
 import { normalize, reduce, emptyTelemetry, isPending, txUrl, addressUrl, short, SEPOLIA } from '../../shared/fheTelemetry.js';
 
 /** On chain the room's seal is its createRoom transaction hash, not a SHA-256 commitment. */
@@ -34,16 +32,12 @@ const STEP_LABEL = {
 };
 const MODE_LABEL = { fhevm: `FHEVM · ${SEPOLIA.name}`, local: 'Sealed in relay', mock: 'Simulated chain' };
 
-const _v = new THREE.Vector3();
-
 export class FheHud {
   /**
    * @param {{ pill: HTMLElement, drawer: HTMLElement, status: HTMLElement }} el
-   * @param {THREE.Vector3} cauldron anchor of the brew status pill
    */
-  constructor(el, cauldron) {
+  constructor(el) {
     this.el = el;
-    this.cauldron = cauldron;
     this.state = emptyTelemetry();
     this.session = null;
     /** SHA-256 seal of the relay's grimoire (checked against the reveal at the end). */
@@ -93,23 +87,14 @@ export class FheHud {
     return this.pending.some((o) => o.op === 'brew');
   }
 
-  /** Per frame: keep the brew pill over the cauldron. */
-  update(camera, width, height) {
+  /** Per frame: update the elapsed time; CSS keeps every operation in the bottom stack. */
+  update() {
     const s = this.el.status;
     if (!s.classList.contains('on')) return;
     // Seconds since the operation started: the chain is slow, the counter shows it is moving
     const elapsed = s.querySelector('.elapsed');
     const secs = `${Math.max(0, Math.floor((performance.now() - Number(s.dataset.started)) / 1000))} s`;
     if (elapsed && elapsed.textContent !== secs) elapsed.textContent = secs;
-    if (s.dataset.anchor !== 'cauldron') {
-      s.style.transform = '';
-      return;
-    }
-    _v.copy(this.cauldron).project(camera);
-    const visible = _v.z < 1 && Math.abs(_v.x) < 0.95 && Math.abs(_v.y) < 0.95;
-    s.classList.toggle('docked', !visible);
-    if (visible) s.style.transform = `translate(${((_v.x + 1) / 2) * width}px, ${((1 - _v.y) / 2) * height}px) translate(-50%, -100%)`;
-    else s.style.transform = '';
   }
 
   render() {
@@ -128,7 +113,6 @@ export class FheHud {
     const s = this.el.status;
     s.classList.toggle('on', !!current);
     if (current) {
-      s.dataset.anchor = current.op === 'brew' ? 'cauldron' : 'bottom';
       s.dataset.started = String(current.started);
       const url = current.step === 'mining' || current.step === 'proving' ? txUrl(room, current.tx) : null;
       s.innerHTML =
