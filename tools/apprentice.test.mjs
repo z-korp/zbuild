@@ -57,6 +57,23 @@ function measureArmMotion(app, steps, stepFn) {
   return swing;
 }
 
+test('a fist hit recoils Mushy away from the impulse, then settles without changing locomotion', async () => {
+  const kit = new ApprenticeKit(await loadGlb('public/models/mushy_33anims.glb'));
+  const app = kit.create(1.2);
+  const root = new THREE.Group();
+  root.rotation.y = Math.PI / 2;
+  root.add(app.model);
+  app.hit(10, 0, 1);
+  app.update('walk', 2, false, 1, 1 / 60);
+  assert.ok(app.model.rotation.x > 0.15, 'local recoil follows world push direction');
+  assert.ok(Math.abs(app.model.rotation.z) < 1e-6);
+  for (let i = 0; i < 30; i++) app.update('walk', 2, false, 1, 1 / 60);
+  assert.equal(Math.abs(app.model.rotation.x), 0);
+  assert.equal(Math.abs(app.model.rotation.z), 0);
+  assert.equal(app.current.name, 'walk');
+  app.dispose();
+});
+
 test('UPPER_BONE_RE captures 100% of Mushy shoulder/arm/forearm/hand/finger tracks with zero dropped tracks', async () => {
   const gltf = await loadGlb('public/models/mushy_33anims.glb');
   const kit = new ApprenticeKit(gltf);

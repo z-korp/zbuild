@@ -6,6 +6,7 @@ import { Lab, NIGHT_MS, inventoryOf } from '../shared/lab.js';
 import { INGREDIENTS, EFFECT_MS } from '../shared/grimoire.js';
 import { SPAWN, inAcid } from '../shared/level.js';
 import { isSkin, freeSkin } from '../shared/skins.js';
+import { punch } from '../shared/punch.js';
 
 const TICK_HZ = 20;
 const ACTS = new Set(['grab', 'pickup', 'throw', 'drink', 'stir', 'punch', 'punchLeft', 'bookOpen', 'bookFlip', 'bookClose']);
@@ -213,6 +214,12 @@ export class LocalRoom {
         if (typeof msg.book === 'boolean') pl.book = msg.book;
         break;
       }
+      case 'punch': {
+        if (this.ended) break;
+        const hit = punch(pl, this.players.values(), msg.dir);
+        if (hit) this._broadcast(hit);
+        break;
+      }
       case 'take':
         if (Number.isInteger(msg.i) && lab.take(pl, msg.i)) {
           this._inventory(pl);
@@ -408,6 +415,8 @@ export class LocalRoom {
       pl.through = false;
       pl.fx = null;
       pl.p = spawnPoint();
+      pl.punchAt = -Infinity;
+      pl.hitUntil = 0;
       this._send(pl, { t: 'restart', spawn: pl.p, commitment: this.lab.grimoire.commitment });
     }
     this._broadcast(this._labMessage(now));

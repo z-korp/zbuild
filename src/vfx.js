@@ -213,6 +213,19 @@ export class VfxSystem {
 
   // --- Potion explosions & reactions ----------------------------------------------------------
 
+  /** Brief warm contact puff and sharp cream sparks, visible to the whole room. */
+  punchImpact(at, power = 1) {
+    const size = Math.sqrt(power);
+    for (let i = 0; i < 8; i++) {
+      const velocity = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.7, Math.random() - 0.5).multiplyScalar(3 * size);
+      this._spawnPuff(at.clone(), velocity, i % 2 ? 0xffe6ae : 0xffffff, 0.04 * size, 0.16 * size, 0.28, 0.65);
+    }
+    for (let i = 0; i < 4; i++) {
+      const velocity = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.1, Math.random() - 0.5).multiplyScalar(4 * size);
+      this._spawnSpark(at.clone(), velocity, 0xffefb8, 0.12 * size, 0.25);
+    }
+  }
+
   /**
    * Stylized cartoon explosion: fiery core pop, billowing toon smoke puffs, radial crystal sparks,
    * double shockwave rings, dynamic flash light, and camera trauma shake.

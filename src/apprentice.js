@@ -700,6 +700,14 @@ export class Apprentice {
     }
   }
 
+  /** Recoil the whole body in the incoming impulse's direction, over any current clip. */
+  hit(vx, vz, power) {
+    const yaw = this.model.parent?.rotation.y ?? 0;
+    const speed = Math.hypot(vx, vz) || 1;
+    const angle = 0.24 * Math.sqrt(power);
+    this.recoil = { left: 0.38, x: (vx * Math.sin(yaw) + vz * Math.cos(yaw)) / speed * angle, z: -(vx * Math.cos(yaw) - vz * Math.sin(yaw)) / speed * angle };
+  }
+
   /**
    * @param {string} anim game animation name (idle, walk, run, strafe..., jump)
    * @param {number} speed measured ground speed (m/s, world)
@@ -836,6 +844,13 @@ export class Apprentice {
     if (this._drinkFallbackFlask) this._drinkFallbackFlask.visible = useDrinkFallback;
 
     this.mixer.update(safeDt);
+    if (this.recoil) {
+      this.recoil.left = Math.max(0, this.recoil.left - safeDt);
+      const k = this.recoil.left / 0.38;
+      this.model.rotation.x = this.recoil.x * k * k;
+      this.model.rotation.z = this.recoil.z * k * k;
+      if (!this.recoil.left) this.recoil = null;
+    }
     this._applyPitch(pitch);
 
     // 5. Unmistakable Post-Mixer 3P Procedural Arm IK Overrides (never drooped or overridden by Walk/Run!)

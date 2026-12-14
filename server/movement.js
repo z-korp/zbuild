@@ -15,7 +15,7 @@
 // moment after the relay: the checks take the most permissive body among the effects of the last
 // FX_GRACE_MS. Every tolerance errs towards the honest player; a cheat still gains nothing.
 
-import { BASE, BURROW_CLEARANCE_RADIUS, NEUTRAL, body, reach } from '../shared/physics.js';
+import { BASE, BURROW_CLEARANCE_RADIUS, KNOCKBACK_SECONDS, NEUTRAL, body, reach, knockbackDistance } from '../shared/physics.js';
 import { ACID, BLOCKS, FOREST_RADIUS, STONE_SPOTS, inAcid, inBurrow, inBurrowClearance } from '../shared/level.js';
 
 /** An effect's body still counts this long after it changed (the client learns it late). */
@@ -81,7 +81,20 @@ export class MovementGuard {
     this.settleUntil = settle ? now + SETTLE_MS : now;
     this.budget = START_BUDGET;
     this.acidRun = 0;
+    this.knockback = null;
+    this.acidImpulse = 0;
     this.burrowExit = inBurrow(p);
+  }
+
+  /** Only the relay's authorized hit grants this finite, directional distance budget. */
+  grantKnockback({ vx, vy, vz }, now) {
+    if (![vx, vy, vz].every(Number.isFinite)) return;
+    const speed = Math.hypot(vx, vz);
+    if (speed < 1e-6) return;
+    const distance = knockbackDistance(speed) + 0.25; // snapshot rounding / in-flight state
+    this.knockback = { x: vx / speed, z: vz / speed, budget: distance, until: now + KNOCKBACK_SECONDS * 1000 + 500 };
+    // A physical shove can cross acid; acquiring its stone STILL requires the proven potion.
+    this.acidImpulse = distance;
   }
 
   /** The most permissive body among the effects of the last FX_GRACE_MS (and the current one). */
@@ -121,8 +134,9 @@ export class MovementGuard {
   }
 
   /** Accept a checked move. */
-  commit({ p, dist, acidRun }) {
-    this.budget -= dist;
+  commit({ p, dist, acidRun, impulseUsed = 0, alignment = 1 }) {
+    this.budget = Math.max(0, this.budget - (dist - impulseUsed));
+    if (this.knockback && impulseUsed) this.knockback.budget = Math.max(0, this.knockback.budget - impulseUsed / alignment);
     this.acidRun = acidRun;
     this.p = p;
     if (inBurrow(p)) this.burrowExit = true;
@@ -136,6 +150,8 @@ export class MovementGuard {
     const dt = Math.max(0, now - this.at) / 1000;
     this.at = now;
     this.budget = Math.min(this.budget + rate * dt, rate * BURST_SECONDS);
+    if (this.knockback && now > this.knockback.until) this.knockback = null;
+    if (!this.knockback && !this.acidRun) this.acidImpulse = 0;
 
     let target = [...claim];
     let verdict = 'ok';
@@ -148,10 +164,13 @@ export class MovementGuard {
 
     const from = this.p;
     let dist = Math.hypot(target[0] - from[0], target[2] - from[2]);
-    if (dist > this.budget) {
-      const k = this.budget / dist;
+    const alignment = this.knockback && dist > 0 ? Math.max(0, ((target[0] - from[0]) * this.knockback.x + (target[2] - from[2]) * this.knockback.z) / dist) : 0;
+    const impulseAvailable = (this.knockback?.budget ?? 0) * alignment;
+    const available = this.budget + impulseAvailable;
+    if (dist > available) {
+      const k = available / dist;
       target = [from[0] + (target[0] - from[0]) * k, target[1], from[2] + (target[2] - from[2]) * k];
-      dist = this.budget;
+      dist = available;
       verdict = 'clamped';
     }
 
@@ -167,11 +186,11 @@ export class MovementGuard {
       const mx = (prev[0] + q[0]) / 2;
       const mz = (prev[2] + q[2]) / 2;
       acidRun = overAcid(mx, mz) ? acidRun + Math.hypot(q[0] - prev[0], q[2] - prev[2]) : 0;
-      if (acidRun > lim.leap * LEAP_SLACK + LEAP_EXTRA) return { p: target, verdict: 'acid' };
+      if (acidRun > lim.leap * LEAP_SLACK + LEAP_EXTRA + this.acidImpulse) return { p: target, verdict: 'acid' };
       prev = q;
     }
     if (inAcid(target)) return { p: target, verdict: 'acid' };
-    return { p: target, verdict, dist, acidRun };
+    return { p: target, verdict, dist, acidRun, impulseUsed: Math.min(dist, impulseAvailable), alignment };
   }
 }
 

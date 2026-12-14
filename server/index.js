@@ -9,6 +9,7 @@ import { INGREDIENTS, EFFECT_MS } from './grimoire.js';
 import { grimoireFactory } from './grimoireMode.js';
 import { SPAWN, HOME, inAcid } from '../shared/level.js';
 import { MovementGuard } from './movement.js';
+import { punch } from '../shared/punch.js';
 import { GAME_NAME } from '../shared/game.js';
 import { Parties } from './party.js';
 import { ChainBudget } from './chainBudget.js';
@@ -211,6 +212,8 @@ function restart(room) {
     pl.through = false;
     pl.fx = null;
     pl.brewed = [];
+    pl.punchAt = -Infinity;
+    pl.hitUntil = 0;
     place(pl, spawnPoint(), true);
     if (room.players.has(pl.id)) send(pl.ws, { t: 'restart', spawn: pl.p, commitment: room.lab.grimoire.commitment });
   }
@@ -531,6 +534,16 @@ wss.on('connection', (ws, req) => {
           pl.actSeq = msg.actSeq;
         }
         if (typeof msg.book === 'boolean') pl.book = msg.book;
+        break;
+      }
+      case 'punch': {
+        if (room.ended) break;
+        const now = Date.now();
+        const hit = punch(pl, [...room.players.values()].filter((p) => p.ws?.readyState === 1), msg.dir, now);
+        if (hit) {
+          room.players.get(hit.to).guard.grantKnockback(hit, now);
+          broadcast(room, hit);
+        }
         break;
       }
       case 'take':
