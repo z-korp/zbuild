@@ -156,6 +156,9 @@
       #party-session { font: 11px ui-monospace, Menlo, monospace; opacity: 0.85; margin-bottom: 6px; }
       #party-session code { color: #ffe9a8; }
       #party .fine { font-size: 11px; opacity: 0.55; margin-top: 4px; }
+      #party .offline-link { display: inline-block; margin-top: 8px; font-size: 11px; color: rgba(209, 179, 255, 0.72);
+        text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+      #party .offline-link:hover, #party .offline-link:focus-visible { color: #ffe9a8; outline: none; }
       /* last in the panel, in the flow: pinned (sticky) it covered Connect wallet on a short screen */
       #party .disclaimer { margin: 12px -18px -18px; padding: 8px 18px 12px; max-width: none;
         font: 600 11px/1.4 system-ui, sans-serif; color: rgba(243, 233, 255, 0.8); text-align: center; text-shadow: none;
@@ -225,7 +228,7 @@
       body:not(.web2-local) .local-only { display: none !important; }
     </style>
   </head>
-  <body class="web2-local booting">
+  <body class="booting">
     <div id="boot" role="progressbar" aria-label="Loading Blind Brew" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
       <div class="stage">
         <img class="key" src="/ui/boot-key.webp" alt="" decoding="async" fetchpriority="high" onload="this.classList.add('loaded')" />
@@ -422,7 +425,7 @@
           <div class="code-label">Party code · friends type it in "Join"</div>
           <div class="code-row"><span id="party-code-big" aria-label="Party code"></span><button id="party-copy-code" class="btn small">Copy code</button></div>
           <div class="share-row"><button id="party-invite" class="btn small">Copy link</button><input id="party-share-text" readonly hidden aria-label="Copy this by hand" /></div>
-          <div id="party-local-hint" hidden>This party lives on your local relay: friends on other machines can't join it. To play online, open <a href="https://zbuild-ten.vercel.app/?web3=1" target="_blank" rel="noopener">zbuild-ten.vercel.app/?web3=1</a>.</div>
+          <div id="party-local-hint" hidden>This party lives on your local relay: friends on other machines can't join it. To play online, open <a href="https://zbuild-ten.vercel.app/" target="_blank" rel="noopener">zbuild-ten.vercel.app</a>.</div>
           <ul id="party-members"></ul>
           <button id="party-ready" class="btn big">Ready!</button>
           <button id="party-launch" class="btn primary big">Launch game</button>
@@ -434,7 +437,7 @@
           <div id="party-session"></div>
           <button id="party-connect" class="btn small">Connect wallet</button>
           <div class="fine">Optional: sign once here, never during play.</div>
-          <button id="party-local" class="btn small" style="margin-top: 10px; width: 100%">Play Solo Locally (No Wallet)</button>
+          <a id="party-local" class="offline-link" href="?offline=1">Play offline (no chain)</a>
         </footer>
         <p class="disclaimer">This project is not audited, endorsed or operated by Zama. Use at your own risk.</p>
       </section>

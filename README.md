@@ -8,8 +8,8 @@ included, can read it before the end of the round.
 
 > This project is not audited, endorsed or operated by Zama. Use at your own risk.
 
-**Play it:** <https://zbuild-ten.vercel.app/?web3=1> (party lobby; open the page without
-`?web3=1` for an offline game in your browser). Built for the Zama Developer Program, season 5,
+**Play it:** <https://zbuild-ten.vercel.app/> (on-chain party lobby; add `?offline=1` for an
+offline game in your browser). Built for the Zama Developer Program, season 5,
 "Confidential Gaming". Judges: [verify a round in 2 minutes](#for-the-judges-verify-in-2-minutes).
 
 ![Brewing at the cauldron in the night forest](docs/readme/brewing.jpg)
@@ -29,7 +29,7 @@ included, can read it before the end of the round.
 
 ## For the judges: verify in 2 minutes
 
-**1. Play a round alone.** Open <https://zbuild-ten.vercel.app/?web3=1> in a recent Chrome or
+**1. Play a round alone.** Open <https://zbuild-ten.vercel.app/> in a recent Chrome or
 Edge, click **Create party**, then **Launch game** ("Share the code, or launch alone": nobody else
 is needed, and no wallet). The relay creates your on-chain room and pays every transaction from its
 own wallet. Forage (E), pour 2 or 3 ingredients into the cauldron (E) and brew (R); pick up the
@@ -164,7 +164,7 @@ and that every effect is proven when it is drunk.
 
 ## How to play
 
-1. Open the [live demo](https://zbuild-ten.vercel.app/?web3=1). **Create party** gives a
+1. Open the [live demo](https://zbuild-ten.vercel.app/). **Create party** gives a
    5-character code and an invite link (`?party=<code>`); friends type the code under **Join**,
    click **Ready!**, and the host clicks **Launch game** (alone works too: one player can win a
    round). **Connect wallet** is optional: it signs
@@ -340,7 +340,7 @@ npm --prefix server start          # relay on ws://127.0.0.1:8790
 npm run dev                        # game on http://localhost:5173/
 ```
 
-Open <http://localhost:5173/?web3=1> for the party lobby, or <http://localhost:5173/> for a solo
+Open <http://localhost:5173/> for the party lobby, or <http://localhost:5173/?offline=1> for a solo
 game that runs entirely in the browser (`src/localRoom.js`).
 
 **FHEVM mode** (the grimoire on Sepolia):

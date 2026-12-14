@@ -45,7 +45,7 @@ const inRoom = () => page.waitForFunction(() => window.__zf?.net()?.id != null, 
 const params = () => page.evaluate(() => Object.fromEntries(new URLSearchParams(location.search)));
 
 // Create a party alone and launch it
-await page.goto(`${URL_}/?web3=1`);
+await page.goto(`${URL_}/`);
 await booted();
 await page.click('#party-create');
 await page.waitForFunction(() => window.__zf.lobby.view?.code, null, { timeout: 20000 });
@@ -72,7 +72,7 @@ await page.goto(`${URL_}/?party=${code}`);
 await booted();
 await page.waitForFunction(() => document.getElementById('party-error').textContent.includes('No party'), null, { timeout: 20000 });
 const p = await params();
-check(!p.party && p.web3 === '1', `dead code dropped from the address bar (${JSON.stringify(p)})`);
+check(!p.party && !p.offline && p.web3 !== '0', `dead code dropped from the address bar (${JSON.stringify(p)})`);
 await sleep(800);
 await page.screenshot({ path: `${OUT}/09-dead-invite-code.png` });
 await page.click('#party-create');

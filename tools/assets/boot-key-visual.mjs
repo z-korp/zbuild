@@ -1,7 +1,7 @@
 // Key visual of the boot screen (public/ui/boot-key.webp): the clearing from the spawn, rendered by
 // the game itself, without HUD nor first-person arms. Then compress it, and refresh the 32x18 copy
 // inlined in index.html (the data: URL of #boot .stage):
-//   npx vite --port 5197 &  node tools/assets/boot-key-visual.mjs /tmp/kv.png http://localhost:5197/
+//   npx vite --port 5197 &  node tools/assets/boot-key-visual.mjs /tmp/kv.png http://localhost:5197/?offline=1
 //   cwebp -q 64 -m 6 -resize 1600 900 -sharp_yuv /tmp/kv.png -o public/ui/boot-key.webp
 //   magick /tmp/kv.png -resize 32x18 /tmp/lq.png && cwebp -q 50 /tmp/lq.png -o /tmp/lq.webp && base64 -i /tmp/lq.webp
 import { chromium } from 'playwright';

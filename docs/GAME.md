@@ -16,10 +16,12 @@ comes from one constant, `GAME_NAME` in `shared/game.js`.
 ```sh
 npm install && (cd server && npm install)
 (cd server && npm start)          # WebSocket relay, ws://127.0.0.1:8790
-npm run dev                        # http://localhost:5173/?web3=1 (or / for offline solo)
+npm run dev                        # http://localhost:5173/ (or /?offline=1 for offline solo)
 ```
 
-With `?web3=1`, the page opens on the **party lobby**: your apprentice stands in the clearing. **Create party**
+The live demo at <https://zbuild-ten.vercel.app/> (and `http://localhost:5173/` locally) opens directly
+on the **party lobby** (`?web3=1` remains an alias; add `?offline=1` or `?web3=0` for browser-only
+offline play): your apprentice stands in the clearing. **Create party**
 gives a 5-character code (and an invite link `?party=<code>`); friends type it under **Join**,
 their apprentices line up next to yours, they click **Ready!**, and the host clicks **Launch
 game**: everyone lands in the same fresh room. A code keeps working for 2 hours after the launch,

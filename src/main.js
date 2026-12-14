@@ -26,6 +26,7 @@ import { QuestView } from './portalQuest.js';
 import { Spectre, SPECTRE_BEATS } from './spectre.js';
 import { GAME_NAME } from '../shared/game.js';
 import { takeSeat, gameHref } from './seat.js';
+import { parseLaunchMode } from './launchMode.js';
 import { SessionWallet, injectedWallet, onWalletAvailable, watchWalletPrompts } from './web3/session.js';
 import { FheHud } from './web3/fheHud.js';
 import { MockChain } from './web3/mockChain.js';
@@ -251,15 +252,16 @@ const fps = new PointerLockControls(camera, renderer.domElement);
 const overlay = document.getElementById('overlay');
 const params = new URLSearchParams(location.search);
 /**
- * Default (Phase 1): web2-only local/offline mode (no wallet, no relay required).
- * Opt-in online/web3 paths: ?web3=1 or ?lobby=1 (3D party + optional wallet lobby),
- * ?party=<code> (join online party), ?room=<name> (direct relay room).
+ * Default landing (`/`): 3D Web3 / on-chain party lobby (`?web3=1` and `?lobby=1` remain aliases).
+ * Explicit `?room=<name>` joins a relay room directly; `?party=<code>` auto-joins that party.
+ * Opt-out offline solo mode: `?offline=1` or `?web3=0` (in-browser local room, no relay or chain).
  */
-const DIRECT_ROOM = params.get('room');
-const PARTY_CODE = normalizeCode(params.get('party') ?? '');
-const WANT_WEB3 = params.has('web3') || params.has('lobby') || isCode(PARTY_CODE);
+const LAUNCH = parseLaunchMode(params);
+const DIRECT_ROOM = LAUNCH.room;
+const PARTY_CODE = LAUNCH.partyCode;
+const WANT_WEB3 = LAUNCH.mode === 'web3';
 const RELAY = import.meta.env.VITE_ROOM_URL ?? `ws://${location.hostname || 'localhost'}:8790`;
-let web3Mode = !!(DIRECT_ROOM || WANT_WEB3);
+let web3Mode = LAUNCH.mode !== 'offline';
 let localRoom = null;
 const enterGame = () => {
   if (!lobby.entered) return; // the lobby's buttons start the game
@@ -410,8 +412,8 @@ function attachLocalBody(kit, hue, skin) {
 }
 
 /**
- * Default Phase 1 path: start immediately in an in-browser local room with no wallet and no
- * WebSocket relay required. Supports optional ?bots=N locally as well.
+ * Offline solo path (?offline=1 or ?web3=0, or "Play offline" in the lobby): start in an
+ * in-browser local room with no wallet and no WebSocket relay required. Supports ?bots=N locally.
  */
 async function startLocalGame() {
   if (localRoom && !web3Mode) return;
@@ -1733,7 +1735,9 @@ function connectParty() {
         // A dead code (party over, relay restarted): drop it, stay in a lobby that can create or join
         const url = new URL(location.href);
         url.searchParams.delete('party');
-        url.searchParams.set('web3', '1');
+        url.searchParams.delete('offline');
+        const web3Param = url.searchParams.get('web3')?.toLowerCase();
+        if (web3Param === '0' || web3Param === 'false') url.searchParams.delete('web3');
         history.replaceState(null, '', url);
         lobby.el.code.value = '';
       }
@@ -1754,7 +1758,7 @@ async function joinParty(code) {
   lobby.party.send('join', { code, ...(await profile()) });
 }
 
-/** Opt into the 3D online party / Web3 + FHEVM lobby (via button or ?web3=1 / ?lobby=1 / ?party=). */
+/** Open the 3D online party / Web3 + FHEVM lobby (default on /, or via button / ?web3=1 / ?lobby=1 / ?party=). */
 function openWeb3Lobby(joinCode = '') {
   if (fps.isLocked) fps.unlock();
   teardownGameSession();
@@ -1764,6 +1768,18 @@ function openWeb3Lobby(joinCode = '') {
   lobby.el.start.hidden = false;
   lobby.el.room.hidden = true;
   lobby.el.error.textContent = '';
+  const url = new URL(location.href);
+  let urlChanged = false;
+  if (url.searchParams.has('offline')) {
+    url.searchParams.delete('offline');
+    urlChanged = true;
+  }
+  const web3Param = url.searchParams.get('web3')?.toLowerCase();
+  if (web3Param === '0' || web3Param === 'false') {
+    url.searchParams.delete('web3');
+    urlChanged = true;
+  }
+  if (urlChanged) history.replaceState(null, '', url);
   document.body.classList.remove('web2-local');
   document.body.classList.add('in-lobby');
   overlay.classList.add('hidden');
@@ -1778,7 +1794,13 @@ function openWeb3Lobby(joinCode = '') {
   }
 }
 
-lobby.el.local?.addEventListener('click', () => {
+lobby.el.local?.addEventListener('click', (e) => {
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+  e.preventDefault();
+  const url = new URL(location.href);
+  for (const k of ['web3', 'lobby', 'party', 'room']) url.searchParams.delete(k);
+  url.searchParams.set('offline', '1');
+  history.replaceState(null, '', url);
   startLocalGame();
 });
 lobby.el.create.addEventListener('click', async () => {
@@ -1934,7 +1956,7 @@ if (DIRECT_ROOM) {
 } else if (WANT_WEB3) {
   openWeb3Lobby(PARTY_CODE);
 } else {
-  // Default Phase 1 path: stay out of the wallet/party lobby and start local mode as soon as assets load.
+  // Explicit offline solo (?offline=1 or ?web3=0): stay out of the party lobby and start local mode once assets load.
   document.body.classList.add('web2-local');
   document.body.classList.remove('in-lobby');
   overlay.classList.remove('hidden');
