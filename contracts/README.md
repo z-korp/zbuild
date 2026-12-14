@@ -66,8 +66,8 @@ that potion (`StoneOpened`), and the third stone emits `RoomWon`. Nothing else i
 
 The v1 hackathon build intentionally uses a **trusted host / relayer** model so players need zero gas, zero wallet
 popups during gameplay, and brewing never waits for a block (while `drink` and `reveal` still wait for mined
-transactions and KMS decryption), with no ACL grant on the table or potion sums and every drink and reveal KMS-proven
-on chain. Two trust boundaries remain explicit in v1:
+transactions and KMS decryption), with no ACL grant on the table or potion sums and every drink and reveal KMS-proven on
+chain. Two trust boundaries remain explicit in v1:
 
 - **Host-chosen roster and private grants.** `BlindBrewGrimoire` restricts `brew`, `sealClue`, `drink`, `discard` and
   `openStone` to the room host. A malicious host cannot read the table or potion sums directly, but it chooses which
@@ -84,8 +84,8 @@ Planned post-hackathon evolutions (without changing the core FHE gameplay model)
   (`src/web3/verifyReveal.js`) to audit `ClueSealed` and `TastingNoteSealed` events alongside drinks and the final
   table.
 - **Winner-session-signed NFT claims.** Replace host-directed `mintSkin` with an EIP-712 claim signed by a committed
-  winner's session key (binding `roomId` and recipient wallet), eliminating open minter trust and preventing
-  retroactive claims for non-participants.
+  winner's session key (binding `roomId` and recipient wallet), eliminating open minter trust and preventing retroactive
+  claims for non-participants.
 - **ABI-stable HCU & gas optimizations (already identified):**
   - Reuse the already-computed `potion.note` (`ebool`) in `drink()` when a tasting note was sealed during `brew()`
     (**−116k HCU** per drunk player potion).
