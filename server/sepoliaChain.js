@@ -46,8 +46,19 @@ export function storedTable(info, table) {
 /** How long one transaction may stay unmined before it is sent again with higher fees, and how often. */
 const MINE_TIMEOUT_MS = 90_000;
 const FEE_BUMPS = 2;
+/** Spot the next block promptly; ethers otherwise polls every four seconds. */
+const POLLING_INTERVAL_MS = 1000;
+/** Public RPCs can suggest a 2-wei tip, below some Sepolia builders' inclusion threshold. */
+const MIN_PRIORITY_FEE_PER_GAS = 100_000_000n; // 0.1 gwei, in test ETH
 /** Gas limit = estimate + estimate / GAS_HEADROOM_DIV (20% over), see send(). */
 const GAS_HEADROOM_DIV = 5n;
+
+/** Keep the RPC's base-fee headroom while raising a negligible tip to the Sepolia floor. */
+export function sepoliaFees({ maxFeePerGas, maxPriorityFeePerGas }) {
+  if (maxFeePerGas == null || maxPriorityFeePerGas == null) throw new Error('Sepolia RPC did not return EIP-1559 fee data');
+  const tip = maxPriorityFeePerGas < MIN_PRIORITY_FEE_PER_GAS ? MIN_PRIORITY_FEE_PER_GAS : maxPriorityFeePerGas;
+  return { maxFeePerGas: maxFeePerGas + tip - maxPriorityFeePerGas, maxPriorityFeePerGas: tip };
+}
 
 /** A replacement fee: 30 % over the last one (nodes want at least 10 %), or the current fee if higher. */
 export function bumpFee(last, current) {
@@ -120,7 +131,7 @@ export function describeError(err, iface) {
  * @returns {Promise<import('./fhevmGrimoire.js').GrimoireChain>}
  */
 export async function connectSepolia({ rpcUrl, privateKey, address, skinsAddress, relayerApiKey, confirmations = 1, log = console }) {
-  const provider = new JsonRpcProvider(rpcUrl);
+  const provider = new JsonRpcProvider(rpcUrl, undefined, { pollingInterval: POLLING_INTERVAL_MS });
   const wallet = new Wallet(privateKey, provider);
   // One wallet serves every room: the nonce manager keeps their concurrent transactions in order
   const signer = new NonceManager(wallet);
@@ -157,9 +168,12 @@ export async function connectSepolia({ rpcUrl, privateKey, address, skinsAddress
     // of the same room can change the path before this one mines (two stones set at once: the one
     // that mines last also emits RoomWon and ran out of gas on an exact limit). Only gas used is paid.
     const gasLimit = estimated + estimated / GAS_HEADROOM_DIV;
+    // Fetch fees before assigning a nonce. Raising only the tip would leave ethers' old max fee
+    // too small to pay it (the live RPC suggested just 2 wei).
+    const fees = sepoliaFees(await provider.getFeeData());
     let tx;
     try {
-      tx = await retry(() => on[method](...args, { gasLimit }), {
+      tx = await retry(() => on[method](...args, { gasLimit, ...fees }), {
         tries: 3,
         delayMs: 1000,
         policy: nonceRetryPolicy,
@@ -175,7 +189,7 @@ export async function connectSepolia({ rpcUrl, privateKey, address, skinsAddress
       signer.reset();
       throw err;
     }
-    say(`${method} sent ${tx.hash} nonce ${tx.nonce}, estimated in ${Date.now() - started} ms`);
+    say(`${method} sent ${tx.hash} nonce ${tx.nonce}, estimated in ${Date.now() - started} ms, priority fee ${tx.maxPriorityFeePerGas} wei, max fee ${tx.maxFeePerGas} wei`);
     progress({ step: 'mining', tx: tx.hash });
     try {
       const receipt = await mined(method, tx, progress);
@@ -203,7 +217,7 @@ export async function connectSepolia({ rpcUrl, privateKey, address, skinsAddress
         if (err?.code === 'TRANSACTION_REPLACED' && err.reason === 'repriced') return err.receipt;
         if (err?.code !== 'TIMEOUT' || bump > FEE_BUMPS) throw err;
       }
-      const fees = await provider.getFeeData();
+      const fees = sepoliaFees(await provider.getFeeData());
       try {
         current = await wallet.sendTransaction({
           to: current.to,

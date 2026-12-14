@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Interface } from 'ethers';
+import { BaseContract, FeeData, Interface, JsonRpcProvider, Network, Wallet } from 'ethers';
 import { ConfigurationError, RelayerRequestFailedError, RpcRateLimitError } from '@zama-fhe/sdk';
 import GRIMOIRE_ABI from '../../contracts/abi/BlindBrewGrimoire.json' with { type: 'json' };
 import { decodeEffect } from '../../contracts/src/blindBrewGrimoire.ts';
-import { alreadyDone, bumpFee, describeError, estimateGasPolicy, nonceRetryPolicy, retryPolicy, storedEffect, storedTable } from '../sepoliaChain.js';
+import { alreadyDone, bumpFee, connectSepolia, describeError, estimateGasPolicy, nonceRetryPolicy, retryPolicy, sepoliaFees, storedEffect, storedTable } from '../sepoliaChain.js';
 
 const iface = new Interface(GRIMOIRE_ABI);
 
@@ -65,6 +65,75 @@ test('a stuck transaction is sent again 30 % dearer, or at the current fee if th
   assert.equal(bumpFee(100n, 50n), 130n);
   assert.equal(bumpFee(100n, 200n), 200n);
   assert.equal(bumpFee(null, 7n), 7n);
+});
+
+test('Sepolia fees raise the live RPC\'s 2-wei tip without consuming base-fee headroom', () => {
+  const quoted = { maxFeePerGas: 2_246_582n, maxPriorityFeePerGas: 2n };
+  const fees = sepoliaFees(quoted);
+  assert.equal(fees.maxPriorityFeePerGas, 100_000_000n);
+  assert.equal(fees.maxFeePerGas, 102_246_580n);
+  assert.equal(fees.maxFeePerGas - fees.maxPriorityFeePerGas, quoted.maxFeePerGas - quoted.maxPriorityFeePerGas);
+  assert.equal(quoted.maxPriorityFeePerGas, 2n, 'the RPC quote is unchanged');
+});
+
+test('Sepolia fees respect higher RPC tips during spikes and handle zero tips', () => {
+  const spike = { maxFeePerGas: 8_000_000_000n, maxPriorityFeePerGas: 2_000_000_000n };
+  assert.deepEqual(sepoliaFees(spike), spike);
+  assert.deepEqual(sepoliaFees({ maxFeePerGas: 2_000_000n, maxPriorityFeePerGas: 0n }), {
+    maxFeePerGas: 102_000_000n, maxPriorityFeePerGas: 100_000_000n,
+  });
+  assert.throws(() => sepoliaFees({ maxFeePerGas: null, maxPriorityFeePerGas: null }), /EIP-1559/);
+  assert.throws(() => sepoliaFees({ maxFeePerGas: 1n, maxPriorityFeePerGas: null }), /EIP-1559/);
+  assert.throws(() => sepoliaFees({ maxFeePerGas: null, maxPriorityFeePerGas: 1n }), /EIP-1559/);
+});
+
+test('replacement fees preserve the floor when RPC tips fall back to 2 wei', () => {
+  const sent = sepoliaFees({ maxFeePerGas: 2_000_002n, maxPriorityFeePerGas: 2n });
+  const current = sepoliaFees({ maxFeePerGas: 4_000_002n, maxPriorityFeePerGas: 2n });
+  assert.equal(bumpFee(sent.maxPriorityFeePerGas, current.maxPriorityFeePerGas), 130_000_000n);
+  assert.equal(bumpFee(sent.maxFeePerGas, current.maxFeePerGas), 132_600_000n);
+});
+
+test('the adapter uses faster polling and floored fees for both sends and same-nonce replacements', async (t) => {
+  const hash = `0x${'a'.repeat(64)}`;
+  const receipt = { status: 1, hash, blockNumber: 123, logs: [] };
+  const sent = [];
+  const replacements = [];
+  let provider;
+  t.mock.method(JsonRpcProvider.prototype, 'getNetwork', async function () {
+    provider = this;
+    return Network.from(11155111);
+  });
+  t.mock.method(JsonRpcProvider.prototype, 'getFeeData', async () => new FeeData(1_000_002n, 2_000_002n, 2n));
+  t.mock.method(JsonRpcProvider.prototype, 'broadcastTransaction', async () => { throw new Error('Tests must never broadcast'); });
+  t.mock.method(BaseContract.prototype, 'getFunction', (method) => {
+    assert.equal(method, 'discard');
+    const call = async (room, potion, options) => {
+      sent.push({ room, potion, ...options });
+      return {
+        ...options, hash, nonce: 7, to: '0x0000000000000000000000000000000000000001', data: '0x', chainId: 11155111n,
+        wait: async () => { throw Object.assign(new Error('unmined'), { code: 'TIMEOUT' }); },
+      };
+    };
+    call.estimateGas = async () => 50_000n;
+    return call;
+  });
+  t.mock.method(Wallet.prototype, 'sendTransaction', async (tx) => {
+    replacements.push(tx);
+    return { ...tx, hash, wait: async () => receipt };
+  });
+  t.after(() => provider?.destroy());
+  const chain = await connectSepolia({
+    rpcUrl: 'http://127.0.0.1:1', privateKey: Wallet.createRandom().privateKey,
+    address: '0x0000000000000000000000000000000000000001', log: { info() {} },
+  });
+  assert.equal(provider.pollingInterval, 1000);
+  assert.deepEqual(await chain.discard(1n, 2n), { txHash: hash });
+  assert.deepEqual(sent, [{ room: 1n, potion: 2n, gasLimit: 60_000n, maxFeePerGas: 102_000_000n, maxPriorityFeePerGas: 100_000_000n }]);
+  assert.equal(replacements.length, 1);
+  assert.equal(replacements[0].nonce, 7, 'a replacement cannot consume a new nonce');
+  assert.equal(replacements[0].maxPriorityFeePerGas, 130_000_000n);
+  assert.equal(replacements[0].maxFeePerGas, 132_600_000n);
 });
 
 test('a revert saying the work is done stops the estimate retries at once; a stale state does not', () => {
