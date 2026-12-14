@@ -323,12 +323,12 @@ function buildGroundAndPond(scene) {
 // --- Unified Quaternius + Kenney Night TSL Material Harmonizer ---------------
 
 const QUATERNIUS_FOLIAGE_SPECS = {
-  Leaves_Pine: { tintable: true, swayAmp: 0.02, swayMinY: 1.2, aoMinY: 0.8, aoMaxY: 6.4, aoFloor: 0.54, rimStrength: 0.1, moonSheen: 0.045 },
-  Leaves_NormalTree: { tintable: true, swayAmp: 0.022, swayMinY: 1.2, aoMinY: 1.0, aoMaxY: 5.8, aoFloor: 0.56, rimStrength: 0.11, moonSheen: 0.05 },
-  MapleTree_Leaves: { tintable: true, swayAmp: 0.024, swayMinY: 1.2, aoMinY: 1.0, aoMaxY: 5.8, aoFloor: 0.56, rimStrength: 0.11, moonSheen: 0.05 },
-  BirchTree_Leaves: { tintable: true, swayAmp: 0.026, swayMinY: 1.1, aoMinY: 1.0, aoMaxY: 5.4, aoFloor: 0.6, rimStrength: 0.12, moonSheen: 0.06 },
-  Leaves_TwistedTree: { tintable: true, swayAmp: 0.018, swayMinY: 2.0, aoMinY: 2.0, aoMaxY: 9.5, aoFloor: 0.56, rimStrength: 0.13, moonSheen: 0.055 },
-  Bush_Leaves: { tintable: true, swayAmp: 0.032, swayMinY: 0.12, aoMinY: 0.0, aoMaxY: 1.15, aoFloor: 0.6, rimStrength: 0.09, moonSheen: 0.04 },
+  Leaves_Pine: { tintable: true, swayAmp: 0.02, swayMinY: 1.2, aoMinY: 0.8, aoMaxY: 6.4, aoFloor: 0.56, rimStrength: 0, moonSheen: 0, moonRim: 0, foliageKey: 'pineFoliage', foliageScale: 1.25, foliageGain: 3.15, foliageChroma: 0.55 },
+  Leaves_NormalTree: { tintable: true, swayAmp: 0.022, swayMinY: 1.2, aoMinY: 1.0, aoMaxY: 5.8, aoFloor: 0.58, rimStrength: 0, moonSheen: 0, moonRim: 0, foliageKey: 'leafCanopy', foliageScale: 0.5, foliageGain: 2.95, foliageChroma: 0.42 },
+  MapleTree_Leaves: { tintable: true, swayAmp: 0.024, swayMinY: 1.2, aoMinY: 1.0, aoMaxY: 5.8, aoFloor: 0.58, rimStrength: 0, moonSheen: 0, moonRim: 0, foliageKey: 'leafCanopy', foliageScale: 0.75, foliageGain: 2.95, foliageChroma: 0.32 },
+  BirchTree_Leaves: { tintable: true, swayAmp: 0.026, swayMinY: 1.1, aoMinY: 1.0, aoMaxY: 5.4, aoFloor: 0.62, rimStrength: 0, moonSheen: 0, moonRim: 0, foliageKey: 'leafCanopy', foliageScale: 0.75, foliageGain: 2.95, foliageChroma: 0.42 },
+  Leaves_TwistedTree: { tintable: true, swayAmp: 0.018, swayMinY: 2.0, aoMinY: 2.0, aoMaxY: 9.5, aoFloor: 0.58, rimStrength: 0, moonSheen: 0, moonRim: 0, foliageKey: 'leafCanopy', foliageScale: 0.75, foliageGain: 2.95, foliageChroma: 0.18 },
+  Bush_Leaves: { tintable: true, swayAmp: 0.032, swayMinY: 0.12, aoMinY: 0.0, aoMaxY: 1.15, aoFloor: 0.62, rimStrength: 0, moonSheen: 0, moonRim: 0, foliageKey: 'leafCanopy', foliageScale: 0.85, foliageGain: 2.95, foliageChroma: 0.42 },
   Fern_Leaves: { tintable: false, colorHex: 0x9ec6b4, swayAmp: 0.048, swayMinY: 0.04, aoMinY: 0.0, aoMaxY: 0.45, aoFloor: 0.68, rimStrength: 0.1, moonSheen: 0.04 },
   Flowers: { tintable: false, colorHex: 0xdce6f2, swayAmp: 0.04, swayMinY: 0.08, aoMinY: 0.0, aoMaxY: 0.8, aoFloor: 0.72, rimStrength: 0.14, moonSheen: 0.06 },
   Grass: { tintable: false, colorHex: 0x68a88c, swayAmp: 0.068, swayMinY: 0.04, aoMinY: 0.0, aoMaxY: 0.55, aoFloor: 0.66, rimStrength: 0.09, moonSheen: 0.04, alphaTest: 0, beauty: false },

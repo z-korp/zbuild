@@ -38,6 +38,7 @@ import {
 import { fx, hearthFlicker } from './beauty.js';
 import { groundDetail } from './groundDetail.js';
 import { getDecorTexture, triplanarDecorNode } from './decorTextures.js';
+import { getFoliageTexture } from './foliageTextures.js';
 
 // Shared Peak-style stylized toon material system and procedural TSL shaders.
 // Bright, luminous shadow floor (no muddy dark purple), warm sunlit plaster & flagstones,
@@ -545,9 +546,11 @@ function pathSoilNode(x, z, trail) {
 /**
  * Quaternius CC0 Stylized Foliage TSL shader (WebGPU alphaTest cutout, zero white halos):
  * - alphaTest: 0.45, transparent: false, depthWrite: true, DoubleSide
+ * - Optional matte Nano Banana 3 hand-painted gouache foliage brushwork (`foliageKey`) preserving
+ *   source alpha cutouts, per-instance species tinting, and strictly matte diffuse shading (zero shine)
  * - GPU vertex wind sway via float(instanceIndex) + positionLocal (zero positionWorld cycles)
  * - Vertical canopy depth shading via aoNode (deeper inner/lower base -> moonlit crowns)
- * - Cool silver-blue moonlight top sheen + warm flickering campfire glow near the central clearing
+ * - Gentle warm flickering campfire bounce near the central clearing
  */
 export function createQuaterniusFoliageMaterial(
   sourceMap,
@@ -560,9 +563,16 @@ export function createQuaterniusFoliageMaterial(
     aoFloor = 0.56,
     rimStrength = 0.16,
     moonSheen = 0.085,
+    moonRim = null,
     windSpeed = 1.35,
     alphaTest = 0.45,
     beauty = true,
+    foliageKey = null,
+    foliageScale = 1.0,
+    foliageBlend = 0.94,
+    foliageGain = 3.0,
+    foliageChroma = 0.45,
+    foliageContrast = 1.12,
   } = {}
 ) {
   const mat = new THREE.MeshToonNodeMaterial({
@@ -574,6 +584,41 @@ export function createQuaterniusFoliageMaterial(
     side: THREE.DoubleSide,
     gradientMap: TOON_GRADIENT,
   });
+
+  if (foliageKey) {
+    const paintedMap = getFoliageTexture(foliageKey);
+    // Per-instance UV offset breaks tile repetition across neighbouring trees & bushes
+    const instUvOffset = vec2(
+      fract(float(instanceIndex).mul(0.371)),
+      fract(float(instanceIndex).mul(0.619))
+    );
+    const painted = texture(paintedMap, uv().mul(float(foliageScale)).add(instUvOffset)).rgb;
+    const paintedLuma = dot(painted, vec3(0.299, 0.587, 0.114));
+    // Broad soft canopy mottling gives large tree crowns organic gouache depth without noise
+    const macroNoise = mx_noise_float(
+      positionLocal.xz.mul(0.45).add(vec2(positionLocal.y.mul(0.28), float(instanceIndex).mul(1.13)))
+    )
+      .mul(0.5)
+      .add(0.5);
+    const macroMod = mix(float(0.86), float(1.12), macroNoise);
+    // Blend neutral luminance brushwork with subtle painterly chroma so instance colors stay true,
+    // with a gentle midtone contrast curve and strict matte ceiling (zero glossy hotspots)
+    const rawDetail = mix(vec3(paintedLuma), painted, float(foliageChroma)).mul(float(foliageGain));
+    const detailRgb = pow(rawDetail.div(0.72).max(0.01), float(foliageContrast))
+      .mul(0.72)
+      .mul(macroMod)
+      .clamp(0.2, 1.08);
+
+    const tintCol = color(colorHex);
+    if (sourceMap) {
+      const src = texture(sourceMap, uv());
+      mat.colorNode = mix(src.rgb, detailRgb, float(foliageBlend)).mul(tintCol);
+      mat.opacityNode = src.a;
+    } else {
+      mat.colorNode = detailRgb.mul(tintCol);
+    }
+    mat.userData.matte = true;
+  }
 
   // Safe GPU instanced breeze sway + gentle leaf flutter
   if (swayAmp > 0) {
@@ -590,17 +635,23 @@ export function createQuaterniusFoliageMaterial(
   const crownHeight = smoothstep(float(aoMinY), float(aoMaxY), positionLocal.y);
   mat.aoNode = mix(float(aoFloor), float(1.0), crownHeight);
 
-  // Moonlight crown lift + cool rim + gentle warm campfire edge kiss near clearing (0, 0)
-  const moonTop = smoothstep(0.15, 0.9, normalWorld.y).mul(crownHeight.mul(0.7).add(0.3)).mul(float(moonSheen));
+  // Gentle warm campfire bounce near the clearing (0, 0) + optional rim/sheen (disabled on matte foliage)
   const distFire = length(positionWorld.xz);
   const fireReach = smoothstep(10.5, 4.0, distFire);
   const legacyFlicker = sin(time.mul(6.6)).mul(0.08).add(sin(time.mul(11.9)).mul(0.05)).add(0.98);
   const fireFlicker = beauty ? hearthFlicker(legacyFlicker) : legacyFlicker;
-  const warmBounce = color(0xff7422).mul(fireReach).mul(fireFlicker).mul(0.085);
+  const warmBounce = color(0xff7422).mul(fireReach).mul(fireFlicker).mul(foliageKey ? 0.065 : 0.085);
 
-  mat.emissiveNode = rimLightNode(rimStrength, 2.9, 0x8cc8ff, 0x1d4048, beauty ? 1 : 0)
-    .add(color(0x5b98cf).mul(moonTop))
-    .add(warmBounce);
+  const effectiveMoonRim = moonRim !== null ? moonRim : beauty ? 1 : 0;
+  let emissive = warmBounce;
+  if (rimStrength > 0 || effectiveMoonRim > 0) {
+    emissive = emissive.add(rimLightNode(rimStrength, 2.9, 0x8cc8ff, 0x1d4048, effectiveMoonRim));
+  }
+  if (moonSheen > 0) {
+    const moonTop = smoothstep(0.15, 0.9, normalWorld.y).mul(crownHeight.mul(0.7).add(0.3)).mul(float(moonSheen));
+    emissive = emissive.add(color(0x5b98cf).mul(moonTop));
+  }
+  mat.emissiveNode = emissive;
   return mat;
 }
 
