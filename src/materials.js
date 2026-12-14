@@ -156,7 +156,7 @@ export function toPeakToon(
   return mat;
 }
 
-/** Rich dark forged-iron material for the cauldron body (hand-painted hammered iron + crisp cel bands + warm hearth bounce). */
+/** Matte forged iron: painted hammer marks, diffuse cel bands, and warm hearth bounce. */
 export function createCauldronIronMaterial(hex = 0x1b1d28) {
   const mat = new THREE.MeshToonNodeMaterial({
     color: 0xffffff,
@@ -170,7 +170,7 @@ export function createCauldronIronMaterial(hex = 0x1b1d28) {
 
   const underBounce = smoothstep(0.22, -0.78, normalWorld.y).mul(smoothstep(1.12, 0.04, positionWorld.y));
   const flicker = hearthFlicker(sin(time.mul(6.2)).mul(0.08).add(sin(time.mul(10.7)).mul(0.05)).add(0.95));
-  const hammeredCatch = mix(float(0.84), float(1.22), smoothstep(0.06, 0.28, ironLuma));
+  const hammeredCatch = mix(float(0.84), float(0.98), smoothstep(0.06, 0.28, ironLuma));
   const emberGlow = color(0xff7422).mul(underBounce).mul(flicker).mul(hammeredCatch).mul(0.42);
   // Firelight licking up the belly from the hearth (src/hearthFire.js): a hard toon band up to the
   // flickering flame height, then a soft warm fade above it
@@ -178,14 +178,14 @@ export function createCauldronIronMaterial(hex = 0x1b1d28) {
   const sideFacing = smoothstep(0.6, -0.1, normalWorld.y);
   const lickBand = step(positionWorld.y, fireTop).mul(0.32).add(smoothstep(fireTop.add(0.3), fireTop, positionWorld.y).mul(0.14));
   const fireLick = color(0xff6a1c).mul(lickBand).mul(sideFacing).mul(flicker).mul(hammeredCatch);
-  mat.emissiveNode = rimLightNode(0.18, 3.1, 0xb8d8ff, 0x3b4860, 1).add(emberGlow).add(fireLick);
+  mat.emissiveNode = emberGlow.add(fireLick);
   return mat;
 }
 
 /**
  * Hand-painted carved runestone & mossy rock shader for the ancient Portal Arch (`portal.glb`).
  * Uses object-space triplanar TSL so the UV-less arch mesh gets zero stretching while preserving
- * glowing runes, socket readability, and crisp moonlight/hearth rim response.
+ * glowing runes and socket readability. The stone itself stays diffuse, with no synthetic rim.
  */
 export function createPortalArchMaterial(kind = 'stone') {
   const mat = new THREE.MeshToonNodeMaterial({
@@ -196,27 +196,22 @@ export function createPortalArchMaterial(kind = 'stone') {
   let texNode;
   let tintHex;
   let liftScale;
-  let rimStrength;
   if (kind === 'stoneDark') {
     texNode = triplanarDecorNode(getDecorTexture('portalRunestone'), 0.28, { space: 'local', sharpness: 4.5 });
     tintHex = 0x748fb4;
     liftScale = 1.26;
-    rimStrength = 0.16;
   } else if (kind === 'rock') {
     texNode = triplanarDecorNode(getDecorTexture('mossyRock'), 0.42, { space: 'local', sharpness: 4.0 });
     tintHex = 0xb8d0e6;
     liftScale = 1.32;
-    rimStrength = 0.14;
   } else if (kind === 'moss') {
     texNode = triplanarDecorNode(getDecorTexture('forestSoil'), 0.65, { space: 'local', sharpness: 3.0 });
     tintHex = 0x5c9c6c;
     liftScale = 1.35;
-    rimStrength = 0.12;
   } else {
     texNode = triplanarDecorNode(getDecorTexture('portalRunestone'), 0.24, { space: 'local', sharpness: 4.5 });
     tintHex = 0xc6dcf4;
     liftScale = 1.34;
-    rimStrength = 0.2;
   }
 
   // Grounded base AO + faint creeping moss near pillar feet
@@ -229,11 +224,8 @@ export function createPortalArchMaterial(kind = 'stone') {
   }
   mat.colorNode = col;
 
-  // Keep the portal arch crisp moonlit slate-blue (no distant orange wash turning blue stone magenta)
-  const topSheen = smoothstep(0.45, 0.92, normalWorld.y).mul(0.05);
-  mat.emissiveNode = rimLightNode(rimStrength, 2.8, 0xc2e2ff, 0x2c4a6b, 1)
-    .add(color(0x7eb2e8).mul(topSheen))
-    .add(color(0x182b44).mul(0.16));
+  // A low, view-independent shadow floor keeps matte slate readable at night.
+  mat.emissiveNode = color(0x182b44).mul(0.16);
   return mat;
 }
 
@@ -372,7 +364,8 @@ export function createNightSkyDome(moonDir = MOON_DIR) {
  *   G = fallen golden-russet oak/maple leaf carpet, B = cool moonlit crag gravel
  */
 export function createForestGroundMaterial(trailTexture, detailTexture = null, worldSpan = 136, relief = null) {
-  const mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.95 });
+  // Full roughness alone still has grazing specular in Standard materials.
+  const mat = new THREE.MeshPhysicalNodeMaterial({ roughness: 1, metalness: 0, specularIntensity: 0, envMapIntensity: 0 });
   const x = positionWorld.x;
   const z = positionWorld.z;
   const mapUV = vec2(x.div(float(worldSpan)).add(0.5), z.div(float(worldSpan)).add(0.5));
@@ -453,7 +446,6 @@ export function createForestGroundMaterial(trailTexture, detailTexture = null, w
   const path = {
     color: mix(painted.color, slabs.color, fx.slabs),
     edge: mix(painted.edge, slabs.edge, fx.slabs),
-    moonSheen: mix(painted.moonSheen, slabs.moonSheen, fx.slabs),
   };
   // Enrich worn dirt paths & clearing earth with painterly gouache stroke modulation (keeps warm earth tone clean)
   const pathPainted = path.color.mul(mix(float(1.0), soilDetailFactor, float(0.84)));
@@ -489,14 +481,8 @@ export function createForestGroundMaterial(trailTexture, detailTexture = null, w
   const slopeStrength = mix(float(0.34), float(0.58), path.edge);
   const soilPertView = cameraViewMatrix.mul(vec4(soilSlope.x.mul(slopeStrength), float(0), soilSlope.y.mul(slopeStrength), float(0))).xyz;
   mat.normalNode = normalView.add(soilPertView).normalize();
-  const soilRough = mix(float(0.58), float(0.95), grainBroad.b.mul(0.65).add(grainFine.r.mul(0.35)));
-  mat.roughnessNode = soilRough.mul(mix(float(1.0), float(0.72), pondBank));
   const hearthEmissive = color(0xff7d2a).mul(smoothstep(6.2, 0.8, distCenter).mul(0.12).mul(firePulse));
-  const shoreGlint = color(0x7ab4df).mul(pondBank.mul(0.04));
-  mat.emissiveNode = rimLightNode(0.042, 3.8, 0xa2c8ff, 0x26444a)
-    .add(hearthEmissive)
-    .add(shoreGlint)
-    .add(path.moonSheen.mul(float(1).sub(pondBank)));
+  mat.emissiveNode = hearthEmissive;
   return mat;
 }
 
@@ -504,8 +490,7 @@ export function createForestGroundMaterial(trailTexture, detailTexture = null, w
  * Hand-painted moonlit packed earth for the trails and the clearing (Peak-like: large soft colour
  * patches, no high-frequency detail). World-space Perlin noise only, so it never tiles.
  * `trail` is the painted trail mask (1 on the worn centre, fading into the grass).
- * Returns the dirt `color`, the grass-to-dirt blend `edge` and a faint cool `moonSheen` (emissive)
- * that keeps the packed centre readable under moonlight instead of crushing to black.
+ * Returns the diffuse dirt `color` and grass-to-dirt blend `edge`.
  */
 function pathDirtNode(x, z, trail) {
   const p = vec2(x, z);
@@ -532,8 +517,7 @@ function pathDirtNode(x, z, trail) {
   const border = float(1).sub(smoothstep(0.3, 0.85, edge));
   dirt = mix(dirt, dirt.mul(color(0x8fa595)), border.mul(0.55));
 
-  const moonSheen = color(0x8a90a6).mul(packed.mul(0.085)).mul(edge);
-  return { color: dirt, edge, moonSheen };
+  return { color: dirt, edge };
 }
 
 /** Packed soil with the original crisp folio grass border; stone volume lives in groundRelief.js. */
@@ -555,8 +539,7 @@ function pathSoilNode(x, z, trail) {
   const lip = float(1).sub(smoothstep(0.3, 0.42, edgeField));
   dirt = mix(dirt, dirt.mul(color(0x6f7f78)), lip.mul(0.6));
 
-  const moonSheen = color(0x8e96ae).mul(packed.mul(0.062).add(0.018)).mul(edge);
-  return { color: dirt, edge, moonSheen };
+  return { color: dirt, edge };
 }
 
 /**
@@ -624,7 +607,7 @@ export function createQuaterniusFoliageMaterial(
 /**
  * Quaternius CC0 Stylized Bark TSL shader enhanced with hand-painted enchanted woodland bark:
  * projects seamless vertical bark grain cleanly via triplanar TSL, adds readable night shadow
- * floor lift, cool moonlit rim, and warm hearth glow near clearing.
+ * floor lift and diffuse warm hearth bounce near the clearing, without a glossy rim.
  */
 export function createQuaterniusBarkMaterial(
   sourceMap = null,
@@ -632,7 +615,6 @@ export function createQuaterniusBarkMaterial(
     colorHex = 0xd8c6b6,
     liftHex = 0x2a201a,
     liftStrength = 0.22,
-    rimStrength = 0.16,
     aoMaxY = 2.6,
     decorBlend = 0.85,
     barkScale = 1.15,
@@ -664,23 +646,20 @@ export function createQuaterniusBarkMaterial(
   const fireFlicker = hearthFlicker(sin(time.mul(6.5)).mul(0.08).add(sin(time.mul(11.4)).mul(0.05)).add(0.98));
   const warmBounce = color(0xff802c).mul(fireReach).mul(fireFlicker).mul(0.24);
 
-  mat.emissiveNode = rimLightNode(rimStrength, 2.8, 0xb8daff, 0x4c3d32, 1)
-    .add(color(liftHex).mul(float(liftStrength)))
-    .add(warmBounce);
+  mat.emissiveNode = color(liftHex).mul(float(liftStrength)).add(warmBounce);
   return mat;
 }
 
 /**
  * Quaternius CC0 Painted Mossy Rock TSL shader enhanced with seamless hand-painted triplanar stone:
  * supports both natural mossy granite (`mossyRock`) and carved ancient runestone (`portalRunestone`),
- * preserving per-instance tinting, cool moonlit top sheen/rim, base AO, and warm campfire bounce.
+ * preserving per-instance tinting, base AO, and diffuse warm campfire bounce.
+ * Toon lighting has no specular lobe; omit synthetic Fresnel rims and top sheen as well.
  */
 export function createQuaterniusRockMaterial(
   sourceMap = null,
   {
     colorHex = 0xcad8e6,
-    rimStrength = 0.19,
-    sheen = 0.08,
     decorKey = 'mossyRock',
     decorBlend = 0.76,
     triplanarScale = 0.44,
@@ -706,16 +685,12 @@ export function createQuaterniusRockMaterial(
 
   mat.aoNode = mix(float(0.62), float(1.0), smoothstep(0.0, 0.85, positionLocal.y));
 
-  const topSheen = smoothstep(0.45, 0.92, normalWorld.y).mul(sheen);
   const distFire = length(positionWorld.xz);
   const fireReach = smoothstep(12.5, 3.0, distFire);
   const fireFlicker = hearthFlicker(sin(time.mul(6.5)).mul(0.08).add(sin(time.mul(11.4)).mul(0.05)).add(0.98));
   const warmBounce = color(0xff8230).mul(fireReach).mul(fireFlicker).mul(0.22);
 
-  mat.emissiveNode = rimLightNode(rimStrength, 2.7, 0xbedeff, 0x324a64, 1)
-    .add(color(0x88b8e8).mul(topSheen))
-    .add(color(0x1f2d3e).mul(0.18))
-    .add(warmBounce);
+  mat.emissiveNode = color(0x1f2d3e).mul(0.18).add(warmBounce);
   return mat;
 }
 

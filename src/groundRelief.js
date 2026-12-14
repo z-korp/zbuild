@@ -17,7 +17,7 @@ import {
 } from 'three/tsl';
 import { TREES } from '../shared/level.js';
 import { canvasSampler, buildExclusions, mulberry32 } from './grass.js';
-import { TOON_GRADIENT, rimLightNode } from './materials.js';
+import { TOON_GRADIENT } from './materials.js';
 import { groundDetail } from './groundDetail.js';
 import { getDecorTexture } from './decorTextures.js';
 import { onToggle } from './beauty.js';
@@ -105,7 +105,7 @@ function slabGeometry(seed, variantIndex) {
     pushTri(point(i, 1), point(i, 2), point(j, 2), [bevelShade * 0.84, bevelShade, bevelShade]);
     pushTri(point(i, 1), point(j, 2), point(j, 1), [bevelShade * 0.84, bevelShade, bevelShade * 0.84]);
 
-    // Smooth-shaded, uniformly lit top face (micro-detail comes from bump & roughness maps)
+    // Smooth-shaded, uniformly lit top face (micro-detail comes from albedo & normal relief)
     const pi = point(i, 2);
     const pj = point(j, 2);
     pushTri(pi, center, pj, [0.97, 1.0, 0.97], topNormal(pi), centerN, topNormal(pj));
@@ -582,7 +582,7 @@ export function createGroundRelief(scene, { trailTex, worldSpan, groundElevation
     }
   }
 
-  // Materials: isotropic rotated dual-octave normal slopes + roughness variation
+  // Matte materials: isotropic rotated dual-octave normal slopes retain surface relief.
   const { grain: detailMap, slopes: slopeMap } = groundDetail();
   const wx = positionWorld.x;
   const wz = positionWorld.z;
@@ -600,12 +600,9 @@ export function createGroundRelief(scene, { trailTex, worldSpan, groundElevation
   const stoneSlope = slopeA.mul(0.62).add(slopeB.mul(0.38));
   const hearthWarmth = smoothstep(8.4, 1.2, length(positionWorld.xz));
 
-  const stone = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.78 });
+  const stone = new THREE.MeshPhysicalNodeMaterial({ vertexColors: true, roughness: 1, metalness: 0, specularIntensity: 0, envMapIntensity: 0 });
   const stonePertView = cameraViewMatrix.mul(vec4(stoneSlope.x.mul(0.52), float(0), stoneSlope.y.mul(0.52), float(0))).xyz;
   stone.normalNode = normalView.add(stonePertView).normalize();
-  // Worn smoother stone tops catch subtle moon/hearth sheen; rough damp crevices stay matte
-  const edgeRough = smoothstep(0.056, 0.004, positionLocal.y);
-  stone.roughnessNode = mix(float(0.46), float(0.95), grainA.b.mul(0.65).add(edgeRough.mul(0.35)));
   const mossCreep = smoothstep(0.036, -0.02, positionLocal.y).mul(grainA.b).mul(0.52);
   const flagstonePaint = texture(getDecorTexture('flagstone'), suvA.mul(0.76)).rgb;
   // Slightly accentuate the painted slate cracks & gouache grain so stones read crisply up close
@@ -615,10 +612,7 @@ export function createGroundRelief(scene, { trailTex, worldSpan, groundElevation
   stoneTint = stoneTint.mul(mix(float(0.90), float(1.10), stoneHeight));
   stoneTint = mix(stoneTint, stoneTint.mul(vec3(1.18, 1.04, 0.88)), hearthWarmth.mul(0.62));
   stone.colorNode = stoneTint;
-  const topSheen = smoothstep(0.042, 0.068, positionLocal.y);
-  stone.emissiveNode = rimLightNode(0.068, 3.0, 0xb0d0ff, 0x263c50, 0.5)
-    .add(color(0x5e7696).mul(topSheen.mul(0.042)))
-    .add(color(0xff7d2a).mul(hearthWarmth.mul(0.065)));
+  stone.emissiveNode = color(0xff7d2a).mul(hearthWarmth.mul(0.065));
 
   const stoneMeshes = slabs.map((list, i) =>
     instances(group, `path_slabs_${i}`, slabGeometry(0xabc0 + i * 17, i), stone, list, true)
@@ -643,12 +637,11 @@ export function createGroundRelief(scene, { trailTex, worldSpan, groundElevation
   instances(group, 'path_seam_moss', mossCushionGeometry(), mossMat, mossPads);
 
   // Exposed gnarled roots with hand-painted enchanted bark & micro-relief
-  const bark = new THREE.MeshStandardNodeMaterial({ roughness: 0.90 });
+  const bark = new THREE.MeshPhysicalNodeMaterial({ roughness: 1, metalness: 0, specularIntensity: 0, envMapIntensity: 0 });
   const rootBarkPaint = texture(getDecorTexture('enchantedBark'), vec2(uv().y.mul(1.2), uv().x.mul(2.4))).rgb;
   bark.colorNode = rootBarkPaint.mul(1.55);
   const barkSlope = texture(slopeMap, positionWorld.xz.mul(3.4)).ba.sub(0.5).mul(2.0);
   bark.normalNode = normalView.add(cameraViewMatrix.mul(vec4(barkSlope.x.mul(0.45), float(0), barkSlope.y.mul(0.45), float(0))).xyz).normalize();
-  bark.emissiveNode = rimLightNode(0.048, 3.2, 0x9ec0eb, 0x22303e, 0.35);
   rootLists.forEach((list, i) => {
     if (list.length) instances(group, `path_roots_${i}`, rootGeometry(0x7007 + i * 31), bark, list);
   });

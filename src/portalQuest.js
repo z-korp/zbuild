@@ -40,13 +40,13 @@ function forestMaterial(source) {
   if (forestMats.has(name)) return forestMats.get(name);
   let mat = null;
   if (source?.map) source.map.colorSpace = THREE.SRGBColorSpace;
-  // Matte boulders: a low rim and no top sheen, or their big flat faces read as glossy up close
-  if (name === 'Rocks') mat = createQuaterniusRockMaterial(source?.map ?? null, { colorHex: 0xc8d8ea, rimStrength: 0.07, sheen: 0 });
+  // Shared diffuse-only stone and bark keep large faces matte up close.
+  if (name === 'Rocks') mat = createQuaterniusRockMaterial(source?.map ?? null, { colorHex: 0xc8d8ea });
   else if (name === 'NormalTree_Bark')
-    mat = createQuaterniusBarkMaterial(source?.map ?? null, { colorHex: 0xc8b8aa, liftHex: 0x2a211c, liftStrength: 0.24, rimStrength: 0.17 });
+    mat = createQuaterniusBarkMaterial(source?.map ?? null, { colorHex: 0xc8b8aa, liftHex: 0x2a211c, liftStrength: 0.24 });
   else if (KENNEY_WOOD[name])
-    mat = createQuaterniusBarkMaterial(null, { colorHex: KENNEY_WOOD[name], liftHex: 0x2b2019, liftStrength: 0.22, rimStrength: 0.16, aoMaxY: 0.9 });
-  else if (name === 'stone') mat = createQuaterniusRockMaterial(null, { colorHex: 0xa8b6c6, rimStrength: 0.07, sheen: 0 });
+    mat = createQuaterniusBarkMaterial(null, { colorHex: KENNEY_WOOD[name], liftHex: 0x2b2019, liftStrength: 0.22, aoMaxY: 0.9 });
+  else if (name === 'stone') mat = createQuaterniusRockMaterial(null, { colorHex: 0xa8b6c6 });
   forestMats.set(name, mat);
   return mat;
 }

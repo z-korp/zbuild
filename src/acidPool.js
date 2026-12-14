@@ -18,7 +18,7 @@ import {
   vec3,
 } from 'three/tsl';
 import { ACID, STONE_SPOTS } from '../shared/level.js';
-import { TOON_GRADIENT, rimLightNode } from './materials.js';
+import { TOON_GRADIENT } from './materials.js';
 import { getDecorTexture } from './decorTextures.js';
 
 // The acid pool of the portal quest, built in code: a toxic pool sunk in the forest floor (no
@@ -91,7 +91,7 @@ function islandMaterial() {
   const soilPaint = texture(getDecorTexture('forestSoil'), positionWorld.xz.mul(0.34)).rgb;
   const baseCol = mix(color(0x3a2f25), color(0x3c6a33), mossy).mul(n.mul(0.3).add(0.82));
   m.colorNode = mix(baseCol, baseCol.mul(soilPaint.mul(2.1).add(0.25)), float(0.52));
-  m.emissiveNode = rimLightNode(0.05, 3.0, 0xc8ffb0, 0x203018).add(color(0x9dff4a).mul(smoothstep(0.12, 0, positionWorld.y).mul(0.12)));
+  m.emissiveNode = color(0x9dff4a).mul(smoothstep(0.12, 0, positionWorld.y).mul(0.12));
   return m;
 }
 
