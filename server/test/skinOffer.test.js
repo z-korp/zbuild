@@ -79,9 +79,10 @@ test('a winner who reloads during the end screen is offered their skin again', a
 
   await a.close();
   const back = join(room, token);
+  const replayedOffer = back.next('skinOffer');
   const welcome = await back.next('welcome');
   assert.equal(welcome.resumed, true);
-  const again = await back.next('skinOffer');
+  const again = await replayedOffer;
   assert.equal(again.roomId, offer.roomId, 'the same won room');
 
   // Someone who was not in the round is not a winner of it
@@ -89,6 +90,7 @@ test('a winner who reloads during the end screen is offered their skin again', a
   await newcomer.next('welcome');
   await sleep(300);
   assert.ok(!newcomer.seen.some((m) => m.t === 'skinOffer'));
+  assert.equal(newcomer.seen.find((m) => m.t === 'victory')?.skinReward, null, 'a late spectator is not promised a reward');
   await Promise.all([back.close(), newcomer.close()]);
 });
 
@@ -154,6 +156,7 @@ test('the end screen stays until a player asks to play again (issue #78)', async
   a.send({ t: 'state', p: [PORTAL.x, 0, PORTAL.z] });
   const victory = await won;
   assert.equal(victory.restartIn, undefined, 'no restart countdown');
+  assert.deepEqual(victory.skinReward, { mode: 'mock', stage: 'confirming' }, 'the victory announces the reward before the offer');
   await offered;
   // The skin offer follows the end screen, never ahead of it
   assert.ok(a.seen.findIndex((m) => m.t === 'skinOffer') > a.seen.findIndex((m) => m.t === 'victory'));

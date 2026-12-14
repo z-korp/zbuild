@@ -222,14 +222,14 @@ check(await page.evaluate(() => document.getElementById('reveal').classList.cont
 // 3. The reward card: offered to the winner, with no wallet yet
 await page.waitForSelector('#skin-reward.visible', { timeout: onChain ? 180000 : 15000 }).catch(() => {});
 check(await page.isVisible('#skin-reward [data-action="claim"]'), 'the winner is offered a skin');
-check(/Connect wallet/.test(await page.textContent('#skin-reward')), 'a burner player is asked to connect a real wallet');
+check(/Connect wallet/i.test(await page.textContent('#skin-reward')), 'a burner player is asked to connect a real wallet');
 const offerText = await page.textContent('#skin-reward');
-check(onChain ? /minted on Sepolia/.test(offerText) : !/Sepolia|minted on/.test(offerText) && /Simulated/.test(offerText), 'the offer says what will happen: a Sepolia mint, or a simulation');
+check(onChain ? /NFT on Sepolia/.test(offerText) : !/Sepolia|minted on/.test(offerText) && /Simulated/.test(offerText), 'the offer says what will happen: a Sepolia mint, or a simulation');
 const clear = await page.evaluate(() => {
-  const [a, b] = ['#reveal .reveal-sheet', '#skin-reward'].map((q) => document.querySelector(q).getBoundingClientRect());
-  return a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+  const [a, b] = ['#reveal .reveal-body', '#skin-reward'].map((q) => document.querySelector(q).getBoundingClientRect());
+  return b.bottom <= a.top;
 });
-check(clear, 'the reward card does not cover the reveal sheet');
+check(clear, 'the reward card is above the grimoire and does not cover it');
 await shot('02-victory-skin-offer');
 
 // 4. Connect at the end, claim: minting, drawn in secret, decrypting, revealed
@@ -250,4 +250,4 @@ await shot('05-skin-revealed');
 console.log(`\n${checks.filter((c) => c.startsWith('PASS')).length}/${checks.length} checks passed`);
 if (errors.length) console.log(`page errors:\n${errors.join('\n')}`);
 await browser.close();
-process.exitCode = checks.every((c) => c.startsWith('PASS')) ? 0 : 1;
+process.exitCode = checks.every((c) => c.startsWith('PASS')) && errors.length === 0 ? 0 : 1;
