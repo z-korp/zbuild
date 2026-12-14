@@ -343,6 +343,10 @@ npm run dev                        # game on http://localhost:5173/
 Open <http://localhost:5173/> for the party lobby, or <http://localhost:5173/?offline=1> for a solo
 game that runs entirely in the browser (`src/localRoom.js`).
 
+The in-game FPS/performance overlay is visible by default in development and omitted by default
+in production. Add `?fps=1` (or `&fps=1` alongside other parameters) to enable it for QA;
+`?fps=0` hides it in development too.
+
 **FHEVM mode** (the grimoire on Sepolia):
 
 ```sh

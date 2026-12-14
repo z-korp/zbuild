@@ -2206,10 +2206,14 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-const stats = new Stats(); // FPS counter, tucked subtly bottom-right
-stats.dom.classList.add('fps-stats');
-stats.dom.id = 'stats';
-document.body.appendChild(stats.dom);
+// Dev-only by default; ?fps=1 opts in for production QA and ?fps=0 hides it in dev.
+const showStats = params.get('fps') === '1' || (import.meta.env.DEV && params.get('fps') !== '0');
+const stats = showStats ? new Stats() : null;
+if (stats) {
+  stats.dom.classList.add('fps-stats');
+  stats.dom.id = 'stats';
+  document.body.appendChild(stats.dom);
+}
 
 const grassBenders = [{ id: 'local', position: player.position }];
 const timer = new THREE.Timer();
@@ -2291,7 +2295,7 @@ renderer.setAnimationLoop((t) => {
   boot.frame();
   camera.rotation.x += tilt;
   camera.rotation.z -= shakeRoll;
-  stats.update();
+  stats?.update();
 });
 
 boot.start();
