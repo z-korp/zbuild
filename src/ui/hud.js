@@ -141,8 +141,8 @@ export function initOverlayUI({ overlay, onEnter, onReturnClearing, onOpenWeb3Lo
     overlay.querySelectorAll('.party-status-text').forEach((el) => {
       el.textContent = isLocal
         ? clean === 'local · solo'
-          ? 'Local solo · no wallet needed'
-          : `${clean} · no wallet needed`
+          ? 'Solo adventure'
+          : clean.replace(/^local · /i, 'Practice · ')
         : isOffline
           ? 'Clearing offline'
           : isConnecting
@@ -168,10 +168,8 @@ export function initOverlayUI({ overlay, onEnter, onReturnClearing, onOpenWeb3Lo
 /** The grimoire commitment, shown on demand in the pause menu. */
 export function renderSeal(el, commitment) {
   if (!el || !commitment) return;
-  // On chain the seal is the createRoom transaction (its encrypted table), else a SHA-256 commitment
-  const onChain = /^0x[0-9a-f]{64}$/i.test(commitment);
-  el.title = onChain ? `Grimoire sealed on Sepolia by the createRoom transaction ${commitment}` : `SHA-256 grimoire seal: ${commitment}`;
-  el.innerHTML = `Grimoire sealed${onChain ? ' on chain' : ''} · <code>${esc(commitment.slice(0, 16))}…</code>`;
+  el.title = 'The recipes stay secret until the night ends.';
+  el.innerHTML = commitment === 'pending' ? 'Sealing the grimoire…' : 'Grimoire sealed';
 }
 
 /** Night clock (top-right): time, time left, a pocket watch, and the 3 portal stone sockets. */
@@ -226,7 +224,7 @@ export function renderHeldItem(el, { hand, pouch = [], stone, ingredients }) {
 const LOCK_SVG =
   '<svg class="note-lock" viewBox="0 0 12 14" aria-hidden="true"><path d="M3 6V4.2a3 3 0 0 1 6 0V6" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="1.5" y="6" width="9" height="7" rx="1.4" fill="currentColor"/></svg>';
 /** What the brewer's private note says, by its decryption state (notebook.notes). */
-const NOTE_TEXT = { reading: 'Decrypting your private note…', unstable: 'Unstable: it will explode', stable: 'Stable: no explosion', unreadable: 'Private note unreadable' };
+const NOTE_TEXT = { reading: 'Unsealing tasting note…', unstable: 'Unstable: it will explode', stable: 'Stable: no explosion', unreadable: 'Private note unreadable' };
 
 /** Display names of the public ingredient catalogue, used before `welcome` fills the room map. */
 const INGREDIENT_NAMES = new Map(INGREDIENTS.map((i) => [i.id, i.name]));
@@ -264,8 +262,8 @@ export function renderPrivateClue(el, clue, ingredientNames) {
   const body =
     clue.state === 'ready'
       ? `<b>${esc(resolveIngredientName(clue.ingredient, ingredientNames))}</b><span>${esc(describeClue(clue))}</span><small class="clue-foot">Each player holds a different one: tell your team (${'<kbd class="keycap">Enter</kbd>'})</small>`
-      : `<span class="clue-wait">${clue.state === 'reading' ? 'Decrypting your private clue…' : 'Private clue unreadable'}</span>`;
-  el.title = clue.sealed === false ? 'Sent to you alone by the game server (local grimoire).' : 'The contract granted this value to your session key alone; your browser decrypted it.';
+      : `<span class="clue-wait">${clue.state === 'reading' ? 'Unsealing secret clue…' : 'Private clue unreadable'}</span>`;
+  el.title = 'Only you can read this clue. Share it with your team.';
   el.className = clue.state;
   el.innerHTML = head + body;
 }
@@ -287,7 +285,7 @@ export function renderBeltSlots(el, { belt, selected, mine, notes = new Map(), i
         : 'Mystery elixir';
       const state = key && notes.get(id);
       const note = state
-        ? `<small class="private-note ${state}" title="Private tasting note: only you can read this. The contract granted it to your session key alone.">${LOCK_SVG}${esc(NOTE_TEXT[state])}<em>only you can read this</em></small>`
+        ? `<small class="private-note ${state}" title="Private tasting note: only you can read this.">${LOCK_SVG}${esc(NOTE_TEXT[state])}<em>only you can read this</em></small>`
         : '';
       return `<div class="slot${i === selected ? ' sel' : ''}${key ? '' : ' mystery'}"><kbd class="keycap">${i + 1}</kbd><span>${esc(label)}${note}</span></div>`;
     })
@@ -499,8 +497,8 @@ export function renderRevealLedger(el, { msg, hash, commitmentSeen, ingredients,
   const tx = (h) => (h ? `<a href="https://sepolia.etherscan.io/tx/${esc(h)}" target="_blank" rel="noopener"><code>${esc(h.slice(0, 18))}…</code></a>` : '<i>verified on chain</i>');
   let verdict;
   let seal;
-  if (msg.revealing) verdict = `<span class="warn">Decrypting the grimoire on Sepolia, the Zama KMS proof is checked on chain…</span>`;
-  else if (!msg.reveal) verdict = `<span class="bad">The grimoire could not be decrypted on chain this time</span>`;
+  if (msg.revealing) verdict = `<span class="warn">Revealing the grimoire…</span>`;
+  else if (!msg.reveal) verdict = `<span class="bad">The grimoire could not be revealed this time</span>`;
   else if (chain) {
     // FHEVM mode: the table was encrypted on Sepolia from the start; finalizeReveal checked the KMS proof
     // `verified`: this browser's own reads of Sepolia (src/web3/verifyReveal.js), not the relay's word
@@ -547,7 +545,7 @@ export function renderRevealLedger(el, { msg, hash, commitmentSeen, ingredients,
       ${lost ? '' : `<div data-reward-slot></div>
       <div class="restart">
         ${againButton(msg)}
-        <a class="btn btn-link" href="?web3=1">Lobby</a><span class="reward-pending-hint">NFT still in progress · keep this page open.</span>
+        <a class="btn btn-link" href="?web3=1">Lobby</a><span class="reward-pending-hint">Your reward is on its way · keep this page open.</span>
       </div>`}
       <div class="reveal-body">
         <section>

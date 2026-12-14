@@ -43,13 +43,13 @@ export function createBoot({ renderer, warm }) {
   manager.onError = (url) => files.failed.push(String(url).split('?')[0].split('/').pop());
 
   function statusLabel() {
-    if (stage === 'gpu') return 'Waking the moonlit renderer…';
+    if (stage === 'gpu') return 'Waking the moonlit forest…';
     if (stage === 'assets') {
       return files.total > 0
-        ? `Gathering forest assets (${Math.min(files.loaded, files.total)}/${files.total})…`
+        ? `Gathering forest ingredients (${Math.min(files.loaded, files.total)}/${files.total})…`
         : 'Gathering forest ingredients…';
     }
-    if (stage === 'warm') return 'Igniting cauldron shaders…';
+    if (stage === 'warm') return 'Lighting the cauldron…';
     if (stage === 'frames') return 'Unsealing the clearing…';
     if (stage === 'done') return 'Entering the clearing…';
     return '';
@@ -91,9 +91,10 @@ export function createBoot({ renderer, warm }) {
     try {
       await renderer.init();
     } catch (err) {
+      console.error('[boot] renderer failed:', err);
       fail(
         'Your browser cannot draw the forest',
-        `Blind Brew needs WebGPU or WebGL 2 with hardware acceleration on. Try an up-to-date Chrome, Edge or Safari. (${err?.message ?? err})`
+        'Try an up-to-date Chrome, Edge or Safari with hardware acceleration turned on.'
       );
       return;
     }
@@ -102,7 +103,8 @@ export function createBoot({ renderer, warm }) {
     try {
       await Promise.all(required);
     } catch (err) {
-      fail('A game file failed to load', `${err?.message ?? err}. Check your connection, then reload the page.`);
+      console.error('[boot] asset failed:', err);
+      fail('A game file failed to load', 'Check your connection, then reload the page.');
       return;
     }
     await filesSettled();
@@ -114,10 +116,10 @@ export function createBoot({ renderer, warm }) {
     report();
     await new Promise((r) => (onFrames = r));
     if (files.failed.length) {
-      const names = [...new Set(files.failed)];
+      console.warn('[boot] missing assets:', [...new Set(files.failed)]);
       fail(
         'Some of the forest did not load',
-        `${names.slice(0, 4).join(', ')}${names.length > 4 ? ` and ${names.length - 4} more` : ''} failed to load. The game may miss pieces.`,
+        'The forest is missing a few pieces. Reload to try again, or keep playing.',
         true
       );
       return;
@@ -148,7 +150,10 @@ export function createBoot({ renderer, warm }) {
       if (framesLeft === 0) onFrames?.();
     },
     start() {
-      run().catch((err) => fail('Something broke while starting the game', String(err?.message ?? err)));
+      run().catch((err) => {
+        console.error('[boot] startup failed:', err);
+        fail('Something broke while starting the game', 'Reload the page to try again.');
+      });
     },
   };
 }

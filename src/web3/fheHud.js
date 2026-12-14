@@ -1,4 +1,4 @@
-// FHE HUD: shows players that the grimoire is encrypted and what the chain is doing with it,
+// FHE HUD: shows magical progress during play, with technical details in the audit drawer,
 // without ever showing a secret (shared/fheTelemetry.js decides which fields can come through).
 //
 //   #fhe-pill    top centre: sealed grimoire, chain mode, pending operations. [I] opens:
@@ -15,13 +15,14 @@ const OP_LABEL = { createRoom: 'Create room', brew: 'Brew', drink: 'Drink', unlo
 const STAGE_LABEL = { pending: 'sending', sealed: 'sealed', decrypting: 'decrypting', verified: 'verified', failed: 'failed' };
 /** A relay-kept grimoire ('local' mode) proves nothing on chain: its stages say what the relay did. */
 const LOCAL_STAGE_LABEL = { ...STAGE_LABEL, sealed: 'kept by the relay', verified: 'computed by the relay, off chain' };
-/** What the status pill says while an operation waits on the chain. */
+/** Player-facing progress; technical steps and explorer links stay in the audit drawer. */
 const WAITING = {
-  clue: 'Sealing private clue on FHEVM…',
-  brew: 'Sealing encrypted brew on FHEVM…',
-  drink: 'Decrypting effect via Zama KMS…',
-  unlock: 'Recording the stone on chain…',
-  reveal: 'Revealing the grimoire via Zama KMS…',
+  createRoom: 'Sealing the grimoire…',
+  clue: 'Unsealing secret clue…',
+  brew: 'Brewing secret potion…',
+  drink: 'Revealing potion effect…',
+  unlock: 'Recording stone…',
+  reveal: 'Revealing the grimoire…',
 };
 /** The step a pending operation is at (shared/fheTelemetry.js STEPS), for the progress line. */
 const STEP_LABEL = {
@@ -31,6 +32,7 @@ const STEP_LABEL = {
   proving: 'KMS proof checked, finalizing on chain',
 };
 const MODE_LABEL = { fhevm: `FHEVM · ${SEPOLIA.name}`, local: 'Sealed in relay', mock: 'Simulated chain' };
+const PLAY_MODE_LABEL = { fhevm: 'Secret recipes', local: 'Practice round', mock: 'Practice round' };
 
 export class FheHud {
   /**
@@ -104,8 +106,8 @@ export class FheHud {
     // Top pill
     const mode = room ? MODE_LABEL[room.mode] : 'Connecting…';
     this.el.pill.innerHTML =
-      `<img class="hud-icon seal-icon" src="/ui/hud/seal.webp" alt="" /><b>Grimoire sealed</b><span class="mode mode-${esc(room?.mode ?? 'none')}">${esc(mode)}</span>` +
-      (pending.length ? `<span class="busy">${pending.length} encrypted op${pending.length > 1 ? 's' : ''}</span>` : '') +
+      `<img class="hud-icon seal-icon" src="/ui/hud/seal.webp" alt="" /><b>Grimoire sealed</b><span class="mode mode-${esc(room?.mode ?? 'none')}">${esc(room ? PLAY_MODE_LABEL[room.mode] : 'Preparing the clearing…')}</span>` +
+      (pending.length ? `<span class="busy">${pending.length} spell${pending.length > 1 ? 's' : ''} in progress</span>` : '') +
       `<kbd class="keycap">I</kbd>`;
 
     // Status pill: newest pending operation
@@ -114,11 +116,8 @@ export class FheHud {
     s.classList.toggle('on', !!current);
     if (current) {
       s.dataset.started = String(current.started);
-      const url = current.step === 'mining' || current.step === 'proving' ? txUrl(room, current.tx) : null;
       s.innerHTML =
-        `<span class="spin"></span><b>${esc(WAITING[current.op] ?? 'Waiting for the chain…')}</b>` +
-        (current.step ? `<span class="step">${esc(STEP_LABEL[current.step])}</span>` : '') +
-        (url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(short(current.tx))} ↗</a>` : '') +
+        `<span class="spin"></span><b>${esc(WAITING[current.op] ?? 'Working a little magic…')}</b>` +
         `<span class="elapsed"></span>`;
     }
 

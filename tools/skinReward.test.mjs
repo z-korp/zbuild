@@ -38,13 +38,13 @@ test('only an eligible victory starts the prominent wait, before the claim offer
   assert.equal(el.innerHTML, '');
   card.begin({ mode: 'fhevm' });
   assert.ok(classes.has('is-pending'));
-  assert.match(el.innerHTML, /Wait for your Mushroom Skin NFT/);
-  assert.match(el.innerHTML, /aria-current="step">Confirming victory on-chain/);
+  assert.match(el.innerHTML, /Wait for your mystery skin/);
+  assert.match(el.innerHTML, /aria-current="step">Confirming your escape/);
   assert.match(el.innerHTML, /Keep this page open/);
   assert.match(el.innerHTML, /10–25 seconds/);
   assert.doesNotMatch(el.innerHTML, /data-action="claim"|Sent to/);
   card.unavailable();
-  assert.match(el.innerHTML, /NFT reward unavailable/);
+  assert.match(el.innerHTML, /Skin reward unavailable/);
   assert.ok(!classes.has('is-pending'));
   card.newRound();
   assert.equal(card.state, null);
@@ -54,20 +54,20 @@ test('session player must connect before mint; each chain stage advances to a re
   const { card, el, classes, sent } = fixture();
   card.begin({ mode: 'fhevm' });
   card.offer(OFFER);
-  assert.match(el.innerHTML, /Connect Wallet to Claim NFT/);
+  assert.match(el.innerHTML, /Connect wallet to claim skin/);
   assert.ok(!classes.has('is-pending'));
   await card.claim();
   assert.equal(sent.length, 1);
   assert.equal(sent[0].t, 'claimSkin');
   assert.equal(card.state.stage, 'minting');
-  assert.match(el.innerHTML, /aria-current="step">Minting & drawing/);
+  assert.match(el.innerHTML, /aria-current="step">Drawing your mystery skin/);
   assert.doesNotMatch(el.innerHTML, /Sent to your wallet/);
   await card.claim();
   assert.equal(sent.length, 1, 'double-clicks do not mint twice');
   card.update({ stage: 'minting', tx: MINT, owner: OWNER, roomId: '42' });
   assert.match(el.innerHTML, new RegExp(`/tx/${MINT}`));
   card.update({ stage: 'drawn', tx: MINT, tokenId: '7' });
-  assert.match(el.innerHTML, /aria-current="step">Revealing the NFT/);
+  assert.match(el.innerHTML, /aria-current="step">Unwrapping your mystery skin/);
   card.update({ stage: 'revealing', tx: REVEAL });
   card.update({ stage: 'revealed', skin: 'galaxy', tokenId: '7', tx: REVEAL });
   assert.match(el.innerHTML, /Reward Unlocked/);
@@ -88,20 +88,20 @@ test('session player must connect before mint; each chain stage advances to a re
 test('connected and manual wallet recipients are explicit and a manual recipient survives retry', async () => {
   const connected = fixture({ connected: true });
   connected.card.offer(OFFER);
-  assert.match(connected.el.innerHTML, /Claim NFT to Your Wallet/);
+  assert.match(connected.el.innerHTML, /Claim skin to your wallet/);
   const manual = fixture({ hasWallet: false });
   manual.card.offer(OFFER);
   assert.match(manual.el.innerHTML, /manual-claim/);
   await manual.card.claim('bad-address');
   assert.equal(manual.sent.length, 0);
-  assert.match(manual.el.innerHTML, /valid 0x Ethereum address/);
+  assert.match(manual.el.innerHTML, /valid wallet address starting with 0x/);
   await manual.card.claim(OWNER);
   assert.equal(manual.sent[0].to.toLowerCase(), OWNER.toLowerCase());
   manual.card.update({ stage: 'drawn', tokenId: '8', tx: MINT });
   manual.card.update({ stage: 'failed', reason: 'KMS temporarily unavailable' });
   assert.equal(manual.card.state.tokenId, '8');
   assert.equal(manual.card.state.mintTx, MINT);
-  assert.match(manual.el.innerHTML, /Retry NFT reward/);
+  assert.match(manual.el.innerHTML, /Try again/);
   assert.ok(!manual.classes.has('is-pending'));
   await manual.card.claim(manual.card.state.manualTo);
   assert.equal(manual.sent[1].to.toLowerCase(), OWNER.toLowerCase());
@@ -112,7 +112,7 @@ test('declined wallet, lost connection and server failure leave an actionable, h
   const declined = fixture({ connect: async () => { throw Object.assign(new Error('no'), { code: 4001 }); } });
   declined.card.offer(OFFER);
   await declined.card.claim();
-  assert.match(declined.el.innerHTML, /Signature declined/);
+  assert.match(declined.el.innerHTML, /Claim cancelled/);
   assert.equal(declined.card.expectingPrompt, false);
   assert.equal(declined.card.state.busy, false);
   const offline = fixture({ connected: true, send: () => false });
@@ -125,7 +125,8 @@ test('declined wallet, lost connection and server failure leave an actionable, h
   offline.card.connectionStatus('2 players');
   assert.doesNotMatch(offline.el.innerHTML, /Reward updates are paused/);
   offline.card.update({ stage: 'failed', reason: '<bad>' });
-  assert.match(offline.el.innerHTML, /&#60;bad&#62;/);
+  assert.match(offline.el.innerHTML, /Your reward could not be collected/);
+  assert.doesNotMatch(offline.el.innerHTML, /bad|&#60;/);
 });
 
 test('an in-flight mint survives play again and ignores late messages for another room', async () => {
@@ -145,12 +146,12 @@ test('an in-flight mint survives play again and ignores late messages for anothe
 test('mock rewards never claim that a real NFT, FHEVM draw or KMS proof is in progress', async () => {
   const { card, el } = fixture({ connected: true });
   card.begin({ mode: 'mock' });
-  assert.match(el.innerHTML, /simulated/);
+  assert.match(el.innerHTML, /practice skin preview/);
   assert.doesNotMatch(el.innerHTML, /Wait for your|on Sepolia|Zama FHEVM|KMS proof/);
   card.offer({ mode: 'mock', roomId: 'mock-1' });
   await card.claim();
   assert.doesNotMatch(el.innerHTML, /Wait for your|on Sepolia|Zama FHEVM|KMS proof/);
   card.update({ stage: 'revealed', tokenId: '1', skin: 'galaxy' });
-  assert.match(el.innerHTML, /No NFT was minted/);
+  assert.match(el.innerHTML, /This skin cannot be kept/);
   assert.doesNotMatch(el.innerHTML, /Sent to your wallet|etherscan/);
 });
