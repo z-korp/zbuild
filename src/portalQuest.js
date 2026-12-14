@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { simulateStoneFlight, stonePosition } from '../shared/stoneFlight.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { grassFootprintsFor } from './grassFootprints.js';
 import { color, float, fract, hash, instanceIndex, length, mix, positionLocal, sin, smoothstep, step, time, uniform, uv, vec2, vec3 } from 'three/tsl';
 import { PORTAL, STONE_SPOTS, STONE_RANGE, QUEST_PIECES, nearPortal } from '../shared/level.js';
 import { createPortalArchMaterial, createQuaterniusBarkMaterial, createQuaterniusRockMaterial, toPeakToon } from './materials.js';
@@ -93,14 +94,15 @@ function loadModel(file, { tint = null } = {}) {
 }
 
 /** Group placed like `piece` (shared/level.js) holding the model `def`; `onModel(gltf)` once loaded. */
-function mount(def, piece = null, onModel = null) {
+function mount(scene, def, piece = null, onModel = null) {
   const g = new THREE.Group();
   g.name = def.file;
   if (piece) {
     g.position.set(piece.x, 0, piece.z);
     g.rotation.y = piece.rotY;
   }
-  loadModel(def.file, def).then(
+  const footprints = grassFootprintsFor(scene);
+  footprints.waitFor(loadModel(def.file, def).then(
     (gltf) => {
       const model = gltf.scene;
       if (def.height) {
@@ -112,9 +114,10 @@ function mount(def, piece = null, onModel = null) {
       }
       g.add(model);
       onModel?.(gltf);
+      footprints.addObject(model, { groundOnly: true });
     },
     (err) => console.warn(`portal-quest model ${def.file}:`, err)
-  );
+  ));
   return g;
 }
 
@@ -208,7 +211,7 @@ export class QuestView {
     this.scene = scene;
     this.openness = uniform(0);
     this.active = null; // the portal model's `portal_active` node, shown once open
-    this.portal = mount(QUEST_MODELS.portal, QUEST_PIECES.portal, ({ scene: model }) => {
+    this.portal = mount(scene, QUEST_MODELS.portal, QUEST_PIECES.portal, ({ scene: model }) => {
       this.active = model.getObjectByName('portal_active');
       if (this.active) {
         this.active.traverse((o) => {
@@ -238,7 +241,7 @@ export class QuestView {
     /** World position of player `id`'s hands (main.js), where a set stone flies from. */
     this.holderPosition = null;
     // Acid pool: built in code (src/acidPool.js), its rocks and island tree from the forest kit
-    scene.add(buildAcidPool(), this.portal, mount(QUEST_MODELS.ledge, QUEST_PIECES.ledge), mount(QUEST_MODELS.tunnel, QUEST_PIECES.tunnel));
+    scene.add(buildAcidPool(), this.portal, mount(scene, QUEST_MODELS.ledge, QUEST_PIECES.ledge), mount(scene, QUEST_MODELS.tunnel, QUEST_PIECES.tunnel));
 
     this.stones = STONE_SPOTS.map((spot, id) => {
       const root = stoneMesh(id);
