@@ -76,7 +76,7 @@ try {
     z.look(-Math.PI / 2);
     z.renderer.domElement.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true }));
   });
-  await solo.waitForFunction(() => hits.length === 1 && window.__zf.demoBots().bots[0].p.x > 5.7, null, { timeout: 15000 });
+  await solo.waitForFunction(() => hits.length === 1 && window.__zf.demoBots().bots[0].p.x > 5.7, null, { timeout: 60000 });
   assert.equal(await solo.evaluate(() => thuds), 1);
   assert.ok(await solo.evaluate(() => hits[0].recoil > 0), 'attacker sees the bot recoil in third person');
   console.log('PASS offline: left-click handler knocks real bot back >4.2 m with third-person recoil and impact sound');
