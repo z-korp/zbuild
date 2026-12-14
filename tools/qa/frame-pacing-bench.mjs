@@ -1,5 +1,5 @@
 // Frame pacing benchmark: frame time distribution (median, p95, p99, max, hitches) while the
-// player walks a loop through the clearing, in the default local mode and in ?room= relay mode.
+// player walks a loop through the clearing, in ?offline=1 local mode and in ?room= relay mode.
 // Also samples JS heap growth (allocation pressure) and the main-thread time spent per frame.
 //   (cd server && PORT=8797 node index.js) & VITE_ROOM_URL=ws://localhost:8797 npx vite --port 5188 &
 //   node tools/qa/frame-pacing-bench.mjs http://localhost:5188 [--vsync-off] [--profile out.cpuprofile]
@@ -26,7 +26,7 @@ for (const mode of MODES) {
   const page = await ctx.newPage();
   page.on('pageerror', (e) => console.log('[pageerror]', e.message));
   await page.addInitScript(() => localStorage.setItem('zfusion-name', 'Bench'));
-  const query = mode === 'room' ? `?room=bench${Date.now() % 100000}` : '';
+  const query = mode === 'room' ? `?room=bench${Date.now() % 100000}` : '?offline=1';
   await page.goto(`${GAME_URL}/${query}`, { waitUntil: 'domcontentloaded', timeout: 120000 });
   await page.waitForFunction(
     () => window.__zf?.scene?.getObjectByName('cc0_forest')?.userData?.ready === true && !!window.__zf?.viewmodel?.() && !!window.__zf?.net?.(),

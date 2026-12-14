@@ -5,7 +5,7 @@
 // each recipe with tools/qa/grimoireSolver.mjs from the effects drunk so far. The page itself runs the
 // end-of-round check on Sepolia (src/web3/verifyReveal.js). Every relay message, with the
 // transaction hashes, goes to OUT/messages.jsonl; the end screen to OUT/gameover.txt and OUT/end.png.
-//   node tools/qa/solo-chain-round.mjs https://zbuild-ten.vercel.app/?web3=1 qa-out/solo-chain
+//   node tools/qa/solo-chain-round.mjs https://zbuild-ten.vercel.app/ qa-out/solo-chain
 // Headless needs the new headless mode (channel 'chromium') for a GPU adapter on macOS.
 import { chromium } from 'playwright';
 import { mkdirSync, appendFileSync, writeFileSync } from 'node:fs';
@@ -14,7 +14,7 @@ import { walk, SEND_HZ } from './walkPath.mjs';
 import { STONE_RULE, INGREDIENTS } from '../../shared/grimoire.js';
 import { makeSolver } from './grimoireSolver.mjs';
 
-const URL_ = process.argv[2] ?? 'https://zbuild-ten.vercel.app/?web3=1';
+const URL_ = process.argv[2] ?? 'https://zbuild-ten.vercel.app/';
 const OUT = process.argv[3] ?? 'qa-out/solo-chain';
 mkdirSync(OUT, { recursive: true });
 const LOG = `${OUT}/messages.jsonl`;

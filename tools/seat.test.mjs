@@ -10,8 +10,8 @@ test('gameHref: the room always, so a reload rejoins even after the relay forgot
   assert.equal(url.searchParams.get('bots'), '1', 'other parameters stay');
 });
 
-test('gameHref: lobby switches go, no party code without a party', () => {
-  const url = new URL(gameHref('http://x/?web3=1&lobby=1&room=old', 'r1'));
+test('gameHref: lobby and offline switches go, no party code without a party', () => {
+  const url = new URL(gameHref('http://x/?web3=1&lobby=1&offline=1&room=old', 'r1'));
   assert.deepEqual([...url.searchParams.keys()], ['room']);
   assert.equal(url.searchParams.get('room'), 'r1');
 });
