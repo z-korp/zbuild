@@ -55,6 +55,8 @@ import {
 } from './ui/hud.js';
 import { createBoot } from './ui/boot.js';
 import { initTutorial } from './ui/tutorial.js';
+import { initObjectiveHint } from './ui/objectiveHint.js';
+import './ui/objectiveHint.css';
 import {
   BASE,
   applyKnockback,
@@ -380,6 +382,7 @@ kitPromise.then((kit) => {
 });
 
 function teardownGameSession() {
+  objectiveHint.reset();
   clearTimeout(offchainNoticeTimer);
   offchainNoticeTimer = null;
   demoBots?.close();
@@ -528,6 +531,7 @@ function refreshHeld() {
 
 /** Game messages from the server (net.js handles presence and snapshots). */
 function receive(msg) {
+  objectiveHint.receive(msg);
   if (web3Mode) mockChain.observe(msg);
   switch (msg.t) {
     case 'knockback': {
@@ -2011,6 +2015,7 @@ const canSeeHud = () =>
   !midnight;
 
 const banners = createBannerController(hud.banner, { canShow: canSeeHud });
+const objectiveHint = initObjectiveHint({ lab, quest, canShow: canSeeHud, isBookOpen: () => !!viewmodel?.bookOpen });
 window.addEventListener('bootdone', () => banners.flush());
 
 // End screens (game over, revealed grimoire): they stay until a player asks to play again; the
@@ -2053,6 +2058,7 @@ function banner(html, seconds = 5, opts) {
 }
 
 function updateHud() {
+  objectiveHint.update();
   banners.flush();
   const paused = !overlay.classList.contains('hidden');
   const hand = lab.hand;
