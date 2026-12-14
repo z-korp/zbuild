@@ -712,3 +712,65 @@ test('burrow as third stone: full inventory, pending openStone, and expired Tiny
   assert.equal(await g.wonRoom(), 1n, 'third openStone records the win after the proven drink');
   assert.equal(chain.calls.filter((c) => c.startsWith('openStone')).length, 3);
 });
+
+test('concurrent revealGrimoire triggered by a third party completes cleanly in both Revealing and Revealed states', async () => {
+  // Case 1: room already Revealing (txHash: null) -> proceeds to publicDecrypt + finalizeReveal
+  const chain1 = mockChain();
+  const events1 = [];
+  const origReveal1 = chain1.revealGrimoire;
+  chain1.revealGrimoire = async (roomId) => {
+    const res = await origReveal1(roomId);
+    return { handles: res.handles, txHash: null };
+  };
+  const g1 = createFhevmGrimoire({ chain: chain1, onTelemetry: (e) => events1.push(e), ...fast });
+  const r1 = await g1.reveal();
+  assert.deepEqual(r1.table, INGREDIENTS.map(({ id }) => ({ id, ...TABLE[id] })));
+  assert.equal(r1.chain.revealTx, null);
+  assert.match(r1.chain.finalizeTx, /^0x/);
+  checkEvents(events1);
+
+  // Case 2: room already Revealed (table already on chain) -> skips publicDecrypt and finalizeReveal
+  const chain2 = mockChain();
+  const events2 = [];
+  const origReveal2 = chain2.revealGrimoire;
+  chain2.revealGrimoire = async (roomId) => {
+    const res = await origReveal2(roomId);
+    return { handles: res.handles, txHash: null, table: INGREDIENTS.map(({ id }) => pack(TABLE[id])) };
+  };
+  const g2 = createFhevmGrimoire({ chain: chain2, onTelemetry: (e) => events2.push(e), ...fast });
+  const r2 = await g2.reveal();
+  assert.deepEqual(r2.table, INGREDIENTS.map(({ id }) => ({ id, ...TABLE[id] })));
+  assert.equal(r2.chain.revealTx, null);
+  assert.equal(r2.chain.finalizeTx, null);
+  assert.equal(chain2.calls.includes('publicDecrypt'), false, 'skips redundant relayer decrypt when table is already stored');
+  assert.equal(chain2.calls.includes('finalizeReveal'), false, 'skips redundant finalizeReveal when table is already stored');
+  checkEvents(events2);
+});
+
+test('single retry budget and ambiguous broadcast: fhevmGrimoire never retries exhausted or ambiguous sends', async () => {
+  const { retryPolicy } = await import('../sepoliaChain.js');
+
+  // Exhausted HCUBlockLimitExceeded inside sepoliaChain.send() is not retried again by fhevmGrimoire
+  const chain1 = mockChain();
+  let brewCalls1 = 0;
+  chain1.retryPolicy = retryPolicy;
+  chain1.brew = async () => {
+    brewCalls1++;
+    throw Object.assign(new Error('block HCU full'), { code: 'HCU_BLOCK_LIMIT_EXCEEDED', retriesExhausted: true });
+  };
+  const g1 = createFhevmGrimoire({ chain: chain1, ...fast });
+  assert.equal(await g1.drink(g1.mix(['bluecap', 'crimsonroot'])), null);
+  assert.equal(brewCalls1, 1, 'no double retry loop after sepoliaChain exhausts its budget');
+
+  // Ambiguous broadcast is never retried by fhevmGrimoire (zero double send)
+  const chain2 = mockChain();
+  let brewCalls2 = 0;
+  chain2.retryPolicy = retryPolicy;
+  chain2.brew = async () => {
+    brewCalls2++;
+    throw Object.assign(new Error('socket hang up'), { code: 'NETWORK_ERROR', sent: true, ambiguous: true });
+  };
+  const g2 = createFhevmGrimoire({ chain: chain2, ...fast });
+  assert.equal(await g2.drink(g2.mix(['bluecap', 'crimsonroot'])), null);
+  assert.equal(brewCalls2, 1, 'ambiguous broadcast must never trigger a second send');
+});
