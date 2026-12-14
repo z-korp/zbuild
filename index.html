@@ -18,423 +18,137 @@
         color: #efe5cf;
         font: 500 15px/1.4 'Alegreya Sans', system-ui, sans-serif;
         background:
-          radial-gradient(ellipse 80% 56% at 50% 34%, rgba(22, 62, 74, 0.42) 0%, rgba(10, 22, 36, 0.25) 48%, transparent 78%),
-          radial-gradient(ellipse 46% 36% at 50% 52%, rgba(255, 146, 52, calc(0.08 + var(--shown, 0) * 0.12)) 0%, transparent 72%),
-          linear-gradient(180deg, #050914 0%, #091522 48%, #071117 78%, #05080f 100%);
-        transition: opacity 0.85s cubic-bezier(0.4, 0, 0.2, 1);
+          radial-gradient(ellipse 52% 48% at 50% 48%, rgba(217, 173, 91, calc(0.035 + var(--shown, 0) * 0.085)) 0%, rgba(16, 44, 48, 0.24) 44%, transparent 74%),
+          radial-gradient(circle at 50% 48%, #0a141c 0%, #060c12 58%, #04080d 100%);
+        transition: opacity 0.8s cubic-bezier(0.4, 0, 0.2, 1);
       }
       #boot.done { opacity: 0; pointer-events: none; }
-      /* Words leave first so the lobby / title logo never doubles during crossfade */
-      #boot.done .logo, #boot.done .principles, #boot.done .foot { opacity: 0; transition: opacity 0.28s ease; }
-
-      /* Delicate illuminated-folio border & ambient forest fireflies */
-      #boot .folio-frame {
-        position: absolute;
-        inset: clamp(8px, 1.4vh, 16px);
-        border: 1px solid rgba(217, 173, 91, 0.16);
-        border-radius: 14px;
-        pointer-events: none;
-      }
-      #boot .folio-frame::before,
-      #boot .folio-frame::after {
-        content: '';
-        position: absolute;
-        inset: 4px;
-        border: 1px solid rgba(217, 173, 91, 0.06);
-        border-radius: 10px;
-      }
-      #boot .folio-frame::after {
-        inset: -1px;
-        border: none;
-        background:
-          linear-gradient(90deg, rgba(243, 213, 146, 0.52), transparent) top left / 36px 1px no-repeat,
-          linear-gradient(180deg, rgba(243, 213, 146, 0.52), transparent) top left / 1px 36px no-repeat,
-          linear-gradient(270deg, rgba(243, 213, 146, 0.52), transparent) top right / 36px 1px no-repeat,
-          linear-gradient(180deg, rgba(243, 213, 146, 0.52), transparent) top right / 1px 36px no-repeat,
-          linear-gradient(90deg, rgba(243, 213, 146, 0.52), transparent) bottom left / 36px 1px no-repeat,
-          linear-gradient(0deg, rgba(243, 213, 146, 0.52), transparent) bottom left / 1px 36px no-repeat,
-          linear-gradient(270deg, rgba(243, 213, 146, 0.52), transparent) bottom right / 36px 1px no-repeat,
-          linear-gradient(0deg, rgba(243, 213, 146, 0.52), transparent) bottom right / 1px 36px no-repeat;
-      }
-      #boot .flies { position: absolute; inset: 0; overflow: hidden; pointer-events: none; will-change: transform; }
-      #boot .flies i {
-        position: absolute;
-        left: var(--x);
-        top: var(--y);
-        width: var(--s, 3.5px);
-        height: var(--s, 3.5px);
-        border-radius: 50%;
-        background: #f6ffba;
-        box-shadow: 0 0 6px 1.5px rgba(190, 255, 130, 0.7), 0 0 16px 4px rgba(130, 240, 140, 0.2);
-        animation: boot-drift var(--d) ease-in-out var(--w) infinite alternate, boot-twinkle calc(var(--d) * 0.42) ease-in-out var(--w) infinite alternate;
+      /* Fade text out slightly ahead of the canvas crossfade so the title logo never doubles */
+      #boot.done .logo, #boot.done .boot-status, #boot.done .boot-disclaimer {
+        opacity: 0;
+        transition: opacity 0.28s ease;
       }
 
-      /* Main centered vertical composition: fits 1920x1080, 1280x720, and 1280x700 with zero overflow */
       #boot .boot-shell {
         position: relative;
-        z-index: 2;
         box-sizing: border-box;
         height: 100%;
         width: 100%;
-        max-width: 1320px;
-        margin: 0 auto;
-        padding: clamp(14px, 2.4vh, 30px) clamp(18px, 3vw, 44px) clamp(10px, 1.8vh, 22px);
+        padding: clamp(24px, 4vh, 48px) 24px clamp(52px, 7vh, 72px);
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        gap: clamp(10px, 2vh, 24px);
+        gap: clamp(20px, 3.6vh, 38px);
       }
 
-      /* Header lockup */
+      /* Understated, refined wordmark */
       #boot .logo {
         flex: none;
         text-align: center;
-        animation: boot-rise 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+        animation: boot-fade 0.85s cubic-bezier(0.2, 0.7, 0.2, 1) both;
       }
       #boot h1 {
         margin: 0;
-        font: 700 clamp(30px, 4.8vh, 62px)/1 'Cinzel', 'Cinzel Decorative', Georgia, serif;
-        letter-spacing: 0.06em;
-        background: linear-gradient(180deg, #fff8de 0%, #f3d592 48%, #c6862c 100%);
-        -webkit-background-clip: text;
-        background-clip: text;
-        color: transparent;
-        filter: drop-shadow(0 2px 0 rgba(36, 18, 6, 0.9)) drop-shadow(0 0 22px rgba(243, 190, 95, 0.28));
-      }
-      #boot .eyebrow {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 12px;
-        margin-top: clamp(4px, 0.8vh, 9px);
-        font: 600 clamp(10px, 1.3vh, 13.5px)/1.2 'Cinzel', Georgia, serif;
-        letter-spacing: 0.32em;
+        font: 600 clamp(21px, 2.9vh, 30px)/1 'Cinzel', Georgia, serif;
+        letter-spacing: 0.28em;
+        padding-left: 0.28em;
         text-transform: uppercase;
-        color: rgba(239, 229, 207, 0.84);
-        text-shadow: 0 1px 8px rgba(0, 0, 0, 0.85);
+        color: rgba(243, 213, 146, 0.9);
+        text-shadow: 0 0 28px rgba(217, 173, 91, 0.18);
       }
-      #boot .eyebrow::before, #boot .eyebrow::after {
-        content: '';
-        width: clamp(42px, 6.5vw, 88px);
-        height: 1px;
-        background: linear-gradient(90deg, transparent, rgba(243, 213, 146, 0.72));
-      }
-      #boot .eyebrow::after { transform: scaleX(-1); }
 
-      /* Hero SVG diorama window */
-      #boot .diorama-wrap {
+      /* Centerpiece: clean vector outline of Mushy */
+      #boot .mushy-stage {
         flex: 0 1 auto;
-        min-height: 0;
-        width: 100%;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        animation: boot-rise 0.95s 0.08s cubic-bezier(0.2, 0.7, 0.2, 1) both;
-      }
-      #boot .diorama-frame {
-        position: relative;
-        width: min(92vw, 1240px, calc(min(48vh, 465px) * 920 / 330));
-        max-height: min(48vh, 465px);
-        aspect-ratio: 920 / 330;
-        border-radius: 16px;
-        overflow: hidden;
-        background: #07111e;
-        border: 1px solid rgba(217, 173, 91, 0.34);
-        box-shadow:
-          0 18px 52px rgba(0, 0, 0, 0.65),
-          0 0 0 1px rgba(11, 20, 32, 0.9) inset,
-          0 0 42px rgba(95, 207, 152, 0.1);
-      }
-      #boot .diorama-frame::after {
-        content: '';
-        position: absolute;
-        inset: 0;
-        border-radius: inherit;
-        pointer-events: none;
-        box-shadow: inset 0 0 34px rgba(3, 6, 14, 0.68), inset 0 1px 0 rgba(255, 240, 200, 0.14);
-      }
-      #boot .diorama-svg {
-        display: block;
-        width: 100%;
-        height: 100%;
-      }
-
-      /* Diorama vector animations (GPU-composited transform & opacity only) */
-      #boot .svg-star { animation: boot-twinkle var(--d, 3s) ease-in-out var(--w, 0s) infinite alternate; }
-      #boot .svg-moon-halo { transform-box: fill-box; transform-origin: center; animation: boot-moon 5.5s ease-in-out infinite; }
-      #boot .svg-portal-mist { animation: boot-mist 4.4s ease-in-out infinite alternate; }
-      #boot .rune-gem { transform-box: fill-box; transform-origin: center; animation: boot-rune 4.2s ease-in-out infinite; }
-      #boot .rune-1 { animation-delay: 0s; }
-      #boot .rune-2 { animation-delay: 1.4s; }
-      #boot .rune-3 { animation-delay: 2.8s; }
-      #boot .svg-hearth-glow {
-        transform-box: fill-box;
-        transform-origin: center;
-        opacity: calc(0.65 + var(--shown, 0) * 0.35);
-        animation: boot-hearth 2.4s ease-in-out infinite;
-      }
-      #boot .flame-o { transform-box: fill-box; transform-origin: 50% 92%; animation: boot-flame-a 0.95s ease-in-out infinite alternate; }
-      #boot .flame-m { transform-box: fill-box; transform-origin: 50% 92%; animation: boot-flame-b 0.72s ease-in-out infinite alternate; }
-      #boot .flame-i { transform-box: fill-box; transform-origin: 50% 92%; animation: boot-flame-a 0.58s ease-in-out 0.2s infinite alternate; }
-      #boot .ember { animation: boot-ember var(--d, 2.4s) ease-out var(--w, 0s) infinite; }
-      #boot .brew-surface { animation: boot-brew-pulse 2.2s ease-in-out infinite alternate; }
-      #boot .brew-ripple { transform-box: fill-box; transform-origin: center; animation: boot-ripple 2s ease-out infinite; }
-      #boot .steam { animation: boot-steam var(--d, 4.2s) ease-in-out var(--w, 0s) infinite; }
-      #boot .pot-bubble { transform-box: fill-box; transform-origin: center; animation: boot-pot-bubble var(--d, 2.6s) ease-in var(--w, 0s) infinite; }
-      #boot .pot-spark { transform-box: fill-box; transform-origin: center; animation: boot-sparkle var(--d, 2.8s) ease-in-out var(--w, 0s) infinite; }
-      #boot .ing-drop { transform-box: fill-box; transform-origin: center; opacity: 0; animation: boot-ing-drop 5.4s cubic-bezier(0.42, 0.06, 0.62, 0.94) infinite; }
-      #boot .ing-1 { animation-delay: -0.9s; }
-      #boot .ing-2 { animation-delay: -2.7s; }
-      #boot .ing-3 { animation-delay: -4.5s; }
-      #boot .mushy-bob { transform-origin: 308px 250px; animation: boot-mushy-bob 2.6s ease-in-out infinite; }
-      #boot .mushy-cap { transform-origin: 308px 173px; animation: boot-mushy-cap 2.6s ease-in-out -0.35s infinite; }
-      #boot .mushy-eyes { transform-origin: 312px 193px; animation: boot-mushy-blink 4.6s ease-in-out infinite; }
-      #boot .mushy-stir { transform-origin: 326px 212px; animation: boot-mushy-stir 2.6s ease-in-out infinite; }
-      #boot .mushy-flask { transform-origin: 288px 212px; animation: boot-mushy-flask 2.6s ease-in-out -0.4s infinite; }
-      #boot .grimoire-float { animation: boot-grimoire 3.8s ease-in-out infinite; }
-      #boot .grimoire-shadow { transform-box: fill-box; transform-origin: center; animation: boot-grimoire-sh 3.8s ease-in-out infinite; }
-      #boot .cipher-ring { transform-origin: 646px 176px; animation: boot-spin 22s linear infinite; }
-      #boot .rune-shimmer { animation: boot-rune-glow 2.4s ease-in-out infinite alternate; }
-      #boot .bookmark-sway { transform-origin: 646px 218px; animation: boot-sway 3.2s ease-in-out infinite alternate; }
-      #boot .svg-fly { animation: boot-svg-fly var(--d, 5.5s) ease-in-out var(--w, 0s) infinite alternate; }
-
-      /* 3 Visual Principle Cards */
-      #boot .principles {
-        flex: none;
-        width: min(92vw, 1140px);
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: clamp(10px, 1.4vw, 18px);
-        animation: boot-rise 1s 0.16s cubic-bezier(0.2, 0.7, 0.2, 1) both;
-      }
-      #boot .principle-card {
-        position: relative;
-        display: flex;
-        align-items: center;
-        gap: clamp(10px, 1.1vw, 14px);
-        padding: clamp(9px, 1.35vh, 16px) clamp(11px, 1.3vw, 18px);
-        border-radius: 12px;
-        background: linear-gradient(180deg, rgba(14, 24, 36, 0.84) 0%, rgba(9, 15, 24, 0.9) 100%);
-        border: 1px solid rgba(217, 173, 91, 0.24);
-        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 242, 204, 0.06);
-        overflow: hidden;
-        animation: boot-card-glow 9s ease-in-out infinite;
-      }
-      #boot .principle-card::before {
-        content: '';
-        position: absolute;
-        left: 14px;
-        right: 14px;
-        top: 0;
-        height: 1.5px;
-        background: linear-gradient(90deg, transparent, rgba(243, 213, 146, 0.85), transparent);
-        opacity: 0.22;
-        animation: boot-card-bar 9s ease-in-out infinite;
-      }
-      #boot .principle-card:nth-child(1),
-      #boot .principle-card:nth-child(1)::before,
-      #boot .principle-card:nth-child(1) .p-icon { animation-delay: 0s; }
-      #boot .principle-card:nth-child(2),
-      #boot .principle-card:nth-child(2)::before,
-      #boot .principle-card:nth-child(2) .p-icon { animation-delay: 3s; }
-      #boot .principle-card:nth-child(3),
-      #boot .principle-card:nth-child(3)::before,
-      #boot .principle-card:nth-child(3) .p-icon { animation-delay: 6s; }
-
-      #boot .p-icon {
-        flex: none;
-        width: clamp(38px, 4.6vh, 48px);
-        height: clamp(38px, 4.6vh, 48px);
-        border-radius: 10px;
         display: grid;
         place-items: center;
-        background: radial-gradient(circle at 50% 40%, rgba(30, 56, 66, 0.72), rgba(10, 18, 28, 0.92));
-        border: 1px solid rgba(217, 173, 91, 0.3);
-        animation: boot-icon-glow 9s ease-in-out infinite;
+        animation: boot-fade 1s 0.08s cubic-bezier(0.2, 0.7, 0.2, 1) both;
       }
-      #boot .p-icon svg { width: 82%; height: 82%; display: block; }
-      #boot .p-body { min-width: 0; }
-      #boot .p-head {
-        display: flex;
-        align-items: baseline;
-        gap: 5px;
-        margin-bottom: 3px;
-      }
-      #boot .p-num {
-        flex: none;
-        font: 700 clamp(10px, 1.15vh, 11.5px)/1 'Cinzel', Georgia, serif;
-        color: #d9ad5b;
-        opacity: 0.85;
-      }
-      #boot .p-title {
-        margin: 0;
-        font: 700 clamp(11.5px, 1.32vh, 14px)/1.18 'Cinzel', Georgia, serif;
-        color: #f6e4bc;
-        letter-spacing: 0.015em;
-      }
-      #boot .p-desc {
-        margin: 0;
-        font: 500 clamp(12px, 1.48vh, 15px)/1.34 'Alegreya Sans', system-ui, sans-serif;
-        color: rgba(235, 224, 200, 0.84);
+      #boot .mushy-svg {
+        display: block;
+        width: clamp(204px, 33vh, 316px);
+        height: auto;
+        overflow: visible;
       }
 
-      /* Footer: boiling potion progress vial, step status, rotating tip, error panel, disclaimer */
-      #boot .foot {
+      /* Restrained, calm ambient motion */
+      #boot .mushy-figure {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: boot-breathe 4.4s ease-in-out infinite;
+      }
+      #boot .mushy-aura {
+        transform-box: fill-box;
+        transform-origin: center;
+        opacity: calc(0.18 + var(--shown, 0) * 0.82);
+        animation: boot-aura 4.4s ease-in-out infinite;
+      }
+      #boot .mushy-ground {
+        opacity: calc(0.22 + var(--shown, 0) * 0.55);
+      }
+      #boot .mushy-wave {
+        animation: boot-wave 3.4s linear infinite;
+      }
+      #boot .spore {
+        opacity: 0;
+        animation: boot-spore var(--d, 6.4s) ease-in-out var(--w, 0s) infinite;
+      }
+
+      /* Minimal single-line status + percentage */
+      #boot .boot-status {
         flex: none;
-        width: min(94vw, 660px);
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: clamp(6px, 1vh, 10px);
-        animation: boot-rise 1.05s 0.22s cubic-bezier(0.2, 0.7, 0.2, 1) both;
-      }
-      #boot .progress-wrap {
-        width: 100%;
-        max-width: 540px;
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-      }
-      #boot .progress-meta {
         display: flex;
         align-items: baseline;
-        justify-content: space-between;
-        gap: 12px;
-        padding: 0 6px;
-      }
-      #boot .step {
-        font: italic 500 clamp(13px, 1.65vh, 16px)/1.2 'EB Garamond', Georgia, serif;
-        color: rgba(239, 229, 207, 0.9);
-        text-shadow: 0 1px 8px rgba(0, 0, 0, 0.85);
+        justify-content: center;
+        gap: 10px;
+        min-height: 22px;
+        animation: boot-fade 1.05s 0.14s cubic-bezier(0.2, 0.7, 0.2, 1) both;
       }
       #boot .pct {
-        font: 700 clamp(12px, 1.5vh, 14px)/1 'Cinzel', Georgia, serif;
-        letter-spacing: 0.08em;
+        font: 600 13px/1.2 'Cinzel', Georgia, serif;
+        letter-spacing: 0.09em;
         font-variant-numeric: tabular-nums;
         color: #f3d592;
-        text-shadow: 0 0 12px rgba(243, 213, 146, 0.4);
+        min-width: 3.4ch;
+        text-align: right;
       }
-      #boot .bar {
-        position: relative;
-        display: flex;
-        align-items: center;
-        width: 100%;
-        height: clamp(13px, 1.7vh, 16px);
+      #boot .sep {
+        color: rgba(217, 173, 91, 0.36);
+        user-select: none;
       }
-      #boot .vial-cap {
-        flex: none;
-        width: 8px;
-        height: 100%;
-        background: linear-gradient(180deg, #fae2a3 0%, #c68d38 52%, #6d4714 100%);
-        border: 1px solid #221409;
-        box-shadow: 0 0 8px rgba(217, 173, 91, 0.25);
-      }
-      #boot .vial-cap-l { border-radius: 5px 2px 2px 5px; }
-      #boot .vial-cap-r { border-radius: 2px 5px 5px 2px; }
-      #boot .vial-glass {
-        position: relative;
-        flex: 1;
-        height: 82%;
-        background: linear-gradient(180deg, rgba(8, 16, 24, 0.94) 0%, rgba(16, 30, 40, 0.88) 100%);
-        border-top: 1px solid rgba(239, 229, 207, 0.26);
-        border-bottom: 1px solid rgba(217, 173, 91, 0.24);
-        box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.75), 0 0 18px rgba(95, 207, 152, 0.14);
-        overflow: hidden;
-      }
-      #boot .fill {
-        position: absolute;
-        inset: 0;
-        transform-origin: 0 50%;
-        transform: scaleX(0);
-        will-change: transform;
-        background: linear-gradient(90deg, #1a7a5c 0%, #48cf8e 48%, #b9ef7b 82%, #fff3b8 100%);
-        box-shadow: 0 0 14px rgba(95, 207, 152, 0.65);
-      }
-      #boot .vial-bubbles {
-        position: absolute;
-        inset: 0;
-        clip-path: inset(0 calc((1 - var(--shown, 0)) * 100%) 0 0);
-        pointer-events: none;
-      }
-      #boot .vial-bubbles i {
-        position: absolute;
-        bottom: -2px;
-        left: var(--x);
-        width: var(--s);
-        height: var(--s);
-        border-radius: 50%;
-        background: radial-gradient(circle at 35% 35%, #ffffff, #d9ffbd 55%, rgba(120, 240, 170, 0.2));
-        animation: boot-vial-bub var(--d) ease-in var(--w) infinite;
-      }
-      #boot .vial-ticks {
-        position: absolute;
-        inset: 0;
-        pointer-events: none;
-        background: repeating-linear-gradient(90deg, transparent 0, transparent calc(10% - 1px), rgba(255, 246, 214, 0.16) calc(10% - 1px), rgba(255, 246, 214, 0.16) 10%);
-      }
-      #boot .vial-gloss {
-        position: absolute;
-        left: 2px;
-        right: 2px;
-        top: 1px;
-        height: 36%;
-        border-radius: 99px;
-        background: linear-gradient(180deg, rgba(255, 255, 255, 0.28), transparent);
-        pointer-events: none;
-      }
-      #boot .track {
-        position: absolute;
-        inset: 0;
-        will-change: transform;
-        pointer-events: none;
-      }
-      #boot .spark {
-        position: absolute;
-        top: 50%;
-        left: 0;
-        width: 10px;
-        height: 10px;
-        margin: -5px 0 0 -5px;
-        border-radius: 50%;
-        background: #fff9dc;
-        box-shadow: 0 0 8px 2px rgba(255, 232, 148, 0.95), 0 0 18px 6px rgba(95, 207, 152, 0.55);
-        animation: boot-twinkle 1s ease-in-out infinite alternate;
+      #boot .step {
+        font: 500 14.5px/1.3 'Alegreya Sans', system-ui, sans-serif;
+        letter-spacing: 0.02em;
+        color: rgba(239, 229, 207, 0.78);
       }
 
-      #boot .tip {
-        min-height: 1.45em;
-        max-width: 600px;
-        text-align: center;
-        font: italic 500 clamp(13px, 1.55vh, 16px)/1.35 'EB Garamond', Georgia, serif;
-        color: rgba(235, 224, 200, 0.8);
-        text-shadow: 0 1px 10px rgba(0, 0, 0, 0.9);
-        opacity: 0;
-        transition: opacity 0.65s ease;
-      }
-      #boot .tip.on { opacity: 1; }
-
+      /* Subtle bottom disclaimer */
       #boot .boot-disclaimer {
+        position: absolute;
+        left: 24px;
+        right: 24px;
+        bottom: clamp(14px, 2.2vh, 24px);
         margin: 0;
-        font: 500 clamp(10.5px, 1.2vh, 11.5px)/1.3 'Alegreya Sans', system-ui, sans-serif;
-        letter-spacing: 0.01em;
-        color: rgba(215, 204, 182, 0.56);
+        font: 500 11px/1.35 'Alegreya Sans', system-ui, sans-serif;
+        letter-spacing: 0.015em;
+        color: rgba(215, 204, 182, 0.44);
         text-align: center;
       }
 
       /* Error panel */
       #boot .boot-error {
         display: none;
-        max-width: 480px;
-        padding: 14px 18px;
-        border-radius: 14px;
+        max-width: 440px;
+        padding: 16px 20px;
+        border-radius: 12px;
         text-align: center;
-        background: rgba(24, 10, 16, 0.88);
-        border: 1px solid rgba(226, 87, 79, 0.58);
+        background: rgba(18, 11, 16, 0.88);
+        border: 1px solid rgba(226, 87, 79, 0.48);
         backdrop-filter: blur(6px);
       }
-      #boot .boot-error h2 { margin: 0 0 6px; font: 700 17px 'Cinzel', Georgia, serif; color: #ffb4a8; }
-      #boot .boot-error p { margin: 0 0 12px; color: #efe5cf; overflow-wrap: anywhere; font-size: 14px; }
+      #boot .boot-error h2 { margin: 0 0 6px; font: 600 16px 'Cinzel', Georgia, serif; color: #ffb4a8; }
+      #boot .boot-error p { margin: 0 0 14px; color: rgba(239, 229, 207, 0.88); overflow-wrap: anywhere; font-size: 14px; }
       #boot .boot-error button {
         font: 700 14px 'Alegreya Sans', system-ui, sans-serif;
         margin: 0 4px;
@@ -445,132 +159,35 @@
         background: #f3d592;
         border: 1px solid #fff0c2;
       }
-      #boot .boot-error button.ghost { color: #efe5cf; background: transparent; border-color: rgba(243, 213, 146, 0.5); }
+      #boot .boot-error button.ghost { color: #efe5cf; background: transparent; border-color: rgba(243, 213, 146, 0.45); }
       #boot.failed .boot-error { display: block; }
-      #boot.failed .progress-wrap, #boot.failed .tip { display: none; }
+      #boot.failed .boot-status { display: none; }
 
-      /* Keyframes */
-      @keyframes boot-rise { from { opacity: 0; transform: translateY(10px); } }
-      @keyframes boot-drift { to { transform: translate(var(--dx), var(--dy)); } }
-      @keyframes boot-twinkle { from { opacity: 0.25; } to { opacity: 1; } }
-      @keyframes boot-moon { 0%, 100% { transform: scale(1); opacity: 0.82; } 50% { transform: scale(1.06); opacity: 1; } }
-      @keyframes boot-mist { from { opacity: 0.22; } to { opacity: 0.48; } }
-      @keyframes boot-rune {
-        0%, 100% { transform: scale(0.95); opacity: 0.7; }
-        22% { transform: scale(1.16); opacity: 1; }
-        44% { transform: scale(0.98); opacity: 0.78; }
+      @keyframes boot-fade {
+        from { opacity: 0; transform: translateY(6px); }
       }
-      @keyframes boot-hearth { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
-      @keyframes boot-flame-a { from { transform: scaleY(0.92) skewX(-3deg); } to { transform: scaleY(1.12) skewX(3deg); } }
-      @keyframes boot-flame-b { from { transform: scaleY(1.08) skewX(3deg); } to { transform: scaleY(0.88) skewX(-4deg); } }
-      @keyframes boot-ember {
-        0% { transform: translate(0, 0) scale(0.7); opacity: 0; }
-        18% { opacity: 0.95; }
-        80% { opacity: 0.7; }
-        100% { transform: translate(var(--ex, 10px), -68px) scale(0.25); opacity: 0; }
+      @keyframes boot-breathe {
+        0%, 100% { transform: translateY(0px); }
+        50% { transform: translateY(-3px); }
       }
-      @keyframes boot-brew-pulse { from { opacity: 0.86; } to { opacity: 1; } }
-      @keyframes boot-ripple {
-        0% { transform: scale(0.35); opacity: 0.78; }
-        100% { transform: scale(1.32); opacity: 0; }
+      @keyframes boot-aura {
+        0%, 100% { transform: scale(0.97); }
+        50% { transform: scale(1.04); }
       }
-      @keyframes boot-steam {
-        0% { transform: translateY(12px) scale(0.82); opacity: 0; }
-        24% { opacity: 0.56; }
-        76% { opacity: 0.34; }
-        100% { transform: translateY(-54px) translateX(var(--sx, 10px)) scale(1.15); opacity: 0; }
+      @keyframes boot-wave {
+        from { transform: translateX(0); }
+        to { transform: translateX(-80px); }
       }
-      @keyframes boot-pot-bubble {
-        0% { transform: translateY(4px) scale(0.35); opacity: 0; }
-        20% { opacity: 0.95; }
-        78% { transform: translateY(var(--bh, -48px)) translateX(var(--bx, 6px)) scale(1); opacity: 0.85; }
-        100% { transform: translateY(calc(var(--bh, -48px) - 8px)) translateX(var(--bx, 6px)) scale(1.45); opacity: 0; }
-      }
-      @keyframes boot-sparkle {
-        0%, 100% { transform: translateY(4px) scale(0.45) rotate(0deg); opacity: 0.15; }
-        50% { transform: translateY(-10px) scale(1.1) rotate(45deg); opacity: 1; }
-      }
-      @keyframes boot-ing-drop {
-        0% { transform: translate(var(--ix, -30px), -74px) rotate(-26deg) scale(0.55); opacity: 0; }
-        12% { opacity: 1; transform: translate(calc(var(--ix, -30px) * 0.65), -54px) rotate(-8deg) scale(1.08); }
-        36% { opacity: 1; transform: translate(0, -6px) rotate(16deg) scale(0.96); }
-        44% { opacity: 0; transform: translate(0, 12px) rotate(32deg) scale(0.28); }
-        100% { opacity: 0; transform: translate(0, 12px) scale(0.28); }
-      }
-      @keyframes boot-mushy-bob {
-        0%, 100% { transform: translateY(0) rotate(0deg); }
-        50% { transform: translateY(-3.5px) rotate(1.1deg); }
-      }
-      @keyframes boot-mushy-cap {
-        0%, 100% { transform: rotate(-3.5deg); }
-        50% { transform: rotate(-0.8deg); }
-      }
-      @keyframes boot-mushy-blink {
-        0%, 44%, 50%, 100% { transform: scaleY(1); }
-        47% { transform: scaleY(0.12); }
-      }
-      @keyframes boot-mushy-stir {
-        0%, 100% { transform: rotate(0deg) translate(0, 0); }
-        25% { transform: rotate(4.5deg) translate(3px, 1.5px); }
-        50% { transform: rotate(-2.5deg) translate(5px, -1px); }
-        75% { transform: rotate(-4deg) translate(1px, 1.5px); }
-      }
-      @keyframes boot-mushy-flask {
-        0%, 100% { transform: rotate(0deg); }
-        50% { transform: rotate(-7deg); }
-      }
-      @keyframes boot-grimoire {
-        0%, 100% { transform: translateY(0) rotate(-1.5deg); }
-        50% { transform: translateY(-8px) rotate(1.5deg); }
-      }
-      @keyframes boot-grimoire-sh {
-        0%, 100% { transform: scale(1); opacity: 0.42; }
-        50% { transform: scale(0.84); opacity: 0.24; }
-      }
-      @keyframes boot-spin { to { transform: rotate(360deg); } }
-      @keyframes boot-rune-glow { from { opacity: 0.55; } to { opacity: 1; } }
-      @keyframes boot-sway { from { transform: rotate(-5deg); } to { transform: rotate(6deg); } }
-      @keyframes boot-svg-fly {
-        0% { transform: translate(0, 0); opacity: 0.35; }
-        50% { opacity: 1; }
-        100% { transform: translate(var(--fx, 18px), var(--fy, -14px)); opacity: 0.45; }
-      }
-      @keyframes boot-vial-bub {
-        0% { transform: translateY(2px) scale(0.5); opacity: 0; }
-        25% { opacity: 0.9; }
-        100% { transform: translateY(-13px) scale(1.1); opacity: 0; }
-      }
-      @keyframes boot-card-glow {
-        0%, 34%, 100% {
-          border-color: rgba(217, 173, 91, 0.24);
-          box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 242, 204, 0.06);
-          transform: translateY(0);
-        }
-        10%, 24% {
-          border-color: rgba(243, 213, 146, 0.78);
-          box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48), 0 0 22px rgba(217, 173, 91, 0.24), inset 0 1px 0 rgba(255, 246, 214, 0.22);
-          transform: translateY(-2px);
-        }
-      }
-      @keyframes boot-card-bar {
-        0%, 34%, 100% { opacity: 0.18; }
-        10%, 24% { opacity: 1; }
-      }
-      @keyframes boot-icon-glow {
-        0%, 34%, 100% { border-color: rgba(217, 173, 91, 0.28); box-shadow: none; }
-        10%, 24% { border-color: rgba(243, 213, 146, 0.82); box-shadow: 0 0 14px rgba(243, 213, 146, 0.32); }
+      @keyframes boot-spore {
+        0% { transform: translate(0, 6px) scale(0.7); opacity: 0; }
+        25% { opacity: 0.68; }
+        75% { opacity: 0.4; }
+        100% { transform: translate(var(--sx, 4px), -26px) scale(0.4); opacity: 0; }
       }
 
-      @media (max-width: 820px) {
-        #boot .principles { grid-template-columns: 1fr; gap: 8px; }
-        #boot .diorama-frame { max-height: 30vh; }
-        #boot { overflow-y: auto; }
-      }
       @media (prefers-reduced-motion: reduce) {
         #boot *, #boot *::before { animation: none !important; }
-        #boot .flies i { opacity: 0.65; }
-        #boot .ing-drop, #boot .steam, #boot .ember, #boot .pot-bubble { opacity: 0; }
-        #boot .principle-card { transform: none; }
+        #boot .spore { opacity: 0; }
       }
     </style>
     <link rel="stylesheet" href="/fonts/grimoire-fonts.css" />
@@ -728,665 +345,165 @@
   </head>
   <body class="booting">
     <div id="boot" role="progressbar" aria-label="Loading Blind Brew" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-      <div class="flies" aria-hidden="true"></div>
-      <div class="folio-frame" aria-hidden="true"></div>
       <div class="boot-shell">
         <header class="logo">
           <h1>Blind Brew</h1>
-          <div class="eyebrow">Night-Forest Alchemy Co-op</div>
         </header>
 
-        <div class="diorama-wrap">
-          <div class="diorama-frame">
-            <svg class="diorama-svg" viewBox="0 0 920 330" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Mushy the mushroom apprentice stirring a bubbling cauldron before the moonlit portal and encrypted grimoire">
-              <defs>
-                <linearGradient id="bb-sky" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="#060e1e" />
-                  <stop offset="52%" stop-color="#0e2438" />
-                  <stop offset="86%" stop-color="#143a42" />
-                  <stop offset="100%" stop-color="#0d2529" />
-                </linearGradient>
-                <radialGradient id="bb-moon-halo-out" cx="50%" cy="50%" r="50%">
-                  <stop offset="0%" stop-color="#b7e7ff" stop-opacity="0.34" />
-                  <stop offset="48%" stop-color="#68b9de" stop-opacity="0.12" />
-                  <stop offset="100%" stop-color="#68b9de" stop-opacity="0" />
-                </radialGradient>
-                <radialGradient id="bb-moon-disc" cx="38%" cy="35%" r="65%">
-                  <stop offset="0%" stop-color="#fffce8" />
-                  <stop offset="68%" stop-color="#ebe8d2" />
-                  <stop offset="100%" stop-color="#c3d7e6" />
-                </radialGradient>
-                <linearGradient id="bb-beam" x1="0.2" y1="0" x2="0.8" y2="1">
-                  <stop offset="0%" stop-color="#cceeff" stop-opacity="0.13" />
-                  <stop offset="100%" stop-color="#cceeff" stop-opacity="0" />
-                </linearGradient>
-                <linearGradient id="bb-portal-stone" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stop-color="#4e6982" />
-                  <stop offset="45%" stop-color="#2c3e54" />
-                  <stop offset="100%" stop-color="#192332" />
-                </linearGradient>
-                <linearGradient id="bb-portal-mist" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="#8bf2ff" stop-opacity="0.18" />
-                  <stop offset="55%" stop-color="#5fcf98" stop-opacity="0.09" />
-                  <stop offset="100%" stop-color="#102530" stop-opacity="0" />
-                </linearGradient>
-                <radialGradient id="bb-gem-cyan" cx="50%" cy="50%" r="50%">
-                  <stop offset="0%" stop-color="#8cf8ff" stop-opacity="0.82" />
-                  <stop offset="55%" stop-color="#35cfe0" stop-opacity="0.22" />
-                  <stop offset="100%" stop-color="#35cfe0" stop-opacity="0" />
-                </radialGradient>
-                <radialGradient id="bb-gem-lime" cx="50%" cy="50%" r="50%">
-                  <stop offset="0%" stop-color="#ccff80" stop-opacity="0.85" />
-                  <stop offset="55%" stop-color="#6ce246" stop-opacity="0.24" />
-                  <stop offset="100%" stop-color="#6ce246" stop-opacity="0" />
-                </radialGradient>
-                <radialGradient id="bb-gem-mag" cx="50%" cy="50%" r="50%">
-                  <stop offset="0%" stop-color="#ff99cf" stop-opacity="0.82" />
-                  <stop offset="55%" stop-color="#e24395" stop-opacity="0.24" />
-                  <stop offset="100%" stop-color="#e24395" stop-opacity="0" />
-                </radialGradient>
-                <linearGradient id="bb-ground" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="#152b26" />
-                  <stop offset="55%" stop-color="#0f1f1c" />
-                  <stop offset="100%" stop-color="#081012" />
-                </linearGradient>
-                <radialGradient id="bb-hearth-pool" cx="50%" cy="50%" r="50%">
-                  <stop offset="0%" stop-color="#ff9c3b" stop-opacity="0.56" />
-                  <stop offset="46%" stop-color="#d9631c" stop-opacity="0.22" />
-                  <stop offset="100%" stop-color="#d9631c" stop-opacity="0" />
-                </radialGradient>
-                <radialGradient id="bb-cauldron-iron" cx="34%" cy="28%" r="72%">
-                  <stop offset="0%" stop-color="#3f465c" />
-                  <stop offset="48%" stop-color="#212432" />
-                  <stop offset="100%" stop-color="#11121a" />
-                </radialGradient>
-                <radialGradient id="bb-brew-glow" cx="50%" cy="50%" r="50%">
-                  <stop offset="0%" stop-color="#e6ffb2" />
-                  <stop offset="42%" stop-color="#58e094" />
-                  <stop offset="88%" stop-color="#1d7d59" />
-                  <stop offset="100%" stop-color="#114b38" />
-                </radialGradient>
-                <radialGradient id="bb-brew-aura" cx="50%" cy="50%" r="50%">
-                  <stop offset="0%" stop-color="#7ef5b4" stop-opacity="0.44" />
-                  <stop offset="55%" stop-color="#48c488" stop-opacity="0.14" />
-                  <stop offset="100%" stop-color="#48c488" stop-opacity="0" />
-                </radialGradient>
-                <radialGradient id="bb-cap-red" cx="34%" cy="26%" r="72%">
-                  <stop offset="0%" stop-color="#f25744" />
-                  <stop offset="46%" stop-color="#cf2b24" />
-                  <stop offset="86%" stop-color="#90171d" />
-                  <stop offset="100%" stop-color="#691016" />
-                </radialGradient>
-                <linearGradient id="bb-stalk" x1="0" y1="0" x2="1" y2="0.15">
-                  <stop offset="0%" stop-color="#e2cca5" />
-                  <stop offset="45%" stop-color="#f7ebd2" />
-                  <stop offset="88%" stop-color="#efd7ae" />
-                  <stop offset="100%" stop-color="#f8bf84" />
-                </linearGradient>
-                <linearGradient id="bb-gills" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="#b89b72" />
-                  <stop offset="55%" stop-color="#e8d6b2" />
-                  <stop offset="100%" stop-color="#f5e7ca" />
-                </linearGradient>
-                <linearGradient id="bb-page-l" x1="0" y1="0" x2="1" y2="0">
-                  <stop offset="0%" stop-color="#efe0bd" />
-                  <stop offset="82%" stop-color="#f6ebd0" />
-                  <stop offset="100%" stop-color="#cbb082" />
-                </linearGradient>
-                <linearGradient id="bb-page-r" x1="0" y1="0" x2="1" y2="0">
-                  <stop offset="0%" stop-color="#c9ad7e" />
-                  <stop offset="18%" stop-color="#f6ebd0" />
-                  <stop offset="100%" stop-color="#e7d4ab" />
-                </linearGradient>
-                <linearGradient id="bb-gold" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="#fff2ba" />
-                  <stop offset="45%" stop-color="#e7b654" />
-                  <stop offset="100%" stop-color="#9f641b" />
-                </linearGradient>
-                <radialGradient id="bb-book-aura" cx="50%" cy="50%" r="50%">
-                  <stop offset="0%" stop-color="#f3d592" stop-opacity="0.32" />
-                  <stop offset="55%" stop-color="#5cdbe8" stop-opacity="0.12" />
-                  <stop offset="100%" stop-color="#5cdbe8" stop-opacity="0" />
-                </radialGradient>
-              </defs>
+        <div class="mushy-stage">
+          <svg class="mushy-svg" viewBox="0 0 240 310" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Mushy silhouette loading indicator">
+            <defs>
+              <radialGradient id="mushy-aura" cx="50%" cy="46%" r="50%">
+                <stop offset="0%" stop-color="#e8be68" stop-opacity="0.14" />
+                <stop offset="48%" stop-color="#2c6b66" stop-opacity="0.06" />
+                <stop offset="100%" stop-color="#060c12" stop-opacity="0" />
+              </radialGradient>
+              <radialGradient id="mushy-ground" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stop-color="#f3d592" stop-opacity="0.34" />
+                <stop offset="65%" stop-color="#d9ad5b" stop-opacity="0.08" />
+                <stop offset="100%" stop-color="#d9ad5b" stop-opacity="0" />
+              </radialGradient>
+              <linearGradient id="mushy-fill-grad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#fae4a8" stop-opacity="0.32" />
+                <stop offset="22%" stop-color="#dfa94e" stop-opacity="0.18" />
+                <stop offset="100%" stop-color="#8c5a1e" stop-opacity="0.09" />
+              </linearGradient>
+              <linearGradient id="mushy-mask-feather" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#ffffff" stop-opacity="0" />
+                <stop offset="100%" stop-color="#ffffff" stop-opacity="1" />
+              </linearGradient>
+              <filter id="mushy-glow" x="-25%" y="-25%" width="150%" height="150%">
+                <feGaussianBlur stdDeviation="2.6" />
+              </filter>
+              <filter id="mushy-edge-glow" x="-20%" y="-200%" width="140%" height="500%">
+                <feGaussianBlur stdDeviation="2.2" />
+              </filter>
 
-              <!-- 1. Moonlit Night Sky & Stars -->
-              <rect width="920" height="330" fill="url(#bb-sky)" />
-              <g fill="#f6f1d4">
-                <circle class="svg-star" cx="62" cy="36" r="1.4" style="--d:2.8s;--w:-0.4s" />
-                <circle class="svg-star" cx="118" cy="54" r="1.1" style="--d:3.6s;--w:-1.8s" />
-                <circle class="svg-star" cx="152" cy="24" r="1.6" style="--d:2.4s;--w:-1.1s" />
-                <circle class="svg-star" cx="318" cy="34" r="1.5" style="--d:3.1s;--w:-0.7s" />
-                <circle class="svg-star" cx="364" cy="20" r="1.2" style="--d:4s;--w:-2.1s" />
-                <circle class="svg-star" cx="548" cy="28" r="1.5" style="--d:2.9s;--w:-1.5s" />
-                <circle class="svg-star" cx="604" cy="46" r="1.2" style="--d:3.4s;--w:-0.3s" />
-                <circle class="svg-star" cx="668" cy="22" r="1.7" style="--d:2.6s;--w:-2.4s" />
-                <circle class="svg-star" cx="734" cy="44" r="1.1" style="--d:3.8s;--w:-1.2s" />
-                <circle class="svg-star" cx="792" cy="26" r="1.4" style="--d:2.7s;--w:-0.8s" />
-                <circle class="svg-star" cx="856" cy="42" r="1.5" style="--d:3.3s;--w:-1.9s" />
-                <path class="svg-star" d="M 102 22 L 104 27 L 109 29 L 104 31 L 102 36 L 100 31 L 95 29 L 100 27 Z" fill="#fae7b2" style="--d:3.2s;--w:-0.9s" />
-                <path class="svg-star" d="M 632 18 L 633.8 22.5 L 638 24.3 L 633.8 26 L 632 30.5 L 630.2 26 L 626 24.3 L 630.2 22.5 Z" fill="#d4f6ff" style="--d:2.9s;--w:-1.7s" />
-                <path class="svg-star" d="M 822 64 L 823.5 67.5 L 827 69 L 823.5 70.5 L 822 74 L 820.5 70.5 L 817 69 L 820.5 67.5 Z" fill="#fae7b2" style="--d:3.7s;--w:-0.5s" />
+              <!-- Closed silhouette of Mushy (cap + stalk) for rising luminous fill -->
+              <clipPath id="mushy-body-clip">
+                <path d="M 120 34 C 164 34, 198 58, 198 93 C 198 110, 176 123, 140.5 125 L 99.5 125 C 64 123, 42 110, 42 93 C 42 58, 76 34, 120 34 Z" />
+                <path d="M 97 95 C 100.5 100, 101 106, 101 112 C 101 142, 98 178, 98 205 C 98 215, 105 219, 120 219 C 135 219, 142 215, 142 205 C 142 178, 139 142, 139 112 C 139 106, 139.5 100, 143 95 Z" />
+              </clipPath>
+
+              <!-- Rising bottom-to-top reveal mask driven smoothly by boot progress -->
+              <mask id="mushy-reveal-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="240" height="310">
+                <g id="mushy-mask-mover" transform="translate(0, 281)">
+                  <rect x="0" y="-8" width="240" height="10" fill="url(#mushy-mask-feather)" />
+                  <rect x="0" y="1" width="240" height="310" fill="#ffffff" />
+                </g>
+              </mask>
+
+              <!-- Clean organic cap spots (reused for outline + soft illuminated glow) -->
+              <g id="mushy-spots">
+                <ellipse cx="120" cy="48" rx="17" ry="8" />
+                <ellipse cx="66" cy="74" rx="10.5" ry="13" transform="rotate(26 66 74)" />
+                <ellipse cx="87" cy="59" rx="5.2" ry="4.4" transform="rotate(-18 87 59)" />
+                <ellipse cx="174" cy="75" rx="11" ry="12.5" transform="rotate(-25 174 75)" />
+                <ellipse cx="154" cy="58" rx="4.8" ry="4" transform="rotate(18 154 58)" />
               </g>
 
-              <!-- Moon & soft moonbeam shafts -->
-              <polygon points="205,74 268,74 420,256 260,256" fill="url(#bb-beam)" />
-              <g class="svg-moon-halo">
-                <circle cx="232" cy="72" r="88" fill="url(#bb-moon-halo-out)" />
-                <circle cx="232" cy="72" r="52" fill="url(#bb-moon-halo-out)" />
+              <!-- Mushy vector line art: true to the 3D character proportions and iconic face -->
+              <g id="mushy-art" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                <!-- Wide domed mushroom cap + thick rounded rim -->
+                <path stroke-width="2.2" d="M 100.5 125 C 64 123, 42 110, 42 93 C 42 58, 76 34, 120 34 C 164 34, 198 58, 198 93 C 198 110, 176 123, 139.5 125" />
+
+                <!-- Cap underside gill cavity arch & inner rim -->
+                <path stroke-width="1.2" opacity="0.58" d="M 54 101 C 62 93, 78 90, 97 94 M 143 94 C 162 90, 178 93, 186 101" />
+                <path stroke-width="1.15" opacity="0.48" d="M 54 101 C 59 112, 76 118, 100.5 120 M 186 101 C 181 112, 164 118, 139.5 120" />
+                <path stroke-width="1.1" opacity="0.5" d="M 97 95 C 107 91.5, 133 91.5, 143 95" />
+
+                <!-- Delicate botanical gill lines -->
+                <g stroke-width="0.9" opacity="0.42">
+                  <path d="M 100.5 102 L 62 98 M 101 106.5 L 57 104.5 M 100.5 111 L 63 111 M 100.5 115 L 74 116 M 100.5 118 L 87 119" />
+                  <path d="M 139.5 102 L 178 98 M 139 106.5 L 183 104.5 M 139.5 111 L 177 111 M 139.5 115 L 166 116 M 139.5 118 L 153 119" />
+                </g>
+
+                <!-- Organic cap spots -->
+                <use href="#mushy-spots" stroke-width="1.4" opacity="0.78" />
+
+                <!-- Tall slender cylindrical stalk with subtle botanical collar flare -->
+                <path stroke-width="2.2" d="M 97 95 C 100.5 100, 101 106, 101 112 C 101 142, 98 178, 98 205 C 98 215, 105 219, 120 219 C 135 219, 142 215, 142 205 C 142 178, 139 142, 139 112 C 139 106, 139.5 100, 143 95" />
+
+                <!-- Iconic minimalist Mushy face (- v -) -->
+                <path stroke-width="2.3" d="M 109.5 116 L 113 116 M 127 116 L 130.5 116" />
+                <path stroke-width="2.1" d="M 117.4 119 L 120 122.8 L 122.6 119" />
+
+                <!-- Delicate arms & small rounded hands -->
+                <path stroke-width="2.1" d="M 99 152 C 91 168, 86 186, 84 205 C 81 208.5, 81.2 214.5, 85 215.5 C 88.4 216.2, 89.8 211.2, 87 206.5" />
+                <path stroke-width="2.1" d="M 141 152 C 149 168, 154 186, 156 205 C 159 208.5, 158.8 214.5, 155 215.5 C 151.6 216.2, 150.2 211.2, 153 206.5" />
+
+                <!-- Delicate legs & small rounded feet -->
+                <path stroke-width="2.1" d="M 108 218.5 C 106 234, 103.5 245, 104.2 251 C 105.2 260, 107 268, 107 274.5 C 107 277.6, 102 278.8, 97 278.2 C 94 277.8, 94.2 275.2, 97.5 274.5 C 100.8 273.8, 104.5 274.2, 107 274.5" />
+                <path stroke-width="2.1" d="M 132 218.5 C 134 234, 136.5 245, 135.8 251 C 134.8 260, 133 268, 133 274.5 C 133 277.6, 138 278.8, 143 278.2 C 146 277.8, 145.8 275.2, 142.5 274.5 C 139.2 273.8, 135.5 274.2, 133 274.5" />
               </g>
-              <g>
-                <circle cx="232" cy="72" r="34" fill="url(#bb-moon-disc)" />
-                <circle cx="242" cy="65" r="7.5" fill="rgba(130, 152, 178, 0.2)" />
-                <circle cx="222" cy="82" r="5.5" fill="rgba(130, 152, 178, 0.16)" />
-                <circle cx="246" cy="84" r="3.6" fill="rgba(130, 152, 178, 0.16)" />
-              </g>
+            </defs>
 
-              <!-- 2. Far & Midground Enchanted Pine Forest Skyline -->
-              <g fill="#0c2430" opacity="0.88">
-                <path d="M0,252 L0,164 L22,126 L44,164 L66,118 L92,162 L114,132 L140,174 L172,124 L204,174 L232,148 L266,188 L296,154 L334,198 L368,170 L398,205 L524,205 L558,166 L592,196 L626,144 L664,186 L696,130 L734,176 L768,120 L806,168 L842,116 L882,162 L920,126 L920,252 Z" />
-              </g>
-              <!-- Layered stylized evergreens left & right -->
-              <g fill="#081922" stroke="#1d4d54" stroke-width="1" stroke-linejoin="round">
-                <!-- Left pines -->
-                <path d="M 38 66 L 76 122 L 56 122 L 86 172 L 62 172 L 94 236 L -14 236 L 14 172 L -6 172 L 22 122 L 4 122 Z" />
-                <path d="M 118 96 L 148 144 L 132 144 L 160 190 L 140 190 L 166 244 L 70 244 L 96 190 L 76 190 L 104 144 L 88 144 Z" />
-                <path d="M 188 126 L 212 164 L 198 164 L 222 204 L 204 204 L 226 246 L 150 246 L 172 204 L 154 204 L 178 164 L 164 164 Z" />
-                <!-- Right pines -->
-                <path d="M 738 124 L 762 162 L 748 162 L 772 202 L 754 202 L 776 246 L 700 246 L 722 202 L 704 202 L 728 162 L 714 162 Z" />
-                <path d="M 808 92 L 838 140 L 822 140 L 850 188 L 830 188 L 856 244 L 760 244 L 786 188 L 766 188 L 794 140 L 778 140 Z" />
-                <path d="M 884 60 L 926 118 L 904 118 L 934 170 L 908 170 L 940 238 L 830 238 L 860 170 L 838 170 L 866 118 L 846 118 Z" />
-              </g>
+            <!-- Soft atmospheric aura & subtle ground glow -->
+            <ellipse class="mushy-aura" cx="120" cy="144" rx="116" ry="126" fill="url(#mushy-aura)" />
+            <ellipse class="mushy-ground" cx="120" cy="284" rx="44" ry="5" fill="url(#mushy-ground)" />
 
-              <!-- 3. Stone Portal Arch with 3 Glowing Runestone Sockets -->
-              <g id="bb-portal">
-                <!-- Soft ethereal portal veil inside arch -->
-                <path class="svg-portal-mist" d="M 400 246 L 400 148 A 60 60 0 0 1 520 148 L 520 246 Z" fill="url(#bb-portal-mist)" />
-                <!-- Stone pillars & segmented arch -->
-                <g fill="url(#bb-portal-stone)" stroke="#101724" stroke-width="2.2" stroke-linejoin="round">
-                  <!-- Left pillar -->
-                  <path d="M 366 246 L 404 246 L 402 234 L 368 234 Z" />
-                  <rect x="372" y="148" width="28" height="86" rx="2" />
-                  <rect x="368" y="140" width="36" height="10" rx="2" />
-                  <!-- Right pillar -->
-                  <path d="M 516 246 L 554 246 L 552 234 L 518 234 Z" />
-                  <rect x="520" y="148" width="28" height="86" rx="2" />
-                  <rect x="516" y="140" width="36" height="10" rx="2" />
-                  <!-- Arch body -->
-                  <path d="M 372 142 A 88 86 0 0 1 548 142 L 520 142 A 60 58 0 0 0 400 142 Z" />
-                  <!-- Hexagonal crown keystone ring (signature Blind Brew silhouette) -->
-                  <path fill-rule="evenodd" d="M 460 32 L 481 44 L 481 68 L 460 80 L 439 68 L 439 44 Z M 460 44 L 470 50 L 470 62 L 460 68 L 450 62 L 450 50 Z" />
-                </g>
-                <!-- Subtle voussoir masonry lines & moonlit bevel highlights -->
-                <g stroke="#0f1520" stroke-width="1.5" fill="none" opacity="0.72">
-                  <line x1="373" y1="202" x2="399" y2="202" />
-                  <line x1="521" y1="202" x2="547" y2="202" />
-                  <line x1="388" y1="104" x2="411" y2="116" />
-                  <line x1="422" y1="68" x2="434" y2="92" />
-                  <line x1="498" y1="68" x2="486" y2="92" />
-                  <line x1="532" y1="104" x2="509" y2="116" />
-                </g>
-                <path d="M 378 136 A 82 80 0 0 1 456 60" fill="none" stroke="#80a8c8" stroke-width="1.4" opacity="0.45" stroke-linecap="round" />
+            <!-- Ultra-restrained drifting spores -->
+            <g fill="#f6e3ad" aria-hidden="true">
+              <circle class="spore" cx="62" cy="46" r="1.5" style="--d:6.2s;--w:-0.8s;--sx:-5px" />
+              <circle class="spore" cx="178" cy="42" r="1.4" style="--d:7.1s;--w:-2.4s;--sx:6px" />
+              <circle class="spore" cx="104" cy="28" r="1.2" style="--d:5.8s;--w:-3.6s;--sx:4px" />
+              <circle class="spore" cx="144" cy="30" r="1.6" style="--d:6.8s;--w:-1.5s;--sx:-4px" />
+              <circle class="spore" cx="46" cy="118" r="1.2" style="--d:7.5s;--w:-4.1s;--sx:-5px" />
+              <circle class="spore" cx="194" cy="114" r="1.3" style="--d:6.6s;--w:-2.9s;--sx:5px" />
+            </g>
 
-                <!-- Runestone 1 (Left pillar: Cyan crystal — positioned cleanly above cauldron & ladle) -->
-                <g class="rune-gem rune-1">
-                  <circle cx="386" cy="170" r="22" fill="url(#bb-gem-cyan)" />
-                  <rect x="380" y="158" width="12" height="24" rx="3" fill="#0d1522" stroke="#1b2a3c" stroke-width="1.2" />
-                  <polygon points="386,160 391,166 391,174 386,180 381,174 381,166" fill="#46e8f6" stroke="#102530" stroke-width="1.3" />
-                  <polygon points="386,162 389,167 386,177 383,167" fill="#dcffff" opacity="0.88" />
-                </g>
-                <!-- Runestone 2 (Crown keystone: Lime diamond) -->
-                <g class="rune-gem rune-2">
-                  <circle cx="460" cy="86" r="22" fill="url(#bb-gem-lime)" />
-                  <polygon points="460,76 469,86 460,96 451,86" fill="#0d1522" stroke="#1b2a3c" stroke-width="1.2" />
-                  <polygon points="460,78 467,86 460,94 453,86" fill="#9bf954" stroke="#1a3412" stroke-width="1.3" />
-                  <polygon points="460,80 464,86 460,91 456,86" fill="#f0ffdb" opacity="0.88" />
-                </g>
-                <!-- Runestone 3 (Right pillar: Magenta crystal — symmetric with Cyan) -->
-                <g class="rune-gem rune-3">
-                  <circle cx="534" cy="170" r="22" fill="url(#bb-gem-mag)" />
-                  <polygon points="534,157 542,170 534,183 526,170" fill="#0d1522" stroke="#1b2a3c" stroke-width="1.2" />
-                  <polygon points="534,160 540,170 534,180 528,170" fill="#f25ca8" stroke="#331024" stroke-width="1.3" />
-                  <polygon points="534,162 537.5,170 534,177 530.5,170" fill="#ffd9ec" opacity="0.88" />
-                </g>
-              </g>
+            <!-- Mushy figure with gentle calm breathing float -->
+            <g class="mushy-figure">
+              <!-- Layer 1: Faint calm base outline (always visible from 0% to 100%) -->
+              <use href="#mushy-art" stroke="#e9d8b4" opacity="0.24" />
 
-              <!-- 4. Mossy Clearing Ground, Stepping Stones & Hearth Glow -->
-              <path d="M 0 242 Q 220 226 460 232 Q 700 226 920 242 L 920 330 L 0 330 Z" fill="#0d2122" />
-              <path d="M 0 256 Q 240 240 460 244 Q 680 240 920 256 L 920 330 L 0 330 Z" fill="url(#bb-ground)" />
-              <ellipse class="svg-hearth-glow" cx="460" cy="280" rx="250" ry="52" fill="url(#bb-hearth-pool)" />
-
-              <!-- Hand-inked clearing stepping stones catching warm firelight -->
-              <g stroke="#111518" stroke-width="1.8" stroke-linejoin="round">
-                <ellipse cx="222" cy="282" rx="22" ry="7" fill="#2c333f" />
-                <ellipse cx="308" cy="292" rx="34" ry="9" fill="#3a373b" />
-                <path d="M 284 287 Q 312 282 336 289" fill="none" stroke="#c88346" stroke-width="1.4" opacity="0.48" />
-                <ellipse cx="378" cy="299" rx="20" ry="6.5" fill="#463b3a" />
-                <ellipse cx="546" cy="298" rx="22" ry="6.8" fill="#463b3a" />
-                <ellipse cx="622" cy="288" rx="28" ry="8" fill="#36353d" />
-                <path d="M 598 286 Q 620 280 644 285" fill="none" stroke="#c88346" stroke-width="1.3" opacity="0.4" />
-                <ellipse cx="702" cy="280" rx="20" ry="6.2" fill="#29313d" />
-              </g>
-
-              <!-- Little decorative wild forest mushrooms in the mossy clearing edges -->
-              <g stroke="#101518" stroke-width="1.4">
-                <path d="M 116 276 L 116 266" stroke="#d8caa8" stroke-width="3.2" stroke-linecap="round" />
-                <path d="M 106 268 C 106 258, 126 258, 126 268 Z" fill="#4ce2d2" />
-                <path d="M 132 280 L 132 273" stroke="#d8caa8" stroke-width="2.5" stroke-linecap="round" />
-                <path d="M 125 274 C 125 267, 139 267, 139 274 Z" fill="#82f2a0" />
-                <path d="M 786 276 L 786 267" stroke="#d8caa8" stroke-width="3" stroke-linecap="round" />
-                <path d="M 777 268 C 777 259, 795 259, 795 268 Z" fill="#e86ca8" />
-              </g>
-
-              <!-- 5. Floating Mystery Ingredients Dropping Into the Cauldron -->
-              <g id="bb-ingredients">
-                <!-- Herb leaf sprig -->
-                <g transform="translate(446, 194)">
-                  <g class="ing-drop ing-1" style="--ix:-44px">
-                    <circle cx="0" cy="-6" r="17" fill="url(#bb-gem-lime)" opacity="0.52" />
-                    <path d="M 0 8 Q 2 -2 0 -10" stroke="#7fe396" stroke-width="2" fill="none" stroke-linecap="round" />
-                    <path d="M 0 2 C -12 0, -14 -12, -2 -14 C 4 -10, 4 -2, 0 2 Z" fill="#3fd68c" stroke="#10281c" stroke-width="1.6" />
-                    <path d="M 0 -2 C 11 -4, 13 -14, 2 -16 C -3 -12, -3 -5, 0 -2 Z" fill="#8af59f" stroke="#10281c" stroke-width="1.6" />
-                    <path d="M -2 -11 L -6 -5 M 2 -12 L 5 -7" stroke="#e4ffba" stroke-width="1.1" stroke-linecap="round" />
-                  </g>
-                </g>
-                <!-- Twilight berry cluster -->
-                <g transform="translate(474, 194)">
-                  <g class="ing-drop ing-2" style="--ix:42px">
-                    <circle cx="0" cy="-4" r="17" fill="url(#bb-gem-mag)" opacity="0.52" />
-                    <path d="M 0 -10 Q 5 -16 10 -14" stroke="#66c480" stroke-width="2" fill="none" stroke-linecap="round" />
-                    <circle cx="-5" cy="-2" r="5.5" fill="#d9387a" stroke="#220c18" stroke-width="1.6" />
-                    <circle cx="5" cy="-1" r="5.5" fill="#f05a9e" stroke="#220c18" stroke-width="1.6" />
-                    <circle cx="0" cy="-7" r="5.5" fill="#ff7aba" stroke="#220c18" stroke-width="1.6" />
-                    <circle cx="-1.5" cy="-8.5" r="1.6" fill="#ffe6f2" />
-                    <circle cx="6.2" cy="-2.5" r="1.4" fill="#ffe6f2" />
-                  </g>
-                </g>
-                <!-- Starlight crystal shard -->
-                <g transform="translate(460, 194)">
-                  <g class="ing-drop ing-3" style="--ix:8px">
-                    <circle cx="0" cy="-4" r="17" fill="url(#bb-gem-cyan)" opacity="0.56" />
-                    <polygon points="0,-16 8,-4 4,9 -5,8 -8,-4" fill="#70eef8" stroke="#122836" stroke-width="1.6" stroke-linejoin="round" />
-                    <polygon points="0,-14 4,-4 0,6 -4,-4" fill="#e6ffff" opacity="0.88" />
-                  </g>
-                </g>
-              </g>
-
-              <!-- 6. Bubbling Glowing Cauldron & Campfire Hearth -->
-              <g id="bb-cauldron">
-                <!-- Emerald brew glow aura above mouth -->
-                <ellipse cx="460" cy="186" rx="78" ry="44" fill="url(#bb-brew-aura)" />
-                <!-- Rising curling steam wisps -->
-                <g fill="none" stroke-linecap="round">
-                  <path class="steam" style="--d:4.4s;--w:0s;--sx:-12px" d="M 442 192 C 430 172, 454 156, 440 136 C 432 124, 444 114, 448 106" stroke="#c8f7dc" stroke-width="5.5" opacity="0.45" />
-                  <path class="steam" style="--d:4.8s;--w:-1.6s;--sx:14px" d="M 464 190 C 478 170, 452 152, 468 130 C 476 118, 462 108, 458 100" stroke="#e2f7d4" stroke-width="6.5" opacity="0.4" />
-                  <path class="steam" style="--d:4.1s;--w:-2.9s;--sx:6px" d="M 480 192 C 490 176, 472 162, 484 144" stroke="#b2f0e0" stroke-width="4.2" opacity="0.38" />
-                </g>
-
-                <!-- Campfire back flames peeking behind cauldron -->
-                <path class="flame-o" d="M 412 268 C 402 248, 412 232, 422 224 C 424 238, 434 242, 436 268 Z" fill="#e85a1c" />
-                <path class="flame-m" d="M 486 268 C 490 244, 502 236, 506 226 C 514 238, 518 254, 506 268 Z" fill="#f06e1e" />
-
-                <!-- Cast-iron cauldron body -->
-                <g stroke="#0e0c0d" stroke-width="2.4" stroke-linejoin="round">
-                  <!-- Iron side handles -->
-                  <path d="M 405 218 C 390 218, 390 240, 408 239" fill="none" stroke="#2c3040" stroke-width="5" />
-                  <path d="M 405 218 C 390 218, 390 240, 408 239" fill="none" stroke="#0e0c0d" stroke-width="2" />
-                  <path d="M 515 218 C 530 218, 530 240, 512 239" fill="none" stroke="#2c3040" stroke-width="5" />
-                  <path d="M 515 218 C 530 218, 530 240, 512 239" fill="none" stroke="#0e0c0d" stroke-width="2" />
-                  <!-- Belly -->
-                  <path d="M 404 202 C 394 238, 412 270, 460 272 C 508 270, 526 238, 516 202 Z" fill="url(#bb-cauldron-iron)" />
-                  <!-- Warm firelight bounce along lower belly -->
-                  <path d="M 418 254 C 434 268, 486 268, 502 254" fill="none" stroke="#ff9a3c" stroke-width="3.2" opacity="0.52" stroke-linecap="round" />
-                  <!-- Specular moonlit curve on left belly -->
-                  <path d="M 413 218 C 410 232, 414 244, 422 252" fill="none" stroke="#859bc0" stroke-width="2.2" opacity="0.34" stroke-linecap="round" />
-                  <!-- Rolled cauldron lip -->
-                  <ellipse cx="460" cy="201" rx="60" ry="15" fill="#2c3040" />
-                  <ellipse cx="460" cy="201" rx="49" ry="10.5" fill="#131620" />
-                </g>
-
-                <!-- Glowing bubbling potion surface -->
-                <ellipse class="brew-surface" cx="460" cy="202" rx="46.5" ry="9" fill="url(#bb-brew-glow)" />
-                <ellipse class="brew-ripple" cx="460" cy="202" rx="28" ry="5.5" fill="none" stroke="#f0ffd0" stroke-width="1.6" />
-                <ellipse cx="445" cy="201" rx="8" ry="2.2" fill="#f7ffcf" opacity="0.65" />
-                <ellipse cx="476" cy="203" rx="6" ry="1.8" fill="#d9ffba" opacity="0.55" />
-
-                <!-- Animated rising potion bubbles -->
-                <g>
-                  <circle class="pot-bubble" cx="436" cy="198" r="4.5" fill="#a8ffbf" stroke="#18543d" stroke-width="1" style="--d:2.4s;--w:0s;--bh:-54px;--bx:-8px" />
-                  <circle class="pot-bubble" cx="452" cy="196" r="6" fill="#d8ff9e" stroke="#18543d" stroke-width="1" style="--d:2.9s;--w:-0.8s;--bh:-64px;--bx:6px" />
-                  <circle class="pot-bubble" cx="468" cy="199" r="3.8" fill="#82f5c8" stroke="#18543d" stroke-width="1" style="--d:2.2s;--w:-1.5s;--bh:-46px;--bx:10px" />
-                  <circle class="pot-bubble" cx="482" cy="197" r="5" fill="#c8ffae" stroke="#18543d" stroke-width="1" style="--d:2.7s;--w:-2.1s;--bh:-56px;--bx:-4px" />
-                  <circle class="pot-bubble" cx="460" cy="195" r="3.4" fill="#fff7c4" stroke="#2d6342" stroke-width="0.9" style="--d:2.1s;--w:-0.4s;--bh:-70px;--bx:-6px" />
-                </g>
-
-                <!-- Potion magic sparkles -->
-                <g fill="#fff5b8">
-                  <path class="pot-spark" style="--d:2.3s;--w:-0.2s" d="M 426 172 L 428 177 L 433 179 L 428 181 L 426 186 L 424 181 L 419 179 L 424 177 Z" />
-                  <path class="pot-spark" style="--d:2.8s;--w:-1.1s" d="M 494 166 L 496 171 L 501 173 L 496 175 L 494 180 L 492 175 L 487 173 L 492 171 Z" fill="#9cf9d0" />
-                  <path class="pot-spark" style="--d:2.5s;--w:-1.9s" d="M 462 142 L 463.8 146.5 L 468 148.2 L 463.8 150 L 462 154.5 L 460.2 150 L 456 148.2 L 460.2 146.5 Z" />
-                </g>
-
-                <!-- Foreground crackling campfire flames & hearth stone ring -->
-                <g>
-                  <path class="flame-o" d="M 426 276 C 418 258, 428 242, 438 238 C 438 250, 446 250, 450 232 C 460 244, 466 248, 472 236 C 482 246, 488 260, 480 276 Z" fill="#eb5c1b" />
-                  <path class="flame-m" d="M 434 276 C 430 262, 440 248, 448 244 C 450 254, 458 248, 462 238 C 470 248, 478 260, 472 276 Z" fill="#ffad2e" />
-                  <path class="flame-i" d="M 444 276 C 442 266, 450 256, 458 252 C 464 258, 468 266, 464 276 Z" fill="#fff4b8" />
-                </g>
-                <!-- Rising fire embers -->
-                <g fill="#ffd26a">
-                  <circle class="ember" cx="436" cy="256" r="2" style="--d:2.3s;--w:0s;--ex:-14px" />
-                  <circle class="ember" cx="462" cy="254" r="1.8" style="--d:2.7s;--w:-0.9s;--ex:12px" />
-                  <circle class="ember" cx="484" cy="258" r="2.1" style="--d:2.1s;--w:-1.6s;--ex:18px" />
-                  <circle class="ember" cx="448" cy="260" r="1.6" style="--d:2.5s;--w:-2.1s;--ex:-8px" />
-                </g>
-                <!-- Hearth stone ring -->
-                <g stroke="#140d0a" stroke-width="2" stroke-linejoin="round">
-                  <path d="M 404 274 Q 412 263 426 269 L 424 281 Q 410 284 404 274 Z" fill="#463a42" />
-                  <path d="M 424 279 Q 436 268 450 275 L 448 287 Q 432 289 424 279 Z" fill="#584444" />
-                  <path d="M 448 282 Q 462 271 476 280 L 472 290 Q 456 291 448 282 Z" fill="#634b46" />
-                  <path d="M 473 279 Q 486 268 499 275 L 495 286 Q 480 288 473 279 Z" fill="#554244" />
-                  <path d="M 495 273 Q 508 263 518 273 L 512 282 Q 500 283 495 273 Z" fill="#423740" />
-                </g>
-              </g>
-
-              <!-- 7. Mushy the Mushroom Apprentice (Left of Cauldron, Iconic Blind Brew Silhouette!) -->
-              <g id="bb-mushy">
-                <!-- Ground shadow -->
-                <ellipse cx="308" cy="285" rx="34" ry="8" fill="rgba(4, 7, 12, 0.56)" />
-
-                <!-- Slender cute legs & feet -->
-                <g fill="none" stroke="#18100c" stroke-linecap="round" stroke-linejoin="round">
-                  <!-- Left leg -->
-                  <path d="M 297 244 Q 291 264 294 281 L 303 282" stroke-width="8.5" />
-                  <path d="M 297 244 Q 291 264 294 281 L 303 282" stroke="#ebd7b4" stroke-width="4.6" />
-                  <!-- Right leg -->
-                  <path d="M 318 244 Q 324 264 323 282 L 333 283" stroke-width="8.5" />
-                  <path d="M 318 244 Q 324 264 323 282 L 333 283" stroke="#f3e3c3" stroke-width="4.6" />
-                </g>
-
-                <!-- Bobbing upper body -->
-                <g class="mushy-bob">
-                  <!-- Left arm holding a glowing corked potion flask -->
-                  <g class="mushy-flask">
-                    <path d="M 289 212 Q 268 222 257 214" fill="none" stroke="#18100c" stroke-width="8" stroke-linecap="round" />
-                    <path d="M 289 212 Q 268 222 257 214" fill="none" stroke="#ebd7b4" stroke-width="4.2" stroke-linecap="round" />
-                    <!-- Corked round potion flask -->
-                    <g transform="translate(248, 208) rotate(-14)">
-                      <rect x="-3.5" y="-17" width="7" height="5" rx="1.2" fill="#a8703c" stroke="#18100c" stroke-width="1.6" />
-                      <path d="M -4 -12 L 4 -12 L 4 -6 C 11 -3, 12 7, 6 12 C 2 15, -2 15, -6 12 C -12 7, -11 -3, -4 -6 Z" fill="#1b3438" stroke="#18100c" stroke-width="1.9" stroke-linejoin="round" />
-                      <path d="M -8 2 C -8 9, -4 12, 0 12 C 4 12, 8 9, 8 2 C 4 0, -4 0, -8 2 Z" fill="#5ce89e" />
-                      <ellipse cx="0" cy="2" rx="7.2" ry="2.2" fill="#c6ffaa" />
-                      <path d="M -5 -2 Q -7 3 -4 7" fill="none" stroke="#ffffff" stroke-width="1.6" opacity="0.65" stroke-linecap="round" />
-                    </g>
-                    <!-- Little hand gripping neck -->
-                    <circle cx="256" cy="212" r="4.2" fill="#f3e3c3" stroke="#18100c" stroke-width="1.8" />
-                  </g>
-
-                  <!-- Slender cream stalk torso -->
-                  <path d="M 289 175 L 327 175 L 330 241 C 330 250, 286 250, 286 241 Z" fill="url(#bb-stalk)" stroke="#18100c" stroke-width="2.4" stroke-linejoin="round" />
-                  <!-- Soft cap shadow on upper neck -->
-                  <path d="M 290 176 L 326 176 L 326 187 Q 308 192 290 187 Z" fill="rgba(54, 34, 20, 0.22)" />
-                  <!-- Apprentice leather sash & little brass buckle -->
-                  <path d="M 287 224 Q 308 229 329 224 L 329.5 232 Q 308 237 286.5 232 Z" fill="#5e361f" stroke="#18100c" stroke-width="1.8" />
-                  <rect x="307" y="225" width="9" height="8" rx="1.8" fill="url(#bb-gold)" stroke="#18100c" stroke-width="1.4" />
-                  <rect x="310" y="227.5" width="3" height="3" fill="#462815" />
-
-                  <!-- Adorable expressive Mushy face right beneath the cap gills -->
-                  <g>
-                    <ellipse cx="298.5" cy="197.5" rx="3.8" ry="2.1" fill="#e87a68" opacity="0.44" />
-                    <ellipse cx="324.5" cy="197.5" rx="3.8" ry="2.1" fill="#e87a68" opacity="0.44" />
-                    <g class="mushy-eyes">
-                      <circle cx="304.5" cy="193" r="3" fill="#18100c" />
-                      <circle cx="305.5" cy="192" r="1" fill="#fff7e6" />
-                      <circle cx="319.5" cy="193" r="3" fill="#18100c" />
-                      <circle cx="320.5" cy="192" r="1" fill="#fff7e6" />
-                    </g>
-                    <path d="M 309 196.2 Q 312.2 200.4 315.4 196.2" fill="none" stroke="#18100c" stroke-width="2" stroke-linecap="round" />
-                  </g>
-
-                  <!-- Right arm & wooden stirring ladle dipping into the cauldron -->
-                  <g class="mushy-stir">
-                    <!-- Wooden ladle shaft & bowl dipping into cauldron brew -->
-                    <path d="M 346 218 L 434 199" stroke="#18100c" stroke-width="7.2" stroke-linecap="round" />
-                    <path d="M 346 218 L 434 199" stroke="#a66c3c" stroke-width="3.8" stroke-linecap="round" />
-                    <path d="M 431 196 C 436 192, 449 193, 452 201 C 446 205, 434 205, 431 196 Z" fill="#7a4c28" stroke="#18100c" stroke-width="1.8" />
-                    <!-- Slender arm & hand -->
-                    <path d="M 326 212 Q 344 222 362 214" fill="none" stroke="#18100c" stroke-width="8" stroke-linecap="round" />
-                    <path d="M 326 212 Q 344 222 362 214" fill="none" stroke="#f5e6c8" stroke-width="4.2" stroke-linecap="round" />
-                    <circle cx="363" cy="214" r="4.4" fill="#f5e6c8" stroke="#18100c" stroke-width="1.8" />
-                  </g>
-
-                  <!-- Iconic plump red white-spotted mushroom cap with ribbed cream gills -->
-                  <g class="mushy-cap">
-                    <!-- Visible ribbed cream underside gills -->
-                    <ellipse cx="308" cy="171" rx="57" ry="17" fill="url(#bb-gills)" stroke="#18100c" stroke-width="2.4" />
-                    <g stroke="#a88c64" stroke-width="1.2" opacity="0.72">
-                      <line x1="258" y1="173" x2="292" y2="174" />
-                      <line x1="266" y1="179" x2="294" y2="176" />
-                      <line x1="278" y1="184" x2="298" y2="177" />
-                      <line x1="358" y1="173" x2="324" y2="174" />
-                      <line x1="350" y1="179" x2="322" y2="176" />
-                      <line x1="338" y1="184" x2="318" y2="177" />
-                      <line x1="292" y1="186" x2="303" y2="178" />
-                      <line x1="324" y1="186" x2="313" y2="178" />
-                    </g>
-                    <!-- Plump velvety red amanita dome -->
-                    <path d="M 248 168 C 242 122, 272 100, 308 100 C 344 100, 374 122, 368 168 C 350 156, 266 156, 248 168 Z" fill="url(#bb-cap-red)" stroke="#18100c" stroke-width="2.6" stroke-linejoin="round" />
-                    <!-- Warm campfire rim light on right cap edge -->
-                    <path d="M 358 134 C 365 144, 367 156, 364 164" fill="none" stroke="#ffa85c" stroke-width="2.4" opacity="0.58" stroke-linecap="round" />
-                    <!-- Cream-white amanita spots -->
-                    <g fill="#fcf3dd" stroke="#b93228" stroke-width="0.9">
-                      <ellipse cx="282" cy="126" rx="11.5" ry="8.5" transform="rotate(-18 282 126)" />
-                      <ellipse cx="322" cy="118" rx="9.5" ry="6.8" transform="rotate(14 322 118)" />
-                      <ellipse cx="348" cy="138" rx="8.5" ry="6.5" transform="rotate(28 348 138)" />
-                      <ellipse cx="261" cy="147" rx="7.5" ry="5.5" transform="rotate(-26 261 147)" />
-                      <ellipse cx="305" cy="144" rx="8.8" ry="6.5" />
-                      <ellipse cx="332" cy="153" rx="6.2" ry="4.4" transform="rotate(12 332 153)" />
-                      <ellipse cx="299" cy="109" rx="6.5" ry="3.8" />
-                    </g>
-                    <!-- Soft moonlit cap sheen -->
-                    <path d="M 264 120 C 276 108, 294 104, 310 105" fill="none" stroke="#ffd4c4" stroke-width="2" opacity="0.38" stroke-linecap="round" />
-                  </g>
-                </g>
-              </g>
-
-              <!-- 8. Floating Encrypted Grimoire (Right of Cauldron — FHEVM Motif) -->
-              <g id="bb-grimoire">
-                <ellipse class="grimoire-shadow" cx="646" cy="252" rx="44" ry="9" fill="rgba(5, 10, 18, 0.55)" />
-                <g class="grimoire-float">
-                  <!-- Arcane glow & slowly rotating cipher ring -->
-                  <circle cx="646" cy="182" r="64" fill="url(#bb-book-aura)" />
-                  <g class="cipher-ring" fill="none" stroke-linecap="round">
-                    <circle cx="646" cy="176" r="52" stroke="#f3d592" stroke-width="1.2" stroke-dasharray="3 8 10 8" opacity="0.52" />
-                    <circle cx="646" cy="176" r="44" stroke="#6cebf7" stroke-width="1" stroke-dasharray="2 11" opacity="0.45" />
-                  </g>
-
-                  <!-- Swaying crimson silk bookmark ribbon -->
-                  <path class="bookmark-sway" d="M 643 216 L 642 239 L 646 234 L 650 239 L 649 216 Z" fill="#b82c32" stroke="#180d0c" stroke-width="1.4" stroke-linejoin="round" />
-
-                  <!-- Open leather-bound grimoire -->
-                  <g stroke="#18100c" stroke-width="2.1" stroke-linejoin="round">
-                    <!-- Leather covers -->
-                    <path d="M 590 162 L 646 174 L 702 162 L 706 212 L 646 224 L 586 212 Z" fill="#4f2c19" />
-                    <!-- Gilded book corners -->
-                    <path d="M 590 162 L 601 164 L 589 174 Z M 702 162 L 691 164 L 703 174 Z" fill="#e6b756" stroke-width="1.2" />
-                    <!-- Left open parchment page -->
-                    <path d="M 596 158 C 614 152, 632 156, 646 168 L 646 216 C 632 206, 612 204, 594 208 Z" fill="url(#bb-page-l)" />
-                    <!-- Right open parchment page -->
-                    <path d="M 696 158 C 678 152, 660 156, 646 168 L 646 216 C 660 206, 680 204, 698 208 Z" fill="url(#bb-page-r)" />
-                  </g>
-
-                  <!-- Inked botanical sketch (left page) & shimmering cipher runes (right page) -->
-                  <g fill="none" stroke-linecap="round">
-                    <!-- Left page herb + ink notes -->
-                    <path d="M 610 194 Q 614 182 612 172" stroke="#3c5e3a" stroke-width="1.6" />
-                    <path d="M 612 183 C 605 180, 605 174, 612 174 C 618 175, 618 182, 612 183 Z" fill="#5da666" stroke="#283d25" stroke-width="1" />
-                    <line x1="622" y1="173" x2="638" y2="176" stroke="#5e442c" stroke-width="1.4" />
-                    <line x1="622" y1="181" x2="637" y2="184" stroke="#5e442c" stroke-width="1.3" opacity="0.8" />
-                    <line x1="622" y1="189" x2="635" y2="192" stroke="#5e442c" stroke-width="1.3" opacity="0.7" />
-                    <!-- Right page glowing encrypted runes -->
-                    <g class="rune-shimmer">
-                      <path d="M 656 175 L 664 172 L 660 183 L 668 180" stroke="#218c9c" stroke-width="1.6" />
-                      <polygon points="678,170 684,175 678,181 672,175" stroke="#c8861d" stroke-width="1.5" />
-                      <path d="M 656 193 L 666 190 M 672 189 L 686 186 M 658 199 L 680 195" stroke="#299aa8" stroke-width="1.5" />
+              <!-- Layer 2: Rising translucent golden-amber fill clipped inside Mushy's silhouette -->
+              <g id="mushy-reveal-layer" opacity="0">
+                <g clip-path="url(#mushy-body-clip)">
+                  <g id="mushy-fill-mover" transform="translate(0, 281)">
+                    <rect x="0" y="0" width="240" height="270" fill="url(#mushy-fill-grad)" />
+                    <!-- Soft luminous meniscus wave along the rising level -->
+                    <g id="mushy-meniscus" opacity="0">
+                      <path class="mushy-wave" d="M 0 0 Q 20 -3.2 40 0 T 80 0 T 120 0 T 160 0 T 200 0 T 240 0 T 280 0 T 320 0" fill="none" stroke="#f6d88b" stroke-width="4" opacity="0.55" filter="url(#mushy-edge-glow)" />
+                      <path class="mushy-wave" d="M 0 0 Q 20 -3.2 40 0 T 80 0 T 120 0 T 160 0 T 200 0 T 240 0 T 280 0 T 320 0" fill="none" stroke="#fff6dc" stroke-width="1.3" opacity="0.9" />
                     </g>
                   </g>
+                </g>
 
-                  <!-- Golden Padlock Seal hovering over the grimoire spine -->
-                  <g transform="translate(646, 174)">
-                    <path d="M -8 -8 L -8 -16 A 8 8 0 0 1 8 -16 L 8 -8" fill="none" stroke="#18100c" stroke-width="5.6" stroke-linecap="round" />
-                    <path d="M -8 -8 L -8 -16 A 8 8 0 0 1 8 -16 L 8 -8" fill="none" stroke="url(#bb-gold)" stroke-width="2.8" stroke-linecap="round" />
-                    <rect x="-13" y="-9" width="26" height="21" rx="5" fill="url(#bb-gold)" stroke="#18100c" stroke-width="2" />
-                    <circle cx="0" cy="-0.5" r="3" fill="#18100c" />
-                    <path d="M -1.4 1.5 L 1.4 1.5 L 2.2 6.5 L -2.2 6.5 Z" fill="#18100c" />
-                    <circle class="rune-shimmer" cx="0" cy="-0.5" r="1.4" fill="#82f6ff" />
-                  </g>
-
-                  <!-- Twinkling cipher sparkles around grimoire -->
-                  <g fill="#fae6a8">
-                    <path class="pot-spark" style="--d:2.6s;--w:-0.5s" d="M 604 140 L 605.8 144.5 L 610 146 L 605.8 147.8 L 604 152 L 602.2 147.8 L 598 146 L 602.2 144.5 Z" />
-                    <path class="pot-spark" style="--d:3.1s;--w:-1.4s" d="M 690 136 L 691.6 140 L 695.5 141.5 L 691.6 143 L 690 147 L 688.4 143 L 684.5 141.5 L 688.4 140 Z" fill="#7ff2ff" />
-                  </g>
+                <!-- Soft warm bloom on cap spots once the rising light reaches them -->
+                <g mask="url(#mushy-reveal-mask)">
+                  <use href="#mushy-spots" fill="#fff4d2" fill-opacity="0.14" stroke="none" />
+                  <!-- Layer 3: Crisp illuminated outline with delicate warm golden halo -->
+                  <use href="#mushy-art" stroke="#e8b85a" opacity="0.52" filter="url(#mushy-glow)" />
+                  <use href="#mushy-art" stroke="#faf0d7" opacity="0.96" />
                 </g>
               </g>
-
-              <!-- 9. Foreground Framing Grass Tufts & Drifting Clearing Fireflies -->
-              <g fill="#081515" stroke="#183834" stroke-width="0.9">
-                <path d="M 0 330 L 0 286 Q 18 298 28 320 Q 34 294 48 278 Q 52 302 64 322 Q 74 298 92 288 Q 88 308 104 326 Q 124 306 142 302 Q 134 318 148 330 Z" />
-                <path d="M 920 330 L 920 284 Q 902 296 892 318 Q 886 292 872 276 Q 866 300 854 322 Q 842 298 824 290 Q 828 308 812 326 Q 794 306 776 304 Q 784 318 770 330 Z" />
-              </g>
-              <g fill="#f6ffae">
-                <circle class="svg-fly" cx="164" cy="210" r="2.6" style="--d:5.2s;--w:-0.8s;--fx:22px;--fy:-16px" />
-                <circle class="svg-fly" cx="220" cy="158" r="2" style="--d:6.1s;--w:-2.1s;--fx:-18px;--fy:-12px" />
-                <circle class="svg-fly" cx="352" cy="126" r="2.2" style="--d:4.9s;--w:-1.4s;--fx:16px;--fy:14px" />
-                <circle class="svg-fly" cx="566" cy="134" r="2.3" style="--d:5.7s;--w:-2.8s;--fx:-16px;--fy:-14px" />
-                <circle class="svg-fly" cx="748" cy="212" r="2.6" style="--d:5.4s;--w:-0.4s;--fx:-24px;--fy:-18px" />
-                <circle class="svg-fly" cx="812" cy="166" r="2" style="--d:6.3s;--w:-3.2s;--fx:14px;--fy:-16px" />
-              </g>
-            </svg>
-          </div>
+            </g>
+          </svg>
         </div>
 
-        <!-- 3 Visual Principle Cards -->
-        <section class="principles" aria-label="How Blind Brew works">
-          <article class="principle-card">
-            <div class="p-icon" aria-hidden="true">
-              <svg viewBox="0 0 44 44" xmlns="http://www.w3.org/2000/svg">
-                <path d="M 10 30 C 9 23, 14 21, 22 21 C 30 21, 35 23, 34 30 C 33 36, 28 38, 22 38 C 16 38, 11 36, 10 30 Z" fill="#232838" stroke="#110d0a" stroke-width="2" />
-                <ellipse cx="22" cy="22" rx="12" ry="3.5" fill="#5ce096" stroke="#110d0a" stroke-width="1.8" />
-                <path d="M 22 19 C 16 15, 16 7, 23 6 C 28 10, 27 16, 22 19 Z" fill="#7ff2a6" stroke="#110d0a" stroke-width="1.6" />
-                <path d="M 22 19 C 28 17, 32 11, 28 7" fill="none" stroke="#f3d592" stroke-width="1.8" stroke-linecap="round" />
-                <circle cx="14" cy="13" r="2" fill="#f3d592" />
-                <circle cx="31" cy="14" r="1.6" fill="#9cf9d0" />
-              </svg>
-            </div>
-            <div class="p-body">
-              <div class="p-head"><span class="p-num">I.</span><h2 class="p-title">Forage &amp; Brew</h2></div>
-              <p class="p-desc">Gather forest ingredients &amp; toss them into the cauldron.</p>
-            </div>
-          </article>
-
-          <article class="principle-card">
-            <div class="p-icon" aria-hidden="true">
-              <svg viewBox="0 0 44 44" xmlns="http://www.w3.org/2000/svg">
-                <path d="M 10 36 L 10 21 A 12 12 0 0 1 34 21 L 34 36 L 28 36 L 28 21 A 6 6 0 0 0 16 21 L 16 36 Z" fill="#3a526b" stroke="#110d0a" stroke-width="2" stroke-linejoin="round" />
-                <polygon points="13,26 15.5,30 13,34 10.5,30" fill="#4ce8f6" stroke="#0d1e28" stroke-width="1" />
-                <polygon points="22,8.5 25,12 22,15.5 19,12" fill="#9bf954" stroke="#193310" stroke-width="1" />
-                <polygon points="31,26 33.5,30 31,34 28.5,30" fill="#f25ca8" stroke="#331024" stroke-width="1" />
-                <path d="M 33 7 A 5 5 0 1 0 38 12 A 4 4 0 1 1 33 7 Z" fill="#fae29c" />
-              </svg>
-            </div>
-            <div class="p-body">
-              <div class="p-head"><span class="p-num">II.</span><h2 class="p-title">3 Runestones Before Midnight</h2></div>
-              <p class="p-desc">Grow, shrink, or leap to reach all 3 stones and open the portal.</p>
-            </div>
-          </article>
-
-          <article class="principle-card">
-            <div class="p-icon" aria-hidden="true">
-              <svg viewBox="0 0 44 44" xmlns="http://www.w3.org/2000/svg">
-                <path d="M 6 15 C 12 13, 18 14, 22 18 C 26 14, 32 13, 38 15 L 38 33 C 32 31, 26 32, 22 36 C 18 32, 12 31, 6 33 Z" fill="#eedcb7" stroke="#18100c" stroke-width="2" stroke-linejoin="round" />
-                <line x1="22" y1="18" x2="22" y2="35" stroke="#8a6c44" stroke-width="1.5" />
-                <path d="M 18 18 L 18 14 A 4 4 0 0 1 26 14 L 26 18" fill="none" stroke="#f3d592" stroke-width="2.4" stroke-linecap="round" />
-                <rect x="15.5" y="18" width="13" height="11" rx="2.5" fill="#e5b34e" stroke="#18100c" stroke-width="1.8" />
-                <circle cx="22" cy="23.5" r="1.8" fill="#18100c" />
-                <circle cx="22" cy="23.5" r="0.9" fill="#7ff2ff" />
-              </svg>
-            </div>
-            <div class="p-body">
-              <div class="p-head"><span class="p-num">III.</span><h2 class="p-title">Encrypted by FHEVM</h2></div>
-              <p class="p-desc">Nobody knows the recipes; each player decrypts 1 private clue.</p>
-            </div>
-          </article>
-        </section>
-
-        <div class="foot">
-          <div class="progress-wrap">
-            <div class="progress-meta">
-              <span class="step">Lighting the hearth…</span>
-              <span class="pct">0%</span>
-            </div>
-            <div class="bar">
-              <div class="vial-cap vial-cap-l"></div>
-              <div class="vial-glass">
-                <div class="fill"></div>
-                <div class="vial-bubbles" aria-hidden="true"></div>
-                <div class="vial-ticks" aria-hidden="true"></div>
-                <div class="vial-gloss" aria-hidden="true"></div>
-                <div class="track"><div class="spark"></div></div>
-              </div>
-              <div class="vial-cap vial-cap-r"></div>
-            </div>
-          </div>
-          <div class="tip" aria-live="off"></div>
-          <div class="boot-error" role="alert">
-            <h2></h2>
-            <p></p>
-            <button type="button" data-boot="reload">Reload</button>
-            <button type="button" class="ghost" data-boot="continue" hidden>Play anyway</button>
-          </div>
-          <p class="boot-disclaimer">This project is not audited, endorsed or operated by Zama. Use at your own risk.</p>
+        <div class="boot-status" aria-live="polite">
+          <span class="pct">0%</span>
+          <span class="sep" aria-hidden="true">·</span>
+          <span class="step">Waking the moonlit renderer…</span>
         </div>
+
+        <div class="boot-error" role="alert">
+          <h2></h2>
+          <p></p>
+          <button type="button" data-boot="reload">Reload</button>
+          <button type="button" class="ghost" data-boot="continue" hidden>Play anyway</button>
+        </div>
+
+        <p class="boot-disclaimer">This project is not audited, endorsed or operated by Zama. Use at your own risk.</p>
       </div>
     </div>
     <script>
-      // Boot screen DOM: eased progress, real step status, tips, ambient motion, and the error panel.
-      // Runs before the game bundle so any early error lands cleanly here. src/ui/boot.js drives progress
-      // through window.bootScreen.
+      // Boot screen DOM: smooth eased progress driving Mushy's luminous outline & fill,
+      // real step status, and early error recovery. src/ui/boot.js drives window.bootScreen.
       (() => {
         const el = document.getElementById('boot');
         const $ = (s) => el.querySelector(s);
-        const rnd = (a, b) => a + Math.random() * (b - a);
-        const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-        $('.vial-bubbles').innerHTML = Array.from({ length: 12 }, (_, idx) =>
-          `<i style="--x:${(6 + idx * 8 + rnd(-2, 2)).toFixed(1)}%;--s:${rnd(3, 5.5).toFixed(1)}px;--d:${rnd(1.2, 2.3).toFixed(2)}s;--w:-${rnd(0, 2.2).toFixed(2)}s"></i>`).join('');
-        $('.flies').innerHTML = Array.from({ length: 16 }, () =>
-          `<i style="--x:${rnd(3, 97).toFixed(1)}%;--y:${rnd(8, 92).toFixed(1)}%;--s:${rnd(2.6, 4.4).toFixed(1)}px;--d:${rnd(5, 11).toFixed(1)}s;--w:-${rnd(0, 10).toFixed(1)}s;--dx:${rnd(-48, 48).toFixed(0)}px;--dy:${rnd(-34, 28).toFixed(0)}px"></i>`).join('');
-
-        const tips = [
-          'Every ingredient hides secret properties. Brew first, take notes after.',
-          'Three rune stones are missing from the portal. Find them before midnight.',
-          'Press N to open the grimoire: what you learn inks itself onto its pages.',
-          'Two ingredients or more in the cauldron, then R to brew.',
-          'Throw a potion at a friend with G. Science needs volunteers.',
-          'A brew gone wrong? Empty the cauldron with X and start over.',
-          'At midnight the monster comes for the clearing. Watch the clock.',
-        ];
-        let tipAt = Math.floor(Math.random() * tips.length);
-        const tip = $('.tip');
-        const showTip = () => {
-          tip.textContent = tips[tipAt];
-          requestAnimationFrame(() => tip.classList.add('on'));
-        };
-        setTimeout(showTip, 400);
-        const tipTimer = setInterval(() => {
-          tip.classList.remove('on');
-          setTimeout(() => {
-            tipAt = (tipAt + 1) % tips.length;
-            showTip();
-          }, 700);
-        }, 5200);
 
         const defaultLabel = (p) =>
           p >= 0.995
@@ -1396,46 +513,48 @@
               : p >= 0.72
                 ? 'Igniting cauldron shaders…'
                 : p >= 0.08
-                  ? 'Gathering forest ingredients…'
+                  ? 'Gathering forest assets…'
                   : 'Waking the moonlit renderer…';
 
-        // Eased progress: glides towards the real value, never jumps, never goes backwards
+        const BOTTOM_Y = 281;
+        const TOP_Y = 31;
         let target = 0;
         let shown = 0;
         let drawn = -1;
         let drawnPct = -1;
         let customLabel = '';
-        const [fill, track, stepEl, pctEl, flies] = ['.fill', '.track', '.step', '.pct', '.flies'].map($);
         let finishing = false;
-        const lean = { x: 0, y: 0, tx: 0, ty: 0 };
-        addEventListener('pointermove', (e) => {
-          lean.tx = (e.clientX / innerWidth - 0.5) * -18;
-          lean.ty = (e.clientY / innerHeight - 0.5) * -12;
-        });
-        let last = performance.now();
         let running = true;
+
+        const revealLayer = el.querySelector('#mushy-reveal-layer');
+        const maskMover = el.querySelector('#mushy-mask-mover');
+        const fillMover = el.querySelector('#mushy-fill-mover');
+        const meniscus = el.querySelector('#mushy-meniscus');
+        const stepEl = $('.step');
+        const pctEl = $('.pct');
+
+        let last = performance.now();
         const tick = (now) => {
-          const dt = Math.min(0.1, (now - last) / 1000);
+          const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
           last = now;
-          const k = 1 - Math.exp(-(finishing ? 9 : 3.4) * dt);
-          shown = Math.min(target, shown + Math.min((target - shown) * k, (finishing ? 3 : 0.95) * dt));
+          const k = 1 - Math.exp(-(finishing ? 9 : 3.6) * dt);
+          const step = Math.max(0, Math.min((target - shown) * k, (finishing ? 3 : 0.95) * dt));
+          shown = Math.max(0, Math.min(target, shown + step));
           if (Math.abs(shown - drawn) > 1e-4) {
             drawn = shown;
-            const s = shown.toFixed(4);
-            fill.style.transform = `scaleX(${s})`;
-            track.style.transform = `translateX(${(shown * 100).toFixed(2)}%)`;
+            const y = (BOTTOM_Y - shown * (BOTTOM_Y - TOP_Y)).toFixed(2);
+            const t = `translate(0, ${y})`;
+            maskMover.setAttribute('transform', t);
+            fillMover.setAttribute('transform', t);
+            revealLayer.setAttribute('opacity', Math.min(1, shown / 0.02).toFixed(3));
+            const edgeOp = Math.min(1, shown / 0.04) * Math.min(1, (1 - shown) / 0.04);
+            meniscus.setAttribute('opacity', Math.max(0, edgeOp).toFixed(3));
             el.style.setProperty('--shown', shown.toFixed(3));
             const pct = Math.round(shown * 100);
             if (pct !== drawnPct) {
               drawnPct = pct;
               pctEl.textContent = `${pct}%`;
             }
-          }
-          if (!still && !finishing) {
-            const t = now / 1000;
-            lean.x += (lean.tx + Math.sin(t * 0.23) * 5 - lean.x) * Math.min(1, dt * 2.5);
-            lean.y += (lean.ty + Math.sin(t * 0.19 + 1) * 4 - lean.y) * Math.min(1, dt * 2.5);
-            flies.style.transform = `translate(${lean.x.toFixed(2)}px, ${lean.y.toFixed(2)}px)`;
           }
           if (running) requestAnimationFrame(tick);
         };
@@ -1463,14 +582,12 @@
               onContinue();
             };
           },
-          // Crossfade into the game's first frames: the vial finishes while the screen fades
           done() {
             if (!api.active) return;
             api.active = false;
             target = 1;
             finishing = true;
             stepEl.textContent = 'Entering the clearing…';
-            clearInterval(tipTimer);
             clearTimeout(watchdog);
             el.classList.add('done');
             document.body.classList.remove('booting');
@@ -1478,7 +595,7 @@
             setTimeout(() => {
               running = false;
               el.remove();
-            }, 950);
+            }, 900);
           },
         });
         $('[data-boot="reload"]').onclick = () => location.reload();
