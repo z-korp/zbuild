@@ -27,6 +27,7 @@ import {
   texture,
   time,
   uv,
+  varying,
   vec2,
   vec3,
 } from 'three/tsl';
@@ -66,8 +67,10 @@ function acidSurfaceMaterial() {
   const d = length(p);
   const t = time;
 
-  const shore = shoreRadius(p);
-  const isle = islandRadius(p);
+  // The dense wave mesh resolves these smooth fields well below their wavelength.
+  // Interpolate them from vertices instead of evaluating 3D noise per screen pixel.
+  const shore = varying(shoreRadius(p));
+  const isle = varying(islandRadius(p));
   // Signed inward distance to the nearest bank (outer rim or island shore)
   const dShore = shore.sub(d);
   const dIsle = d.sub(isle);
@@ -82,10 +85,11 @@ function acidSurfaceMaterial() {
   const swell = w1.add(w2).add(w3).mul(waveMask);
   m.positionNode = positionLocal.add(vec3(0, 0, swell));
 
-  // Rich swirling organic domain warp so Voronoi veins flow like liquid filaments (never flat polygons)
-  const flowA = mx_fractal_noise_float(vec3(p.mul(0.34).add(vec2(t.mul(0.055), t.mul(-0.042))), t.mul(0.08)), 2, 2.0, 0.5);
-  const flowB = mx_fractal_noise_float(vec3(p.mul(0.34).sub(vec2(t.mul(0.045), t.mul(0.052))).add(vec2(5.3, -3.1)), t.mul(0.08)), 2, 2.0, 0.5);
-  const fineWarp = mx_noise_float(vec3(p.mul(0.95).add(vec2(t.mul(-0.08), t.mul(0.06))), t.mul(0.14)));
+  // Preserve the original organic flow, sampled on the existing 160x40 wave mesh.
+  // Only the crisp cellular ridges and foam need full fragment resolution.
+  const flowA = varying(mx_fractal_noise_float(vec3(p.mul(0.34).add(vec2(t.mul(0.055), t.mul(-0.042))), t.mul(0.08)), 2, 2.0, 0.5));
+  const flowB = varying(mx_fractal_noise_float(vec3(p.mul(0.34).sub(vec2(t.mul(0.045), t.mul(0.052))).add(vec2(5.3, -3.1)), t.mul(0.08)), 2, 2.0, 0.5));
+  const fineWarp = varying(mx_noise_float(vec3(p.mul(0.95).add(vec2(t.mul(-0.08), t.mul(0.06))), t.mul(0.14))));
   const pw = p.add(vec2(flowA, flowB).mul(0.92)).add(vec2(fineWarp, fineWarp.negate()).mul(0.22));
 
   // Two counter-drifting animated Voronoi layers for sinuous Wind-Waker toxic caustic veins

@@ -1,7 +1,6 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn,
-  If,
   Loop,
   uv,
   vec2,
@@ -39,9 +38,10 @@ import {
 const hash2 = Fn(([c]) => fract(sin(dot(c, vec2(127.1, 311.7))).mul(43758.5453)));
 
 const hash22 = Fn(([p]) => {
-  const a = fract(sin(dot(p, vec2(127.1, 311.7))).mul(43758.5453));
-  const b = fract(sin(dot(p, vec2(269.5, 183.3))).mul(43758.5453));
-  return vec2(a, b);
+  // Arithmetic hash: no transcendental functions for each candidate cell.
+  const h = fract(vec3(p.x, p.y, p.x).mul(vec3(0.1031, 0.1030, 0.0973))).toVar();
+  h.addAssign(dot(h, h.yzx.add(33.33)));
+  return fract(h.xx.add(h.yz).mul(h.zy));
 });
 
 /** Smooth value noise in [0, 1]. */
@@ -57,15 +57,22 @@ const noise = Fn(([p]) => {
 });
 
 /**
- * Fast 2D animated Voronoi (9-tap 3x3 grid with smoothly orbiting cell sites).
+ * Animated Voronoi caustics with the original 3x3 neighbourhood and site motion.
+ * Keep the irregular cell silhouettes; cache the warped input and use an arithmetic
+ * hash and branchless nearest-distance reduction to reduce fragment work.
  * Returns `vec3(f1, f2, cellId)` where:
  *   - `f1` is Euclidean distance to the nearest cell center (great for bubbles/dots)
  *   - `f2 - f1` is distance to the nearest Voronoi ridge (razor-sharp Wind-Waker caustic webs)
  *   - `cellId` is a deterministic per-cell hash in [0, 1] (for staggered bubble popping)
  */
 export const voronoi2D = Fn(([p, phase]) => {
-  const n = floor(p);
-  const f = fract(p);
+  // MaterialX domain warps can contain several octaves of noise. Materialize the
+  // inputs BEFORE the cell loops: otherwise TSL emits those expressions inside
+  // every iteration (nine full domain evaluations per layer on Metal).
+  const point = p.toVar();
+  const animationPhase = phase.toVar();
+  const n = floor(point).toVar();
+  const f = fract(point).toVar();
   const f1 = float(8.0).toVar();
   const f2 = float(8.0).toVar();
   const id = float(0.0).toVar();
@@ -75,20 +82,17 @@ export const voronoi2D = Fn(([p, phase]) => {
       const g = vec2(float(x), float(y));
       const o = hash22(n.add(g));
       const anim = vec2(
-        sin(phase.add(o.x.mul(6.2831))),
-        cos(phase.mul(0.91).add(o.y.mul(6.2831)))
+        sin(animationPhase.add(o.x.mul(6.2831))),
+        cos(animationPhase.mul(0.91).add(o.y.mul(6.2831)))
       )
         .mul(0.36)
         .add(0.5);
       const r = g.add(anim).sub(f);
       const d = dot(r, r);
-      If(d.lessThan(f1), () => {
-        f2.assign(f1);
-        f1.assign(d);
-        id.assign(o.x);
-      }).ElseIf(d.lessThan(f2), () => {
-        f2.assign(d);
-      });
+      // Keep the two smallest distances without divergent per-fragment branches.
+      id.assign(d.lessThan(f1).select(o.x, id));
+      f2.assign(f2.min(f1.max(d)));
+      f1.assign(f1.min(d));
     });
   });
 

@@ -1,5 +1,8 @@
 import * as THREE from 'three/webgpu';
 import {
+  Fn,
+  If,
+  Loop,
   attribute,
   uniform,
   uniformArray,
@@ -20,6 +23,7 @@ import {
   min,
   mix,
   length,
+  dot,
   smoothstep,
 } from 'three/tsl';
 import {
@@ -266,17 +270,29 @@ function createGrassMaterial({ trailTex, detailTex, worldSpan, uniforms }) {
 
   // Characters (local player, remote players, bots) and their fading footprints: blades splay
   // away from each one and are pressed down under it; `w` fades on the CPU so grass recovers.
-  let splay = vec2(0, 0);
-  let press = float(0);
-  for (let i = 0; i < MAX_BENDERS; i++) {
-    const b = uniforms.benders.element(i);
-    const away = root.xz.sub(b.xz);
-    const d = length(away);
-    const airborne = float(1).sub(smoothstep(0.4, 1.3, b.y.sub(root.y)));
-    const w = float(1).sub(smoothstep(0.2, BENDER_RADIUS, d)).mul(b.w).mul(airborne);
-    splay = splay.add(away.div(d.add(0.04)).mul(w));
-    press = max(press, w);
-  }
+  const interaction = Fn(() => {
+    const splay = vec2(0, 0).toVar();
+    const press = float(0).toVar();
+    // The active prefix is uniform across the draw. Idle solo play needs one
+    // bender, not sixteen square roots/divides for every vertex in the meadow.
+    Loop({ start: 0, end: uniforms.benderCount, type: 'int', condition: '<' }, ({ i }) => {
+      const b = uniforms.benders.element(i);
+      const away = root.xz.sub(b.xz);
+      const d2 = dot(away, away);
+      // Outside this radius the original smoothstep is exactly zero. Most
+      // blades are nowhere near a character, even with all 16 slots occupied.
+      If(d2.lessThan(BENDER_RADIUS * BENDER_RADIUS), () => {
+        const d = d2.sqrt();
+        const airborne = float(1).sub(smoothstep(0.4, 1.3, b.y.sub(root.y)));
+        const w = float(1).sub(smoothstep(0.2, BENDER_RADIUS, d)).mul(b.w).mul(airborne);
+        splay.addAssign(away.div(d.add(0.04)).mul(w));
+        press.assign(max(press, w));
+      });
+    });
+    return vec3(splay.x, press, splay.y);
+  })();
+  const splay = interaction.xz;
+  const press = interaction.y;
   const push = splay.mul(float(0.32).div(max(length(splay), 1.0))).mul(bend);
 
   mat.positionNode = vec3(
@@ -322,6 +338,7 @@ export function createGrassField(scene, { trailTex, detailTex, worldSpan, ground
     fullDist: uniform(12.0),
     maxDist: uniform(44.0),
     wind: uniform(0.11),
+    benderCount: uniform(0, 'int'),
     benders: uniformArray(
       Array.from({ length: MAX_BENDERS }, () => new THREE.Vector4(0, -100, 0, 0)),
       'vec4'
@@ -416,6 +433,7 @@ export function createGrassField(scene, { trailTex, detailTex, worldSpan, ground
       for (const p of trail.prints) live.push([p.x, p.y, p.z, 1 - smooth(0, RECOVER_S, now - p.t)]);
     }
     live.sort((a, b) => b[3] - a[3]);
+    uniforms.benderCount.value = Math.min(live.length, MAX_BENDERS);
     uniforms.benders.array.forEach((v, i) => (live[i] ? v.set(...live[i]) : v.set(0, -100, 0, 0)));
   }
 
