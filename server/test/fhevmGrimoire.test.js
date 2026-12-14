@@ -646,3 +646,30 @@ test('a finalize another sender mined first: the stored result counts, nothing f
   await settle();
   assert.deepEqual(revoked, []);
 });
+
+test('FHEVM thrown handoff preserves the first taker’s on-chain openStone and needs no teammate potion', async () => {
+  const chain = mockChain();
+  const g = createFhevmGrimoire({ chain, ...fast });
+  const lab = new Lab(() => g);
+  const recipe = allRecipes().find((r) => {
+    const fx = effectOf(sumsOf(r.map((id) => INGREDIENTS.findIndex((i) => i.id === id))));
+    return !fx.backfire && opensStone('island', fx);
+  });
+  const potion = g.mix(recipe, 'Ada');
+  const effect = await g.drink(potion, 'Ada');
+  const ada = { id: 1, name: 'Ada', p: [...STONE_SPOTS[0].stone], fx: { ...withoutChain(effect), potion }, hand: null, stone: null, belt: [] };
+  assert.equal(await lab.takeStone(ada, 0), true);
+  // Recording starts at the initial unlock (asynchronously after finalize), never at handoff.
+  for (let i = 0; i < 50 && !chain.calls.some((c) => c.startsWith('openStone')); i++) await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(chain.calls.filter((c) => c.startsWith('openStone')), ['openStone 0 island']);
+  ada.p = [0, 0, 5];
+  ada.fx = null; // original drink may expire while carrying
+  assert.equal(lab.throwStone(ada, [0, 0, -1], 0), true);
+  lab.stepStones(7000);
+  const bob = { id: 2, name: 'Bob', p: [...lab.stones[0].p], fx: null, hand: null, stone: null, belt: [] };
+  assert.equal(await lab.takeStone(bob, 0), true);
+  assert.equal(lab.stones[0].openedBy, potion);
+  assert.equal(lab.placeStone(bob), true);
+  await g.reveal();
+  assert.deepEqual(chain.calls.filter((c) => c.startsWith('openStone')), ['openStone 0 island'], 'one original proven opening, no duplicate transaction');
+});

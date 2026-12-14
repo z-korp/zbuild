@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { simulateStoneFlight, stonePosition } from '../shared/stoneFlight.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { color, float, fract, hash, instanceIndex, length, mix, positionLocal, sin, smoothstep, step, time, uniform, uv, vec2, vec3 } from 'three/tsl';
 import { PORTAL, STONE_SPOTS, STONE_RANGE, QUEST_PIECES, nearPortal } from '../shared/level.js';
@@ -264,6 +265,14 @@ export class QuestView {
       if (!entry) continue;
       const prev = entry.state;
       entry.state = s;
+      if (s.flight) {
+        // Recompute only on launch/rejoin. Later lab snapshots carry the room's elapsed time.
+        if (!entry.flight || JSON.stringify(s.flight.start) !== JSON.stringify(prev.flight?.start) || JSON.stringify(s.flight.velocity) !== JSON.stringify(prev.flight?.velocity)) {
+          entry.flight = simulateStoneFlight(s.flight);
+        }
+        entry.flightAge = s.flight.elapsed;
+        entry.flightReceived = performance.now();
+      } else entry.flight = null;
       entry.root.visible = s.at !== 'held';
       // Only a stone set while we watch flies in; on joining or reloading, set stones are already seated
       if (this.synced && s.at === 'socket' && prev.at !== 'socket') {
@@ -304,7 +313,7 @@ export class QuestView {
     let best = null;
     let bestDot = 0.8;
     for (const { id, root, state } of this.stones) {
-      if (state.at === 'held' || state.at === 'socket') continue;
+      if (state.at !== 'home' && state.at !== 'ground') continue;
       const p = root.position;
       if (Math.hypot(p.x - feet.x, p.z - feet.z) > STONE_RANGE || Math.abs(state.p[1] - feet.y) > 1.2) continue;
       const d = p.clone().sub(eye).normalize().dot(dir);
@@ -320,6 +329,13 @@ export class QuestView {
     const t = performance.now() / 1000;
     for (const entry of this.stones) {
       const { id, root, state, snap } = entry;
+      if (state.at === 'flying' && entry.flight) {
+        const age = Math.min(entry.flight.duration, entry.flightAge + (performance.now() - entry.flightReceived) / 1000);
+        root.position.fromArray(stonePosition(entry.flight, age));
+        root.rotation.set(age * 7, age * 4, age * 3);
+        continue;
+      }
+      root.rotation.x = root.rotation.z = 0;
       if (snap) {
         snap.t = Math.min(1, snap.t + dt / SNAP_S);
         const k = 1 - (1 - snap.t) ** 3;

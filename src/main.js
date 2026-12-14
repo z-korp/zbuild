@@ -573,6 +573,19 @@ function receive(msg) {
       renderBelt();
       break;
     }
+    case 'stoneLanded': {
+      const at = new THREE.Vector3(...msg.p);
+      const level = Math.max(0, 1 - player.position.distanceTo(at) / 28);
+      if (msg.reason) {
+        if (msg.by === lab.myId) banner(msg.reason === 'acid'
+          ? '<b>The stone sank in the acid and returned to its pedestal.</b>'
+          : '<b>The stone returned safely to its pedestal.</b>', 3);
+      } else if (level > 0) {
+        vfx.landingDust(at, 0.8, 0.8);
+        audio.blip('stoneLand', level);
+      }
+      break;
+    }
     case 'brewed':
       startStir(); // only the brewer gets this message
       audio.blip('stir');
@@ -1070,15 +1083,33 @@ const verbs = {
     viewmodel?.act('drink', { at: refreshHeld });
     net?.send({ t: 'drink', slot: lab.selected });
   },
-  /** Q: put the selected potion down in front of you. */
+  /** Q: put the held stone or selected potion down in front of you. */
   drop() {
+    if (lab.stone !== null) {
+      const p = ahead(0.9);
+      viewmodel?.act('pickup', { target: new THREE.Vector3(...p), at: refreshHeld });
+      net?.send({ t: 'dropStone', p });
+      return;
+    }
     if (!lab.belt.length) return;
     const p = ahead(0.9);
     viewmodel?.act('pickup', { target: new THREE.Vector3(...p), at: refreshHeld });
     net?.send({ t: 'drop', p, slot: lab.selected });
   },
-  /** G: throw the selected potion at the teammate under the crosshair, or lob it forward. */
+  /** Click/G with a stone: hurl along aim. G otherwise throws the selected potion. */
   throw() {
+    if (lab.stone !== null) {
+      if (viewmodel?.oneShot) return; // one release per gesture, even before inventory replies
+      const aim = camera.getWorldDirection(new THREE.Vector3()).toArray();
+      const release = () => {
+        net?.send({ t: 'throwStone', aim });
+        audio.blip('throw');
+        refreshHeld();
+      };
+      if (viewmodel) viewmodel.act('throw', { at: release });
+      else release();
+      return;
+    }
     if (!lab.belt.length) return;
     const target = aimedTeammate();
     const lobTo = target === null ? ahead(6) : null;
@@ -1306,7 +1337,8 @@ renderer.domElement.addEventListener('mousedown', (e) => {
     return;
   }
   if (e.button !== 0) return;
-  if (lab.belt.length && !lab.hand) verbs.drink();
+  if (lab.stone !== null) verbs.throw();
+  else if (lab.belt.length && !lab.hand) verbs.drink();
   else if (!lab.hand) verbs.punch();
 });
 renderer.domElement.addEventListener('contextmenu', (e) => {
@@ -1980,6 +2012,7 @@ function updateHud() {
     if (viewmodel?.bookOpen) {
       // No prompt over the book: its controls take the grimoire key's place, top right
     } else if (lab.stone !== null) {
+      parts.push('[click / G] throw stone far');
       if (quest.canSet(player.position, lab.stone)) parts.push(`[E] set the stone in the portal (${quest.placed + 1} of 3)`);
       else parts.push(`Carry it to the portal (${quest.placed} of 3 set) · [E] put it down`);
     } else {

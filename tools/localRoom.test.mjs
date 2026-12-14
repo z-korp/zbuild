@@ -191,3 +191,32 @@ test('dev nightMs (?clock=Nx) shortens the night, keeps its progress, and lasts 
     room.close();
   }
 });
+
+test('offline stone throw broadcasts the same flight and landing to both clients, then permits a neutral handoff', async () => {
+  const room = new LocalRoom({ dev: true });
+  try {
+    const ada = connectClient(room), bob = connectClient(room);
+    await ada.flush();
+    ada.send({ t: 'dev', fx: { scale: 1, gravity: 0.3, speed: 2 } });
+    ada.send({ t: 'state', p: [...STONE_SPOTS[0].stone] });
+    ada.send({ t: 'takeStone', id: 0 });
+    await ada.flush();
+    ada.send({ t: 'state', p: [0, 0, 5] });
+    bob.send({ t: 'throwStone', aim: [0, 0, -1] });
+    assert.equal(room.lab.stones[0].at, 'held');
+    ada.send({ t: 'throwStone', aim: [0, 0, -1] });
+    assert.equal(ada.msgs.findLast((m) => m.t === 'inventory').stone, null);
+    assert.deepEqual(ada.msgs.findLast((m) => m.t === 'lab').stones, bob.msgs.findLast((m) => m.t === 'lab').stones);
+    assert.equal(room.lab.stones[0].at, 'flying');
+    room.tick(Date.now() + 7000);
+    const landing = ada.msgs.findLast((m) => m.t === 'stoneLanded');
+    assert.equal(landing.reason, null);
+    assert.deepEqual(landing, bob.msgs.findLast((m) => m.t === 'stoneLanded'));
+    bob.send({ t: 'state', p: landing.p });
+    bob.send({ t: 'takeStone', id: 0 });
+    await bob.flush();
+    assert.equal(bob.msgs.findLast((m) => m.t === 'inventory').stone, 0);
+    bob.send({ t: 'placeStone' });
+    assert.equal(room.lab.sockets[0], 0);
+  } finally { room.close(); }
+});

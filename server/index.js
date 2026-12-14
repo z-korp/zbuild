@@ -649,6 +649,13 @@ wss.on('connection', (ws, req) => {
           changed();
         }
         break;
+      case 'throwStone':
+        // Stone flight is independent of the thrower's validated movement.
+        if (lab.throwStone(pl, vec3(msg.aim))) {
+          inventory();
+          changed();
+        }
+        break;
       case 'fell':
         // The client saw its player land in the acid and sent them back to the clearing
         place(pl, HOME);
@@ -802,6 +809,11 @@ setInterval(() => {
   const now = Date.now();
   for (const room of rooms.values()) {
     const players = [...room.players.values()];
+    const landed = room.lab.stepStones(now);
+    if (landed.length) {
+      broadcast(room, labMessage(room));
+      for (const event of landed) broadcast(room, { t: 'stoneLanded', ...event });
+    }
     const unlocked = room.lab.brewSettled(now); // the cauldron takes ingredients again
     if (room.lab.regrow(now) || unlocked) broadcast(room, labMessage(room));
     for (const pl of room.lab.expire(players, now)) send(pl.ws, { t: 'faded' });
