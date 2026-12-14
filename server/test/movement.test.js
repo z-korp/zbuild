@@ -166,13 +166,14 @@ test('honest: jumping while crouched under the tunnel roof after Tiny expires st
   const entered = play(g, line(HOME, [0, 0, 18.0], runSpeed(minTiny)), minTiny, 0);
   allOk(entered.verdicts);
 
-  // Tiny expires; player hops up to ceiling clearance (1.06 - 0.64 = 0.42 m) while walking out
+  // Tiny expires; player hops up to the current ceiling clearance while walking out.
+  const clearance = BURROW.tunnel.ceiling - body(minTiny).height;
   const t0 = entered.now + FX_GRACE_MS + 5000;
   const hopped = play(
     g,
     [
       [0, 0.25, 17.85],
-      [0, 0.42, 17.7],
+      [0, clearance, 17.7],
       [0, 0.15, 17.55],
       [0, 0, 17.4],
       ...line([0, 0, 17.4], HOME, runSpeed(minTiny)),

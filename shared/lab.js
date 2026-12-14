@@ -15,7 +15,8 @@ import {
   FORAGE_RANGE,
   FORAGE_RESPAWN_MS,
   STONE_SPOTS,
-  STONE_RANGE,
+  inStoneReach,
+  inBurrow,
   PORTAL,
   nearPortal,
   near,
@@ -39,6 +40,15 @@ export const BELT_SIZE = 3;
 export const CARRY_SIZE = MAX_INGREDIENTS;
 /** What a player carries, as the relay tells them ('inventory' message, resumed seat). */
 export const inventoryOf = (pl) => ({ hand: pl.hand, pouch: pl.pouch ?? [], belt: pl.belt, stone: pl.stone });
+/** Both transports report every rejected pickup, including a stale position or expired Tiny. */
+export function stoneTakeFeedback(pl, stone, took) {
+  if (took === true) return null;
+  if (took === 'locked') {
+    const expired = stone?.spot === 'burrow' && inBurrow(pl.p) && (!pl.fx || pl.fx.until <= Date.now());
+    return { t: 'locked', id: stone?.id, reason: expired ? 'tiny-expired' : 'potion-required' };
+  }
+  return { t: 'stoneRejected', id: stone?.id, reason: stone && !inStoneReach(pl.p, stone.p) ? 'out-of-reach' : 'unavailable' };
+}
 /** Take `ingredient`: in hand, or behind it in the pouch. False when the player carries CARRY_SIZE. */
 function carry(pl, ingredient) {
   pl.pouch ??= [];
@@ -155,13 +165,18 @@ export class Lab {
     const grimoire = this.grimoire;
     const stone = this.stones[id];
     const reachable = () =>
-      this.grimoire === grimoire && !this.over && stone && pl.stone == null && !pl.hand && stone.holder === null && (stone.at === 'home' || stone.at === 'ground') &&
-      near(pl.p, stone.p, STONE_RANGE) && Math.abs((pl.p[1] ?? 0) - stone.p[1]) <= 1.2;
+      this.grimoire === grimoire && !this.over && stone && pl.stone == null && stone.holder === null && (stone.at === 'home' || stone.at === 'ground') &&
+      inStoneReach(pl.p, stone.p);
     if (!reachable()) return false;
     if (stone.at === 'home') {
       if (!(await grimoire.unlocks(stone.spot, pl.fx, pl.name))) return this.grimoire === grimoire ? 'locked' : false;
       if (!reachable()) return false; // the game moved on while the grimoire answered
     }
+    // Taking a stone frees the whole hand/pouch in one action, only after it succeeds.
+    // Keep them recoverable even when the island stone is grabbed mid-jump over the acid.
+    const ingredientsAt = inAcid([pl.p[0], 0, pl.p[2]]) ? stone.p : pl.p;
+    if (!pl.hand) nextInHand(pl);
+    while (pl.hand) this.discard(pl, ingredientsAt);
     if (stone.at === 'home') stone.openedBy = pl.fx?.potion; // the answer that let it leave its spot
     stone.at = 'held';
     stone.holder = pl.id;

@@ -4,7 +4,7 @@
 // contents: only potion objects, and an effect once a potion is drunk.
 import { WebSocketServer } from 'ws';
 import { getAddress, isAddress, zeroAddress } from 'viem';
-import { Lab, NIGHT_MS, inventoryOf } from './lab.js';
+import { Lab, NIGHT_MS, inventoryOf, stoneTakeFeedback } from './lab.js';
 import { INGREDIENTS, EFFECT_MS } from './grimoire.js';
 import { grimoireFactory } from './grimoireMode.js';
 import { SPAWN, HOME, inAcid } from '../shared/level.js';
@@ -523,6 +523,7 @@ wss.on('connection', (ws, req) => {
           if (moved.verdict !== 'ok' && moved.verdict !== 'settling' && now - pl.correctedAt >= CORRECT_MS) {
             pl.correctedAt = now;
             send(ws, { t: 'moved', p: pl.p });
+            console.log('[play]', JSON.stringify({ event: 'moved', room: name, player: pl.id, reason: moved.verdict, p: pl.p }));
           }
         }
         if (finite(msg.yaw, 100)) pl.yaw = msg.yaw;
@@ -629,6 +630,7 @@ wss.on('connection', (ws, req) => {
           if (room.lab.grimoire !== grimoire) return; // the room restarted meanwhile
           if (result) room.drunk.set(result.id, result.effect);
           if (result) broadcast(room, { t: 'drank', by: pl.id, target: target.id, potion: result.id, effect: result.effect });
+          if (result) console.log('[play]', JSON.stringify({ event: 'drank', room: name, player: target.id, scale: target.fx?.scale, gravity: target.fx?.gravity, speed: target.fx?.speed, until: target.fx?.until }));
           else broadcast(room, { t: 'fizzled', by: pl.id, target: target.id }); // the chain could not decrypt it
           changed();
         });
@@ -639,10 +641,13 @@ wss.on('connection', (ws, req) => {
         // the stone on chain (openStone), where the contract checks the rule again
         if (!Number.isInteger(msg.id)) break;
         const grimoire = lab.grimoire;
+        const attempt = { p: pl.p, scale: pl.fx?.scale ?? 1, until: pl.fx?.until ?? null, ingredients: Number(!!pl.hand) + (pl.pouch?.length ?? 0), sockets: lab.sockets.filter((s) => s !== null).length };
         lab.takeStone(pl, msg.id).then((took) => {
           if (room.lab.grimoire !== grimoire) return; // the room restarted meanwhile
-          if (took === 'locked') send(pl.ws, { t: 'locked', id: msg.id });
-          else if (took) {
+          const feedback = stoneTakeFeedback(pl, lab.stones[msg.id], took);
+          console.log('[play]', JSON.stringify({ event: 'takeStone', room: name, player: pl.id, stone: msg.id, result: took === true ? 'taken' : feedback.reason, ...attempt }));
+          if (feedback) send(pl.ws, feedback);
+          else {
             inventory();
             changed();
           }
@@ -820,7 +825,7 @@ function dropRoom(name, room) {
 
 setInterval(() => {
   const now = Date.now();
-  for (const room of rooms.values()) {
+  for (const [name, room] of rooms) {
     const players = [...room.players.values()];
     const landed = room.lab.stepStones(now);
     if (landed.length) {
@@ -829,7 +834,10 @@ setInterval(() => {
     }
     const unlocked = room.lab.brewSettled(now); // the cauldron takes ingredients again
     if (room.lab.regrow(now) || unlocked) broadcast(room, labMessage(room));
-    for (const pl of room.lab.expire(players, now)) send(pl.ws, { t: 'faded' });
+    for (const pl of room.lab.expire(players, now)) {
+      send(pl.ws, { t: 'faded' });
+      console.log('[play]', JSON.stringify({ event: 'faded', room: name, player: pl.id, p: pl.p }));
+    }
     for (const pl of players) {
       // Missed 'fell': a stone never crosses the acid in a player's hands (the movement check
       // catches the cheats; this keeps the rule however the player got there)

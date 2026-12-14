@@ -77,7 +77,7 @@ test('a whole recipe is carried in one trip: one ingredient in hand, two in the 
   assert.deepEqual(l.brew(pl, 1000).recipe, ['marshfrog', 'moonfin', 'moonfin']);
 });
 
-test('a player with ingredients left takes no stone, and a leaver drops every one of them', async () => {
+test('taking a stone sets down all carried ingredients without losing them', async () => {
   const l = lab();
   const pl = player(1, [...FORAGE_SPOTS[0].pos]);
   assert.ok(l.take(pl, 0, 1000));
@@ -85,8 +85,7 @@ test('a player with ingredients left takes no stone, and a leaver drops every on
   assert.ok(l.take(pl, 8, 1000));
   pl.fx = { scale: 1, gravity: 0.3, speed: 2.5 };
   pl.p = [...l.stones[0].p];
-  assert.equal(await l.takeStone(pl, 0), false, 'hands full');
-  l.release(pl);
+  assert.equal(await l.takeStone(pl, 0), true, 'one action frees the hands and takes the stone');
   assert.equal(pl.hand, null);
   assert.deepEqual(pl.pouch, []);
   assert.equal(l.public(1000).ground.length, 2);
@@ -355,7 +354,8 @@ test('challenge geometry: impossible for a plain apprentice, open to the matchin
   const goal = (id) => POTION_GOALS.find((g) => g.id === id);
   assert.ok(goal('leap').passes({ leap: 6.25 }) && 6.25 > gap);
   assert.ok(goal('giant').passes({ climb: 1.7 }) && 1.7 > ledge.height);
-  assert.ok(goal('tiny').passes({ height: 0.95 }) && 0.95 < burrow.tunnel.ceiling);
+  assert.ok(goal('tiny').passes({ height: burrow.tunnel.ceiling }));
+  assert.equal(goal('tiny').need, burrow.tunnel.ceiling, 'the tunnel and stone share the exact threshold');
   assert.ok(burrow.ridgeHeight > 2.8, 'the ridge is too tall to climb over');
 });
 

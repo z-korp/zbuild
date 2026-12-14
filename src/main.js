@@ -23,6 +23,7 @@ import { Notebook, describeEffect, showReveal } from './notebook.js';
 import { GrimoirePages } from './grimoirePages.js';
 import { GameAudio } from './audio.js';
 import { QuestView } from './portalQuest.js';
+import { burrowHint, TINY_EXPIRED } from './stoneInteraction.js';
 import { Spectre, SPECTRE_BEATS } from './spectre.js';
 import { GAME_NAME } from '../shared/game.js';
 import { takeSeat, gameHref } from './seat.js';
@@ -585,6 +586,7 @@ function receive(msg) {
       }
       break;
     case 'inventory': {
+      if (msg.stone != null && lab.stone === null && (lab.hand || lab.pouch.length)) banner('<b>Stone taken.</b><br>Your ingredients are on the ground nearby.', 4);
       const pouch = msg.pouch ?? [];
       const carried = (msg.hand ? 1 : 0) + pouch.length;
       const poured = carried < lab.carried && lab.nearCauldron(player.position);
@@ -663,28 +665,24 @@ function receive(msg) {
       vfx.effectFade(player.position.clone().setY(player.position.y + eye * 0.7), prevFx);
       audio.blip('fade');
       banner(
-        inLowBurrow ? '<b>The effect wears off</b><br>Step out of the burrow to grow back.' : '<b>The effect wears off</b>',
+        inLowBurrow ? `<b>${lab.stone !== null ? 'Tiny wore off — carry the stone out to grow back.' : TINY_EXPIRED}</b>` : '<b>The effect wears off</b>',
         inLowBurrow ? 3.5 : 2
       );
       break;
     }
     case 'locked': {
       audio.blip('locked');
-      let nearestSpot = null;
-      let bestDist = Infinity;
-      for (const spot of STONE_SPOTS) {
-        const d = Math.hypot(player.position.x - spot.stone[0], player.position.z - spot.stone[2]);
-        if (d < bestDist) {
-          bestDist = d;
-          nearestSpot = spot.id;
-        }
-      }
+      const nearestSpot = STONE_SPOTS[msg.id]?.id;
       if (nearestSpot) pages.noteLockedAttempt(nearestSpot);
+      if (msg.reason === 'tiny-expired') { banner(`<b>${TINY_EXPIRED}</b>`, 5); break; }
       // Say what this stone asks and how far the taker is from it (the public stone rule)
       const gauge = stoneGauges(effect.until ? effect.fx : null).find((g) => g.spot === nearestSpot);
       banner(`<b>The stone will not budge.</b><br>${gauge ? `Your ${gaugeText(gauge)}.` : 'This spot calls for a different potion.'}`, 4);
       break;
     }
+    case 'stoneRejected':
+      banner(msg.reason === 'out-of-reach' ? '<b>Step closer to the stone, then press E again.</b>' : '<b>This stone is no longer available here.</b>', 3);
+      break;
     case 'socketed':
       audio.blip(msg.open ? 'portal' : 'socket');
       banner(msg.open ? '<b>The portal awakens!</b><br>Walk through it, all of you, before midnight.' : `<b>${esc(msg.by)} set a portal stone</b><br>${msg.count}/3`, 4);
@@ -1015,6 +1013,13 @@ const verbs = {
       }
       return;
     }
+    const stoneId = quest.aimedStone(camera, player.position);
+    if (stoneId !== null) {
+      viewmodel?.act('grab', { target: quest.stones[stoneId].root.position.clone(), at: refreshHeld });
+      // Flush the current feet before the action; the relay still runs MovementGuard on them.
+      net?.send({ t: 'state', p: player.position.toArray() });
+      return net?.send({ t: 'takeStone', id: stoneId });
+    }
     // With room left to carry, an ingredient under the crosshair is taken before the one in
     // hand is put down (never by the cauldron: there E pours)
     const more = lab.hand && lab.canCarry && !lab.nearCauldron(player.position) ? lab.aimedPickup(camera, player.position)?.ground ?? lab.aimedForage(camera, player.position) : null;
@@ -1041,11 +1046,6 @@ const verbs = {
       });
       net?.send({ t: 'pour' });
       return;
-    }
-    const stoneId = lab.hand ? null : quest.aimedStone(camera, player.position);
-    if (stoneId !== null) {
-      viewmodel?.act('grab', { target: quest.stones[stoneId].root.position.clone(), at: refreshHeld });
-      return net?.send({ t: 'takeStone', id: stoneId });
     }
     // The potion or dropped ingredient under the crosshair, whichever it hits first
     const pickup = lab.aimedPickup(camera, player.position);
@@ -1090,6 +1090,8 @@ const verbs = {
       return net?.send({ t: 'take', i: aimed.index });
     }
     // E with nothing in reach: say why, instead of doing nothing
+    const burrowNotice = burrowHint(player.position.toArray(), effect.until > performance.now() ? effect.fx : null, burrowState.deferred);
+    if (burrowNotice) return banner(`<b>${burrowNotice}</b>`, 4);
     const far = lab.aimedForage(camera, player.position, SIGHT_RANGE);
     if (far) banner(`<b>Too far to reach the ${esc(far.ing.name)}</b><br><small>Walk up to it, then press E</small>`, 2);
     else banner('<b>Nothing to take here</b><br><small>Aim at an ingredient, a potion or a stone up close, then press E</small>', 2);
@@ -2063,8 +2065,8 @@ function updateHud() {
       if (quest.canSet(player.position, lab.stone)) parts.push(`[E] set the stone in the portal (${quest.placed + 1} of 3)`);
       else parts.push(`Carry it to the portal (${quest.placed} of 3 set) · [E] put it down`);
     } else {
-      const stoneId = hand ? null : quest.aimedStone(camera, player.position);
-      if (stoneId !== null) parts.push('[E] take the portal stone');
+      const stoneId = quest.aimedStone(camera, player.position);
+      if (stoneId !== null) parts.push(hand || lab.pouch.length ? '[E] set down ingredients and take the portal stone' : '[E] take the portal stone');
       else if (hand) {
         const dropped = lab.canCarry && !lab.nearCauldron(player.position) ? lab.aimedPickup(camera, player.position)?.ground : null;
         const aimed = lab.canCarry && !lab.nearCauldron(player.position) && !dropped ? lab.aimedForage(camera, player.position) : null;
@@ -2091,6 +2093,10 @@ function updateHud() {
         parts.push(`Cauldron: ${inside}${lab.cauldron.length >= 2 ? ' · [R] brew' : ''} · [X] empty`);
       }
     }
+  }
+  if (!paused) {
+    const notice = burrowHint(player.position.toArray(), effect.until > performance.now() ? effect.fx : null, burrowState.deferred, lab.stone !== null);
+    if (notice) parts.unshift(notice);
   }
   renderHint(hud.hint, parts);
   renderBookHint(hud.bookHint, !paused && !!viewmodel?.bookOpen);

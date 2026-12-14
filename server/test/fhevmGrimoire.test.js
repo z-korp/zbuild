@@ -673,3 +673,42 @@ test('FHEVM thrown handoff preserves the first taker’s on-chain openStone and 
   await g.reveal();
   assert.deepEqual(chain.calls.filter((c) => c.startsWith('openStone')), ['openStone 0 island'], 'one original proven opening, no duplicate transaction');
 });
+
+test('burrow as third stone: full inventory, pending openStone, and expired Tiny agree with the proven drink', async () => {
+  const chain = mockChain();
+  const g = createFhevmGrimoire({ chain, ...fast });
+  const lab = new Lab(() => g);
+  const pl = { id: 1, name: 'Noe', p: [...CAULDRON], hand: null, pouch: [], belt: [], stone: null, fx: null };
+  let finishOpening;
+  const originalOpen = chain.openStone;
+  chain.openStone = async (...args) => {
+    if (args[2] === 2) await new Promise((resolve) => { finishOpening = resolve; });
+    return originalOpen(...args);
+  };
+  for (let id = 0; id < 3; id++) {
+    const spot = STONE_SPOTS[id];
+    const recipe = allRecipes().find((r) => opensStone(spot.id, effectOf(sumsOf(r.map((ing) => INGREDIENTS.findIndex((i) => i.id === ing))))));
+    const potion = g.mix(recipe);
+    const fx = await g.drink(potion);
+    pl.fx = { ...fx, potion, until: Date.now() + 30000 };
+    pl.p = [...spot.stone];
+    if (id === 2) {
+      // A historically proven Tiny drink alone is insufficient: the active effect is required.
+      lab.expire([pl], pl.fx.until + 1);
+      assert.equal(await lab.takeStone(pl, id), 'locked');
+      pl.fx = { ...fx, potion, until: Date.now() + 30000 };
+      pl.hand = 'bluecap'; pl.pouch = ['moonfin', 'amethyst'];
+    }
+    assert.equal(await lab.takeStone(pl, id), true);
+    assert.equal(pl.hand, null);
+    assert.equal(pl.pouch.length, 0);
+    pl.p = [PORTAL.x, 0, PORTAL.z + 2];
+    assert.equal(lab.placeStone(pl), true);
+    await settle();
+  }
+  assert.equal(lab.portalOpen, true, 'pending chain recording never blocks the third pickup/socket');
+  assert.equal(typeof finishOpening, 'function');
+  finishOpening();
+  assert.equal(await g.wonRoom(), 1n, 'third openStone records the win after the proven drink');
+  assert.equal(chain.calls.filter((c) => c.startsWith('openStone')).length, 3);
+});
