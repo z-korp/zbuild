@@ -139,16 +139,14 @@ function veilMaterial(open) {
 }
 
 // --- The portal waking up -----------------------------------------------------------------
-// Each set stone glows hard in its hole and wakes its third of the arch: five runes along the
-// arch light in the stone's colour, motes rise from the gate, the veil starts to shimmer, and a
-// low hum grows. With 0/3 the runes are faint grey marks, so the missing stones show too.
+// Each set stone glows hard in its hole: motes rise from the gate, the veil starts to shimmer,
+// and a low hum grows.
 
 /** Colour of each stone (public/models/portal-quest/README.md): blue, green, pink. */
 const STONE_COLORS = [0x58b4ff, 0x63ff9c, 0xff70d2];
 /** Veil openness while the portal is still waking (per stone set); 1 once open. */
 const WAKE_VEIL = 0.06;
 const SNAP_S = 0.7;
-const tmpColor = new THREE.Color();
 
 let glowTex = null;
 /** Soft round glow (white, additive), shared by the halos. */
@@ -168,35 +166,6 @@ function glowTexture() {
   return glowTex;
 }
 
-/** Rune glyphs (strokes in a 64 px box), echoing the stones' own runes. */
-const GLYPHS = [
-  [[[32, 8], [56, 54], [8, 54], [32, 8]]], // triangle
-  [[[32, 56], [32, 8]], [[14, 26], [32, 8], [50, 26]]], // arrow
-  [[[8, 20], [24, 44], [40, 20], [56, 44]]], // zigzag
-  [[[32, 6], [32, 58]], [[14, 18], [50, 46]], [[50, 18], [14, 46]]], // star
-  [[[16, 8], [16, 56], [48, 40], [16, 24]]], // flag
-];
-const runeTex = [];
-function runeTexture(i) {
-  if (runeTex[i]) return runeTex[i];
-  const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const g = c.getContext('2d');
-  g.strokeStyle = '#fff';
-  g.lineWidth = 6;
-  g.lineCap = g.lineJoin = 'round';
-  g.shadowColor = '#fff';
-  g.shadowBlur = 6;
-  for (const line of GLYPHS[i]) {
-    g.beginPath();
-    line.forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y)));
-    g.stroke();
-  }
-  runeTex[i] = new THREE.CanvasTexture(c);
-  runeTex[i].colorSpace = THREE.SRGBColorSpace;
-  return runeTex[i];
-}
-
 /** Additive camera-facing sprite. */
 function glowSprite(map, size) {
   const m = new THREE.SpriteNodeMaterial({ map, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
@@ -205,22 +174,6 @@ function glowSprite(map, size) {
   s.renderOrder = 5;
   s.raycast = () => {};
   return s;
-}
-
-/**
- * Where rune `i` of 15 sits on the arch (portal frame), just proud of the stone, in path order:
- * up the left pillar, round the ring of the arch (an oval over the capitals, through the keystone socket), one on the
- * crown over the keystone, down the right pillar. Runes 0-4 belong to socket 1, 5-9 to the
- * keystone socket 2, 10-14 to socket 3.
- */
-const RUNE_ANGLES = [170, 154, 138, 122, 106, null, 74, 58, 42, 26, 10]; // null: the crown
-function runeSpot(i) {
-  if (i < 2) return [-3.0, 2.4 + i * 0.9, 0.72];
-  if (i > 12) return [3.0, 2.4 + (14 - i) * 0.9, 0.72];
-  const deg = RUNE_ANGLES[i - 2];
-  if (deg === null) return [0, 8.25, 0.62];
-  const a = (deg * Math.PI) / 180;
-  return [Math.cos(a) * 2.95, 4.55 + Math.sin(a) * 2.3, 0.72];
 }
 
 /** Motes rising through the gate: instance i shows once `wake` (0..1) passes i / count. */
@@ -267,7 +220,7 @@ export class QuestView {
     this.light.position.set(0, 3.4, 1.4);
     this.portal.add(this.light);
 
-    // Waking up: one glow, light and five runes per hole, motes in the gate
+    // Waking up: one glow and light per hole, motes in the gate
     this.wake = uniform(0); // eased placed / 3
     this.holes = PORTAL.sockets.map((a, id) => {
       const local = [a[0] - PORTAL.x, a[1], a[2] - PORTAL.z];
@@ -275,14 +228,8 @@ export class QuestView {
       halo.position.set(local[0], local[1], local[2] + 0.25);
       const light = new THREE.PointLight(STONE_COLORS[id], 0, 7, 1.8);
       light.position.set(local[0], local[1], local[2] + 0.8);
-      const runes = [0, 1, 2, 3, 4].map((k) => {
-        const r = glowSprite(runeTexture((id + k) % GLYPHS.length), 0.42);
-        r.position.fromArray(runeSpot(id * 5 + k));
-        this.portal.add(r);
-        return r;
-      });
       this.portal.add(halo, light);
-      return { id, halo, light, runes, lit: 0, flash: 0, color: new THREE.Color(STONE_COLORS[id]) };
+      return { id, halo, light, lit: 0, flash: 0, color: new THREE.Color(STONE_COLORS[id]) };
     });
     this.motes = gateMotes(this.wake);
     this.portal.add(this.motes);
@@ -411,12 +358,6 @@ export class QuestView {
       h.halo.scale.setScalar(1.5 + h.flash * 2.5 + aim * 0.5);
       h.halo.visible = glow > 0.01;
       h.light.intensity = h.lit * 6 * pulse + h.flash * 30 + aim * 2;
-      h.runes.forEach((r, k) => {
-        // Faint marks while asleep; lit one after the other as the stone goes in
-        const on = Math.min(1, Math.max(0, h.lit * 6 - k));
-        const shimmer = 0.8 + 0.2 * Math.sin(t * 2.4 + k * 1.3 + h.id);
-        r.material.color.setRGB(0.16, 0.17, 0.2).lerp(tmpColor.copy(h.color).multiplyScalar(2.4 * shimmer), on);
-      });
     }
   }
 }
