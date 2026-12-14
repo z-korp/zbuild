@@ -147,7 +147,7 @@ export function reach(fx = NEUTRAL) {
 
 /**
  * Maximum body scale retained while exiting the Narrow Burrow after Tiny expires
- * (height = 0.88 m < 1.06 m tunnel roof, radius = 0.165 m).
+ * (height = 0.88 m < 0.95 m tunnel roof, radius = 0.165 m).
  */
 export const BURROW_EXIT_SCALE = 0.55;
 

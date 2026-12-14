@@ -214,7 +214,10 @@ function nearAnyForageSpot(x, z, minDist) {
 const PORTAL_PIECE = { x: 0, z: -10, rotY: 0 };
 const ISLAND_PIECE = { x: -19, z: 0, rotY: Math.PI / 2 }; // shore rocks to the west
 const LEDGE_PIECE = { x: 20, z: 0, rotY: -Math.PI / 2 }; // ledge front faces the clearing
-const TUNNEL_PIECE = { x: 0, z: 18.5, rotY: Math.PI }; // tunnel mouth faces the clearing
+/** The Tiny goal and tunnel use the same standing-height limit (size -3 or smaller). */
+export const BURROW_HEIGHT = 0.95;
+// The model was authored with a 1.06 m opening; scale its geometry and colliders together.
+const TUNNEL_PIECE = { x: 0, z: 18.5, rotY: Math.PI, scaleY: BURROW_HEIGHT / 1.06 }; // mouth faces the clearing
 
 /** Model-frame point [x, y, z] of `piece` in world space. */
 function placePoint(piece, [x, y, z]) {
@@ -227,7 +230,7 @@ function placePoint(piece, [x, y, z]) {
 function placeBox(piece, min, max) {
   const a = placePoint(piece, min);
   const b = placePoint(piece, max);
-  return { min: [Math.min(a[0], b[0]), min[1], Math.min(a[2], b[2])], max: [Math.max(a[0], b[0]), max[1], Math.max(a[2], b[2])] };
+  return { min: [Math.min(a[0], b[0]), min[1] * (piece.scaleY ?? 1), Math.min(a[2], b[2])], max: [Math.max(a[0], b[0]), max[1] * (piece.scaleY ?? 1), Math.max(a[2], b[2])] };
 }
 
 /** Where each piece is drawn (src/portalQuest.js mounts the models here). */
@@ -268,7 +271,7 @@ export const ACID = { x: ISLAND_PIECE.x, z: ISLAND_PIECE.z, radius: 6.0, bank: 8
  * The three challenge spots, each holding one portal stone at `stone` (its centre).
  * - island: the rock in the acid pool (needs a long leap)
  * - ledge:  a sheer 1.6 m ledge (needs a high reach; plain climb is ~1.07 m)
- * - burrow: a ridge with a 1.06 m high tunnel to a closed chamber (needs a tiny form; a plain
+ * - burrow: a ridge with a 0.95 m high tunnel to a closed chamber (needs a tiny form; a plain
  *   apprentice is 1.6 m)
  */
 export const STONE_SPOTS = [
@@ -278,13 +281,15 @@ export const STONE_SPOTS = [
     id: 'burrow',
     x: TUNNEL_PIECE.x,
     z: TUNNEL_PIECE.z,
-    tunnel: { halfWidth: 0.575, ceiling: 1.06, mouth: placePoint(TUNNEL_PIECE, [0, 0, 2.82]) },
-    ridgeHeight: 3.4,
+    tunnel: { halfWidth: 0.575, ceiling: BURROW_HEIGHT, mouth: placePoint(TUNNEL_PIECE, [0, 0, 2.82]) },
+    ridgeHeight: 3.4 * TUNNEL_PIECE.scaleY,
     stone: placePoint(TUNNEL_PIECE, [0, 0.45, -3.7]),
   },
 ];
 /** How close (horizontal) a player must stand to a stone to pick it up. */
 export const STONE_RANGE = 1.5;
+/** Shared client/relay reach: feet, not eye height or the decorative hover animation. */
+export const inStoneReach = (feet, stone) => near(feet, stone, STONE_RANGE) && Math.abs((feet[1] ?? 0) - stone[1]) <= 1.2;
 
 /** Model-frame box colliders of each piece (see the models' README for the numbers). */
 const QUEST_BOXES = [
@@ -294,7 +299,7 @@ const QUEST_BOXES = [
   // Ledge: the 1.6 m block, and the tall crags behind it (nothing to climb up from)
   [LEDGE_PIECE, [-2.1, 0, -1.0], [2.1, 1.6, 1.5]],
   [LEDGE_PIECE, [-2.3, 0, -3.3], [2.6, 4.16, -1.0]],
-  // Tunnel ridge: walls either side of the bore, its roof at 1.06 m
+  // Tunnel ridge: authored coordinates, scaled by TUNNEL_PIECE.scaleY to the Tiny limit
   [TUNNEL_PIECE, [-3.5, 0, -2.1], [-0.575, 3.4, 2.82]],
   [TUNNEL_PIECE, [0.575, 0, -2.1], [3.5, 3.4, 2.82]],
   [TUNNEL_PIECE, [-0.575, 1.06, -2.1], [0.575, 3.4, 2.82]],
@@ -544,7 +549,7 @@ export const CYLINDERS = [
 export const POTION_GOALS = [
   { id: 'leap', label: 'Long leap', gauge: 'leap', metric: 'leap', need: 6.25 },
   { id: 'giant', label: 'High reach', gauge: 'reach', metric: 'climb', need: 1.7 },
-  { id: 'tiny', label: 'Tiny form', gauge: 'height', metric: 'height', need: 0.95, atMost: true },
+  { id: 'tiny', label: 'Tiny form', gauge: 'height', metric: 'height', need: BURROW_HEIGHT, atMost: true },
 ].map((g) => ({ ...g, passes: (r) => (g.atMost ? r[g.metric] <= g.need : r[g.metric] >= g.need) }));
 
 export const near = (a, b, range) => Math.hypot(a[0] - b[0], a[2] - b[2]) <= range;

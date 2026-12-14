@@ -2,7 +2,7 @@
 // server/index.js with zero WebSocket relay and zero wallet required. Both the local player (Net)
 // and optional demo bots (?bots=N) connect via lightweight in-memory LocalSocket endpoints.
 
-import { Lab, NIGHT_MS, inventoryOf } from '../shared/lab.js';
+import { Lab, NIGHT_MS, inventoryOf, stoneTakeFeedback } from '../shared/lab.js';
 import { INGREDIENTS, EFFECT_MS } from '../shared/grimoire.js';
 import { SPAWN, inAcid } from '../shared/level.js';
 import { isSkin, freeSkin } from '../shared/skins.js';
@@ -292,8 +292,9 @@ export class LocalRoom {
         const grimoire = lab.grimoire;
         lab.takeStone(pl, msg.id).then((took) => {
           if (this.lab.grimoire !== grimoire) return;
-          if (took === 'locked') this._send(pl, { t: 'locked', id: msg.id });
-          else if (took) {
+          const feedback = stoneTakeFeedback(pl, lab.stones[msg.id], took);
+          if (feedback) this._send(pl, feedback);
+          else {
             this._inventory(pl);
             this._changed();
           }

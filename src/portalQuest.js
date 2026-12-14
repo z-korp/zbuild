@@ -3,7 +3,8 @@ import { simulateStoneFlight, stonePosition } from '../shared/stoneFlight.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { grassFootprintsFor } from './grassFootprints.js';
 import { color, float, fract, hash, instanceIndex, length, mix, positionLocal, sin, smoothstep, step, time, uniform, uv, vec2, vec3 } from 'three/tsl';
-import { PORTAL, STONE_SPOTS, STONE_RANGE, QUEST_PIECES, nearPortal } from '../shared/level.js';
+import { PORTAL, STONE_SPOTS, QUEST_PIECES, nearPortal } from '../shared/level.js';
+import { aimedStone } from './stoneInteraction.js';
 import { createPortalArchMaterial, createQuaterniusBarkMaterial, createQuaterniusRockMaterial, toPeakToon } from './materials.js';
 import { buildAcidPool } from './acidPool.js';
 
@@ -100,6 +101,7 @@ function mount(scene, def, piece = null, onModel = null) {
   if (piece) {
     g.position.set(piece.x, 0, piece.z);
     g.rotation.y = piece.rotY;
+    g.scale.y = piece.scaleY ?? 1;
   }
   const footprints = grassFootprintsFor(scene);
   footprints.waitFor(loadModel(def.file, def).then(
@@ -313,19 +315,7 @@ export class QuestView {
   aimedStone(camera, feet) {
     const eye = camera.getWorldPosition(new THREE.Vector3());
     const dir = camera.getWorldDirection(new THREE.Vector3());
-    let best = null;
-    let bestDot = 0.8;
-    for (const { id, root, state } of this.stones) {
-      if (state.at !== 'home' && state.at !== 'ground') continue;
-      const p = root.position;
-      if (Math.hypot(p.x - feet.x, p.z - feet.z) > STONE_RANGE || Math.abs(state.p[1] - feet.y) > 1.2) continue;
-      const d = p.clone().sub(eye).normalize().dot(dir);
-      if (d > bestDot) {
-        bestDot = d;
-        best = id;
-      }
-    }
-    return best;
+    return aimedStone(this.stones.map(({ id, root, state }) => ({ id, state, position: root.position.toArray() })), eye.toArray(), dir.toArray(), feet.toArray());
   }
 
   update(dt) {

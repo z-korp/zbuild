@@ -204,7 +204,8 @@ function throughWall(q, lim, allowBurrowExit = false) {
     // A player who entered the Narrow Burrow while Tiny may still walk back out beneath its low
     // roof (b.min[1] > 0) after Tiny expires, until they step clear of the mouth.
     const height = allowBurrowExit && b.min[1] > 0 ? Math.min(lim.height, BURROW_MIN_EXIT_HEIGHT) : lim.height;
-    if (q[1] + height * 0.9 <= b.min[1]) continue; // under a roof that clears the body
+    // Vertical packet slack must not admit a body taller than the tunnel's Tiny threshold.
+    if (height <= b.min[1] && q[1] + height * 0.9 <= b.min[1]) continue;
     return true;
   }
   return false;
