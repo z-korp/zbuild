@@ -5,7 +5,9 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { WebSocket } from 'ws';
+import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { PORTAL } from '../../shared/level.js';
+import { grantTypedData, helloMessage, SESSION_TTL_S } from '../../shared/session.js';
 
 const PORT = 20_000 + Math.floor(Math.random() * 2000);
 const URL_ = `ws://127.0.0.1:${PORT}`;
@@ -165,4 +167,80 @@ test('the end screen stays until a player asks to play again (issue #78)', async
   await sleep(300);
   assert.equal(a.seen.filter((m) => m.t === 'restart').length, 1);
   await a.close();
+});
+
+async function makeSession(room, { withWallet = false } = {}) {
+  const sessionKey = privateKeyToAccount(generatePrivateKey());
+  const issued = Math.floor(Date.now() / 1000);
+  const sig = await sessionKey.signMessage({ message: helloMessage({ room, address: sessionKey.address, issued }) });
+  const session = { address: sessionKey.address, issued, sig };
+  if (withWallet) {
+    const owner = privateKeyToAccount(generatePrivateKey());
+    const expires = issued + SESSION_TTL_S;
+    const grant = await owner.signTypedData(grantTypedData({ session: sessionKey.address, expires }));
+    Object.assign(session, { owner: owner.address, expires, grant });
+  }
+  return session;
+}
+
+test('claimSkin supports signed wallets, manual 0x fallback, rejects invalid/burner/zero addresses, and survives reconnect', async () => {
+  await listening();
+  const room = `claim${Date.now()}`;
+  const seatA = `seat-wallet-${Math.random().toString(36).slice(2, 12)}`;
+  const seatB = `seat-manual-${Math.random().toString(36).slice(2, 12)}`;
+  const a = join(room, seatA);
+  const b = join(room, seatB);
+  await Promise.all([a.next('welcome'), b.next('welcome')]);
+  a.send({ t: 'dev', openPortal: true });
+  await sleep(100);
+  const offerA = a.next('skinOffer');
+  const offerB = b.next('skinOffer');
+  a.send({ t: 'state', p: [PORTAL.x, 0, PORTAL.z] });
+  b.send({ t: 'state', p: [PORTAL.x, 0, PORTAL.z] });
+  await Promise.all([offerA, offerB]);
+
+  // 1. Player B (no browser wallet): rejects invalid, zero, and burner addresses, then succeeds with a valid 0x address
+  const guestSession = await makeSession(room, { withWallet: false });
+  for (const badTo of ['not-an-address', '0x0000000000000000000000000000000000000000', guestSession.address]) {
+    const failed = b.next('skin');
+    b.send({ t: 'claimSkin', session: guestSession, to: badTo });
+    const res = await failed;
+    assert.equal(res.stage, 'failed', `should reject ${badTo}`);
+  }
+  const manualRecipient = privateKeyToAccount(generatePrivateKey()).address;
+  const manualStages = [];
+  const manualDone = new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('manual claim did not reveal')), 10000);
+    const poll = setInterval(() => {
+      for (const m of b.seen) if (m.t === 'skin' && m.stage === 'revealed') { clearTimeout(t); clearInterval(poll); resolve(m); }
+    }, 50);
+  });
+  b.send({ t: 'claimSkin', session: guestSession, to: manualRecipient.toLowerCase() });
+  const revealedManual = await manualDone;
+  for (const m of b.seen) if (m.t === 'skin' && m.stage !== 'failed') manualStages.push(m.stage);
+  assert.equal(revealedManual.owner, manualRecipient, 'normalized checksummed recipient receives the NFT');
+  assert.ok(manualStages.includes('minting') && manualStages.includes('revealed'));
+
+  // 2. Player A (signed wallet) claims and immediately reconnects mid-mint: new socket receives revealed stage
+  const walletSession = await makeSession(room, { withWallet: true });
+  const mintStarted = a.next('skin');
+  a.send({ t: 'claimSkin', session: walletSession });
+  const firstStage = await mintStarted;
+  assert.equal(firstStage.stage, 'minting');
+  await a.close();
+  const aBack = join(room, seatA);
+  const backWelcome = aBack.next('welcome');
+  const backOffer = aBack.next('skinOffer');
+  await Promise.all([backWelcome, backOffer]);
+  const revealedAfterReconnect = await new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('reconnected socket never got revealed stage')), 10000);
+    const poll = setInterval(() => {
+      const hit = aBack.seen.find((m) => m.t === 'skin' && m.stage === 'revealed');
+      if (hit) { clearTimeout(t); clearInterval(poll); resolve(hit); }
+    }, 50);
+  });
+  assert.equal(revealedAfterReconnect.owner, walletSession.owner);
+  assert.ok(revealedAfterReconnect.skin);
+
+  await Promise.all([aBack.close(), b.close()]);
 });

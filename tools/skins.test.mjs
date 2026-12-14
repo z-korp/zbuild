@@ -54,3 +54,33 @@ test('shared/skins.js lists the Blender manifest skins, each with its texture, t
     'all painted skins are unlocked from the start',
   );
 });
+
+test('injectedWallet discovers EIP-6963 providers and notifies listeners when announced asynchronously', async () => {
+  const prevWindow = globalThis.window;
+  const listeners = new Map();
+  const fakeWindow = {
+    ethereum: null,
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type).add(fn);
+    },
+    dispatchEvent(ev) {
+      for (const fn of listeners.get(ev.type) ?? []) fn(ev);
+      return true;
+    },
+  };
+  globalThis.window = fakeWindow;
+  try {
+    const mod = await import(`../src/web3/session.js?eip6963=${Date.now()}`);
+    assert.equal(mod.injectedWallet(), null, 'no provider yet');
+    const seen = [];
+    const unsub = mod.onWalletAvailable((p) => seen.push(p));
+    const provider = { request: async () => ['0x00000000000000000000000000000000000000a1'] };
+    fakeWindow.dispatchEvent({ type: 'eip6963:announceProvider', detail: { info: { uuid: 'u1', name: 'Rabby' }, provider } });
+    assert.equal(mod.injectedWallet(), provider, 'returns EIP-6963 provider even without window.ethereum');
+    assert.deepEqual(seen, [provider], 'onWalletAvailable fires on async announcement');
+    unsub();
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});

@@ -26,7 +26,7 @@ import { QuestView } from './portalQuest.js';
 import { Spectre, SPECTRE_BEATS } from './spectre.js';
 import { GAME_NAME } from '../shared/game.js';
 import { takeSeat, gameHref } from './seat.js';
-import { SessionWallet, injectedWallet, watchWalletPrompts } from './web3/session.js';
+import { SessionWallet, injectedWallet, onWalletAvailable, watchWalletPrompts } from './web3/session.js';
 import { FheHud } from './web3/fheHud.js';
 import { MockChain } from './web3/mockChain.js';
 import { PartyScene } from './lobby/partyScene.js';
@@ -1622,7 +1622,7 @@ const shortAddr = (a) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const skinReward = new SkinRewardCard(document.getElementById('skin-reward'), {
   wallet: () => ensureWeb3Wallet(),
   handshake: () => ensureWeb3Wallet().handshake(lobby.gameRoom),
-  send: (msg) => net?.send(msg),
+  send: (msg) => net?.send(msg) ?? false,
 });
 const PARTY_ERRORS = {
   unknown: 'No party with that code: it may have ended, or the relay restarted. Check it with your friend, or create a new party.',
@@ -1641,6 +1641,13 @@ function ensureWeb3Wallet() {
   }
   return lobby.wallet;
 }
+
+onWalletAvailable(() => {
+  lobby.el.connect.disabled = false;
+  lobby.el.connect.title = '';
+  if (!lobby.entered && web3Mode) refreshOwnedSkins(lobby.wallet?.owner);
+  if (skinReward.state?.stage === 'offer' && !skinReward.state.busy) skinReward.render();
+});
 
 function renderSession() {
   const w = ensureWeb3Wallet();
