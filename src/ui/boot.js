@@ -42,6 +42,19 @@ export function createBoot({ renderer, warm }) {
   };
   manager.onError = (url) => files.failed.push(String(url).split('?')[0].split('/').pop());
 
+  function statusLabel() {
+    if (stage === 'gpu') return 'Waking the moonlit renderer…';
+    if (stage === 'assets') {
+      return files.total > 0
+        ? `Gathering forest assets (${Math.min(files.loaded, files.total)}/${files.total})…`
+        : 'Gathering forest ingredients…';
+    }
+    if (stage === 'warm') return 'Igniting cauldron shaders…';
+    if (stage === 'frames') return 'Unsealing the clearing…';
+    if (stage === 'done') return 'Entering the clearing…';
+    return '';
+  }
+
   function report() {
     const order = Object.keys(WEIGHTS);
     let p = 0;
@@ -55,7 +68,7 @@ export function createBoot({ renderer, warm }) {
     if (p > shown + 1e-4) lastMove = performance.now();
     shown = Math.max(shown, Math.min(p, 0.99));
     if (stage === 'failed') return;
-    ui.progress(stage === 'done' ? 1 : shown);
+    ui.progress(stage === 'done' ? 1 : shown, statusLabel());
   }
 
   const fail = (title, detail, canContinue = false) => {
