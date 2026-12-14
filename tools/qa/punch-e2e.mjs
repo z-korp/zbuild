@@ -7,7 +7,8 @@ import { chromium } from 'playwright';
 
 const url = process.argv[2] ?? 'http://127.0.0.1:5297';
 const relay = process.argv[3] ?? 'ws://127.0.0.1:8897';
-const browser = await chromium.launch({ headless: true, args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--use-angle=swiftshader'] });
+// Bundled Chromium's new headless mode keeps Metal/WebGPU acceleration on macOS.
+const browser = await chromium.launch({ headless: true, channel: 'chromium', args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'] });
 const errors = [];
 let attacker;
 let lastPage;
@@ -64,7 +65,7 @@ async function until(fn) {
   }
 }
 try {
-  const solo = await open('bots=1');
+  const solo = await open('offline=1&bots=1');
   await solo.evaluate(() => {
     const z = window.__zf;
     const bot = z.demoBots().bots[0];
