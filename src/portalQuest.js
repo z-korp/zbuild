@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { color, float, fract, hash, instanceIndex, length, mix, positionLocal, sin, smoothstep, step, time, uniform, uv, vec2, vec3 } from 'three/tsl';
 import { PORTAL, STONE_SPOTS, STONE_RANGE, QUEST_PIECES, nearPortal } from '../shared/level.js';
-import { createQuaterniusBarkMaterial, createQuaterniusRockMaterial, toPeakToon } from './materials.js';
+import { createPortalArchMaterial, createQuaterniusBarkMaterial, createQuaterniusRockMaterial, toPeakToon } from './materials.js';
 import { buildAcidPool } from './acidPool.js';
 
 // The portal quest, client side: the stone portal behind the cauldron, the three challenge
@@ -50,6 +50,21 @@ function forestMaterial(source) {
   forestMats.set(name, mat);
   return mat;
 }
+/** Shared hand-painted triplanar materials for the ancient portal arch (`portal.glb`). */
+const portalMats = new Map();
+function portalArchMaterial(source) {
+  const name = (source?.name ?? '').replace(/\.\d+$/, '');
+  const kind =
+    name === 'pq_stone' ? 'stone' :
+    name === 'pq_stone_dark' ? 'stoneDark' :
+    name === 'pq_rock' ? 'rock' :
+    name === 'pq_moss' ? 'moss' :
+    null;
+  if (!kind) return null;
+  if (!portalMats.has(kind)) portalMats.set(kind, createPortalArchMaterial(kind));
+  return portalMats.get(kind);
+}
+
 /** Load a model once (toon materials, shadows); resolves to its gltf. */
 function loadModel(file, { tint = null } = {}) {
   if (!loads.has(file))
@@ -63,7 +78,10 @@ function loadModel(file, { tint = null } = {}) {
             o.visible = false;
             return;
           }
-          o.material = forestMaterial(o.material) ?? toPeakToon(o.material, { rim: 0.2, tint, warmStone: false });
+          o.material =
+            (file === 'portal.glb' ? portalArchMaterial(o.material) : null) ??
+            forestMaterial(o.material) ??
+            toPeakToon(o.material, { rim: 0.2, tint, warmStone: false });
           o.castShadow = o.receiveShadow = true;
           if (o.isSkinnedMesh) o.frustumCulled = false; // bind-pose bounds do not follow the animation
         });

@@ -338,8 +338,8 @@ const QUATERNIUS_BARK_SPECS = {
   Bark_NormalTree: { colorHex: 0xd6c4b4, liftHex: 0x2d221b, liftStrength: 0.24, rimStrength: 0.16 },
   NormalTree_Bark: { colorHex: 0xc8b8aa, liftHex: 0x2a211c, liftStrength: 0.24, rimStrength: 0.17 },
   MapleTree_Bark: { colorHex: 0xd2c0b0, liftHex: 0x2c211a, liftStrength: 0.24, rimStrength: 0.16 },
-  Bark_TwistedTree: { colorHex: 0xd4c2b2, liftHex: 0x33251d, liftStrength: 0.26, rimStrength: 0.18 },
-  BirchTree_Bark: { colorHex: 0xdbe6f0, liftHex: 0x3a485a, liftStrength: 0.22, rimStrength: 0.21 },
+  Bark_TwistedTree: { colorHex: 0xd4c2b2, liftHex: 0x33251d, liftStrength: 0.26, rimStrength: 0.18, barkScale: 0.52 },
+  BirchTree_Bark: { colorHex: 0xdbe6f0, liftHex: 0x3a485a, liftStrength: 0.22, rimStrength: 0.21, decorBlend: 0.16 },
 };
 
 const KENNEY_ACCENT_PALETTE = {
@@ -362,7 +362,8 @@ function harmonizeNightMaterial(source, fileHint = '') {
   const rawName = source?.name ?? '';
   const norm = rawName.replace(/\.\d+$/, '');
   const isQuaternius = fileHint.startsWith('q_');
-  const cacheKey = isQuaternius ? `q:${norm}` : `k:${norm}:${source?.map?.uuid ?? ''}`;
+  const isObelisk = fileHint === 'statue_obelisk.glb';
+  const cacheKey = isQuaternius ? `q:${norm}` : isObelisk ? `k:obelisk:${norm}` : `k:${norm}:${source?.map?.uuid ?? ''}`;
   if (sharedMatCache.has(cacheKey)) return sharedMatCache.get(cacheKey);
 
   let mat;
@@ -386,7 +387,14 @@ function harmonizeNightMaterial(source, fileHint = '') {
     if (spec.bark) {
       mat = createQuaterniusBarkMaterial(null, { colorHex: spec.color, liftHex: 0x2b2019, liftStrength: 0.22, rimStrength: 0.16, aoMaxY: 0.9 });
     } else if (spec.rock) {
-      mat = createQuaterniusRockMaterial(null, { colorHex: spec.tintable ? 0xffffff : spec.color, rimStrength: 0.19 });
+      mat = createQuaterniusRockMaterial(null, {
+        colorHex: spec.tintable ? 0xffffff : spec.color,
+        rimStrength: 0.19,
+        decorKey: isObelisk ? 'portalRunestone' : 'mossyRock',
+        decorBlend: isObelisk ? 0.92 : 0.88,
+        triplanarScale: isObelisk ? 0.56 : 0.54,
+        triplanarSpace: isObelisk ? 'local' : 'world',
+      });
       mat.userData.tintable = !!spec.tintable;
       mat.userData.isStone = true;
     } else if (spec.emissive && spec.emissiveIntensity) {
