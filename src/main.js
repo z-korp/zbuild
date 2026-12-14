@@ -492,7 +492,10 @@ async function startGame(room) {
   seat = takeSeat(room);
   // The address bar leads back here, even once the relay forgot the party (?room= wins at startup)
   history.replaceState(null, '', gameHref(location.href, room, lobby.view?.code ?? (PARTY_CODE || null)));
-  net = new Net(`${RELAY}/room/${room}`, scene, (hue) => kit.create(hue), (text) => overlayUI.setPartyStatus(text), {
+  net = new Net(`${RELAY}/room/${room}`, scene, (hue) => kit.create(hue), (text) => {
+    overlayUI.setPartyStatus(text);
+    skinReward.connectionStatus(text);
+  }, {
     name: playerName(),
     seat: seat.token,
     onState: (remote, state) => lab.setRemoteHand(remote.id, remote.body, state.hand, state.potions, state.stone),
@@ -697,9 +700,13 @@ function receive(msg) {
       startMidnight(msg);
       break;
     case 'victory':
-      if (ended?.t === msg.t) break;
+      if (ended?.t === msg.t) {
+        if (msg.skinReward?.stage === 'unavailable') skinReward.unavailable();
+        break;
+      }
       ended = msg;
       night.ended = true; // the spectre stops where it is, the heartbeat too
+      if (web3Mode) skinReward.begin(msg.skinReward);
       audio.setMood('end');
       audio.blip('win');
       vfx.victoryBurst(PORTAL_CENTER);
@@ -722,6 +729,9 @@ function receive(msg) {
       break;
     case 'skinOffer':
       if (web3Mode) skinReward.offer(msg);
+      break;
+    case 'skinUnavailable':
+      if (web3Mode) skinReward.unavailable();
       break;
     case 'skin':
       skinReward.update(msg);

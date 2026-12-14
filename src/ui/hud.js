@@ -534,6 +534,8 @@ export function renderRevealLedger(el, { msg, hash, commitmentSeen, ingredients,
   const lost = msg.t === 'midnight';
   const minutes = Math.floor(msg.ms / 60000);
   const seconds = Math.floor((msg.ms % 60000) / 1000);
+  // Keep the live reward node (and its handlers) through asynchronous proof-ledger refreshes.
+  const reward = el.ownerDocument?.getElementById('skin-reward');
 
   el.classList.toggle('is-lost', lost);
   el.innerHTML = `
@@ -542,6 +544,11 @@ export function renderRevealLedger(el, { msg, hash, commitmentSeen, ingredients,
         <h2>${lost ? 'Midnight. The monster devoured you all.' : 'The portal is open: you escaped the night!'}</h2>
         <p class="reveal-stats">${esc(msg.team.join(', '))} · ${minutes}m ${String(seconds).padStart(2, '0')}s · ${msg.stones ?? 0}/3 stones · ${msg.brews} brewed · ${msg.drinks} drunk</p>
       </header>
+      ${lost ? '' : `<div data-reward-slot></div>
+      <div class="restart">
+        ${againButton(msg)}
+        <a class="btn btn-link" href="?web3=1">Lobby</a><span class="reward-pending-hint">NFT still in progress · keep this page open.</span>
+      </div>`}
       <div class="reveal-body">
         <section>
           <h3>The Unsealed Grimoire</h3>
@@ -561,8 +568,12 @@ ${seal ?? `
           </details>
         </aside>
       </div>
-      <p class="restart">${againButton(msg)}</p>
+      ${lost ? `<p class="restart">${againButton(msg)}</p>` : ''}
     </div>`;
+  if (reward) {
+    const slot = el.querySelector('[data-reward-slot]');
+    (slot ?? el.ownerDocument.body).append(reward);
+  }
   el.classList.add('visible');
 }
 

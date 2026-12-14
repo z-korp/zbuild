@@ -1,7 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createSkinRewards, createMockSkinRewards } from '../skinRewards.js';
+import { createSkinRewards, createMockSkinRewards, victorySkinReward } from '../skinRewards.js';
 import { SKINS } from '../../shared/skins.js';
+
+test('victory only announces NFT waiting when the round can actually earn a reward', () => {
+  assert.equal(victorySkinReward(null, {}), null);
+  assert.equal(victorySkinReward({ mode: 'fhevm' }, {}), null, 'local fallback has no RoomWon');
+  assert.deepEqual(victorySkinReward({ mode: 'fhevm' }, { wonRoom() {} }), { mode: 'fhevm', stage: 'confirming' });
+  assert.deepEqual(victorySkinReward({ mode: 'mock' }, {}), { mode: 'mock', stage: 'confirming' });
+});
 
 /** A stand-in for sepoliaChain's MushySkins side: mints, decrypts and reveals, counting calls. */
 function fakeChain({ skin = 3, failReveal = 0, failDecrypt = 0 } = {}) {

@@ -5,6 +5,12 @@
 import { retry } from './retry.js';
 import { SKINS } from '../shared/skins.js';
 
+/** Only an eligible on-chain victory (or explicit QA simulation) should promise a reward. */
+export function victorySkinReward(rewards, grimoire) {
+  if (!rewards || (rewards.mode !== 'mock' && typeof grimoire.wonRoom !== 'function')) return null;
+  return { mode: rewards.mode, stage: 'confirming' };
+}
+
 /**
  * @typedef {{ stage: 'minting' | 'drawn' | 'revealing' | 'revealed', tokenId?: string, skin?: string,
  *   tx?: string | null, handle?: string }} SkinStage

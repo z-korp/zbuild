@@ -71,6 +71,28 @@ export class SkinRewardCard {
     });
   }
 
+  /** Victory arrives before RoomWon is confirmed. Local/offline rounds never promise an NFT. */
+  begin(reward) {
+    if (!reward || !['fhevm', 'mock'].includes(reward.mode)) return;
+    if (this.state && !['offer', 'revealed', 'unavailable'].includes(this.state.stage)) return;
+    this.state = { mode: reward.mode, stage: reward.stage === 'unavailable' ? 'unavailable' : 'confirming' };
+    this.render();
+  }
+
+  unavailable() {
+    if (this.state?.stage !== 'confirming') return;
+    this.state.stage = 'unavailable';
+    this.render();
+  }
+
+  connectionStatus(status) {
+    if (!this.state || ['revealed', 'unavailable'].includes(this.state.stage)) return;
+    const offline = !/^\d+ players?$/.test(status);
+    if (Boolean(this.state.offline) === offline) return;
+    this.state.offline = offline;
+    this.render();
+  }
+
   /** The relay's `skinOffer`: this player won a room the chain recorded as won. */
   offer(msg) {
     if (this.state && this.state.roomId === msg.roomId && (this.state.stage !== 'offer' || this.state.busy)) return;
@@ -81,6 +103,7 @@ export class SkinRewardCard {
   /** The relay's `skin` progress for this player's claim. */
   update(msg) {
     if (!this.state) return;
+    if (msg.roomId && this.state.roomId !== msg.roomId) return;
     if (msg.stage === 'failed') Object.assign(this.state, { stage: this.state.tokenId ? 'drawn' : 'offer', error: msg.reason, busy: false });
     else
       Object.assign(this.state, {
@@ -103,7 +126,7 @@ export class SkinRewardCard {
    */
   async claim(manualAddress = null) {
     const s = this.state;
-    if (!s || s.busy) return;
+    if (!s || s.busy || s.offline || (!s.error && s.stage !== 'offer')) return;
     const w = this.wallet();
     let recipient = null;
     if (manualAddress !== null) {
@@ -131,7 +154,9 @@ export class SkinRewardCard {
         this.expectingPrompt = true;
         await w.connect();
       }
+      if (this.state !== s) return;
       const payload = { t: 'claimSkin', session: await this.handshake(), ...(recipient ? { to: recipient } : {}) };
+      if (this.state !== s) return;
       if (this.send(payload) === false) {
         s.error = 'Connection lost. Wait a moment and try again.';
         s.busy = false;
@@ -154,12 +179,13 @@ export class SkinRewardCard {
    */
   newRound() {
     const s = this.state;
-    if (s && (s.stage === 'revealed' || (s.stage === 'offer' && !s.busy))) this.hide();
+    this.el.ownerDocument?.body.append(this.el);
+    if (s && (['confirming', 'revealed', 'unavailable'].includes(s.stage) || (s.stage === 'offer' && !s.busy))) this.hide();
   }
 
   hide() {
     this.state = null;
-    this.el.classList.remove('visible', 'is-revealed');
+    this.el.classList.remove('visible', 'is-revealed', 'is-pending');
     this.el.innerHTML = '';
   }
 
@@ -169,63 +195,76 @@ export class SkinRewardCard {
     const mock = s.mode === 'mock';
     const owner = s.owner ?? this.wallet()?.owner ?? null;
     const browserWallet = this.hasWallet();
-    // A simulated reward (ZF_DEV, no chain) names no mint, FHE or KMS step it never took
+    const revealed = s.stage === 'revealed';
+    const pending = !s.error && (s.busy || ['confirming', 'minting', 'drawn', 'revealing'].includes(s.stage));
+    // SkinDrawn comes from mintSkin: the encrypted draw and mint are one transaction.
     const steps = mock
       ? [
+          ['confirming', 'Preparing the simulated reward'],
           ['minting', 'Simulating the reward'],
-          ['drawn', 'Skin drawn (simulated)'],
-          ['revealing', 'Revealing'],
-          ['revealed', 'Revealed (no transaction)'],
+          ['drawn', 'Revealing the simulated skin'],
         ]
       : [
-          ['minting', 'Minting your token'],
-          ['drawn', 'Skin drawn in secret by FHE'],
-          ['revealing', 'Decrypting with a KMS proof'],
-          ['revealed', 'Revealed on chain'],
+          ['confirming', 'Confirming victory on-chain'],
+          ['minting', 'Minting & drawing an encrypted skin with Zama FHEVM'],
+          ['drawn', 'Revealing the NFT with a verified KMS proof'],
         ];
-    const at = steps.findIndex(([k]) => k === s.stage);
-    const revealed = s.stage === 'revealed';
-    const tokenUrl = s.contract && s.tokenId ? `${SEPOLIA.explorer}/nft/${s.contract}/${s.tokenId}` : null;
+    const at = ['revealing', 'revealed'].includes(s.stage) ? 2 : s.stage === 'offer' ? 1 : steps.findIndex(([k]) => k === s.stage);
+    const tokenUrl = !mock && s.contract && s.tokenId ? `${SEPOLIA.explorer}/nft/${esc(s.contract)}/${esc(s.tokenId)}` : null;
+    const progress = `<ol class="steps">${steps.map(([, label], i) =>
+      `<li class="${i < at || revealed ? 'done' : i === at && pending ? 'now' : ''}"${i === at && pending ? ' aria-current="step"' : ''}>${label}</li>`).join('')}</ol>`;
+    let title = mock ? 'Your simulated skin reward' : 'Wait for your Mushroom Skin NFT…';
     let body;
-    if (s.stage === 'offer') {
+    if (s.stage === 'unavailable') {
+      title = 'NFT reward unavailable';
+      body = '<p>Your escape counts! The victory could not be confirmed on Sepolia, so no NFT can be minted for this round.</p><p class="fine">You can play again or return to the lobby.</p>';
+    } else if (s.stage === 'offer') {
+      title = mock ? 'Try a simulated skin reward' : s.busy ? 'Confirm in your wallet' : 'Your Mushroom Skin NFT awaits';
       const intro = mock
-        ? 'You won: a random Mushy skin is yours. Simulated reward: nothing is minted, no transaction is sent.'
-        : 'You won on chain: a random Mushy skin is yours, minted on Sepolia as an NFT. The relay pays the gas.';
+        ? 'Simulated reward: nothing is minted and no transaction is sent.'
+        : 'Victory confirmed. Choose your wallet to mint a random Mushroom Skin NFT on Sepolia. Gas is paid for you.';
       if (owner || browserWallet) {
         body = `
           <p>${intro}</p>
-          <button type="button" class="btn primary" data-action="claim" ${s.busy ? 'disabled' : ''}>
-            ${s.busy ? 'Check your wallet…' : owner ? `Claim to ${esc(short(owner))}` : 'Connect wallet &amp; claim'}
+          <button type="button" class="btn primary" data-action="claim" ${s.busy || s.offline ? 'disabled' : ''}>
+            ${s.busy ? 'Check your wallet…' : owner ? mock ? 'Claim simulated skin' : 'Claim NFT to Your Wallet' : mock ? 'Connect wallet for simulation' : 'Connect Wallet to Claim NFT'}
           </button>
-          <p class="fine">${owner ? 'Your connected wallet receives it.' : 'Your session key is a burner gone with this tab: connect a real wallet to keep the skin.'}</p>`;
+          <p class="fine">${owner ? `Recipient: ${esc(short(owner))}.` : mock ? 'Connect a wallet to try the simulated claim.' : 'You played with a temporary session wallet. Connect your personal wallet to receive the NFT.'}</p>`;
       } else {
         body = `
           <p>${intro}</p>
           <form class="manual-claim" data-action="claim-manual" novalidate>
             <input type="text" name="wallet" value="${esc(s.manualTo ?? '')}" placeholder="0x… Sepolia wallet address" autocomplete="off" spellcheck="false" ${s.busy ? 'disabled' : ''} aria-label="Wallet address" />
-            <button type="submit" class="btn primary" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Claiming…' : 'Claim to this address'}</button>
+            <button type="submit" class="btn primary" ${s.busy || s.offline ? 'disabled' : ''}>${s.busy ? 'Claiming…' : 'Claim to this address'}</button>
           </form>
           <p class="fine">No browser wallet extension detected. Paste any Sepolia 0x address (MetaMask mobile, Ledger, etc.) to keep the skin.</p>`;
       }
     } else
       body = `
-        <ol class="steps">${steps
-          .map(([k, label], i) => `<li class="${i < at || revealed ? 'done' : i === at ? 'now' : ''}">${label}</li>`)
-          .join('')}</ol>
-        ${revealed ? `<p class="skin-name">${esc(skinOf(s.skin).name)}</p>` : ''}
+        ${revealed ? `<p class="skin-name">${esc(skinOf(s.skin).name)}</p><p>${mock ? 'Simulation complete. No NFT was minted.' : 'Your Mushroom Skin NFT is revealed and ready to keep.'}</p>` : progress}
+        ${pending ? `<p class="reward-reassurance">${mock ? 'Simulation in progress · no NFT is being minted.' : 'Keep this page open until your reward arrives.'}</p><p class="fine">${mock ? 'No wallet transaction or gas fee.' : 'Usually 10–25 seconds on Sepolia; network delays can take longer. Gas is paid for you.'}</p>` : ''}
         <p class="links">
           ${tokenUrl ? `<a href="${tokenUrl}" target="_blank" rel="noopener">Token #${esc(s.tokenId)} on Etherscan</a>` : s.tokenId ? `Token #${esc(s.tokenId)}` : ''}
-          ${txLink(s.mintTx, 'mint')} ${txLink(s.revealTx, 'reveal')}
+          ${mock ? '' : `${txLink(s.mintTx, 'Mint transaction')} ${txLink(s.revealTx, 'Reveal transaction')}`}
         </p>
-        ${owner ? `<p class="fine">Sent to <code>${esc(short(owner))}</code>${mock ? ' · simulated, no transaction' : ''}</p>` : ''}
-        ${s.error ? '<button type="button" class="btn" data-action="claim">Try again</button>' : ''}`;
+        ${owner && !mock ? `<p class="${revealed ? 'reward-delivery' : 'fine'}">${revealed ? 'Sent to your wallet' : 'Recipient'}: <code>${esc(short(owner))}</code>${revealed ? ' · No further claim needed.' : ''}</p>` : ''}
+        ${s.error ? '<button type="button" class="btn primary" data-action="claim">Retry NFT reward</button>' : ''}`;
+    if (revealed) title = mock ? 'Simulated reward revealed' : 'Reward Unlocked';
+    if (s.error) title = 'Your reward needs attention';
+    if (s.offline) title = 'Connection lost · reconnecting…';
     this.el.innerHTML = `
-      <button type="button" class="close" data-action="close" aria-label="Close">×</button>
-      <h3>${revealed ? 'Your new skin!' : 'Mushy skin reward'}${mock ? ' <span class="tag">simulated</span>' : ''}</h3>
-      <div class="stage ${revealed ? 'revealed' : ''}">${cap(revealed ? s.skin : null)}</div>
-      ${body}
-      ${s.error ? `<p class="error">${esc(s.error)}</p>` : ''}`;
+      ${pending ? '' : '<button type="button" class="close" data-action="close" aria-label="Dismiss reward card">×</button>'}
+      <div class="stage ${revealed ? 'revealed' : ''}" aria-hidden="true">${cap(revealed ? s.skin : null)}${pending ? '<span class="reward-spinner"></span>' : ''}</div>
+      <div class="reward-content">
+        <p class="reward-eyebrow">${mock ? 'Practice reward · simulated' : 'Victory reward · Sepolia NFT'}</p>
+        <h3>${title}</h3>
+        ${s.offline ? '<p role="status">Reward updates are paused. Keep this page open while we reconnect; a submitted mint may still complete.</p>' : ''}
+        ${body}
+        ${s.error ? `<p class="error" role="alert">${esc(s.error)}</p>` : ''}
+      </div>`;
     this.el.classList.add('visible');
     this.el.classList.toggle('is-revealed', revealed);
+    this.el.classList.toggle('is-pending', Boolean(pending && !mock));
+    this.el.ownerDocument?.querySelector('#reveal.visible [data-reward-slot]')?.append(this.el);
   }
 }
