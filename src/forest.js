@@ -335,11 +335,11 @@ const QUATERNIUS_FOLIAGE_SPECS = {
 };
 
 const QUATERNIUS_BARK_SPECS = {
-  Bark_NormalTree: { colorHex: 0xd6c4b4, liftHex: 0x2d221b, liftStrength: 0.24, rimStrength: 0.16 },
-  NormalTree_Bark: { colorHex: 0xc8b8aa, liftHex: 0x2a211c, liftStrength: 0.24, rimStrength: 0.17 },
-  MapleTree_Bark: { colorHex: 0xd2c0b0, liftHex: 0x2c211a, liftStrength: 0.24, rimStrength: 0.16 },
-  Bark_TwistedTree: { colorHex: 0xd4c2b2, liftHex: 0x33251d, liftStrength: 0.26, rimStrength: 0.18, barkScale: 0.52 },
-  BirchTree_Bark: { colorHex: 0xdbe6f0, liftHex: 0x3a485a, liftStrength: 0.22, rimStrength: 0.21, decorBlend: 0.16 },
+  Bark_NormalTree: { colorHex: 0xd6c4b4, liftHex: 0x2d221b, liftStrength: 0.24 },
+  NormalTree_Bark: { colorHex: 0xc8b8aa, liftHex: 0x2a211c, liftStrength: 0.24 },
+  MapleTree_Bark: { colorHex: 0xd2c0b0, liftHex: 0x2c211a, liftStrength: 0.24 },
+  Bark_TwistedTree: { colorHex: 0xd4c2b2, liftHex: 0x33251d, liftStrength: 0.26, barkScale: 0.52 },
+  BirchTree_Bark: { colorHex: 0xdbe6f0, liftHex: 0x3a485a, liftStrength: 0.22, decorBlend: 0.16 },
 };
 
 const KENNEY_ACCENT_PALETTE = {
@@ -379,17 +379,16 @@ function harmonizeNightMaterial(source, fileHint = '') {
     mat = createQuaterniusBarkMaterial(source?.map ?? null, spec);
   } else if (isQuaternius && norm === 'Rocks') {
     if (source?.map) source.map.colorSpace = THREE.SRGBColorSpace;
-    mat = createQuaterniusRockMaterial(source?.map ?? null, { colorHex: 0xffffff, rimStrength: 0.2 });
+    mat = createQuaterniusRockMaterial(source?.map ?? null, { colorHex: 0xffffff });
     mat.userData.tintable = true;
     mat.userData.isStone = true;
   } else {
     const spec = KENNEY_ACCENT_PALETTE[norm] ?? KENNEY_ACCENT_PALETTE._defaultMat;
     if (spec.bark) {
-      mat = createQuaterniusBarkMaterial(null, { colorHex: spec.color, liftHex: 0x2b2019, liftStrength: 0.22, rimStrength: 0.16, aoMaxY: 0.9 });
+      mat = createQuaterniusBarkMaterial(null, { colorHex: spec.color, liftHex: 0x2b2019, liftStrength: 0.22, aoMaxY: 0.9 });
     } else if (spec.rock) {
       mat = createQuaterniusRockMaterial(null, {
         colorHex: spec.tintable ? 0xffffff : spec.color,
-        rimStrength: 0.19,
         decorKey: isObelisk ? 'portalRunestone' : 'mossyRock',
         decorBlend: isObelisk ? 0.92 : 0.88,
         triplanarScale: isObelisk ? 0.56 : 0.54,

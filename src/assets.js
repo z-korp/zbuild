@@ -30,16 +30,12 @@ const cauldronRim = createCauldronIronMaterial(0x262a38);
 const hearthEmbers = createEmberMaterial();
 const firePitStoneLight = createQuaterniusRockMaterial(null, {
   colorHex: 0xb6c2d6,
-  rimStrength: 0.14,
-  sheen: 0.04,
   decorBlend: 0.88,
   triplanarScale: 1.25,
   triplanarSpace: 'local',
 });
 const firePitStoneDark = createQuaterniusRockMaterial(null, {
   colorHex: 0x7c8aa2,
-  rimStrength: 0.12,
-  sheen: 0.03,
   decorBlend: 0.88,
   triplanarScale: 1.25,
   triplanarSpace: 'local',
@@ -48,7 +44,6 @@ const firePitLogs = createQuaterniusBarkMaterial(null, {
   colorHex: 0xa4826a,
   liftHex: 0x332218,
   liftStrength: 0.24,
-  rimStrength: 0.14,
   aoMaxY: 0.6,
   decorBlend: 0.85,
   barkScale: 1.65,
