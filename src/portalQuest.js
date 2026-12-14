@@ -128,7 +128,7 @@ export function stoneMesh(id) {
   const g = new THREE.Group();
   g.name = `portal-stone-${id}`;
   loadModel(QUEST_MODELS.stones[id]).then(
-    (gltf) => g.add(gltf.scene.clone()),
+    (gltf) => { if (!g.userData.disposed) g.add(gltf.scene.clone()); },
     (err) => console.warn(`portal stone ${id}:`, err)
   );
   return g;

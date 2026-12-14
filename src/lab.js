@@ -6,6 +6,7 @@ import { cauldronLiquid, createSubdividedDiscGeometry } from './liquids.js';
 import { BREW_RADIUS, BREW_SURFACE, dress, dressIngredient } from './assets.js';
 import { TOON_GRADIENT, rimLightNode } from './materials.js';
 import { stoneMesh } from './portalQuest.js';
+import { ingredientHandSlots, ownCarryResources, disposeCarriedMesh } from './carriedItems.js';
 
 // Client view of the lab: ingredient shelves, the cauldron and its (public) contents, potions
 // lying around, what each player holds, and the throw / splash / explosion effects. It only
@@ -59,6 +60,7 @@ export function ingredientMesh(ing) {
     default:
       add(new THREE.BoxGeometry(0.2, 0.2, 0.2), 0.1);
   }
+  ownCarryResources(g, [mat]);
   return dressIngredient(g, ing.id);
 }
 
@@ -78,6 +80,7 @@ export function potionMesh() {
   cork.position.y = 0.37;
   for (const m of [body, neck, cork]) m.castShadow = true;
   g.add(body, neck, cork);
+  ownCarryResources(g); // flaskGlass/corkMat are shared, never disposed per instance
   return dress(g, 'potion', { Glass: flaskGlass });
 }
 
@@ -99,9 +102,11 @@ export class LabView {
     this.stone = null; // portal stone id carried by the local player
     this.belt = []; // potion ids in the local player's satchel
     this.selected = 0; // satchel slot used by drink / throw / drop
-    this.held = null; // mesh in the local player's hands
+    this.held = null; // primary mesh in the local player's hands
+    this.heldItems = [];
+    this.leftCarrySocket = null;
     this.remoteOf = () => null; // player id -> remote root
-    this.remoteHeld = new Map(); // player id -> { key, mesh }
+    this.remoteHeld = new Map(); // player id -> { key, body }
     this.fx = []; // transient effects: { update(dt) -> alive }
     this._prevCauldronLen = 0;
     this._localPourUntil = 0;
@@ -153,7 +158,7 @@ export class LabView {
   setIngredients(list) {
     this.ingredients = list;
     this.byId = new Map(list.map((i) => [i.id, i]));
-    this.shelves.clear();
+    [...this.shelves.children].forEach(disposeCarriedMesh);
     this.forageItems = [];
     for (const spot of FORAGE_SPOTS) {
       const ing = this.byId.get(spot.id) ?? list[spot.ingredientIndex];
@@ -212,13 +217,17 @@ export class LabView {
     }
     this.brewTarget.colour.copy(c);
     this.brewTarget.murk = Math.min(msg.cauldron.length / 3, 1);
-    this.contents.clear();
-    msg.cauldron.forEach((id, i) => {
-      const m = ingredientMesh(this.byId.get(id) ?? { color: '#888' });
-      m.position.x = (i - (msg.cauldron.length - 1) / 2) * 0.4;
-      m.userData.spin = true;
-      this.contents.add(m);
-    });
+    const contentsKey = msg.cauldron.join(',');
+    if (contentsKey !== this._contentsKey) {
+      this._contentsKey = contentsKey;
+      [...this.contents.children].forEach(disposeCarriedMesh);
+      msg.cauldron.forEach((id, i) => {
+        const m = ingredientMesh(this.byId.get(id) ?? { color: '#888' });
+        m.position.x = (i - (msg.cauldron.length - 1) / 2) * 0.4;
+        m.userData.spin = true;
+        this.contents.add(m);
+      });
+    }
 
     this.brewing = !!msg.brewing;
 
@@ -281,14 +290,14 @@ export class LabView {
     }
     for (const [id, entry] of this.potions) {
       if (!seen.has(id)) {
-        entry.root.removeFromParent();
+        disposeCarriedMesh(entry.root);
         this.potions.delete(id);
       }
     }
   }
 
   _removeGroundMesh(id) {
-    this.ground.get(id)?.mesh.removeFromParent();
+    disposeCarriedMesh(this.ground.get(id)?.mesh);
     this.ground.delete(id);
   }
 
@@ -347,51 +356,53 @@ export class LabView {
     return this.hand || this.stone !== null ? 'ingredient' : this.belt.length ? 'potion' : null;
   }
 
-  /** Put the carried stone, else the held ingredient, else the selected potion, in the first-person palm. */
+  /** Synchronize both palms, reusing unchanged slots and releasing only owned resources. */
   showHeld() {
-    this.held?.removeFromParent();
-    this.held = null;
     const kind = this.heldKind();
-    if (!kind || !this.carrySocket) return kind;
-    const carryingStone = this.stone !== null;
-    this.held = carryingStone ? stoneMesh(this.stone) : kind === 'ingredient' ? ingredientMesh(this.byId.get(this.hand)) : potionMesh();
-    // Upright on screen in the resting pose, with per-item palm alignment so every ingredient reads cleanly
-    if (this.carrySocket.userData.fitHeld) {
-      this.carrySocket.userData.fitHeld(this.held, kind, carryingStone ? 'stone' : this.hand);
-    } else {
-      const HELD_POSE = {
-        moonfin: { scale: 0.62, rotY: -0.35, rotZ: 0.08, y: -0.012 },
-        marshfrog: { scale: 0.46, rotY: Math.PI * 0.82, y: -0.01 },
-        skullcandle: { scale: 0.46, rotY: Math.PI * 0.85, y: -0.015 },
-        amethyst: { scale: 0.46, rotY: 0.3, y: -0.015 },
-        bluecap: { scale: 0.48, rotY: 0, y: -0.015 },
-        crimsonroot: { scale: 0.5, rotY: 0.2, y: -0.02 },
-        grovehoney: { scale: 0.46, rotY: 0.2, y: -0.015 },
-        pumpkin: { scale: 0.48, rotY: 0.2, y: -0.01 },
-      };
-      const pose = kind === 'ingredient' ? HELD_POSE[this.hand] : null;
-      const upright = this.carrySocket.userData.upright?.[kind];
-      if (upright) this.held.quaternion.copy(upright);
-      if (pose?.rotY || pose?.rotZ) {
-        const extra = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, pose.rotY ?? 0, pose.rotZ ?? 0));
-        this.held.quaternion.multiply(extra);
-      }
-      this.held.scale.setScalar(pose?.scale ?? (kind === 'ingredient' ? 0.45 : 0.38));
-      this.held.position.set(0, pose?.y ?? (kind === 'ingredient' ? -0.02 : -0.035), 0).applyQuaternion(this.held.quaternion);
-    }
-    this.carrySocket.add(this.held);
+    const slots = this.stone !== null ? [{ id: `stone:${this.stone}`, side: 'right', offset: [0, 0, 0], scale: 1 }]
+      : this.hand ? ingredientHandSlots(this.hand, this.pouch)
+      : kind === 'potion' ? [{ id: 'potion', side: 'right', offset: [0, 0, 0], scale: 1 }] : [];
+    if (!this.carrySocket) return kind;
+    const previous = [...this.heldItems];
+    this.heldItems = slots.map((slot) => {
+      const reuse = previous.findIndex((entry) => entry.id === slot.id);
+      const entry = reuse < 0 ? { id: slot.id, mesh: this.stone !== null ? stoneMesh(this.stone)
+        : kind === 'potion' ? potionMesh() : ingredientMesh(this.byId.get(slot.id)) } : previous.splice(reuse, 1)[0];
+      const socket = slot.side === 'left' ? this.leftCarrySocket : this.carrySocket;
+      const fitId = this.stone !== null ? 'stone' : slot.id;
+      socket.userData.fitHeld(entry.mesh, kind, fitId, slot);
+      socket.add(entry.mesh);
+      return entry;
+    });
+    previous.forEach(({ mesh }) => disposeCarriedMesh(mesh));
+    this.held = this.heldItems[0]?.mesh ?? null;
     return kind;
   }
 
-  /** What a remote player holds (from snapshots), in their apprentice's right hand. */
-  setRemoteHand(id, body, hand, potions, stone = null) {
+  /** Public snapshots carry the whole recipe, including duplicate ingredients. */
+  setRemoteHand(id, body, hand, potions, stone = null, pouch = []) {
     const carrying = stone !== null && stone !== undefined;
-    const key = carrying ? `s:${stone}` : hand ? `i:${hand}` : potions ? 'potion' : '';
-    if (this.remoteHeld.get(id)?.key === key) return;
-    if (hand && !carrying && !this.byId.has(hand)) return; // wait until welcome populates ingredients catalogue
-    const mesh = carrying ? stoneMesh(stone) : hand ? ingredientMesh(this.byId.get(hand)) : potions ? potionMesh() : null;
-    body.hold(mesh, carrying || hand ? 'ingredient' : 'potion');
-    this.remoteHeld.set(id, { key, mesh });
+    const slots = carrying ? [] : ingredientHandSlots(hand, pouch);
+    const key = carrying ? `s:${stone}` : hand ? `i:${slots.map((s) => s.id).join(',')}` : potions ? 'potion' : '';
+    const previous = this.remoteHeld.get(id);
+    if (previous?.key === key && previous.body === body) return;
+    if (slots.some((slot) => !this.byId.has(slot.id))) return;
+    let mesh = carrying ? stoneMesh(stone) : !hand && potions ? potionMesh() : null;
+    let left = null;
+    if (slots.length) {
+      mesh = new THREE.Group();
+      if (slots.length > 1) left = new THREE.Group();
+      for (const slot of slots) {
+        const item = ingredientMesh(this.byId.get(slot.id));
+        item.name = `carried:${slot.id}`;
+        item.scale.setScalar(slot.scale);
+        item.position.fromArray(slot.offset).multiplyScalar(2.4);
+        item.position.x *= -1; // Mushy faces +Z: its right palm is on model -X
+        (slot.side === 'left' ? left : mesh).add(item);
+      }
+    }
+    body.hold(mesh, carrying || hand ? 'ingredient' : 'potion', left);
+    this.remoteHeld.set(id, { key, body });
   }
 
   /**
@@ -500,7 +511,7 @@ export class LabView {
         mesh.position.y += Math.sin(Math.min(t, 1) * Math.PI) * 1.2;
         mesh.rotation.x += dt * 12;
         if (t < 1) return true;
-        mesh.removeFromParent();
+        disposeCarriedMesh(mesh);
         this.burst(end, burstColor);
         return false;
       },

@@ -220,3 +220,31 @@ test('offline stone throw broadcasts the same flight and landing to both clients
     assert.equal(room.lab.sockets[0], 0);
   } finally { room.close(); }
 });
+
+test('remote snapshots expose all carried ingredients; repeated pours advance the same visible order', async () => {
+  const room = new LocalRoom({ dev: true });
+  try {
+    const carrier = connectClient(room);
+    const observer = connectClient(room);
+    await carrier.flush();
+    const id = carrier.msgs.find((m) => m.t === 'welcome').id;
+    for (const i of [0, 1, 2]) {
+      carrier.send({ t: 'state', p: FORAGE_SPOTS[i].pos });
+      carrier.send({ t: 'take', i });
+      await carrier.flush();
+    }
+    const inventory = carrier.msgs.findLast((m) => m.t === 'inventory');
+    assert.equal(inventory.pouch.length, 2);
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    const snapshot = observer.msgs.findLast((m) => m.t === 'snap').players.find((p) => p.id === id);
+    assert.deepEqual([snapshot.hand, ...snapshot.pouch], [inventory.hand, ...inventory.pouch]);
+    carrier.send({ t: 'state', p: CAULDRON });
+    for (let remaining = 2; remaining >= 0; remaining--) {
+      carrier.send({ t: 'pour' });
+      await carrier.flush();
+      const next = carrier.msgs.findLast((m) => m.t === 'inventory');
+      assert.equal(Number(!!next.hand) + next.pouch.length, remaining);
+    }
+    assert.deepEqual(room.lab.cauldron, [inventory.hand, ...inventory.pouch]);
+  } finally { room.close(); }
+});

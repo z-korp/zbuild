@@ -626,3 +626,25 @@ test('1P held ingredients & potions levitate above Mushy open palm with bob/spin
     }
   }
 });
+
+test('both POV palms cradle three items through locomotion and pouring, hiding together for the book', async () => {
+  const [mushy, book] = await Promise.all([loadGlb('public/models/mushy_33anims.glb'), loadGlb('public/models/apprenti_fp.glb')]);
+  const vm = new Viewmodel(mushy, book);
+  const camera = new THREE.PerspectiveCamera(75, 16 / 9, 0.01, 100);
+  vm.setHeld('ingredient', 3);
+  for (const speed of [0, 2.4, 4.6]) {
+    for (let i = 0; i < 90; i++) vm.update(camera, 1 / 60, speed, true, speed > 3);
+    assert.equal(vm.leftSocket.visible, true);
+    const left = vm.leftSocket.getWorldPosition(new THREE.Vector3()).project(vm.camera);
+    const right = vm.socket.getWorldPosition(new THREE.Vector3()).project(vm.camera);
+    assert.ok(left.x < -0.15 && left.x > -0.9 && left.y < -0.2 && left.y > -1, `left palm ${left.toArray()}`);
+    assert.ok(right.x > 0.15 && right.x < 0.9 && right.y < -0.2 && right.y > -1, `right palm ${right.toArray()}`);
+  }
+  vm.act('throw');
+  for (let i = 0; i < 10; i++) vm.update(camera, 1 / 60, 0, true, false);
+  assert.ok(vm.leftSocket.getWorldPosition(new THREE.Vector3()).project(vm.camera).y > -1, 'left ingredient remains on screen during pour');
+  vm.openBook();
+  for (let i = 0; i < 150; i++) vm.update(camera, 1 / 60, 0, true, false);
+  assert.equal(vm.socket.visible, false);
+  assert.equal(vm.leftSocket.visible, false);
+});

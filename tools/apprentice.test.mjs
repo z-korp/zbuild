@@ -350,3 +350,23 @@ test('Mushy eyes and mouth carry the faceInk mask, and nothing else does', async
   assert.equal(count, 2 * 76 + 18 + 2 * 41, 'two eyes (76 vertices each) and a three-piece mouth');
   assert.ok(mesh.material.colorNode && mesh.material.emissiveNode, 'Mushy material must mask colour and emissive');
 });
+
+test('3P second palm holds the recipe during walking and actions and clears when inventory empties', async () => {
+  const kit = new ApprenticeKit(await loadGlb('public/models/mushy_33anims.glb'));
+  const app = kit.create(1.2);
+  const right = new THREE.Group(), left = new THREE.Group();
+  app.hold(right, 'ingredient', left);
+  app.setPose('ingredient');
+  for (let i = 0; i < 90; i++) app.update('walk', 2, false, 1, 1 / 60);
+  assert.equal(left.parent, app.leftHandSocket);
+  const l = left.getWorldPosition(new THREE.Vector3()), r = right.getWorldPosition(new THREE.Vector3());
+  assert.ok(l.x > 0.1 && r.x < -0.1, 'items occupy opposite palms');
+  assert.ok(l.y > 0.7 && l.z > 0.2, `left palm raised: ${l.toArray()}`);
+  app.action('stir');
+  app.update('idle', 0, false, 1, 1 / 60);
+  assert.equal(left.visible, false);
+  app.hold(null);
+  assert.equal(left.parent, null);
+  assert.equal(right.parent, null);
+  app.dispose();
+});

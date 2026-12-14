@@ -188,6 +188,7 @@ export function dress(obj, name, materials, onReady) {
   if (!MODELS[name] || typeof window === 'undefined') return obj;
   instance(name, materials).then(
     (model) => {
+      if (obj.userData.disposed) return;
       obj.traverse((o) => {
         if (o.isMesh) o.material = hidden;
       });

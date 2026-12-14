@@ -3,6 +3,7 @@ import { CAULDRON } from '../shared/level.js';
 import { BREW_RADIUS, BREW_SURFACE } from './assets.js';
 import { TOON_GRADIENT } from './materials.js';
 import { CauldronVfx } from './cauldronVfx.js';
+import { disposeCarriedMesh } from './carriedItems.js';
 
 // Stylized 3D VFX system (Peak-inspired): chunky cartoon puffs, crisp 4-point sparkles,
 // luminous shockwave rings, cauldron steam/bubbles/splash/stir-vortex, potion explosions &
@@ -548,7 +549,7 @@ export class VfxSystem {
         prevPos.copy(mesh.position);
 
         if (t < 1) return true;
-        mesh.removeFromParent();
+        disposeCarriedMesh(mesh);
         onImpact?.(end);
         return false;
       },

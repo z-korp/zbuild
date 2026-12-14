@@ -40,6 +40,7 @@ const publicState = (pl) => ({
   actSeq: pl.actSeq,
   book: pl.book,
   hand: pl.hand,
+  pouch: pl.pouch ?? [],
   stone: pl.stone,
   through: pl.through,
   potions: pl.belt.length,
