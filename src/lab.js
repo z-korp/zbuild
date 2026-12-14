@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { color, sin, time } from 'three/tsl';
 import { CAULDRON, FORAGE_SPOTS, FORAGE_RANGE, CAULDRON_RANGE } from '../shared/level.js';
 import { CARRY_SIZE } from '../shared/lab.js';
-import { cauldronLiquid } from './liquids.js';
+import { cauldronLiquid, createSubdividedDiscGeometry } from './liquids.js';
 import { BREW_RADIUS, BREW_SURFACE, dress, dressIngredient } from './assets.js';
 import { TOON_GRADIENT, rimLightNode } from './materials.js';
 import { stoneMesh } from './portalQuest.js';
@@ -185,7 +185,7 @@ export class LabView {
     this.brew = uniforms;
     this.brewTarget = { colour: uniforms.colour.value.clone(), murk: 0, swirl: 0 };
     this.stirPoint = null; // world position of the ladle's bowl while the local player stirs
-    const liquid = new THREE.Mesh(new THREE.CircleGeometry(BREW_RADIUS, 48, 0, Math.PI * 2), material);
+    const liquid = new THREE.Mesh(createSubdividedDiscGeometry(BREW_RADIUS, 48, 16), material);
     liquid.rotation.x = -Math.PI / 2;
     liquid.position.set(x, BREW_SURFACE, z);
     this.liquid = liquid;
