@@ -21,6 +21,36 @@ const ink = (id) => {
   return `<span class="tut-ing" style="--c:${i.color}">${i.name}</span>`;
 };
 
+const ILLUSTRATIONS = [
+  'cover-clearing',
+  'sealed-grimoire',
+  'oracle-brew',
+  'private-note',
+  'written-in-stone',
+  'night-forest-spectre',
+  'gather-brew-drink',
+  'party-clues',
+  'three-stones',
+  'controls-grimoire',
+  'portal-escape',
+];
+
+let preloaded = false;
+function preloadIllustrations() {
+  if (preloaded || typeof Image === 'undefined') return;
+  preloaded = true;
+  for (const id of ILLUSTRATIONS) {
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = `/ui/tutorial/${id}.webp`;
+  }
+}
+
+const plate = (id, alt, mod = '') => `
+  <figure class="tut-plate${mod ? ` tut-plate--${mod}` : ''}">
+    <img src="/ui/tutorial/${id}.webp" alt="${alt}" width="960" height="540" decoding="async" draggable="false">
+  </figure>`;
+
 /** A few of the Mushy skins (shared/skins.js) shown in chapter III. */
 const SHOWN_SKINS = ['golden', 'galaxy', 'lava', 'knight', 'pirate', 'robot', 'crystal', 'zama_hero'];
 
@@ -41,12 +71,13 @@ const PAGES = [
         <div class="tut-eyebrow">Blind Brew</div>
         <h1>The Apprentice's Primer</h1>
         <div class="tut-rule"></div>
+        ${plate('cover-clearing', 'Mushy standing in the moonlit clearing beside the campfire cauldron and stone portal', 'cover')}
         <ol class="tut-toc">
           <li><span>I</span> The sealed grimoire</li>
           <li><span>II</span> How to brew your way out</li>
           <li><span>III</span> Rewards</li>
         </ol>
-        <p class="tut-howto">Click the right page or press ${kbd('→')} to turn it.<br>Left page or ${kbd('←')} to go back.<br>${kbd('Esc')} or <em>Skip</em> closes the book; it waits in the menu under <em>How to play</em>.</p>
+        <p class="tut-howto">Click the right page or press ${kbd('→')} to turn it · Left page or ${kbd('←')} to go back.<br>${kbd('Esc')} or <em>Skip</em> closes the book; it waits in the menu under <em>How to play</em>.</p>
       </div>`,
   },
   {
@@ -56,7 +87,8 @@ const PAGES = [
       <h2>The sealed grimoire</h2>
       <p class="tut-drop">The old masters sealed their recipe book so no apprentice could peek. Ours is sealed for real: by <strong>Zama's FHEVM</strong>, fully homomorphic encryption, in a contract on the <strong>Ethereum Sepolia</strong> testnet. Encrypted numbers can be added and compared there without ever being opened.</p>
       <p>Each game the contract writes a fresh grimoire from <strong>encrypted randomness</strong>: it draws one of 32 fair recipe tables and shuffles which ingredient gets which row, all under the seal.</p>
-      <p>${INGREDIENTS.length} ingredients, four hidden runes each: <em>size</em>, <em>gravity</em>, <em>speed</em> and <em>instability</em>.</p>`,
+      <p>${INGREDIENTS.length} ingredients, four hidden runes each: <em>size</em>, <em>gravity</em>, <em>speed</em> and <em>instability</em>.</p>
+      ${plate('sealed-grimoire', 'The leather-bound grimoire sealed with glowing arcane threads beside the steaming cauldron')}`,
   },
   {
     chapter: 'I',
@@ -64,7 +96,8 @@ const PAGES = [
       <h2>The oracle only answers for what you drink</h2>
       <p>No wallet holds a key to the table: not yours, not the game server's, not ours. When you brew, the contract adds the sealed runes of the ingredients without opening them. <strong>What went into the cauldron is public; what it does is not.</strong></p>
       <p>When a potion is drunk, and only then, the contract lets Zama's key-management network (the <strong>KMS</strong>) decrypt that potion's effect. A stable potion shows its size, gravity and speed; an unstable one shows only <em>backfire</em>. So each drink also tells whether the instability crossed the line, never its value, and never an ingredient's own runes.</p>
-      <p>The KMS signs its answer, and the contract checks those signatures before it records the effect.</p>`,
+      <p>The KMS signs its answer, and the contract checks those signatures before it records the effect.</p>
+      ${plate('oracle-brew', 'Bubbling campfire cauldron and a glowing corked potion flask resting on a clearing stone', 'compact')}`,
   },
   {
     chapter: 'I',
@@ -72,7 +105,8 @@ const PAGES = [
       <h2>A note for the brewer alone</h2>
       <p>One secret is yours only. When you brew in a game on Sepolia, the contract checks under the seal whether your potion will backfire, and hands that answer to <strong>your session key alone</strong>. Your satchel shows it as a padlocked <em>private note</em>: <strong>only you can read this</strong>.</p>
       <p>Your browser decrypts it itself (Zama <em>user decryption</em>, signed by the key this tab made for you, so no wallet pops up). The other players cannot read it, nor can the game server that paid for the brew, and it is never published, even at the end.</p>
-      <p class="tut-small">Drink the potion, hand a safe one to a friend, or bluff: what you know about your own brews is your edge.</p>`,
+      <p class="tut-small">Drink the potion, hand a safe one to a friend, or bluff: what you know about your own brews is your edge.</p>
+      ${plate('private-note', 'Mushy inspecting a glowing potion flask alongside a golden padlocked private note')}`,
   },
   {
     chapter: 'I',
@@ -81,7 +115,8 @@ const PAGES = [
       <p>The contract records the first taking of each portal stone, and checks that the drinker's proven effect really opens it. When all three are taken, the contract marks the room <strong>won</strong>.</p>
       <p>When the game ends, through the portal or at midnight, the seal is lifted: the whole table, every rune of every ingredient, instability included, is decrypted and published on-chain, so anyone can check every effect against it. Your browser then reads the room, each effect you saw and each stone again from Sepolia itself, and flags any lie from the server.</p>
       <p class="tut-small">A game that does not play on Sepolia keeps its grimoire where the room runs: in your own browser for a solo run, on the relay for a party without a chain. It is sealed by a SHA-256 commitment, published at the start and checked at the end. In a party, the pill at the top of the screen says which seal you play under.</p>
-      <a class="tut-link" href="${ETHERSCAN}" target="_blank" rel="noopener">BlindBrewGrimoire on Etherscan · ${shortAddr(GRIMOIRE_CONTRACT.address)}</a>`,
+      <a class="tut-link" href="${ETHERSCAN}" target="_blank" rel="noopener">BlindBrewGrimoire on Etherscan · ${shortAddr(GRIMOIRE_CONTRACT.address)}</a>
+      ${plate('written-in-stone', 'The ancient stone portal arch with three glowing rune sockets behind the clearing cauldron', 'compact')}`,
   },
   {
     chapter: 'II',
@@ -90,7 +125,8 @@ const PAGES = [
       <h2>The night forest</h2>
       <p class="tut-drop">You are a Mushy, a mushroom apprentice of the clearing. The stone portal beside the cauldron has lost its three rune stones, and the master is nowhere to be found.</p>
       <p>From ten o'clock to midnight (about ${nightMinutes} minutes) a giant <strong>spectre</strong> walks in from the north woods, closer and bigger every minute. At midnight it takes whoever is still in the clearing.</p>
-      <p>Your one way out: find the stones, set them back in the portal, and walk through it together before the clock strikes twelve.</p>`,
+      <p>Your one way out: find the stones, set them back in the portal, and walk through it together before the clock strikes twelve.</p>
+      ${plate('night-forest-spectre', 'Mushy looking up from the firelit clearing as the towering antlered spectre looms above the pines')}`,
   },
   {
     chapter: 'II',
@@ -101,7 +137,8 @@ const PAGES = [
         <li><strong>Brew.</strong> Pour ${MIN_INGREDIENTS} or ${MAX_INGREDIENTS} into the cauldron with ${kbd('E')} (the same one twice is allowed), then ${kbd('R')}. ${kbd('X')} empties the pot.</li>
         <li><strong>Drink.</strong> You carry up to ${BELT_SIZE} potions. ${kbd('1–3')} selects one, a click drinks it, ${kbd('G')} throws it at a teammate. You may grow or shrink, float or run fast for a while. Too much instability (${UNSTABLE_AT} or more) and it <em>backfires</em>.</li>
       </ol>
-      <p class="tut-small">An effect is told in steps, <em>small −3 · fast +1</em>: the sum of what each ingredient is worth. It also says which stone it opens and how far it is from the others. Every recipe and its effect is written in your in-game grimoire (${kbd('N')}): add and subtract recipes to learn the sealed table one drink at a time.</p>`,
+      <p class="tut-small">An effect is told in steps, <em>small −3 · fast +1</em>: the sum of what each ingredient is worth. It also says which stone it opens and how far it is from the others. Every recipe and its effect is written in your in-game grimoire (${kbd('N')}): add and subtract recipes to learn the sealed table one drink at a time.</p>
+      ${plate('gather-brew-drink', 'Forest ingredients gathered beside the bubbling cauldron and glowing potion flask', 'low')}`,
   },
   {
     chapter: 'II',
@@ -109,7 +146,8 @@ const PAGES = [
       <h2>Each of you knows one thing</h2>
       <p>When the night begins, every apprentice is handed <strong>one private clue</strong>: one true rune of one ingredient, such as <em>${ink('marshfrog')} · Size −3: makes a potion smaller</em>. It sits padlocked at the top left of your screen: <strong>only you can read this</strong>.</p>
       <p>No two apprentices get the same clue. So talk: say yours aloud or in the chat (${kbd('Enter')}), and a party of four starts the night with four runes instead of none.</p>
-      <p class="tut-small">On Sepolia the contract picks each clue and grants it to your session key alone; your browser decrypts it (Zama <em>user decryption</em>, no wallet pop-up). The game server never sees it. Without a chain, the server sends you yours and nobody else's.</p>`,
+      <p class="tut-small">On Sepolia the contract picks each clue and grants it to your session key alone; your browser decrypts it (Zama <em>user decryption</em>, no wallet pop-up). The game server never sees it. Without a chain, the server sends you yours and nobody else's.</p>
+      ${plate('party-clues', 'Four Mushy apprentices gathered around the glowing clearing cauldron sharing their private clues')}`,
   },
   {
     chapter: 'II',
@@ -121,7 +159,8 @@ const PAGES = [
         <li><span class="rune" style="--c:#d94898"></span><strong>Narrow Burrow</strong>, south: at the end of a low tunnel. Needs a <em>tiny form</em>.</li>
       </ul>
       <p>A stone only leaves its spot for someone whose potion effect fits it. Take it with ${kbd('E')}, aim and click (or ${kbd('G')}) to hurl it far to a teammate. Anyone can pick up an unlocked stone on the ground. ${kbd('E')} near the portal sets it in its socket; elsewhere it sets it down. Acid or an unsafe landing returns it to its pedestal.</p>
-      <p><strong>Win:</strong> all three stones set, the portal opens, everyone walks through. <strong>Lose:</strong> midnight strikes first.</p>`,
+      <p><strong>Win:</strong> all three stones set, the portal opens, everyone walks through. <strong>Lose:</strong> midnight strikes first.</p>
+      ${plate('three-stones', 'Night-forest panorama showing the glowing Acid Island, Sheer Ledge, and Narrow Burrow rune stones', 'compact')}`,
   },
   {
     chapter: 'II',
@@ -139,7 +178,8 @@ const PAGES = [
         <dt>${kbd('Enter')}</dt><dd>Chat with the party</dd>
         <dt>${kbd('I')}</dt><dd>Encrypted state (on-chain games)</dd>
         <dt>${kbd('Esc')}</dt><dd>Pause menu</dd>
-      </dl>`,
+      </dl>
+      ${plate('controls-grimoire', 'Apprentice hands holding the open grimoire before the campfire cauldron and stone portal', 'compact')}`,
   },
   {
     chapter: 'III',
@@ -154,6 +194,7 @@ const PAGES = [
     chapter: 'III',
     html: `
       <div class="tut-end">
+        ${plate('portal-escape', 'Two Mushy apprentices stepping together toward the awakened glowing stone portal', 'finale')}
         <h2>The clock is ticking</h2>
         <p>Gather. Brew. Drink. Learn. Climb, leap, shrink. Bring the stones home.</p>
         <p>The seal keeps the recipes from everyone, so the only way to know is to taste.</p>
@@ -244,6 +285,7 @@ export function initTutorial({ onClose } = {}) {
   const isOpen = () => !root.hidden;
 
   function open(at = 0) {
+    preloadIllustrations();
     spread = at;
     render();
     root.hidden = false;
