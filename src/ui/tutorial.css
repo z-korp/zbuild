@@ -37,12 +37,14 @@
 .tut-page,
 .tut-face {
   position: relative;
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
-  padding: 5.2% 7% 7%;
+  padding: 4.6% 6.6% 8.8%;
   color: var(--ink);
   font-family: var(--font-text);
-  font-size: clamp(11px, calc(var(--tut-w) * 0.0158), 18px);
-  line-height: 1.48;
+  font-size: clamp(11px, calc(var(--tut-w) * 0.0154), 17.2px);
+  line-height: 1.42;
   background:
     linear-gradient(90deg, rgba(60, 35, 12, 0) 82%, rgba(60, 35, 12, 0.28) 100%),
     radial-gradient(ellipse at 50% 40%, rgba(255, 246, 220, 0.55), rgba(0, 0, 0, 0) 70%),
@@ -112,30 +114,30 @@
 .tut-page h2,
 .tut-face h1,
 .tut-face h2 {
-  margin: 0 0 0.6em;
+  margin: 0 0 0.45em;
   font-family: var(--font-display);
   font-weight: 700;
   line-height: 1.15;
   color: #5a1a0c;
 }
 #tutorial h1 {
-  font-size: 2.3em;
+  font-size: 1.95em;
   letter-spacing: 0.03em;
 }
 #tutorial h2 {
-  font-size: 1.45em;
+  font-size: 1.38em;
 }
 #tutorial p {
-  margin: 0 0 0.7em;
+  margin: 0 0 0.52em;
 }
 #tutorial strong {
   color: #3d1570;
 }
 .tut-chapter,
 .tut-eyebrow {
-  margin-bottom: 0.3em;
+  margin-bottom: 0.22em;
   font-family: var(--font-display);
-  font-size: 0.78em;
+  font-size: 0.76em;
   font-weight: 600;
   letter-spacing: 0.22em;
   text-transform: uppercase;
@@ -143,24 +145,25 @@
 }
 .tut-drop::first-letter {
   float: left;
-  margin: 0.06em 0.08em 0 0;
+  margin: 0.05em 0.08em 0 0;
   font-family: var(--font-display);
-  font-size: 3.1em;
+  font-size: 2.95em;
   line-height: 0.82;
   color: #8f1712;
 }
 .tut-small {
-  font-size: 0.86em;
+  font-size: 0.84em;
+  line-height: 1.38;
   color: var(--ink-muted);
 }
 .tut-folio {
   position: absolute;
-  bottom: 3.2%;
+  bottom: 2.5%;
   left: 0;
   right: 0;
   text-align: center;
   font-family: var(--font-display);
-  font-size: 0.8em;
+  font-size: 0.78em;
   color: rgba(42, 29, 18, 0.55);
 }
 #tutorial .keycap {
@@ -171,25 +174,27 @@
 }
 
 .tut-cover {
-  display: grid;
-  place-items: center;
-  align-content: center;
-  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  flex: 1 1 auto;
+  min-height: 0;
   text-align: center;
 }
 .tut-rule {
-  width: 60%;
+  width: 56%;
   height: 1px;
-  margin: 0.2em 0 1.2em;
+  margin: 0.05em 0 0.72em;
   background: linear-gradient(90deg, transparent, #7a4f0a, transparent);
 }
 .tut-toc {
-  margin: 0 0 1.6em;
+  margin: 0 0 0.82em;
   padding: 0;
   list-style: none;
   font-family: var(--font-display);
-  font-size: 0.95em;
-  line-height: 2;
+  font-size: 0.9em;
+  line-height: 1.65;
 }
 .tut-toc span {
   display: inline-block;
@@ -197,16 +202,81 @@
   color: #8f1712;
 }
 .tut-howto {
-  font-size: 0.88em;
+  font-size: 0.82em;
+  line-height: 1.45;
   color: var(--ink-muted);
 }
 
+/* Hand-painted storybook illustration plates tipped onto the parchment */
+.tut-plate {
+  position: relative;
+  margin: auto 0 0;
+  padding: 0;
+  width: 100%;
+  flex: 0 1 auto;
+  min-height: 0;
+  aspect-ratio: 16 / 9;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #0d1522;
+  border: 1px solid rgba(112, 74, 24, 0.6);
+  box-shadow:
+    0 5px 16px rgba(42, 29, 18, 0.34),
+    0 0 0 2px rgba(233, 215, 173, 0.45),
+    0 0 0 3px rgba(122, 79, 10, 0.28);
+}
+.tut-plate::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow:
+    inset 0 0 22px rgba(6, 10, 20, 0.42),
+    inset 0 0 0 1px rgba(243, 213, 146, 0.28);
+}
+.tut-plate img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 45%;
+  animation: fade-in 0.25s ease;
+}
+.tut-plate--cover {
+  flex: 0 0 auto;
+  width: 96%;
+  margin: 0 auto 0.82em;
+}
+.tut-plate--compact {
+  margin: auto 0 0;
+  flex: 1 1 0;
+  aspect-ratio: auto;
+  min-height: 24%;
+  max-height: 41%;
+}
+.tut-plate--low {
+  margin: auto 0 0;
+  flex: 1 1 0;
+  aspect-ratio: auto;
+  min-height: 22%;
+  max-height: 36%;
+}
+.tut-plate--low img {
+  object-position: center 62%;
+}
+.tut-plate--finale {
+  flex: 0 0 auto;
+  width: 98%;
+  margin: 0 auto 0.9em;
+}
+
 .tut-steps {
-  margin: 0 0 0.6em;
-  padding-left: 1.3em;
+  margin: 0 0 0.42em;
+  padding-left: 1.25em;
 }
 .tut-steps li {
-  margin-bottom: 0.55em;
+  margin-bottom: 0.34em;
 }
 .tut-ing {
   white-space: nowrap;
@@ -216,21 +286,21 @@
 }
 
 .tut-stones {
-  margin: 0 0 0.8em;
+  margin: 0 0 0.55em;
   padding: 0;
   list-style: none;
 }
 .tut-stones li {
   position: relative;
-  padding-left: 1.4em;
-  margin-bottom: 0.55em;
+  padding-left: 1.35em;
+  margin-bottom: 0.36em;
 }
 .tut-stones .rune {
   position: absolute;
   left: 0.1em;
-  top: 0.45em;
-  width: 0.8em;
-  height: 0.8em;
+  top: 0.42em;
+  width: 0.76em;
+  height: 0.76em;
   transform: rotate(45deg);
   background: var(--c);
   box-shadow: 0 0 8px var(--c);
@@ -239,8 +309,10 @@
 .tut-keys {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 0.42em 1em;
-  margin: 0;
+  gap: 0.24em 0.85em;
+  margin: 0 0 0.5em;
+  font-size: 0.9em;
+  line-height: 1.3;
   align-items: center;
 }
 .tut-keys dt {
@@ -279,23 +351,26 @@
 
 .tut-link {
   display: inline-block;
-  margin-top: 0.2em;
+  margin: 0.08em 0 0.48em;
   font-family: var(--font-display);
-  font-size: 0.82em;
+  font-size: 0.8em;
   font-weight: 600;
   color: #0d5248;
 }
 
 .tut-end {
-  display: grid;
-  align-content: center;
-  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  flex: 1 1 auto;
+  min-height: 0;
   text-align: center;
 }
 .tut-end .btn {
   width: auto;
-  margin: 0.6em auto 0;
-  padding: 12px 28px;
+  margin: 0.55em auto 0;
+  padding: 11px 28px;
 }
 
 /* Under the book */
