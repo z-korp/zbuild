@@ -1,6 +1,8 @@
 import * as THREE from 'three/webgpu';
+import { MODEL_SCALE } from '../apprentice.js';
 import { nameTag } from '../net.js';
 import { LobbyMouseLook } from './mouseLook.js';
+import { SkinMorphController } from '../skinMorph.js';
 
 // The party lobby in 3D: the party's apprentices line up in front of the cauldron, the local
 // player in the middle, each with a name tag and a ring at their feet that lights up when ready.
@@ -16,10 +18,12 @@ const CAMERA_LOOK = new THREE.Vector3(-1.0, 1.1, 1.2);
 const READY = new THREE.Color(0x69f0ae);
 const WAITING = new THREE.Color(0x6d5a8c);
 const HOST = new THREE.Color(0xffd54f);
+const _ringMorphColor = new THREE.Color();
 
 class LobbyAvatar {
-  constructor(kit, member) {
+  constructor(kit, member, fx = {}) {
     this.id = member.id;
+    this.fx = fx;
     this.body = kit.create(member.hue, member.skin);
     this.root = new THREE.Group();
     this.root.add(this.body.model);
@@ -31,19 +35,38 @@ class LobbyAvatar {
     this.ring.rotation.x = -Math.PI / 2;
     this.ring.position.y = 0.02;
     this.root.add(this.ring);
+    this.ringBaseColor = WAITING.clone();
     this.target = new THREE.Vector3();
     this.tag = null;
     this.ready = null;
     this.wave = 0;
-    this.turn = 0; // what is left of the full turn that shows off a new skin (radians)
     this.skin = member.skin;
+    this.morph = new SkinMorphController({
+      initialSkin: member.skin,
+      onRequestTexture: (id, gen) => {
+        this.body.requestSkin(id, (tex) => this.morph.onTextureLoaded(id, tex, gen));
+      },
+      onCommitTexture: (id, tex) => {
+        this.body.commitSkin(id, tex);
+      },
+      onCancelPending: (shownId) => {
+        this.body.cancelSkinRequest(shownId);
+      },
+      onBurst: (stage, palette) => {
+        this.fx.vfx?.skinMorphBurst?.(this.root.position, palette.primary, palette.accent, stage);
+      },
+      onSound: (stage) => {
+        this.fx.audio?.blip?.(stage === 'recompose' ? 'skinMorphSnap' : 'skinMorph');
+      },
+    });
     this.set(member, false);
   }
 
   set(member, host) {
-    if (member.skin !== this.skin) this.turn = Math.PI * 2;
-    this.skin = member.skin;
-    this.body.setSkin(member.skin);
+    if (member.skin !== this.skin) {
+      this.skin = member.skin;
+      this.morph.trigger(member.skin);
+    }
     const label = host ? `${member.name} ★` : member.name;
     if (this.tag?.userData.name !== label) {
       this.tag?.removeFromParent();
@@ -57,22 +80,40 @@ class LobbyAvatar {
       if (member.ready) this.body.action('stir'); // a little flourish when they ready up
       this.ready = member.ready;
     }
-    this.ring.material.color.copy(member.ready ? READY : host ? HOST : WAITING);
+    this.ringBaseColor.copy(member.ready ? READY : host ? HOST : WAITING);
+    this.ring.material.color.copy(this.ringBaseColor);
   }
 
   update(dt, t, camera, pointer, viewport) {
     this.mouseLook.restore();
     this.root.position.lerp(this.target, 1 - Math.exp(-6 * dt));
-    // A little idle sway under the gaze; keep the full turn when showing a new skin.
-    this.turn = Math.max(0, this.turn - dt * 4.5);
-    this.root.rotation.y = Math.sin(t * 0.6 + this.id) * 0.04 + this.turn;
+    this.morph.update(dt);
+    this.morph.applyToUniforms(this.body.morphUniforms);
+
+    // Compose elastic squash/pop cleanly on top of MODEL_SCALE
+    this.body.model.scale.set(
+      MODEL_SCALE * this.morph.scaleX,
+      MODEL_SCALE * this.morph.scaleY,
+      MODEL_SCALE * this.morph.scaleZ,
+    );
+
+    // A little idle sway under the gaze, plus a subtle front-facing flourish during morph.
+    this.root.rotation.y = Math.sin(t * 0.6 + this.id) * 0.04 + this.morph.twist;
     const pulse = this.ready ? 0.75 + 0.25 * Math.sin(t * 4) : 0.6;
-    this.ring.material.opacity = pulse;
+    if (this.morph.dissolve > 0.001) {
+      _ringMorphColor.setHex(this.morph.palette.primary);
+      this.ring.material.color.copy(this.ringBaseColor).lerp(_ringMorphColor, Math.min(1, this.morph.dissolve * 1.4));
+      this.ring.material.opacity = Math.min(1, pulse + this.morph.dissolve * 0.4);
+    } else {
+      this.ring.material.color.copy(this.ringBaseColor);
+      this.ring.material.opacity = pulse;
+    }
     this.body.update('idle', 0, false, 1, dt, 0);
-    this.mouseLook.update(dt, camera, pointer, viewport, this.turn > 0);
+    this.mouseLook.update(dt, camera, pointer, viewport, this.morph.active);
   }
 
   dispose() {
+    this.morph.dispose();
     this.root.removeFromParent();
     this.body.dispose();
     this.tag?.material.map.dispose();
@@ -80,9 +121,13 @@ class LobbyAvatar {
 }
 
 export class PartyScene {
-  /** @param {THREE.Scene} scene */
-  constructor(scene) {
+  /**
+   * @param {THREE.Scene} scene
+   * @param {{ vfx?: import('../vfx.js').VfxSystem, audio?: import('../audio.js').GameAudio }} [fx]
+   */
+  constructor(scene, fx = {}) {
     this.scene = scene;
+    this.fx = fx;
     this.kit = null;
     /** @type {Map<number, LobbyAvatar>} */
     this.avatars = new Map();
@@ -135,7 +180,7 @@ export class PartyScene {
     order.forEach((m, i) => {
       let a = this.avatars.get(m.id);
       if (!a) {
-        a = new LobbyAvatar(this.kit, m);
+        a = new LobbyAvatar(this.kit, m, this.fx);
         this.avatars.set(m.id, a);
         this.scene.add(a.root);
         const side = i % 2 ? -1 : 1;

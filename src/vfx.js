@@ -227,6 +227,98 @@ export class VfxSystem {
   }
 
   /**
+   * Alchemical spore-spark burst around a lobby Mushy during TSL skin decompose/recompose.
+   * Uses only pre-warmed particle pools and fixed flash lights (zero shader recompiles, zero GC spikes).
+   * @param {THREE.Vector3} basePos feet world position of the avatar
+   * @param {number} primaryHex target skin signature glow colour
+   * @param {number} accentHex bright alchemical gold/core highlight colour
+   * @param {'decompose' | 'recompose'} [stage]
+   */
+  skinMorphBurst(basePos, primaryHex = 0x45f5c6, accentHex = 0xffdf7a, stage = 'decompose') {
+    const bx = basePos.x;
+    const by = basePos.y;
+    const bz = basePos.z;
+    const isRecompose = stage === 'recompose';
+
+    // Luminous alchemical rings framing the transition (ground ellipse + subtle tilted halo on recompose)
+    const ringPos = new THREE.Vector3(bx, by + (isRecompose ? 0.14 : 0.2), bz);
+    this._spawnRing(
+      ringPos,
+      isRecompose ? accentHex : primaryHex,
+      isRecompose ? 0.2 : 0.24,
+      isRecompose ? 0.82 : 0.62,
+      isRecompose ? 0.36 : 0.32,
+      isRecompose ? 0.82 : 0.68,
+      true,
+    );
+    if (isRecompose) {
+      this._spawnRing(
+        new THREE.Vector3(bx, by + 0.92, bz),
+        primaryHex,
+        0.16,
+        0.64,
+        0.32,
+        0.55,
+        true,
+        new THREE.Euler(0.72, 0.25, 0.34),
+      );
+    }
+
+    // Rising swirling spore sparks & twinkling 4-point star motes hugging Mushy's silhouette
+    const sparkCount = isRecompose ? 10 : 12;
+    for (let i = 0; i < sparkCount; i++) {
+      const a = (i / sparkCount) * Math.PI * 2 + Math.random() * 0.45;
+      const r = isRecompose ? 0.22 + Math.random() * 0.26 : 0.16 + Math.random() * 0.24;
+      const h = isRecompose ? 0.25 + Math.random() * 1.38 : 0.12 + Math.random() * 1.25;
+      const pos = new THREE.Vector3(bx + Math.cos(a) * r, by + h, bz + Math.sin(a) * r);
+      const radial = isRecompose ? 1.15 + Math.random() * 1.25 : 0.55 + Math.random() * 0.85;
+      const vel = new THREE.Vector3(
+        Math.cos(a) * radial - Math.sin(a) * 0.5,
+        isRecompose ? 0.45 + Math.random() * 1.15 : 1.05 + Math.random() * 1.35,
+        Math.sin(a) * radial + Math.cos(a) * 0.5,
+      );
+      const col = i % 3 === 0 ? accentHex : primaryHex;
+      this._spawnSpark(pos, vel, col, 0.042 + Math.random() * 0.032, 0.36 + Math.random() * 0.2, isRecompose ? 1.2 : -0.8);
+    }
+
+    const starCount = isRecompose ? 12 : 8;
+    for (let i = 0; i < starCount; i++) {
+      const a = (i / starCount) * Math.PI * 2 + Math.random() * 0.5;
+      const r = 0.2 + Math.random() * 0.36;
+      const h = 0.22 + Math.random() * 1.48;
+      const pos = new THREE.Vector3(bx + Math.cos(a) * r, by + h, bz + Math.sin(a) * r);
+      const out = isRecompose ? 0.75 + Math.random() * 0.85 : 0.3 + Math.random() * 0.55;
+      const vel = new THREE.Vector3(
+        Math.cos(a) * out,
+        0.55 + Math.random() * 0.95,
+        Math.sin(a) * out,
+      );
+      const col = i % 2 === 0 ? accentHex : primaryHex;
+      this._spawnStar(pos, vel, col, 0.13 + Math.random() * 0.09, 0.42 + Math.random() * 0.22);
+    }
+
+    // Floating organic spore bubbles rising off the silhouette during decompose/peak
+    const bubbleCount = isRecompose ? 4 : 6;
+    for (let i = 0; i < bubbleCount; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = 0.14 + Math.random() * 0.28;
+      const h = 0.25 + Math.random() * 1.25;
+      const pos = new THREE.Vector3(bx + Math.cos(a) * r, by + h, bz + Math.sin(a) * r);
+      const vel = new THREE.Vector3(Math.cos(a) * 0.28, 0.85 + Math.random() * 0.75, Math.sin(a) * 0.28);
+      this._spawnBubbleMote(pos, vel, i % 2 ? accentHex : primaryHex, 0.036 + Math.random() * 0.028, 0.44 + Math.random() * 0.2);
+    }
+
+    // Soft transient glow on the clearing floor & avatar
+    this._spawnLightFlash(
+      new THREE.Vector3(bx, by + 1.0, bz + 0.15),
+      isRecompose ? accentHex : primaryHex,
+      isRecompose ? 2.1 : 1.5,
+      4.8,
+      isRecompose ? 0.32 : 0.26,
+    );
+  }
+
+  /**
    * Stylized cartoon explosion: fiery core pop, billowing toon smoke puffs, radial crystal sparks,
    * double shockwave rings, dynamic flash light, and camera trauma shake.
    */

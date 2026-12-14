@@ -494,6 +494,16 @@ export class GameAudio {
       case 'click':
         tone('triangle', 1250, 900, 0, 0.05, 0.06);
         break;
+      case 'skinMorph':
+        // Delicate alchemical spore shimmer as Mushy decomposes
+        rustle(0, 0.24, 900, 2600, 0.1);
+        [523.25, 659.25, 783.99].forEach((f, i) => tone('sine', f, f * 1.12, i * 0.045, 0.18, 0.045));
+        break;
+      case 'skinMorphSnap':
+        // Tactile crisp pop + warm crystalline settle as the new skin snaps into place
+        tone('sine', 420, 1180, 0, 0.16, 0.075);
+        tone('triangle', 880, 1318, 0.035, 0.22, 0.05);
+        break;
       case 'giant':
         tone('sawtooth', 220, 55, 0, 0.9, 0.12);
         tone('sine', 110, 40, 0.1, 0.9, 0.2);

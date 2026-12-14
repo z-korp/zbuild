@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { uniform, dot, normalView, positionViewDirection, attribute, materialColor, vec4, mix } from 'three/tsl';
 import { toPeakToon } from './materials.js';
+import { attachSkinMorphShader } from './skinMorph.js';
 import { isSkin, skinOf, skinTextureUrl } from '../shared/skins.js';
 
 // Shared helpers for public/models/mushy_33anims.glb (Mixamo skeleton, 61 nodes,
@@ -226,6 +227,7 @@ export function createMushyMaterial(source, { hue = null, pov = false, skin = nu
   const faceInk = attribute('faceInk', 'float');
   mat.colorNode = vec4(mix(materialColor.rgb, ink.color, faceInk), materialColor.a);
   mat.emissiveNode = mix(emissive, ink.color.mul(ink.glow), faceInk);
+  if (!pov) attachSkinMorphShader(mat);
   mat.userData.ink = ink;
   mat.userData.brewGlow = brewGlow;
   mat.userData.baseMap = mat.map;
@@ -242,12 +244,14 @@ export function createMushyMaterial(source, { hue = null, pov = false, skin = nu
 // (1024 px with mipmaps is about 5.6 MB of VRAM each), so a long session never piles up every skin.
 const IDLE_SKINS = 6;
 const skinTextures = new Map();
+const loadedSkinTextures = new Map();
 /** Unworn skin ids, least recently worn first. */
 const idleSkins = new Set();
 const textureLoader = new THREE.TextureLoader();
 /** The live Mushy materials that wear a skin (released with releaseMushySkins). */
 const wearers = new Set();
 const LIGHT_INK = new THREE.Color(0xf6ead0);
+const DARK_INK = new THREE.Color(0, 0, 0);
 
 /** Skin `id`'s texture, loading (a promise) the first time it is asked for. */
 function skinTexture(id, like) {
@@ -265,12 +269,14 @@ function skinTexture(id, like) {
           tex.anisotropy = like.anisotropy;
         }
         tex.needsUpdate = true;
+        if (skinTextures.get(id) === entry) loadedSkinTextures.set(id, tex);
         return tex;
       },
       (err) => {
         // A later wear tries again
         if (skinTextures.get(id) === entry) {
           skinTextures.delete(id);
+          loadedSkinTextures.delete(id);
           idleSkins.delete(id);
         }
         console.warn(`[skins] could not load ${id}`, err?.message ?? err);
@@ -293,6 +299,7 @@ function sweepSkinTextures() {
   for (const id of idleSkins) {
     if (idleSkins.size <= IDLE_SKINS) break;
     idleSkins.delete(id);
+    loadedSkinTextures.delete(id);
     skinTextures.get(id)?.then((tex) => tex?.dispose());
     skinTextures.delete(id);
   }
@@ -301,8 +308,52 @@ function sweepSkinTextures() {
 /** Paint the eyes and mouth in skin `id`'s ink (black, or cream on a dark face). */
 function setInk(mat, id) {
   const light = isSkin(id) && skinOf(id).ink === 'light';
-  mat.userData.ink?.color.value.copy(light ? LIGHT_INK : new THREE.Color(0, 0, 0));
+  mat.userData.ink?.color.value.copy(light ? LIGHT_INK : DARK_INK);
   if (mat.userData.ink) mat.userData.ink.glow.value = light ? 0.35 : 0;
+}
+
+/**
+ * Request skin `id`'s texture for `mat` without rebinding `mat.map` yet (used by the TSL
+ * dissolve morph so the old skin stays visible while decomposing and swaps at the peak).
+ * Preserves `wearers` and `IDLE_SKINS = 6` VRAM disposal.
+ */
+export function requestMushySkin(mat, id, onReady) {
+  if (!mat.userData.baseMap) return;
+  wearers.add(mat);
+  mat.userData.skinId = id;
+  if (!isSkin(id)) {
+    sweepSkinTextures();
+    onReady?.(null);
+    return;
+  }
+  const cached = loadedSkinTextures.get(id);
+  if (cached) {
+    sweepSkinTextures();
+    onReady?.(cached);
+    return;
+  }
+  skinTexture(id, mat.userData.baseMap).then((tex) => {
+    if (mat.userData.skinId !== id || !wearers.has(mat)) return;
+    onReady?.(tex);
+  });
+}
+
+/** Commit a loaded skin texture onto `mat`, updating face ink and sweeping now-unworn textures. */
+export function commitMushySkin(mat, id, tex) {
+  if (!tex || !mat.userData.baseMap || !wearers.has(mat)) return false;
+  mat.map = tex;
+  mat.userData.skinId = id;
+  mat.userData.shownSkin = id;
+  setInk(mat, id);
+  sweepSkinTextures();
+  return true;
+}
+
+/** Cancel a pending morph texture request when reverting to the already-shown skin. */
+export function cancelMushySkinRequest(mat, shownId) {
+  if (!mat.userData.baseMap || !wearers.has(mat)) return;
+  mat.userData.skinId = shownId;
+  sweepSkinTextures();
 }
 
 /**
@@ -311,15 +362,9 @@ function setInk(mat, id) {
  */
 export function setMushySkin(mat, id) {
   if (!mat.userData.baseMap) return;
-  wearers.add(mat);
-  mat.userData.skinId = id;
-  if (!isSkin(id)) return sweepSkinTextures();
-  skinTexture(id, mat.userData.baseMap).then((tex) => {
+  requestMushySkin(mat, id, (tex) => {
     if (!tex || mat.userData.skinId !== id || !wearers.has(mat)) return; // a later pick won, or released
-    mat.map = tex;
-    mat.userData.shownSkin = id;
-    setInk(mat, id);
-    sweepSkinTextures(); // the skin it showed before may be free now
+    commitMushySkin(mat, id, tex);
   });
 }
 

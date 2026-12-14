@@ -7,9 +7,13 @@ import {
   createMushyMaterial,
   normalizeMushyArmature,
   setMushySkin,
+  requestMushySkin,
+  commitMushySkin,
+  cancelMushySkinRequest,
   releaseMushySkins,
   prepareMushyClip,
 } from './mushy.js';
+import { collectSkinMorphUniforms } from './skinMorph.js';
 
 // Full-body character (public/models/mushy_33anims.glb): Mixamo skeleton with 33 real animations.
 // Normalized to ~1.72 m tall with feet planted at y = 0 facing +Z. Horizontal root motion on
@@ -269,6 +273,7 @@ export class Apprentice {
       o.material = createMushyMaterial(o.material, { hue, pov: false, skin });
     });
     this.skin = skin;
+    this.morphUniforms = collectSkinMorphUniforms(this.model);
 
     this.sockets = attachMushySockets(this.model);
     this.rightArmBone = this.model.getObjectByName('mixamorigRightArm');
@@ -667,6 +672,36 @@ export class Apprentice {
     this.skin = id;
     this.model.traverse((o) => {
       if (o.isMesh) setMushySkin(o.material, id);
+    });
+  }
+
+  /** Begin loading skin `id` for a TSL morph transition without rebinding `map` yet. */
+  requestSkin(id, onReady) {
+    let notified = false;
+    this.model.traverse((o) => {
+      if (!o.isMesh || !o.material?.userData?.baseMap) return;
+      requestMushySkin(o.material, id, (tex) => {
+        if (notified) return;
+        notified = true;
+        onReady?.(tex);
+      });
+    });
+    if (!notified && !this.morphUniforms.length) onReady?.(null);
+  }
+
+  /** Commit a loaded skin texture onto all body meshes at the morph peak. */
+  commitSkin(id, tex) {
+    this.skin = id;
+    this.model.traverse((o) => {
+      if (o.isMesh && o.material?.userData?.baseMap) commitMushySkin(o.material, id, tex);
+    });
+  }
+
+  /** Cancel a pending skin request when reversing back to the currently shown skin. */
+  cancelSkinRequest(shownId) {
+    this.skin = shownId;
+    this.model.traverse((o) => {
+      if (o.isMesh && o.material?.userData?.baseMap) cancelMushySkinRequest(o.material, shownId);
     });
   }
 
