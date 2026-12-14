@@ -12,6 +12,7 @@ import {
   pow,
   dot,
   max,
+  min,
   abs,
   length,
   fract,
@@ -39,6 +40,7 @@ import { fx, hearthFlicker } from './beauty.js';
 import { groundDetail } from './groundDetail.js';
 import { getDecorTexture, triplanarDecorNode } from './decorTextures.js';
 import { getFoliageTexture } from './foliageTextures.js';
+import { voronoi2D } from './liquids.js';
 
 // Shared Peak-style stylized toon material system and procedural TSL shaders.
 // Bright, luminous shadow floor (no muddy dark purple), warm sunlit plaster & flagstones,
@@ -797,34 +799,74 @@ export function createVolumetricMoonbeamMaterial(opacity = 0.125) {
 }
 
 /**
- * Animated moonlit night pond water shader for Blender `Forest_Pond_Water`:
- * world-space organic ripples, subtle Fresnel twilight reflection, soft perturbed-normal
- * moon reflection path (organic shimmer, zero harsh square highlight), and feathered banks.
+ * Stylized moonlit night pond water shader in pure WebGPU TSL:
+ * - Smooth animated vertex ripples (tapered softly at the banks so it never clips soil/lilies)
+ * - Dual-layer animated Voronoi stylized caustics (Wind-Waker / Peak web lattice + subsurface depth)
+ * - Deep midnight-indigo center transitioning smoothly to translucent turquoise-cyan shallows
+ * - Crisp animated moonlit shoreline foam lace + pulsing bank lap-waves + lily-pad & rock meniscus rings
+ * - Fresnel moonlit sky reflection (respecting `fx.reflect`) and crisp dancing moonlight diamond sparkles
  */
-export function createNightPondWaterMaterial(pond = { x: -16.2, z: 16.0, rx: 3.9, rz: 3.1 }, moonDir = MOON_DIR) {
+export function createNightPondWaterMaterial(
+  pond = { x: -16.2, z: 16.0, rx: 3.9, rz: 3.1 },
+  moonDir = MOON_DIR,
+  { lilies = [], stones = [] } = {}
+) {
   const mat = new THREE.MeshBasicNodeMaterial({
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
 
+  // Local disc coordinates (plane rotated -90° around X, scaled by rx, rz in XY, 1 in Z)
+  const localR = length(positionLocal.xy);
+  const t = time;
+
+  // Smooth organic vertex ripples tapered cleanly to 0 near the pond rim so banks never clip
+  const worldApproxX = positionLocal.x.mul(float(pond.rx)).add(float(pond.x));
+  const worldApproxZ = positionLocal.y.negate().mul(float(pond.rz)).add(float(pond.z));
+  const waveTaper = smoothstep(0.92, 0.42, localR);
+  const vWave = sin(worldApproxX.mul(1.85).add(worldApproxZ.mul(0.95)).add(t.mul(1.15)))
+    .mul(0.0055)
+    .add(cos(worldApproxX.mul(1.1).sub(worldApproxZ.mul(2.15)).sub(t.mul(0.92))).mul(0.0045));
+  mat.positionNode = positionLocal.add(vec3(0, 0, vWave.mul(waveTaper)));
+
   const wx = positionWorld.x;
   const wz = positionWorld.z;
+  const wp = vec2(wx, wz);
+
+  // Organic warped radial shore coordinate so the shoreline feels hand-painted, not a rigid ellipse
   const rx = wx.sub(float(pond.x)).div(float(pond.rx));
   const rz = wz.sub(float(pond.z)).div(float(pond.rz));
-  const r = length(vec2(rx, rz)).clamp(0.0, 1.25);
+  const rRaw = length(vec2(rx, rz)).clamp(0.0, 1.25);
+  const edgeWarp = mx_noise_float(vec3(wp.mul(0.75), t.mul(0.06))).mul(0.085);
+  const r = rRaw.add(edgeWarp).clamp(0.0, 1.25);
 
-  // Two gentle scrolling ripple octaves + subtle concentric breathing
-  const t1 = time.mul(0.85);
-  const t2 = time.mul(0.62);
-  const waveA = sin(wx.mul(2.4).add(t1)).mul(cos(wz.mul(2.1).sub(t2)));
-  const waveB = sin(wx.mul(4.1).sub(wz.mul(3.3)).add(time.mul(1.15))).mul(0.5);
-  const rings = sin(r.mul(14.0).sub(time.mul(1.35))).mul(0.25);
-  const rippleVal = waveA.mul(0.55).add(waveB.mul(0.35)).add(rings).mul(0.5).add(0.5);
+  // Organic fluid domain warp so Voronoi caustics flow like liquid light webs (zero rigid polygons)
+  const driftA = mx_noise_float(vec3(wp.mul(0.52).add(vec2(t.mul(0.08), t.mul(-0.06))), t.mul(0.11)));
+  const driftB = mx_noise_float(vec3(wp.mul(0.52).sub(vec2(t.mul(0.06), t.mul(0.07))).add(vec2(4.1, -2.7)), t.mul(0.11)));
+  const driftFine = mx_noise_float(vec3(wp.mul(1.35).add(vec2(t.mul(-0.09), t.mul(0.07))), t.mul(0.16)));
+  const pw = wp.add(vec2(driftA, driftB).mul(0.68)).add(vec2(driftFine, driftFine.negate()).mul(0.18));
 
-  // Perturbed water surface normal for soft organic moon shimmer & Fresnel sky bounce
-  const nx = cos(wx.mul(2.4).add(t1)).mul(0.075).add(cos(wx.mul(4.1).sub(wz.mul(3.3)).add(time.mul(1.15))).mul(0.045));
-  const nz = sin(wz.mul(2.1).sub(t2)).mul(0.075).sub(cos(wx.mul(4.1).sub(wz.mul(3.3)).add(time.mul(1.15))).mul(0.035));
+  const vorA = voronoi2D(pw.mul(1.08).add(vec2(t.mul(0.09), t.mul(-0.06))), t.mul(0.62));
+  const vorB = voronoi2D(pw.mul(1.92).add(vec2(t.mul(-0.11), t.mul(0.085))).add(vec2(2.9, -4.3)), t.mul(0.92));
+  const causticA = smoothstep(0.17, 0.018, vorA.y.sub(vorA.x));
+  const causticB = smoothstep(0.16, 0.016, vorB.y.sub(vorB.x));
+  const causticCross = causticA.mul(causticB);
+
+  // Fine surface wave pattern for ripples & normal perturbation
+  const waveA = sin(wx.mul(2.3).add(wz.mul(1.1)).add(t.mul(1.05)));
+  const waveB = cos(wx.mul(1.6).sub(wz.mul(2.7)).sub(t.mul(0.85)));
+  const rippleVal = waveA.mul(0.35).add(waveB.mul(0.35)).add(causticA.mul(0.55)).mul(0.5).add(0.45).clamp(0.0, 1.0);
+
+  // Perturbed water surface normal combining wave slope + stylized Voronoi caustic facets
+  const nx = cos(wx.mul(2.3).add(wz.mul(1.1)).add(t.mul(1.05)))
+    .mul(0.085)
+    .add(causticA.sub(0.5).mul(0.11))
+    .add(causticB.sub(0.5).mul(0.06));
+  const nz = sin(wx.mul(1.6).sub(wz.mul(2.7)).sub(t.mul(0.85)))
+    .mul(0.085)
+    .sub(causticA.sub(0.5).mul(0.09))
+    .add(causticB.sub(0.5).mul(0.06));
   const waterN = normalize(vec3(nx, float(1.0), nz));
 
   const viewDir = normalize(cameraPosition.sub(positionWorld));
@@ -833,36 +875,94 @@ export function createNightPondWaterMaterial(pond = { x: -16.2, z: 16.0, rx: 3.9
   const ndotv = dot(waterN, viewDir).clamp(0.0, 1.0);
   const ndoth = dot(waterN, halfVec).clamp(0.0, 1.0);
 
-  // Deep velvety night pond base + gentle cel-blended ripple bands
-  const deepWater = color(0x0b223a);
-  const midWater = color(0x163f5f);
-  const lightWater = color(0x276282);
-  let water = mix(deepWater, midWater, smoothstep(0.28, 0.7, rippleVal));
-  water = mix(water, lightWater, smoothstep(0.68, 0.92, rippleVal).mul(0.45));
+  // Rich stylized depth ramp: deep midnight-indigo center -> nocturnal cerulean -> translucent turquoise shallows
+  const shallow = smoothstep(0.46, 0.96, r);
+  const deepIndigo = color(0x051833);
+  const midCerulean = color(0x0e3b62);
+  const shallowTurquoise = color(0x1e7d98);
+  const causticAqua = color(0x66dff0);
+  const causticDeep = color(0x1f6b94);
 
-  // Soft Fresnel sky reflection at grazing viewing angles
-  const fresnel = pow(ndotv.oneMinus(), float(2.8));
-  water = mix(water, color(0x3a6496), fresnel.mul(0.52));
+  let water = mix(deepIndigo, midCerulean, smoothstep(0.15, 0.72, r.mul(0.8).add(vorA.x.mul(0.28))));
+  water = mix(water, shallowTurquoise, shallow.mul(0.82));
 
-  // Organic broken moonlight reflection across ripples (soft smoothstep falloff, no square glint)
-  const moonSpecWide = pow(ndoth, float(14.0)).mul(smoothstep(0.95, 0.2, r));
-  const moonSpecSparkle = pow(ndoth, float(48.0)).mul(smoothstep(0.35, 0.85, rippleVal)).mul(smoothstep(0.92, 0.15, r));
-  // Beauty `reflect`: the analytic sky/moon reflection replaces most of the fake moon specular
-  const fakeSpec = float(1).sub(fx.reflect.mul(0.75));
-  water = water.add(color(0x8ec4f4).mul(moonSpecWide).mul(0.34).mul(fakeSpec));
-  water = water.add(color(0xd8eeff).mul(moonSpecSparkle).mul(0.58).mul(fakeSpec));
-  const fineN = normalize(waterN.add(vec3(sin(wx.mul(23.0).add(wz.mul(7.0)).add(time.mul(1.9))).mul(0.07), 0, cos(wz.mul(19.0).sub(wx.mul(5.0)).sub(time.mul(1.6))).mul(0.07))));
-  water = water.add(waterReflection(fineN, viewDir, 0.9).mul(smoothstep(1.0, 0.7, r)).mul(fx.reflect));
+  // Stylized dual-layer aquatic caustics (subsurface indigo-cyan web + crisp luminous surface lattice)
+  const depthVis = smoothstep(1.02, 0.25, r);
+  water = mix(water, causticDeep, causticB.mul(0.38).mul(depthVis));
+  water = mix(water, causticAqua, causticA.mul(mix(float(0.32), float(0.56), shallow)).mul(smoothstep(1.02, 0.78, r)));
+  water = water.add(color(0xaef6ff).mul(causticCross.mul(0.38).mul(smoothstep(1.0, 0.55, r))));
 
-  // Subtle silvery-foam shore caress along the pond rim
-  const shoreBand = smoothstep(0.76, 0.94, r).mul(smoothstep(1.06, 0.95, r));
-  const shoreFoam = shoreBand.mul(smoothstep(0.35, 0.78, rippleVal));
-  water = mix(water, color(0x98cedc), shoreFoam.mul(0.42));
+  // Soft Fresnel moonlit sky reflection at grazing viewing angles + analytic sky/moon reflection (`fx.reflect`)
+  const fresnel = pow(ndotv.oneMinus(), float(2.6));
+  water = mix(water, color(0x3a6fa8), fresnel.mul(0.48));
+  const fineN = normalize(
+    waterN.add(
+      vec3(
+        sin(wx.mul(18.0).add(wz.mul(6.0)).add(t.mul(1.8))).mul(0.06),
+        0,
+        cos(wz.mul(16.0).sub(wx.mul(5.0)).sub(t.mul(1.5))).mul(0.06)
+      )
+    )
+  );
+  water = water.add(waterReflection(fineN, viewDir, 0.95).mul(smoothstep(1.02, 0.62, r)).mul(fx.reflect));
+
+  // Crisp dancing moonlight specular glints (wide moon path + razor-sharp diamond sparkles on crests)
+  const fakeSpec = float(1).sub(fx.reflect.mul(0.48));
+  const moonSpecWide = pow(ndoth, float(18.0)).mul(smoothstep(0.98, 0.18, r));
+  const moonSparkle = pow(ndoth, float(76.0))
+    .mul(smoothstep(0.18, 0.68, causticA.mul(0.8).add(rippleVal.mul(0.45))))
+    .mul(smoothstep(0.96, 0.12, r));
+  water = water.add(color(0x8ec8f8).mul(moonSpecWide).mul(0.32).mul(fakeSpec));
+  water = water.add(color(0xedf8ff).mul(moonSparkle).mul(1.35));
+
+  // Crisp Wind-Waker / Peak-style moonlit shoreline foam bands hugging the pond bank
+  const shoreNoise = mx_noise_float(vec3(wp.mul(2.1), t.mul(0.28))).mul(0.5).add(0.5);
+  const foamLace = causticB.mul(0.58).add(shoreNoise.mul(0.56));
+  // Primary crisp frothy foam collar right along the bank edge
+  const bankCollar = smoothstep(0.84, 0.94, r)
+    .mul(smoothstep(1.05, 0.95, r))
+    .mul(smoothstep(0.32, 0.58, foamLace));
+  // Gentle animated lap-ripple band pulsing lazily inward/outward in the shallows
+  const lapWave = sin(r.mul(28.0).sub(t.mul(1.85)).add(driftA.mul(2.4))).mul(0.5).add(0.5);
+  const bankLap = smoothstep(0.78, 0.92, lapWave)
+    .mul(smoothstep(0.68, 0.9, r))
+    .mul(smoothstep(0.98, 0.9, r))
+    .mul(smoothstep(0.3, 0.56, foamLace));
+
+  // Delicate, noise-broken water-tension meniscus & concentric ripples around floating lily pads and shore rocks
+  let obsFoam = float(0.0);
+  const lilyBreak = smoothstep(0.22, 0.68, shoreNoise.mul(0.75).add(causticB.mul(0.35)));
+  for (const l of lilies) {
+    const rad = l.big ? 0.34 * l.s : 0.23 * l.s;
+    const dl = length(wp.sub(vec2(pond.x + l.dx, pond.z + l.dz))).sub(float(rad));
+    const tightRing = smoothstep(0.11, 0.0, abs(dl)).mul(lilyBreak.mul(0.45).add(0.4)).mul(0.48);
+    const ripplePulse = sin(dl.mul(17.0).sub(t.mul(1.75)).add(driftA.mul(1.6))).mul(0.5).add(0.5);
+    const haloRing = smoothstep(0.84, 0.95, ripplePulse)
+      .mul(smoothstep(0.46, 0.06, dl))
+      .mul(smoothstep(-0.02, 0.04, dl))
+      .mul(lilyBreak)
+      .mul(0.38);
+    obsFoam = obsFoam.max(tightRing.max(haloRing));
+  }
+  for (const st of stones) {
+    const ds = length(wp.sub(vec2(st.x, st.z))).sub(float(st.radius * 0.95));
+    const stoneCollar = smoothstep(0.24, 0.0, abs(ds)).mul(smoothstep(0.32, 0.6, foamLace)).mul(0.82);
+    const stoneLap = smoothstep(0.78, 0.93, sin(ds.mul(14.0).sub(t.mul(1.85)).add(driftA.mul(1.8))).mul(0.5).add(0.5))
+      .mul(smoothstep(0.66, 0.1, ds))
+      .mul(smoothstep(-0.02, 0.08, ds))
+      .mul(lilyBreak)
+      .mul(0.46);
+    obsFoam = obsFoam.max(stoneCollar.max(stoneLap));
+  }
+
+  const totalFoam = bankCollar.max(bankLap.mul(0.72)).max(obsFoam.mul(smoothstep(1.04, 0.85, r))).clamp(0.0, 1.0);
+  const foamColor = color(0xcff3ff).mul(1.06);
+  water = mix(water, foamColor, totalFoam.mul(0.82));
 
   mat.colorNode = water;
-  // Slightly translucent near edges so Blender's sculpted M_Pond_Bed reads cleanly underneath
-  const depthAlpha = mix(float(0.88), float(0.64), smoothstep(0.55, 1.02, r));
-  mat.opacityNode = depthAlpha.mul(smoothstep(1.12, 0.94, r));
+  // Deep center is richer & more opaque; shallows stay softly translucent so the recessed pond bed reads cleanly underneath
+  const depthAlpha = mix(float(0.92), float(0.68), smoothstep(0.48, 0.96, r).mul(totalFoam.oneMinus()));
+  mat.opacityNode = depthAlpha.mul(smoothstep(1.08, 0.93, r));
   return mat;
 }
 
@@ -888,26 +988,45 @@ export function waterReflection(waterN, viewDir, strength = 1) {
 }
 
 /**
- * Rain puddle on the trails (beauty `reflect`): irregular wet edge, near-mirror surface with a
- * faint slow ripple, reflecting the moon and the sky gradient. Uses a unit circle mesh.
+ * Stylized moonlit rain puddle on the trails (beauty `reflect`):
+ * translucent twilight water mirror with gentle concentric wind/drop ripples, subtle Voronoi
+ * moon-sky sheen even at steep downward angles, and a crisp silver-blue wet meniscus rim.
  */
 export function createPuddleMaterial() {
   const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
   const seed = modelPosition.x.mul(1.37).add(modelPosition.z.mul(2.11));
   const p = positionLocal.xy;
   const ang = p.y.atan(p.x);
-  const wobble = sin(ang.mul(3.0).add(seed)).mul(0.1).add(sin(ang.mul(7.0).sub(seed.mul(1.7))).mul(0.05));
+  const wobble = sin(ang.mul(3.0).add(seed)).mul(0.11).add(sin(ang.mul(7.0).sub(seed.mul(1.7))).mul(0.055));
   const r = length(p).add(wobble);
+
   const wx = positionWorld.x;
   const wz = positionWorld.z;
-  const nx = sin(wx.mul(9.0).add(time.mul(0.9)).add(seed)).mul(0.012);
-  const nz = cos(wz.mul(8.0).sub(time.mul(0.7))).mul(0.012);
+  const dropPhase = fract(time.mul(0.38).add(seed.mul(0.73)));
+  const dropR = length(p.sub(vec2(sin(seed).mul(0.24), cos(seed.mul(1.3)).mul(0.24))));
+  const dropRing = smoothstep(0.09, 0.0, abs(dropR.sub(dropPhase.mul(0.65)))).mul(smoothstep(1.0, 0.2, dropPhase));
+
+  const nx = sin(wx.mul(7.5).add(time.mul(1.1)).add(seed)).mul(0.032).add(dropRing.mul(0.05));
+  const nz = cos(wz.mul(6.8).sub(time.mul(0.9))).mul(0.032).sub(dropRing.mul(0.05));
   const waterN = normalize(vec3(nx, float(1.0), nz));
   const viewDir = normalize(cameraPosition.sub(positionWorld));
-  const base = color(0x0a121d);
-  mat.colorNode = base.add(waterReflection(waterN, viewDir, 1.1));
-  const wetRim = smoothstep(0.98, 0.78, r);
-  mat.opacityNode = wetRim.mul(0.9);
+  const ndotv = dot(waterN, viewDir).clamp(0.0, 1.0);
+  const reflected = reflect(viewDir.negate(), waterN);
+
+  // Boosted twilight sky-mirror floor so downward glances catch moonlit sky instead of turning black
+  const skyMirror = moonSkyRadiance(reflected);
+  const reflWeight = pow(ndotv.oneMinus(), float(2.6)).mul(0.68).add(0.32);
+  const puddleTint = mix(color(0x0f2542), color(0x1c4066), smoothstep(0.15, 0.85, r));
+  let col = mix(puddleTint, skyMirror, reflWeight);
+  col = col.add(color(0x98d2ff).mul(dropRing.mul(0.26)));
+
+  // Delicate wet meniscus highlight right along the organic puddle contour
+  const meniscus = smoothstep(0.88, 0.78, r).mul(smoothstep(0.7, 0.79, r));
+  col = col.add(color(0x88c4ee).mul(meniscus.mul(0.12)));
+
+  mat.colorNode = col;
+  const wetRim = smoothstep(0.96, 0.74, r);
+  mat.opacityNode = wetRim.mul(mix(float(0.78), float(0.56), smoothstep(0.45, 0.88, r)));
   return mat;
 }
 

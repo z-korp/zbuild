@@ -33,6 +33,7 @@ import {
   rimLightNode,
 } from './materials.js';
 import { acidPoolDressing } from './acidPool.js';
+import { createSubdividedDiscGeometry } from './liquids.js';
 import { createGrassField } from './grass.js';
 import { createPathLeaves } from './pathLeaves.js';
 import { createGroundRelief } from './groundRelief.js';
@@ -51,6 +52,19 @@ import { addMoonbeamMotes } from './motes.js';
 const WORLD_SPAN = 136;
 const loader = new GLTFLoader();
 let pathSurface = null;
+
+/** Floating lily pads in the SW Forest Pond (shared between mesh placement and water meniscus shader). */
+const POND_LILIES = [
+  { dx: -1.4, dz: -0.8, rot: 0.4, s: 1.12, big: true },
+  { dx: 1.1, dz: -1.2, rot: 2.1, s: 0.95, big: false },
+  { dx: -0.4, dz: 1.1, rot: 3.8, s: 1.2, big: true },
+  { dx: 1.6, dz: 0.65, rot: 5.2, s: 1.0, big: true },
+  { dx: -2.1, dz: 0.6, rot: 1.2, s: 0.9, big: false },
+  { dx: 0.35, dz: -0.15, rot: 4.4, s: 1.05, big: true },
+  { dx: -0.9, dz: 0.25, rot: 2.8, s: 0.85, big: false },
+  { dx: 0.85, dz: 1.35, rot: 0.9, s: 0.9, big: false },
+  { dx: -1.8, dz: -1.3, rot: 4.9, s: 0.82, big: false },
+];
 
 /** Visual relief is shallow and walkable; existing quest/prop colliders still take precedence. */
 export const walkableGroundHeight = (x, z) => pathSurface?.(x, z) ?? Math.max(0, groundElevation(x, z));
@@ -310,11 +324,16 @@ function buildGroundAndPond(scene) {
   floor.raycast = () => {};
   scene.add(floor);
 
-  const pondWater = new THREE.Mesh(new THREE.CircleGeometry(1.0, 44), createNightPondWaterMaterial(POND));
+  const marshEdgeStones = ZONE_PROPS.flatStones.filter((st) => st.kind === 'mossy');
+  const pondWater = new THREE.Mesh(
+    createSubdividedDiscGeometry(1.0, 72, 24),
+    createNightPondWaterMaterial(POND, MOON_DIR, { lilies: POND_LILIES, stones: marshEdgeStones })
+  );
   pondWater.name = 'forest_pond_water';
   pondWater.rotation.x = -Math.PI / 2;
   pondWater.scale.set(POND.rx * 1.02, POND.rz * 1.02, 1);
   pondWater.position.set(POND.x, 0.025, POND.z);
+  pondWater.renderOrder = 2;
   pondWater.raycast = () => {};
   scene.add(pondWater);
   return { trailTex, detailTex, relief };
@@ -756,23 +775,12 @@ async function populateCc0Forest(group) {
   });
 
   // SW Forest Pond: Kenney CC0 lily pads floating cleanly on the moonlit water surface
-  const pondLilies = [
-    { dx: -1.4, dz: -0.8, rot: 0.4, s: 1.12, big: true },
-    { dx: 1.1, dz: -1.2, rot: 2.1, s: 0.95, big: false },
-    { dx: -0.4, dz: 1.1, rot: 3.8, s: 1.2, big: true },
-    { dx: 1.6, dz: 0.65, rot: 5.2, s: 1.0, big: true },
-    { dx: -2.1, dz: 0.6, rot: 1.2, s: 0.9, big: false },
-    { dx: 0.35, dz: -0.15, rot: 4.4, s: 1.05, big: true },
-    { dx: -0.9, dz: 0.25, rot: 2.8, s: 0.85, big: false },
-    { dx: 0.85, dz: 1.35, rot: 0.9, s: 0.9, big: false },
-    { dx: -1.8, dz: -1.3, rot: 4.9, s: 0.82, big: false },
-  ];
-  for (const l of pondLilies) {
+  for (const l of POND_LILIES) {
     push(
       l.big ? 'lily_large.glb' : 'lily_small.glb',
       {
         x: POND.x + l.dx,
-        y: 0.03,
+        y: 0.036,
         z: POND.z + l.dz,
         ry: l.rot,
         s: l.s,
