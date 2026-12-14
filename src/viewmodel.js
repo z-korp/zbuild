@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { abs, float, length, mix, sin, smoothstep, texture, time, uniform, uv, vec2, vec3 } from 'three/tsl';
 import { dress } from './assets.js';
+import { GrimoireBookTurn } from './grimoireBook.js';
 import {
   MUSHY_ARMATURE_SCALE,
   MUSHY_SCALE,
@@ -16,8 +17,8 @@ import {
 // skin weights) driven directly in real time by a 2nd-order spring-damped FPS physics engine
 // + analytic 2-bone IK + anatomical wrist quaternions + per-finger curl springs. Zero Mixamo
 // 3rd-person clips ever touch the POV arms (3P bots/players in src/apprentice.js keep all 33
-// Mixamo clips untouched). The Grimoire mesh & its 4 page animations from apprenti_fp.glb
-// remain intact with decoupled FOV, while Mushy's two hands cup the open covers naturally.
+// Mixamo clips untouched). The Grimoire keeps its authored open/close motion and
+// decoupled FOV, with a rigid spine hinge for page turns and hands cupping its covers.
 
 /** One-shot FPS actions: snappy real-time timings (`duration`, key moment `at`) or Grimoire clips. */
 export const ACTIONS = {
@@ -477,6 +478,7 @@ export class Viewmodel {
     this.bookFlip1 = this.bookModel.getObjectByName('Grimoire_Flip1');
     this.bookFlip2 = this.bookModel.getObjectByName('Grimoire_Flip2');
     this.bookPageFlip = this.bookModel.getObjectByName('Grimoire_PageFlip');
+    this.bookTurn = new GrimoireBookTurn(this.bookModel);
     this.offset.add(this.bookModel);
 
     // Warm local candlelight illuminating the open grimoire + subtle drifting golden/violet dust motes
@@ -499,7 +501,7 @@ export class Viewmodel {
     this.actions = {};
     for (const c of bookGltf.animations) {
       if (!c.name.startsWith('fp_book')) continue;
-      const action = this.bookMixer.clipAction(c);
+      const action = this.bookMixer.clipAction(this.bookTurn.clip(c));
       if (c.name !== 'fp_book_idle') {
         action.setLoop(THREE.LoopOnce, 1);
         action.clampWhenFinished = true;
@@ -1665,7 +1667,12 @@ export class Viewmodel {
       aimOffset: null,
       at,
     };
-    if (name === 'bookFlip') this.bookFlipSpark = 1;
+    if (name === 'bookFlip') {
+      this.bookFlipSpark = 1;
+      this.bookTurn.update(reverse ? 1 : 0);
+    } else {
+      this.bookTurn.update(null);
+    }
   }
 
   /** Subtle camera-space offset so pickup/grab reaches cleanly toward the targeted world item. */
@@ -1758,9 +1765,10 @@ export class Viewmodel {
         this.bookMixer.update(safeDt);
         s.time = s.action.time;
         const dur = s.action.getClip().duration;
-        if (s.reverse) {
-          if (s.at && s.time <= Math.max(0.06, dur - s.def.at)) this.flush();
-          if (s.time <= Math.min(FADE, dur * 0.2)) {
+        if (s.name === 'bookFlip') {
+          // Finish at the actual endpoint, before hiding the full-size sheet.
+          // Early crossfades used to shrink it and reset its angle mid-flight.
+          if (s.reverse ? s.time <= 0 : s.time >= dur) {
             this.flush();
             s.action.timeScale = 1;
             this.oneShot = null;
@@ -1802,6 +1810,8 @@ export class Viewmodel {
     const isBookClosing = !this.oneShot && closing?.isRunning() && closing.getEffectiveWeight() > 0 && closing.time < 1.33;
     const bookActive = isBookOneShot || isBookRest || isBookClosing;
     for (const m of this.bookMeshes) m.visible = bookActive;
+    this.bookTurn.update(s?.name === 'bookFlip' ? s.time / s.duration : null,
+      bookActive && this.oneShot?.name === 'bookFlip');
     this.model.visible = true;
     this.socket.visible = !bookActive && this.oneShot?.name !== 'stir';
 
