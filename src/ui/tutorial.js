@@ -120,7 +120,7 @@ const PAGES = [
         <li><span class="rune" style="--c:#7cc636"></span><strong>Sheer Ledge</strong>, east: on top of a crag too high to climb. Needs a <em>high reach</em>.</li>
         <li><span class="rune" style="--c:#d94898"></span><strong>Narrow Burrow</strong>, south: at the end of a low tunnel. Needs a <em>tiny form</em>.</li>
       </ul>
-      <p>A stone only leaves its spot for someone whose potion effect fits it. Carry it home with ${kbd('E')} and set it in its socket in the portal (${kbd('E')} again). ${kbd('E')} away from the portal sets it down.</p>
+      <p>A stone only leaves its spot for someone whose potion effect fits it. Take it with ${kbd('E')}, aim and click (or ${kbd('G')}) to hurl it far to a teammate. Anyone can pick up an unlocked stone on the ground. ${kbd('E')} near the portal sets it in its socket; elsewhere it sets it down. Acid or an unsafe landing returns it to its pedestal.</p>
       <p><strong>Win:</strong> all three stones set, the portal opens, everyone walks through. <strong>Lose:</strong> midnight strikes first.</p>`,
   },
   {
@@ -132,7 +132,8 @@ const PAGES = [
         <dt>${kbd('E')}</dt><dd>Gather, pour, take or set a stone</dd>
         <dt>${kbd('R')} ${kbd('X')}</dt><dd>Brew / empty the cauldron</dd>
         <dt>${kbd('1–3')} Click</dt><dd>Select / drink a potion</dd>
-        <dt>${kbd('G')} ${kbd('Q')}</dt><dd>Throw at a teammate / set down</dd>
+        <dt>Click / ${kbd('G')}</dt><dd>Hurl the stone you are holding</dd>
+        <dt>${kbd('G')} ${kbd('Q')}</dt><dd>Throw potion at a teammate / set down held item</dd>
         <dt>${kbd('N')}</dt><dd>Your grimoire of brews</dd>
         <dt>${kbd('K')}</dt><dd>Back to the clearing</dd>
         <dt>${kbd('Enter')}</dt><dd>Chat with the party</dd>

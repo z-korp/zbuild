@@ -202,6 +202,7 @@ export function renderHeldItem(el, { hand, pouch = [], stone, ingredients }) {
       ? `<img class="hud-icon held-icon" src="${HUD_ART}crystal.webp" alt="" />`
       : `<img class="hud-icon held-icon" src="${HUD_ART}herb.webp" alt="" /><span class="held-dot" style="--item-color:${esc(ing?.color ?? '#d7a54c')}"></span>`;
   el.className = stone !== null ? 'is-stone' : '';
+  el.title = stone !== null ? 'Click or G: hurl stone · E: set in portal · Q: put down' : '';
   // Behind the one in hand: the rest of the recipe carried in the pouch, in the order it comes out
   const more = stone !== null ? '' : pouch.map((id) => `<span class="held-more"><span class="held-dot" style="--item-color:${esc(ingredients.get(id)?.color ?? '#d7a54c')}"></span>${esc(ingredients.get(id)?.name ?? id)}</span>`).join('');
   el.innerHTML = `${icon}<span class="held-name">${esc(name)}</span>${more}`;

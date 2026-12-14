@@ -306,6 +306,13 @@ export class LocalRoom {
           this._changed();
         }
         break;
+      case 'throwStone':
+        // Stone flight is independent of the thrower's validated movement.
+        if (lab.throwStone(pl, vec3(msg.aim))) {
+          this._inventory(pl);
+          this._changed();
+        }
+        break;
       case 'fell':
         if (lab.fall(pl)) {
           this._inventory(pl);
@@ -411,6 +418,11 @@ export class LocalRoom {
     if (this.closed) return;
     const players = [...this.players.values()];
     if (!players.length) return;
+    const landed = this.lab.stepStones(now);
+    if (landed.length) {
+      this._broadcast(this._labMessage(now));
+      for (const event of landed) this._broadcast({ t: 'stoneLanded', ...event });
+    }
     const unlocked = this.lab.brewSettled(now); // the cauldron takes ingredients again
     if (this.lab.regrow(now) || unlocked) this._broadcast(this._labMessage(now));
     for (const pl of this.lab.expire(players, now)) this._send(pl, { t: 'faded' });

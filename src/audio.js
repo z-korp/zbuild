@@ -481,6 +481,10 @@ export class GameAudio {
         rustle(0, 0.32, 700, 2600, 0.3);
         tone('sine', 520, 260, 0, 0.25, 0.04);
         break;
+      case 'stoneLand':
+        tone('sine', 125, 45, 0, 0.18, 0.22);
+        rustle(0, 0.16, 280, 110, 0.16);
+        break;
       case 'click':
         tone('triangle', 1250, 900, 0, 0.05, 0.06);
         break;

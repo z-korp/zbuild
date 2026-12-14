@@ -7,6 +7,7 @@
 // Shared between the WebSocket relay (server/) and the offline local room (src/localRoom.js).
 
 import { createGrimoire, INGREDIENTS, MAX_INGREDIENTS, isRecipe, EFFECT_MS } from './grimoire.js';
+import { stoneLaunch, simulateStoneFlight, stonePosition } from './stoneFlight.js';
 import {
   CAULDRON,
   CAULDRON_RANGE,
@@ -119,7 +120,9 @@ export class Lab {
       }),
       picked: [...this.regrowing.keys()],
       over: this.over,
-      stones: this.stones.map(({ id, at, p, holder }) => ({ id, at, p, holder })),
+      stones: this.stones.map(({ id, at, p, holder, flight }) => ({ id, at, p, holder,
+        ...(flight ? { flight: { ...flight.launch, elapsed: Math.max(0, (now - flight.startedAt) / 1000) } } : {}),
+      })),
       sockets: this.sockets,
       portalOpen: this.portalOpen,
       nightLeft: this.nightLeft(now),
@@ -152,7 +155,7 @@ export class Lab {
     const grimoire = this.grimoire;
     const stone = this.stones[id];
     const reachable = () =>
-      this.grimoire === grimoire && !this.over && stone && pl.stone == null && !pl.hand && stone.holder === null && stone.at !== 'socket' &&
+      this.grimoire === grimoire && !this.over && stone && pl.stone == null && !pl.hand && stone.holder === null && (stone.at === 'home' || stone.at === 'ground') &&
       near(pl.p, stone.p, STONE_RANGE) && Math.abs((pl.p[1] ?? 0) - stone.p[1]) <= 1.2;
     if (!reachable()) return false;
     if (stone.at === 'home') {
@@ -200,7 +203,7 @@ export class Lab {
   placeStone(pl) {
     const stone = this.stones[pl.stone];
     const socket = stone && PORTAL.sockets[stone.id];
-    if (this.over || !socket || this.sockets[stone.id] !== null || !nearPortal(pl.p)) return false;
+    if (this.over || !socket || stone.at !== 'held' || stone.holder !== pl.id || this.sockets[stone.id] !== null || !nearPortal(pl.p)) return false;
     this.sockets[stone.id] = stone.id;
     stone.at = 'socket';
     stone.holder = null;
@@ -212,7 +215,7 @@ export class Lab {
   /** Put the carried stone down at `p` (in reach); a stone dropped in the acid floats back home. */
   dropStone(pl, p) {
     const stone = this.stones[pl.stone];
-    if (!stone || !p || !near(pl.p, p, STONE_DROP_RANGE)) return false;
+    if (!stone || stone.at !== 'held' || stone.holder !== pl.id || !p || !near(pl.p, p, STONE_DROP_RANGE)) return false;
     pl.stone = null;
     stone.holder = null;
     if (inAcid([p[0], 0, p[2]])) this.sendHome(stone);
@@ -223,9 +226,45 @@ export class Lab {
     return true;
   }
 
+  /** Hurl a held stone; never accepts a client destination or movement claim. */
+  throwStone(pl, aim, now = Date.now()) {
+    const stone = this.stones[pl.stone];
+    if (this.over || !stone || stone.at !== 'held' || stone.holder !== pl.id) return false;
+    const launch = stoneLaunch(pl.p, aim, pl.fx);
+    if (!launch) return false;
+    stone.flight = { launch, path: simulateStoneFlight(launch), startedAt: now, by: pl.id };
+    stone.at = 'flying';
+    stone.p = [...launch.start];
+    stone.holder = null;
+    pl.stone = null;
+    return true;
+  }
+
+  /** Room tick: settle authoritatively and emit one landing/recovery cue per throw. */
+  stepStones(now = Date.now()) {
+    const landed = [];
+    for (const stone of this.stones) {
+      const flight = stone.flight;
+      if (!flight) continue;
+      const elapsed = Math.max(0, (now - flight.startedAt) / 1000);
+      stone.p = stonePosition(flight.path, elapsed);
+      if (elapsed < flight.path.duration) continue;
+      const { reason, landing } = flight.path;
+      if (reason) this.sendHome(stone);
+      else {
+        stone.at = 'ground';
+        stone.p = landing;
+        delete stone.flight;
+      }
+      landed.push({ id: stone.id, p: [...stone.p], reason, by: flight.by });
+    }
+    return landed;
+  }
+
   sendHome(stone) {
     const spot = STONE_SPOTS.find((s) => s.id === stone.spot);
     stone.openedBy = undefined;
+    delete stone.flight;
     stone.at = 'home';
     stone.holder = null;
     stone.p = [...spot.stone];
