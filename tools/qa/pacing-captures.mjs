@@ -19,8 +19,7 @@ const check = (ok, what) => {
 const browser = await chromium.launch({ headless: true, channel: process.env.PW_CHANNEL ?? 'chromium', args: ['--use-angle=metal', '--enable-unsafe-webgpu', '--ignore-gpu-blocklist'] });
 const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
 page.on('pageerror', (e) => check(false, `page error: ${e.message.slice(0, 200)}`));
-await page.addInitScript(() => localStorage.setItem('zfusion-tutorial-done', '1'));
-await page.goto(`${URL_}/?offline=1`);
+await page.goto(`${URL_}/?offline=1&tutorial=0`);
 await page.waitForFunction(() => window.__zf?.scene?.getObjectByName('cc0_forest')?.userData?.ready === true && !!window.__zf?.viewmodel?.(), null, { timeout: 120000 });
 await page.evaluate(() => {
   window.__zf.scripted = true;

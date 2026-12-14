@@ -4,13 +4,12 @@ import { INGREDIENTS, MIN_INGREDIENTS, MAX_INGREDIENTS, UNSTABLE_AT } from '../.
 import { NIGHT_MS, BELT_SIZE, CARRY_SIZE } from '../../shared/lab.js';
 import { SKINS, skinOf, skinThumbUrl } from '../../shared/skins.js';
 
-// The apprentice's primer: an open book shown over the title screen on a first visit, reopened
+// The apprentice's primer: an open book shown over the title screen on every page load, reopened
 // from the menus ("How to play"). Click the right page (or →) to turn forward, the left page (or ←)
 // to turn back; Esc or Skip closes it. Every technical claim on these pages is checked against
 // contracts/contracts/BlindBrewGrimoire.sol, server/fhevmGrimoire.js and shared/*.js: change them
 // together.
 
-const SEEN_KEY = 'blindbrew-tutorial-seen';
 const TURN_MS = 720;
 const ETHERSCAN = `https://sepolia.etherscan.io/address/${GRIMOIRE_CONTRACT.address}#code`;
 const shortAddr = (a) => `${a.slice(0, 6)}…${a.slice(-4)}`;
@@ -166,7 +165,7 @@ const SPREADS = Math.ceil(PAGES.length / 2);
 const pageHtml = (i) => (PAGES[i] ? `${PAGES[i].html}<div class="tut-folio">${i + 1}</div>` : '');
 
 /**
- * Build the primer. It opens by itself on a first visit once the boot screen is gone (not under
+ * Build the primer. It opens by itself on every page load once the boot screen is gone (not under
  * automation, so the capture scripts keep a clear screen, unless the URL says ?tutorial=1), and
  * `open()` reopens it.
  * @param {{ onClose?: () => void }} [opts]
@@ -203,6 +202,7 @@ export function initTutorial({ onClose } = {}) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let spread = 0;
   let turning = false;
+  let dismissed = false;
 
   function render() {
     left.innerHTML = pageHtml(spread * 2);
@@ -253,13 +253,9 @@ export function initTutorial({ onClose } = {}) {
 
   function close() {
     if (!isOpen()) return;
+    dismissed = true;
     root.hidden = true;
     document.body.classList.remove('tutorial-open');
-    try {
-      localStorage.setItem(SEEN_KEY, '1');
-    } catch {
-      /* private mode: it shows again next time */
-    }
     onClose?.();
   }
 
@@ -294,17 +290,14 @@ export function initTutorial({ onClose } = {}) {
     true
   );
 
-  // First visit: open once the boot screen has faded
+  // Open once per page load; old persisted "seen" flags deliberately have no effect.
   const params = new URLSearchParams(location.search);
-  let seen = false;
-  try {
-    seen = localStorage.getItem(SEEN_KEY) === '1';
-  } catch {
-    /* no storage: treat as a first visit */
-  }
-  const auto = params.get('tutorial') === '1' || (!seen && !navigator.webdriver && params.get('tutorial') !== '0');
+  const auto = params.get('tutorial') === '1' || (!navigator.webdriver && params.get('tutorial') !== '0');
   if (auto) {
-    if (window.bootScreen?.active) window.addEventListener('bootdone', () => open(), { once: true });
+    const autoOpen = () => {
+      if (!dismissed) open();
+    };
+    if (window.bootScreen?.active) window.addEventListener('bootdone', autoOpen, { once: true });
     else open();
   }
 

@@ -22,9 +22,8 @@ const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 await page.addInitScript(() => {
   localStorage.setItem('zfusion-skin', 'golden');
-  localStorage.setItem('blindbrew-tutorial-seen', '1');
 });
-await page.goto(`${GAME_URL}/?web3=1`);
+await page.goto(`${GAME_URL}/?web3=1&tutorial=0`);
 await page.waitForFunction(() => !!window.__zf?.viewmodel?.() && window.__zf.lobby, null, { timeout: 180000 });
 // The boot screen warms every shader of the world up; cutting it short (as SwiftShader needs) leaves
 // pipelines to compile during the measure, which then blames the skins for them
