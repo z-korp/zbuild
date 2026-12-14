@@ -177,27 +177,35 @@ export class GameAudio {
     echo.connect(echoTone).connect(feedback).connect(echo);
     echoTone.connect(bed);
 
-    // Wind: looped noise through a slowly breathing low-pass
+    // Wind: a barely-there warm whisper, shared by the lobby and the clearing.
     const noise = ctx.createBuffer(1, ctx.sampleRate * 4, ctx.sampleRate);
     const data = noise.getChannelData(0);
     let last = 0;
     for (let i = 0; i < data.length; i++) {
-      last = last * 0.97 + (Math.random() * 2 - 1) * 0.03; // brown-ish
+      last = last * 0.985 + (Math.random() * 2 - 1) * 0.015; // warmer brown-ish noise
       data[i] = last * 6;
+    }
+    // Ease both ends to silence so the random loop boundary never clicks.
+    const fadeSamples = Math.floor(ctx.sampleRate * 0.12);
+    for (let i = 0; i < fadeSamples; i++) {
+      const fade = 0.5 - 0.5 * Math.cos(Math.PI * i / fadeSamples);
+      data[i] *= fade;
+      data[data.length - 1 - i] *= fade;
     }
     const wind = ctx.createBufferSource();
     wind.buffer = noise;
     wind.loop = true;
     const windFilter = ctx.createBiquadFilter();
     windFilter.type = 'lowpass';
-    windFilter.frequency.value = 420;
+    windFilter.frequency.value = 260;
+    windFilter.Q.value = -6; // lowpass Q is in dB: damp the cutoff instead of whistling
     const windLfo = ctx.createOscillator();
-    windLfo.frequency.value = 0.06;
+    windLfo.frequency.value = 0.035;
     const windDepth = ctx.createGain();
-    windDepth.gain.value = 260;
+    windDepth.gain.value = 50; // a slow, shallow 210–310 Hz sweep; no bright gusts
     windLfo.connect(windDepth).connect(windFilter.frequency);
     const windGain = ctx.createGain();
-    windGain.gain.value = 0.22;
+    windGain.gain.value = 0.035; // -16 dB / 84% below the original 0.22, before the music bus
     wind.connect(windFilter).connect(windGain).connect(bed);
     wind.start(t);
     windLfo.start(t);
@@ -286,9 +294,9 @@ export class GameAudio {
     while (m.next.cricket < ahead) {
       const t = m.next.cricket;
       if (Math.random() > k * 1.2) {
-        const f = 4300 + Math.random() * 500;
+        const f = 3800 + Math.random() * 400;
         const pan = Math.random() * 1.6 - 0.8;
-        for (let i = 0; i < 3; i++) voice('sine', f, f * 0.98, t + i * 0.045, 0.03, 0.006, { pan, attack: 0.004 });
+        for (let i = 0; i < 3; i++) voice('sine', f, f * 0.98, t + i * 0.045, 0.03, 0.004, { pan, attack: 0.008 });
       }
       m.next.cricket = t + 0.18 + Math.random() * 0.5;
     }
