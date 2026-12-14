@@ -1564,7 +1564,7 @@ const mockChain = new MockChain(
   (msg) => fheHud.receive(msg),
   (id) => (id === lab.myId ? net?.name || 'You' : net?.remotes.get(id)?.name),
 );
-const partyScene = new PartyScene(scene);
+const partyScene = new PartyScene(scene, { vfx, audio });
 const lobby = {
   /** Lazily created only when the player opts into online/web3 mode. */
   wallet: null,
