@@ -438,6 +438,10 @@ export class Viewmodel {
     this.socket = new THREE.Object3D();
     this.socket.name = 'hand_R_socket_carrier';
     this.rightHandSocket.add(this.socket);
+    this.leftSocket = new THREE.Object3D();
+    this.leftSocket.name = 'hand_L_socket_carrier';
+    this.leftHandSocket.add(this.leftSocket);
+    this.carryCount = 0;
 
     // --- Grimoire rig from apprenti_fp.glb (upgraded parchment TSL shader + rich leather/brass materials) ---
     this.uFlipPhase = uniform(0);
@@ -571,6 +575,13 @@ export class Viewmodel {
       this.socket.userData.upright[kind] = qHand.clone().invert();
     }
 
+    // Calibrate the mirrored palm using the same rig and IK as the primary hand.
+    this._evalLeftHoldPose(this._targetL);
+    this._solveArm(this.armL, this._targetL, -1);
+    this.root.updateMatrixWorld(true);
+    this._leftHoldQ = this.leftHandSocket.getWorldQuaternion(new THREE.Quaternion());
+    this.leftSocket.userData.upright = { ingredient: this._leftHoldQ.clone().invert() };
+
     // Measure exact socket transform that rotates a levitating potion smoothly into Mushy's side-grip for drinking
     this._evalDrinkGripPose(this._targetR, this._targetL);
     this.root.updateMatrixWorld(true);
@@ -581,20 +592,20 @@ export class Viewmodel {
     this._drinkSocketQ = qDrinkGrip.clone().invert().multiply(this._holdHandQ.potion);
     this._drinkSocketPos = new THREE.Vector3(0.005, -0.025, 0.013).applyQuaternion(qDrinkGrip.clone().invert());
 
-    // Fit held ingredients and potions cleanly upright above Mushy's open right palm (called by lab.js showHeld)
-    this.socket.userData.fitHeld = (mesh, kind, id) => {
+    // Fit carried items upright above either palm (called by lab.js showHeld)
+    for (const socket of [this.socket, this.leftSocket]) socket.userData.fitHeld = (mesh, kind, id, slot = { offset: [0, 0, 0], scale: 1 }) => {
       const fit =
         kind === 'potion'
           ? POV_HELD_FIT.potion
           : (POV_HELD_FIT[id] ?? { scale: 0.27, x: 0.0, y: 0.0, z: 0.0 });
-      const upright = this.socket.userData.upright?.[kind];
+      const upright = socket.userData.upright?.[kind];
       if (upright) mesh.quaternion.copy(upright);
-      mesh.position.set(fit.x ?? 0, fit.y ?? 0, fit.z ?? 0);
+      mesh.position.set((fit.x ?? 0) + slot.offset[0], (fit.y ?? 0) + slot.offset[1], (fit.z ?? 0) + slot.offset[2]);
       if (upright) mesh.position.applyQuaternion(upright);
       if (fit.rotY || fit.rotZ) {
         mesh.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, fit.rotY ?? 0, fit.rotZ ?? 0)));
       }
-      mesh.scale.setScalar(fit.scale);
+      mesh.scale.setScalar(fit.scale * slot.scale);
     };
 
     // Subtle arcane levitation glow + 4 tiny drifting magic motes between open palm and floating item
@@ -1008,7 +1019,14 @@ export class Viewmodel {
     );
   }
 
-  /** Hold ingredient / potion: open palm-up right hand cradling levitating item; left arm stowed off-screen. */
+  /** A mirrored open palm supports the second ingredient. */
+  _evalLeftHoldPose(l, t = 0) {
+    const breath = Math.sin(t * 1.7 + 0.3) * 0.0045;
+    setPose(l, [-0.235, -0.232 + breath, -0.34], [0.2, 0.06, -0.98], [0.24, 0.95, 0.2],
+      [0.18, 0.2, 0.24], [-0.43, -0.5, -0.13], [-0.01, 0, 0.02]);
+  }
+
+  /** One ingredient keeps the original right-hand pose; a recipe occupies both palms. */
   _evalHoldPose(kind, r, l, t = 0) {
     const breath = Math.sin(t * 1.7) * 0.0045;
     const fingerWave = Math.sin(t * 2.1 - 0.5) * 0.025;
@@ -1033,7 +1051,8 @@ export class Viewmodel {
         [0.01, 0, 0.02]
       );
     }
-    this._stowLeftHand(l);
+    if (kind === 'ingredient' && this.carryCount > 1) this._evalLeftHoldPose(l, t);
+    else this._stowLeftHand(l);
   }
 
   /** Reference side-grip pose used to align the flask cleanly in Mushy's fingers during `drink`. */
@@ -1065,10 +1084,15 @@ export class Viewmodel {
       const figY = Math.sin(phase * 2) * 0.01 * walkW;
       const swing = Math.sin(phase) * 0.026 * walkW;
       if (this.held) {
-        // Right hand carries item steadily with gentle figure-8 float; left stays stowed off-screen
+        // Carried ingredients follow a gentle figure-8 on each occupied palm
         r.pos.x += figX * 0.85;
         r.pos.y += figY * 0.9;
         r.pos.z += swing * 0.35;
+        if (this.carryCount > 1) {
+          l.pos.x += figX * 0.85;
+          l.pos.y += figY * 0.9;
+          l.pos.z -= swing * 0.35;
+        }
       } else {
         r.pos.x += figX;
         r.pos.y += figY + Math.sin(phase) * 0.014 * walkW;
@@ -1084,11 +1108,15 @@ export class Viewmodel {
       const s = Math.sin(phase);
       const c = Math.cos(phase);
       if (this.held) {
-        // Held sprint: ONLY right hand rides smoothly in lower-right with brisk figure-8 bounce;
-        // left arm remains cleanly stowed below the viewport (never pops up!).
+        // Occupied palms stay steady in the lower corners during sprint.
         r.pos.x += c * 0.018 * sprintW;
         r.pos.y += (-0.015 + Math.abs(s) * 0.018) * sprintW;
         r.pos.z += s * 0.02 * sprintW;
+        if (this.carryCount > 1) {
+          l.pos.x -= c * 0.018 * sprintW;
+          l.pos.y += (-0.015 + Math.abs(s) * 0.018) * sprintW;
+          l.pos.z -= s * 0.02 * sprintW;
+        }
       } else {
         // Empty-hands sprint: compact athletic 90° elbow pump strictly in lower corners (crosshair 100% clear!)
         const rp = s;
@@ -1134,7 +1162,7 @@ export class Viewmodel {
     }
 
     r.pos.y += vertOff;
-    if (!this.held) l.pos.y += vertOff;
+    if (!this.held || this.carryCount > 1) l.pos.y += vertOff;
   }
 
   // ==================== ONE-SHOT FPS ACTION CHOREOGRAPHERS ====================
@@ -1602,9 +1630,10 @@ export class Viewmodel {
     return next;
   }
 
-  /** What the right hand holds between actions; sets the resting pose. */
-  setHeld(kind) {
+  /** Carried item kind and count select the resting pose for both hands. */
+  setHeld(kind, count = kind ? 1 : 0) {
     this.held = kind;
+    this.carryCount = count;
   }
 
   /**
@@ -1814,6 +1843,7 @@ export class Viewmodel {
       bookActive && this.oneShot?.name === 'bookFlip');
     this.model.visible = true;
     this.socket.visible = !bookActive && this.oneShot?.name !== 'stir';
+    this.leftSocket.visible = this.socket.visible && this.carryCount > 1;
 
     // Animate gentle warm candlelight, page-flip golden sheen & floating arcane book motes behind/above the book
     const bookGlow = THREE.MathUtils.clamp(this.bookGlowBlend.step(this.bookOpen ? 1 : 0, safeDt), 0, 1);
@@ -1984,6 +2014,11 @@ export class Viewmodel {
       }
     }
 
+    // Single-hand actions pour/reach with the right while the remaining recipe stays cradled.
+    if (this.carryCount > 1 && active && ['pickup', 'grab', 'throw'].includes(active.name)) {
+      copyPose(this._targetL, this._restL);
+    }
+
     // Advance per-hand springs (zero snap at dt = 0, butter-smooth blending across all states)
     this._stepHandSprings(this.handSpringR, this._targetR, safeDt, this._evalR, stiffness, damping);
     this._stepHandSprings(this.handSpringL, this._targetL, safeDt, this._evalL, stiffness, damping);
@@ -2037,7 +2072,7 @@ export class Viewmodel {
     this.socket.position.copy(_vLev);
 
     // Graceful slow spin + gentle airy tilt around camera UP, smoothly blending to side-grip for drinking
-    const spinY = this.levClock * (isPotion ? 0.42 : 0.68);
+    const spinY = this.carryCount > 2 ? Math.sin(this.levClock * 0.8) * 0.1 : this.levClock * (isPotion ? 0.42 : 0.68);
     const tiltX = Math.sin(this.levClock * 1.35) * (isPotion ? 0.04 : 0.075);
     const tiltZ = Math.cos(this.levClock * 1.1) * (isPotion ? 0.035 : 0.065);
     _levEuler.set(tiltX, spinY, tiltZ, 'YXZ');
@@ -2048,6 +2083,19 @@ export class Viewmodel {
     this.socket.quaternion.copy(_qIdent).slerp(_qLevLocal, lev);
     if (drinkGrip > 0.001) {
       this.socket.quaternion.slerp(this._drinkSocketQ, drinkGrip);
+    }
+
+    // The left ingredient stays upright above its own moving palm, including during a right-hand pour.
+    if (this.carryCount > 1) {
+      this.leftHandSocket.getWorldQuaternion(_qHandCam).premultiply(_q1);
+      _qInvHandCam.copy(_qHandCam).invert();
+      this.leftSocket.position.set(0.014 - driftX + lag.x, 0.054 + Math.sin(this.clock * 2.45 + 0.5) * 0.009 + lag.y, lag.z)
+        .applyQuaternion(_qInvHandCam);
+      _levEuler.set(tiltX, -this.levClock * 0.45, -tiltZ, 'YXZ');
+      this.leftSocket.quaternion.copy(_qInvHandCam).multiply(_qLevCam.setFromEuler(_levEuler)).multiply(this._leftHoldQ);
+      // Restore the primary palm transform used by its glow below.
+      this.rightHandSocket.getWorldQuaternion(_qHandCam).premultiply(_q1);
+      _qInvHandCam.copy(_qHandCam).invert();
     }
 
     // Update subtle arcane palm glow & 4 rising magic motes (strictly hidden during drink/stir/throw/book)

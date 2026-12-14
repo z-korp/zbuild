@@ -367,6 +367,7 @@ Promise.all([mushyPromise, bookPromise]).then(([mushyGltf, bookGltf]) => {
     net?.send({ t: 'state', ...localNetState() });
   };
   lab.carrySocket = viewmodel.socket;
+  lab.leftCarrySocket = viewmodel.leftSocket;
   refreshHeld();
   showSpread(spread);
 });
@@ -448,7 +449,7 @@ async function startLocalGame() {
     name: playerName() || 'Apprentice',
     localMode: true,
     socketFactory,
-    onState: (remote, state) => lab.setRemoteHand(remote.id, remote.body, state.hand, state.potions, state.stone),
+    onState: (remote, state) => lab.setRemoteHand(remote.id, remote.body, state.hand, state.potions, state.stone, state.pouch),
     onSnap: (msg) => setNight(msg.night),
     onLeave: (remote) => {
       lab.remoteHeld.delete(remote.id);
@@ -495,7 +496,7 @@ async function startGame(room) {
   net = new Net(`${RELAY}/room/${room}`, scene, (hue) => kit.create(hue), (text) => overlayUI.setPartyStatus(text), {
     name: playerName(),
     seat: seat.token,
-    onState: (remote, state) => lab.setRemoteHand(remote.id, remote.body, state.hand, state.potions, state.stone),
+    onState: (remote, state) => lab.setRemoteHand(remote.id, remote.body, state.hand, state.potions, state.stone, state.pouch),
     onSnap: (msg) => setNight(msg.night),
     onLeave: (remote) => {
       lab.remoteHeld.delete(remote.id);
@@ -522,7 +523,7 @@ function showSpread(s) {
 /** Show the inventory in the first-person hand and pick the matching resting pose. */
 function refreshHeld() {
   const kind = lab.showHeld();
-  viewmodel?.setHeld(kind);
+  viewmodel?.setHeld(kind, lab.stone === null ? lab.carried : 1);
   localBody?.setPose(viewmodel?.bookOpen ? 'book' : kind);
 }
 
@@ -1019,6 +1020,10 @@ const verbs = {
       // Flush the current feet before the action; the relay still runs MovementGuard on them.
       net?.send({ t: 'state', p: player.position.toArray() });
       return net?.send({ t: 'takeStone', id: stoneId });
+    }
+    if (lab.hand && !lab.canCarry && !lab.nearCauldron(player.position) &&
+        (lab.aimedPickup(camera, player.position)?.ground || lab.aimedForage(camera, player.position))) {
+      return banner('<b>Hands full</b><br><small>Bring your ingredients to the cauldron</small>', 2);
     }
     // With room left to carry, an ingredient under the crosshair is taken before the one in
     // hand is put down (never by the cauldron: there E pours)
@@ -2068,12 +2073,13 @@ function updateHud() {
       const stoneId = quest.aimedStone(camera, player.position);
       if (stoneId !== null) parts.push(hand || lab.pouch.length ? '[E] set down ingredients and take the portal stone' : '[E] take the portal stone');
       else if (hand) {
-        const dropped = lab.canCarry && !lab.nearCauldron(player.position) ? lab.aimedPickup(camera, player.position)?.ground : null;
-        const aimed = lab.canCarry && !lab.nearCauldron(player.position) && !dropped ? lab.aimedForage(camera, player.position) : null;
-        if (dropped) parts.push(`[E] pick up ${ingredientNames.get(dropped.ingredient) ?? dropped.ingredient}`);
+        const dropped = !lab.nearCauldron(player.position) ? lab.aimedPickup(camera, player.position)?.ground : null;
+        const aimed = !lab.nearCauldron(player.position) && !dropped ? lab.aimedForage(camera, player.position) : null;
+        if (!lab.canCarry && (dropped || aimed)) parts.push(`Hands full · Bring your ${lab.carried} ingredients to the cauldron`);
+        else if (dropped) parts.push(`[E] pick up ${ingredientNames.get(dropped.ingredient) ?? dropped.ingredient}`);
         else if (aimed) parts.push(`[E] take ${aimed.ing.name}`);
         else if (!lab.nearCauldron(player.position)) parts.push(`[E] drop ${ingredientNames.get(hand)}`);
-        else parts.push(lab.brewing ? 'The cauldron is brewing: wait for the potion' : `[E] pour ${ingredientNames.get(hand)} into the cauldron`);
+        else parts.push(lab.brewing ? 'The cauldron is brewing: wait for the potion' : `Holding ${lab.carried} ingredient${lab.carried === 1 ? '' : 's'} · [E] drop ${ingredientNames.get(hand)} in cauldron`);
       } else {
         const pickup = lab.aimedPickup(camera, player.position);
         if (pickup?.potion != null) parts.push(lab.belt.length < 3 ? '[E] pick up the potion' : 'satchel full');

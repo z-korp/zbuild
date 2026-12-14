@@ -33,9 +33,9 @@ export const NIGHT_MS = 11 * 60_000;
 /** Potions a player can carry in their satchel, on top of one ingredient in hand. */
 export const BELT_SIZE = 3;
 /**
- * Ingredients a player carries at once: one in hand and the rest in the pouch behind it, enough
- * for a whole recipe, so a potion is one foraging trip. Pouring or putting down the one in hand
- * brings the next one out.
+ * Ingredients a player carries visibly across both hands, enough for a whole recipe in one trip.
+ * `hand` is the next ingredient to pour; `pouch` stores the rest of the visible carry order.
+ * Pouring or putting down the primary ingredient advances that order.
  */
 export const CARRY_SIZE = MAX_INGREDIENTS;
 /** What a player carries, as the relay tells them ('inventory' message, resumed seat). */

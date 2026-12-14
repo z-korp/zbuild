@@ -14,6 +14,7 @@ import {
   prepareMushyClip,
 } from './mushy.js';
 import { collectSkinMorphUniforms } from './skinMorph.js';
+import { disposeCarriedMesh } from './carriedItems.js';
 
 // Full-body character (public/models/mushy_33anims.glb): Mixamo skeleton with 33 real animations.
 // Normalized to ~1.72 m tall with feet planted at y = 0 facing +Z. Horizontal root motion on
@@ -446,6 +447,7 @@ export class Apprentice {
     this.bookClosed.rotation.set(0, Math.PI / 2, 0);
     this.handUnit = unit(this.handSocket);
     this.held = null;
+    this.heldLeft = null;
     this.heldKind = null;
 
     // Lightweight fallback glowing purple flask shown during tp_drink if network cleared belt before act arrived
@@ -509,15 +511,21 @@ export class Apprentice {
     this.handSocket.add(this.levFx);
   }
 
-  /** Put `mesh` (an ingredient or a potion, built in metres) in the right hand, or empty it. */
-  hold(mesh, kind) {
+  /** Carry metre-sized props on the right palm, plus an optional left-hand ingredient bundle. */
+  hold(mesh, kind, left = null) {
     // If a bot/player drinks their last potion, keep the flask in hand until tp_drink finishes!
     if (!mesh && this.upperName === 'tp_drink' && this.held && this.heldKind === 'potion') {
       this._deferredClearHeld = true;
       return;
     }
     this._deferredClearHeld = false;
-    this.held?.removeFromParent();
+    disposeCarriedMesh(this.held);
+    disposeCarriedMesh(this.heldLeft);
+    this.heldLeft = left;
+    if (left) {
+      left.scale.multiplyScalar(0.9 * this.handUnit);
+      this.leftHandSocket.add(left);
+    }
     this.held = mesh;
     this.heldKind = mesh ? kind : null;
     if (!mesh) {
@@ -662,6 +670,8 @@ export class Apprentice {
   /** What the arms carry between actions (null, 'ingredient', 'potion', 'book'). */
   /** Leave for good: free the skin textures this Mushy wore (src/mushy.js). */
   dispose() {
+    disposeCarriedMesh(this.held);
+    disposeCarriedMesh(this.heldLeft);
     this.model.removeFromParent();
     releaseMushySkins(this.model);
   }
@@ -875,6 +885,7 @@ export class Apprentice {
       if (this.held.parent !== this.handSocket) this.handSocket.add(this.held);
       this.held.visible = !open && !this.bookClosed.visible && act !== 'tp_stir';
     }
+    if (this.heldLeft) this.heldLeft.visible = !open && !this.bookClosed.visible && act !== 'tp_stir';
     const useDrinkFallback = act === 'tp_drink' && !this.held;
     if (this._drinkFallbackFlask) this._drinkFallbackFlask.visible = useDrinkFallback;
 
@@ -917,6 +928,11 @@ export class Apprentice {
         this.carryLift,
         bodyScale
       );
+    }
+
+    if (this.heldLeft?.visible && !isBookAct && !isStirring && !isDrinking) {
+      this._solveArmIK(this.armL, [0.29, 0.84 + Math.sin(this.levClock * 4.5 + 0.3) * 0.008, 0.33],
+        [-0.06, 0.16, 0.98], [-0.08, 0.98, 0.16], [0.42, 0.72, 0.04], this.upperWeight, bodyScale);
     }
 
     // 5b. OPEN GRIMOIRE: BOTH arms raised cleanly in front of chest framing the open book (zero clipping!)
@@ -1015,6 +1031,17 @@ export class Apprentice {
       );
     }
 
+    if (this.heldLeft?.visible) {
+      this.model.updateWorldMatrix(true, true);
+      this.model.getWorldQuaternion(_qModel);
+      this.leftHandSocket.getWorldQuaternion(_qWorld);
+      _qModelToSock.copy(_qWorld).invert().multiply(_qModel);
+      this.heldLeft.position.set(0, 0.092 + Math.sin(this.levClock * 2.5 + 0.5) * 0.012, 0)
+        .applyQuaternion(_qModelToSock).multiplyScalar(this.handUnit);
+      _levEuler.set(0, -this.levClock * 0.45, 0);
+      this.heldLeft.quaternion.copy(_qModelToSock).multiply(_qSpin.setFromEuler(_levEuler));
+    }
+
     // 6. 3P magical levitation above the open right palm for held items at rest (and crisp drink flask tilt!)
     const canLev = isHolding && !!this.held?.visible && this.held.parent === this.handSocket;
     if (isDrinking || !this.held) {
@@ -1060,7 +1087,7 @@ export class Apprentice {
 
       _levEuler.set(
         Math.sin(this.levClock * 1.4) * (isPotion ? 0.04 : 0.075),
-        this.levClock * (isPotion ? 0.48 : 0.82),
+        this.heldLeft ? Math.sin(this.levClock * 0.8) * 0.1 : this.levClock * (isPotion ? 0.48 : 0.82),
         Math.cos(this.levClock * 1.15) * (isPotion ? 0.035 : 0.065),
         'YXZ'
       );
