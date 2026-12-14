@@ -2,6 +2,8 @@
 // server (checking at grimoire draw time that every potion goal is reachable by some recipe).
 // Plain JS, no three.js.
 
+import { BLOCKS, BURROW, CYLINDERS, FOREST_RADIUS, inBurrow, inBurrowClearance } from './level.js';
+
 /** Unaffected player: units are meters, seconds, m/s. */
 export const BASE = {
   height: 1.6,
@@ -118,4 +120,208 @@ export function reach(fx = NEUTRAL) {
     climb: (b.jumpSpeed * b.jumpSpeed) / (2 * b.gravity) + b.step,
     leap: BASE.runSpeed * b.moveFactor * airTime,
   };
+}
+
+/**
+ * Maximum body scale retained while exiting the Narrow Burrow after Tiny expires
+ * (height = 0.88 m < 1.06 m tunnel roof, radius = 0.165 m).
+ */
+export const BURROW_EXIT_SCALE = 0.55;
+
+/**
+ * Horizontal clearance radius beyond the tunnel mouth required before restoring full standing
+ * size (slightly exceeds BASE.radius so growing back has zero overlap with the roof collider).
+ */
+export const BURROW_CLEARANCE_RADIUS = BASE.radius + 0.04;
+
+/** Create mutable state tracking whether a player is inside the Narrow Burrow and deferring resize. */
+export function createBurrowState() {
+  return {
+    inside: false,
+    crouchScale: BURROW_EXIT_SCALE,
+    deferred: false,
+  };
+}
+
+/** Reset burrow state after a teleport (spawn, home, round restart, server correction). */
+export function resetBurrowState(state, pos) {
+  const p = Array.isArray(pos) ? pos : [pos.x, pos.y, pos.z];
+  state.inside = inBurrow(p);
+  state.crouchScale = BURROW_EXIT_SCALE;
+  state.deferred = false;
+  return state;
+}
+
+/**
+ * Resolve the player's effective physical effect (`{ scale, gravity, speed }`) at feet `pos`
+ * given active potion effect `fx`.
+ *
+ * When a player entered the Narrow Burrow (low tunnel or closed chamber behind it) while small
+ * and their Tiny effect expires (or is replaced by a taller effect) before they step clear of the
+ * tunnel mouth, restoring full standing size is deferred until they exit (`!inBurrowClearance`).
+ * Gravity and speed reflect `fx` immediately; only `scale` stays capped so the player can walk
+ * straight back out (carrying the burrow stone) and smoothly return to normal size once clear.
+ *
+ * A player who was NOT already inside the burrow never activates deferral and cannot enter.
+ *
+ * @param {ReturnType<typeof createBurrowState>} state
+ * @param {number[] | { x: number, y: number, z: number }} pos
+ * @param {{ scale: number, gravity: number, speed: number }} [fx]
+ */
+export function stepBurrowBody(state, pos, fx = NEUTRAL) {
+  const p = Array.isArray(pos) ? pos : [pos.x, pos.y, pos.z];
+  const wasDeferred = state.deferred;
+
+  if (inBurrow(p)) {
+    state.inside = true;
+  } else if (state.inside && !inBurrowClearance(p, BURROW_CLEARANCE_RADIUS)) {
+    state.inside = false;
+  }
+
+  const target = fx ?? NEUTRAL;
+  const targetScale = target.scale ?? NEUTRAL.scale;
+  if (state.inside && targetScale <= BURROW_EXIT_SCALE) {
+    state.crouchScale = targetScale;
+  }
+
+  const maxSafeScale = Math.min(state.crouchScale, BURROW_EXIT_SCALE);
+  const needsDefer = state.inside && BASE.height * targetScale > BURROW.roof.min[1] - 0.06;
+  state.deferred = needsDefer;
+
+  const effectiveScale = needsDefer ? maxSafeScale : targetScale;
+  if (!state.inside) {
+    state.crouchScale = BURROW_EXIT_SCALE;
+  }
+
+  return {
+    fx: effectiveScale === targetScale ? target : { scale: effectiveScale, gravity: target.gravity ?? 1, speed: target.speed ?? 1 },
+    deferred: needsDefer,
+    justDeferred: needsDefer && !wasDeferred,
+    justRestored: !needsDefer && wasDeferred,
+  };
+}
+
+/**
+ * Push a vertical capsule (feet at mutable `pos` `{ x, y, z }`) out of level `blocks`,
+ * `cylinders`, and circular `forestRadius`, clamping upward jumps against overhead ceilings
+ * (`b.min[1] > 0`) and refusing to wedge a capsule sideways into adjacent walls.
+ *
+ * @returns {{ ground: number, ceilingHit: boolean }}
+ */
+export function resolveLevelCollision(
+  pos,
+  radius,
+  height,
+  step,
+  blocks = BLOCKS,
+  cylinders = CYLINDERS,
+  forestRadius = FOREST_RADIUS
+) {
+  let ground = 0;
+  let ceilingHit = false;
+
+  for (const b of blocks) {
+    if (pos.y >= b.max[1] - step) {
+      if (pos.x > b.min[0] && pos.x < b.max[0] && pos.z > b.min[2] && pos.z < b.max[2]) {
+        ground = Math.max(ground, b.max[1]);
+      }
+      continue;
+    }
+
+    const overlapsVertically = pos.y < b.max[1] && pos.y + height > b.min[1];
+    if (!overlapsVertically) continue;
+
+    // Overhead ceiling (e.g., Narrow Burrow tunnel roof where b.min[1] > 0):
+    // if the capsule fits underneath and jumped up into it, clamp vertical height (head bonk)
+    // instead of ejecting the player sideways into a tunnel wall.
+    if (b.min[1] > 0 && height <= b.min[1] && pos.y < b.min[1]) {
+      const underX = pos.x > b.min[0] - radius && pos.x < b.max[0] + radius;
+      const underZ = pos.z > b.min[2] - radius && pos.z < b.max[2] + radius;
+      if (underX && underZ) {
+        const clampedY = Math.max(0, b.min[1] - height);
+        if (pos.y > clampedY) {
+          pos.y = clampedY;
+          ceilingHit = true;
+        }
+        continue;
+      }
+    }
+
+    const cx = Math.max(b.min[0], Math.min(b.max[0], pos.x));
+    const cz = Math.max(b.min[2], Math.min(b.max[2], pos.z));
+    const dx = pos.x - cx;
+    const dz = pos.z - cz;
+    const d = Math.hypot(dx, dz);
+    if (d >= radius) continue;
+
+    if (d > 1e-6) {
+      pos.x += (dx / d) * (radius - d);
+      pos.z += (dz / d) * (radius - d);
+    } else {
+      // Safety guard: centre is strictly inside this box's XZ footprint.
+      // Never push sideways into an adjacent solid wall (such as the burrow's side walls),
+      // and for overhead roofs prefer escaping outward toward the clearing/mouth.
+      const candidates = [
+        [b.min[0] - radius - pos.x, 0],
+        [b.max[0] + radius - pos.x, 0],
+        [0, b.min[2] - radius - pos.z],
+        [0, b.max[2] + radius - pos.z],
+      ];
+      const unobstructed = candidates.filter(([ex, ez]) => {
+        const nx = pos.x + ex;
+        const nz = pos.z + ez;
+        return !blocks.some(
+          (other) =>
+            other !== b &&
+            pos.y < other.max[1] - step &&
+            pos.y + height > other.min[1] &&
+            nx > other.min[0] - radius + 1e-4 &&
+            nx < other.max[0] + radius - 1e-4 &&
+            nz > other.min[2] - radius + 1e-4 &&
+            nz < other.max[2] + radius - 1e-4
+        );
+      });
+      const pool = unobstructed.length ? unobstructed : candidates;
+      if (b.min[1] > 0 && unobstructed.length > 1) {
+        pool.sort((a, c) => {
+          const aOut = a[0] * BURROW.exitDir[0] + a[1] * BURROW.exitDir[2];
+          const cOut = c[0] * BURROW.exitDir[0] + c[1] * BURROW.exitDir[2];
+          if ((aOut > 0) !== (cOut > 0)) return cOut - aOut;
+          return Math.hypot(...a) - Math.hypot(...c);
+        });
+      } else {
+        pool.sort((a, c) => Math.hypot(...a) - Math.hypot(...c));
+      }
+      pos.x += pool[0][0];
+      pos.z += pool[0][1];
+    }
+  }
+
+  for (const c of cylinders) {
+    const dx = pos.x - c.x;
+    const dz = pos.z - c.z;
+    const d = Math.hypot(dx, dz);
+    if (pos.y >= c.height - step) {
+      if (d < c.radius) ground = Math.max(ground, c.height);
+      continue;
+    }
+    if (pos.y + height <= 0 || d >= c.radius + radius) continue;
+    const push = (c.radius + radius - d) / (d > 1e-6 ? d : 1);
+    if (d > 1e-6) {
+      pos.x += dx * push;
+      pos.z += dz * push;
+    } else {
+      pos.z += c.radius + radius;
+    }
+  }
+
+  const maxR = forestRadius - radius;
+  const dist = Math.hypot(pos.x, pos.z);
+  if (dist > maxR && dist > 1e-6) {
+    const scale = maxR / dist;
+    pos.x *= scale;
+    pos.z *= scale;
+  }
+
+  return { ground, ceilingHit };
 }

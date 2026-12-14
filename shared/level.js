@@ -317,6 +317,43 @@ const QUEST_AREAS = [
 ];
 export const inQuestArea = (x, z, pad = 0) => QUEST_AREAS.some((a) => Math.hypot(x - a.x, z - a.z) < a.r + pad);
 
+/** World-space bounds of the Narrow Burrow (low tunnel bore, overhead roof, closed chamber behind it). */
+export const BURROW = {
+  roof: placeBox(TUNNEL_PIECE, [-0.575, 1.06, -2.1], [0.575, 3.4, 2.82]),
+  tunnel: placeBox(TUNNEL_PIECE, [-0.575, 0, -2.1], [0.575, 1.06, 2.82]),
+  chamber: placeBox(TUNNEL_PIECE, [-1.0, 0, -5.2], [1.0, 2.6, -2.1]),
+  mouth: placePoint(TUNNEL_PIECE, [0, 0, 2.82]),
+  /** Horizontal unit vector pointing outward from the tunnel mouth toward the clearing. */
+  exitDir: [Math.round(Math.sin(TUNNEL_PIECE.rotY) * 1000) / 1000, 0, Math.round(Math.cos(TUNNEL_PIECE.rotY) * 1000) / 1000],
+};
+
+/**
+ * Feet `p` are strictly inside the Narrow Burrow interior — either under the low tunnel roof or
+ * inside the closed stone chamber behind it (whose only exit is back through the low tunnel).
+ */
+export function inBurrow(p) {
+  const [x, y, z] = p;
+  const t = BURROW.tunnel;
+  if (x >= t.min[0] && x <= t.max[0] && z >= t.min[2] && z <= t.max[2] && y < t.max[1]) return true;
+  const c = BURROW.chamber;
+  return x >= c.min[0] && x <= c.max[0] && z >= c.min[2] && z <= c.max[2] && y < c.max[1];
+}
+
+/**
+ * Feet `p` are inside the burrow interior OR within horizontal `radius` of the low tunnel roof
+ * while beneath its ceiling (used to defer growing back to full size until the full-size capsule
+ * is completely clear of the tunnel mouth).
+ */
+export function inBurrowClearance(p, radius = 0.34) {
+  if (inBurrow(p)) return true;
+  const [x, y, z] = p;
+  const r = BURROW.roof;
+  if (y >= r.min[1]) return false;
+  const cx = Math.max(r.min[0], Math.min(r.max[0], x));
+  const cz = Math.max(r.min[2], Math.min(r.max[2], z));
+  return Math.hypot(x - cx, z - cz) < radius;
+}
+
 /** Feet `p` are in the acid (inside the shore, not on the island, down at the surface). */
 export function inAcid(p) {
   const d = Math.hypot(p[0] - ACID.x, p[2] - ACID.z);

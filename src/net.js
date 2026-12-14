@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { createBurrowState, NEUTRAL, stepBurrowBody } from '../shared/physics.js';
 
 // Multiplayer client: sends the local player's state to the relay (server/index.js) and renders
 // everyone else as an animated apprentice that eases toward the latest snapshot (and toward the
@@ -64,6 +65,7 @@ class RemotePlayer {
     this.target = new THREE.Vector3().fromArray(state.p);
     this.targetYaw = state.yaw;
     this.fx = state.fx ?? null;
+    this.burrow = createBurrowState();
     this.lastSnap = { p: this.target.clone(), t: performance.now() };
     this.speed = 0; // measured from snapshots, m/s
     this.apply(state);
@@ -103,7 +105,7 @@ class RemotePlayer {
     this.back = !!state.back;
     this.targetYaw = state.yaw;
     this.targetPitch = state.pitch;
-    this.targetScale = state.fx?.scale ?? 1;
+    this.targetScale = stepBurrowBody(this.burrow, state.p, state.fx ?? NEUTRAL).fx.scale;
     this.fx = state.fx ?? null;
     // Upper body: replay a new action, hold what they carry in between
     if (this.actSeq !== undefined && state.actSeq !== this.actSeq && state.act) this.body.action(state.act);

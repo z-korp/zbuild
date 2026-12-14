@@ -52,8 +52,19 @@ import {
 } from './ui/hud.js';
 import { createBoot } from './ui/boot.js';
 import { initTutorial } from './ui/tutorial.js';
-import { BASE, body, createJumpState, NEUTRAL, stepHorizontalVelocity, stepJump } from '../shared/physics.js';
-import { HOME, CAULDRON, STONE_SPOTS, PORTAL, inAcid } from '../shared/level.js';
+import {
+  BASE,
+  BURROW_EXIT_SCALE,
+  body,
+  createBurrowState,
+  createJumpState,
+  NEUTRAL,
+  resetBurrowState,
+  stepBurrowBody,
+  stepHorizontalVelocity,
+  stepJump,
+} from '../shared/physics.js';
+import { HOME, CAULDRON, STONE_SPOTS, PORTAL, inAcid, inBurrow } from '../shared/level.js';
 import { INGREDIENTS } from '../shared/grimoire.js';
 import { NIGHT_MS } from '../shared/lab.js';
 import { stoneGauges, gaugeText, opensText } from '../shared/effectRead.js';
@@ -309,6 +320,10 @@ let viewmodel = null;
 
 /** Potion effect on the local player, as the server applied it. */
 const effect = { fx: NEUTRAL, until: 0, ms: 0 };
+/** Deferred full-size restore when Tiny expires while still inside the Narrow Burrow. */
+const burrowState = createBurrowState();
+let bodyFx = NEUTRAL;
+let bodyScale = 1;
 let effectMs = 30_000;
 let commitment = null;
 /** What this browser saw of the round, for the end-of-round check on Sepolia (src/web3/verifyReveal.js). */
@@ -605,9 +620,13 @@ function receive(msg) {
     case 'faded': {
       const prevFx = { ...effect.fx };
       setEffect(NEUTRAL, 0);
+      const inLowBurrow = burrowState.inside || inBurrow([player.position.x, player.position.y, player.position.z]);
       vfx.effectFade(player.position.clone().setY(player.position.y + eye * 0.7), prevFx);
       audio.blip('fade');
-      banner('<b>The effect wears off</b>', 2);
+      banner(
+        inLowBurrow ? '<b>The effect wears off</b><br>Step out of the burrow to grow back.' : '<b>The effect wears off</b>',
+        inLowBurrow ? 3.5 : 2
+      );
       break;
     }
     case 'locked': {
@@ -690,6 +709,10 @@ function resumeSeat(you) {
   renderBelt();
   if (you.fx?.ms > 0) setEffect(you.fx, you.fx.ms);
   else setEffect(NEUTRAL, 0);
+  resetBurrowState(burrowState, player.position);
+  bodyFx = stepBurrowBody(burrowState, player.position, effect.fx).fx;
+  bodyScale = bodyFx.scale;
+  eye = body(bodyFx).eye;
   banner(you.through ? '<b>Welcome back</b><br>You already went through the portal.' : '<b>Welcome back</b><br>You are where you left off.', 4);
 }
 
@@ -709,6 +732,9 @@ function newRound(spawn, text) {
   if (fps.isLocked) armDebugMidnight();
   player.position.fromArray(spawn);
   setEffect(NEUTRAL, 0);
+  resetBurrowState(burrowState, spawn);
+  bodyFx = NEUTRAL;
+  bodyScale = 1;
   brewFx.clear();
   flying.clear();
   brewLoader.clear();
@@ -842,7 +868,7 @@ function updateNight(dt) {
 }
 
 function positionOf(id) {
-  if (id === lab.myId) return player.position.clone().setY(player.position.y + body(effect.fx).eye * 0.8);
+  if (id === lab.myId) return player.position.clone().setY(player.position.y + body(bodyFx).eye * 0.8);
   const r = net?.remotes.get(id)?.root;
   return r ? r.position.clone().setY(r.position.y + 1.2 * r.scale.y) : null;
 }
@@ -1310,7 +1336,13 @@ let shakeRoll = 0;
 
 function updatePlayer(dt) {
   if (effect.until && performance.now() > effect.until + 1500) setEffect(NEUTRAL, 0); // server's 'faded' was lost
-  const b = body(effect.fx);
+  const burrow = stepBurrowBody(burrowState, player.position, effect.fx);
+  bodyFx = burrow.fx;
+  if (burrow.justRestored) {
+    vfx.effectFade(player.position.clone().setY(player.position.y + eye * 0.7), { scale: BURROW_EXIT_SCALE, gravity: 1, speed: 1 });
+    audio.blip('pop');
+  }
+  const b = body(bodyFx);
   camera.getWorldDirection(forward);
   forward.y = 0;
   forward.normalize();
@@ -1346,18 +1378,20 @@ function updatePlayer(dt) {
   if (dt > 0 && stepJump(jumpState, jumpHeld, grounded, dt)) {
     verticalSpeed = b.jumpSpeed;
     grounded = false;
-    vfx.jumpBoost(player.position, effect.fx);
+    vfx.jumpBoost(player.position, bodyFx);
   }
   const preImpactVy = verticalSpeed;
   verticalSpeed -= b.gravity * dt;
   player.position.y += verticalSpeed * dt;
+  const preCollideY = player.position.y;
   const ground = collide(player.position, stirring ? STIR_RADIUS : b.radius, b.height, b.step);
+  if (player.position.y < preCollideY && verticalSpeed > 0) verticalSpeed = 0; // head bonked an overhead ceiling
   if (player.position.y <= ground) {
     if (!wasGrounded && preImpactVy < -2.2) {
       const impact = THREE.MathUtils.clamp(-preImpactVy / 8, 0.25, 1.35);
-      vfx.landingDust(player.position, effect.fx.scale, impact);
-      camLandVel -= 0.7 * impact * Math.min(effect.fx.scale, 1.6);
-      if (effect.fx.scale > 1.35) vfx.addTrauma(0.18 * impact);
+      vfx.landingDust(player.position, bodyFx.scale, impact);
+      camLandVel -= 0.7 * impact * Math.min(bodyFx.scale, 1.6);
+      if (bodyFx.scale > 1.35) vfx.addTrauma(0.18 * impact);
     }
     player.position.y = ground;
     verticalSpeed = 0;
@@ -1373,15 +1407,16 @@ function updatePlayer(dt) {
   localAnim.name = airTime > 0.12 ? 'jump' : clipName; // ignore stepping off a stair
   localAnim.back = f < 0 && (clipName === 'walk' || clipName === 'run');
   localAnim.running = running;
+  bodyScale = THREE.MathUtils.lerp(bodyScale, bodyFx.scale, 1 - Math.exp(-8 * dt));
   localBody?.setPose(viewmodel?.bookOpen ? 'book' : viewmodel?.held ?? null);
-  localBody?.update(localAnim.name, speed, localAnim.back, effect.fx.scale, dt);
-  player.scale.setScalar(effect.fx.scale);
+  localBody?.update(localAnim.name, speed, localAnim.back, bodyScale, dt);
+  player.scale.setScalar(bodyScale);
 
   // Smooth dynamic FOV & eye height for giant, tiny, low-gravity, speed, and sprinting feel
   eye = THREE.MathUtils.lerp(eye, b.eye, 1 - Math.exp(-5.5 * dt));
   let targetFov = 75;
-  if (effect.fx.scale > 1.05) targetFov += Math.min(6, (effect.fx.scale - 1) * 5);
-  else if (effect.fx.scale < 0.95) targetFov -= Math.min(4, (1 - effect.fx.scale) * 7);
+  if (bodyFx.scale > 1.05) targetFov += Math.min(6, (bodyFx.scale - 1) * 5);
+  else if (bodyFx.scale < 0.95) targetFov -= Math.min(4, (1 - bodyFx.scale) * 7);
   if (effect.fx.gravity < 0.95 && !grounded) targetFov += 4.5;
   if (running && speed > 2.6) targetFov += 4.5;
   if (effect.fx.speed > 1.05 && speed > 0.6) targetFov += Math.min(8, (effect.fx.speed - 1) * 7);
@@ -1411,6 +1446,7 @@ function placeAt(p) {
   player.position.fromArray(p);
   velocity.set(0, 0, 0);
   verticalSpeed = 0;
+  resetBurrowState(burrowState, p);
 }
 
 /** Touching the acid: a hiss, back to the clearing, and the stone carried floats home. */

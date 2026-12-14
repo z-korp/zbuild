@@ -48,6 +48,24 @@ test('each stone is reached, under the potion that opens it, and carried to the 
   }
 });
 
+test('walking out of the burrow to the portal after Tiny expires is accepted without refusal', () => {
+  const portal = [PORTAL.x, 0, PORTAL.z + 2];
+  const burrow = STONE_SPOTS.find((s) => s.id === 'burrow');
+  const at = [burrow.stone[0], 0, burrow.stone[2]];
+  const g = new MovementGuard([CAULDRON[0] + 1, 0, CAULDRON[2] + 1], 0);
+  let now = 0;
+  for (const p of walk([CAULDRON[0] + 1, 0, CAULDRON[2] + 1], at)) {
+    now += 1000 / SEND_HZ;
+    assert.equal(g.move(p, FX.burrow, now).verdict, 'ok');
+  }
+  // Tiny expires well past grace period while still in the burrow chamber
+  now += 10_000;
+  for (const p of walk(at, portal)) {
+    now += 1000 / SEND_HZ;
+    assert.equal(g.move(p, null, now).verdict, 'ok');
+  }
+});
+
 test('a walk ends where it was headed', () => {
   const to = [STONE_SPOTS[1].stone[0], 1.6, STONE_SPOTS[1].stone[2]];
   const end = walk(HOME, to).at(-1);
