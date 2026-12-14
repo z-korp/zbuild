@@ -635,7 +635,7 @@ function receive(msg) {
         resumeSeat(msg.you);
       }
       // Reconnected, but the relay no longer knows this round (it restarted): a new round begins
-      else if (msg.reconnect) newRound(msg.spawn, '<b>The relay restarted</b><br>A new game begins, with a new grimoire.');
+      else if (msg.reconnect) newRound(msg.spawn, '<b>The clearing has awakened again</b><br>A new game begins, with a new grimoire.');
       else if (intro.shouldAutoPlay()) tryStartIntro();
       break;
     case 'lab':
@@ -1715,7 +1715,7 @@ skinRow.innerHTML = skinButtonsHtml;
 if (titleSkinRow) titleSkinRow.innerHTML = skinButtonsHtml;
 if (skinCount) skinCount.textContent = `(${SKINS.length})`;
 
-const skinLabel = (id) => `${skinOf(id).name}${lobby.owned.has(id) ? ' · NFT owned' : ''}`;
+const skinLabel = (id) => `${skinOf(id).name}${lobby.owned.has(id) ? ' · collected' : ''}`;
 
 function renderSkins() {
   const current = lobby.skin ?? DEFAULT_SKIN;
@@ -1726,7 +1726,7 @@ function renderSkins() {
       const owned = lobby.owned.has(id);
       b.setAttribute('aria-checked', String(id === current));
       b.classList.toggle('owned', owned);
-      b.title = `${skinOf(id).name}${owned ? ' · you own this skin (NFT)' : ''}`;
+      b.title = `${skinOf(id).name}${owned ? ' · you have collected this skin' : ''}`;
     }
   }
   const label = skinLabel(current);
@@ -1803,7 +1803,7 @@ const skinReward = new SkinRewardCard(document.getElementById('skin-reward'), {
   send: (msg) => net?.send(msg) ?? false,
 });
 const PARTY_ERRORS = {
-  unknown: 'No party with that code: it may have ended, or the relay restarted. Check it with your friend, or create a new party.',
+  unknown: 'That party is no longer here. Check the code with your friend, or create a new party.',
   full: 'That party is full (8 players).',
   'not-host': 'Only the host can launch the game.',
   'not-ready': 'Everyone has to be ready first.',
@@ -1814,7 +1814,7 @@ function ensureWeb3Wallet() {
     lobby.wallet = new SessionWallet();
     if (!injectedWallet()) {
       lobby.el.connect.disabled = true;
-      lobby.el.connect.title = 'No browser wallet found: you play with your session key';
+      lobby.el.connect.title = 'No wallet found. You can still play as a guest.';
     }
   }
   return lobby.wallet;
@@ -1830,8 +1830,8 @@ onWalletAvailable(() => {
 function renderSession() {
   const w = ensureWeb3Wallet();
   lobby.el.session.innerHTML = w.owner
-    ? `Wallet <code>${esc(shortAddr(w.owner))}</code> vouches for session <code>${esc(shortAddr(w.address))}</code>`
-    : `Session key <code>${esc(shortAddr(w.address))}</code> · made for you, gas paid by the room`;
+    ? `Wallet connected · <code>${esc(shortAddr(w.owner))}</code>`
+    : `Ready to play as a guest`;
   lobby.el.connect.hidden = !!w.owner;
 }
 
@@ -1843,11 +1843,11 @@ function renderParty(view) {
     // The relay's wallet budget refused this party: say so, not only in the HUD's mode pill
     if (view.chain?.mode === 'local' && view.chain.reason && lobby.chainNotice !== view.room) {
       lobby.chainNotice = view.room;
-      const reason = esc(view.chain.reason);
+      console.info('[party] practice round:', view.chain.reason);
       clearTimeout(offchainNoticeTimer);
       offchainNoticeTimer = setTimeout(() => {
         offchainNoticeTimer = null;
-        banner(`<b>This round plays off chain</b><br>${reason}: the grimoire is sealed in the relay.`, 8, {
+        banner(`<b>Practice round</b><br>Secret recipes, same adventure. Skin rewards are unavailable this round.`, 8, {
           key: 'offchain',
           defer: true,
           queue: true,
@@ -1868,7 +1868,6 @@ function renderParty(view) {
     .map(
       (m) => `<li class="${m.ready || m.id === view.host ? 'ready' : ''}" style="--c: hsl(${Math.round((m.hue / (Math.PI * 2)) * 360)}, 86%, 72%)">
         ${skinSwatch(m.skin)}<b>${esc(m.name)}</b>${m.id === view.you ? ' <i>(you)</i>' : ''}
-        ${m.wallet ? `<code>${esc(shortAddr(m.wallet))}</code>` : ''}
         <span class="state">${m.id === view.host ? 'host' : m.ready ? 'ready' : 'not ready'}</span></li>`,
     )
     .join('');
@@ -1891,8 +1890,8 @@ function renderParty(view) {
   lobby.el.chain.innerHTML = !view.chain
     ? ''
     : off
-      ? `<b>Plays off chain</b>: ${esc(view.chain.reason ?? 'the relay refused an on-chain room')}. The grimoire stays sealed in the relay.`
-      : '<b>Plays on chain</b>: the grimoire is sealed on Sepolia (Zama FHEVM).';
+      ? '<b>Practice round</b>: secret recipes, same adventure. Skin rewards are unavailable this round.'
+      : '<b>The grimoire is sealed</b>: discover its secrets together.';
   partyScene.sync(view.members, view.host, view.you);
 }
 
@@ -1906,7 +1905,8 @@ function connectParty() {
   lobby.party = new PartyClient(`${RELAY}/party`, {
     onParty: renderParty,
     onError: (reason) => {
-      lobby.el.error.textContent = PARTY_ERRORS[reason] ?? reason;
+      console.warn('[party] could not join:', reason);
+      lobby.el.error.textContent = PARTY_ERRORS[reason] ?? 'Could not join the party. Please try again.';
       if (reason === 'unknown' && !lobby.view) {
         // A dead code (party over, relay restarted): drop it, stay in a lobby that can create or join
         const url = new URL(location.href);
@@ -1919,7 +1919,7 @@ function connectParty() {
       }
     },
     onStatus: (online) => {
-      lobby.el.error.textContent = online ? '' : 'Reaching the relay…';
+      lobby.el.error.textContent = online ? '' : 'Joining the clearing…';
       // The relay forgets a closed connection: rejoin the party we were in
       if (online && lobby.view) joinParty(lobby.view.code);
     },
@@ -2034,7 +2034,8 @@ lobby.el.connect.addEventListener('click', async () => {
     refreshOwnedSkins(wallet.owner);
     if (lobby.view) lobby.party.send('profile', { session: await wallet.handshake('party') });
   } catch (err) {
-    lobby.el.error.textContent = err?.code === 4001 ? 'Signature declined. You can still play with your session key.' : `Wallet: ${err?.message ?? err}`;
+    console.warn('[wallet] connection failed:', err?.message ?? err);
+    lobby.el.error.textContent = err?.code === 4001 ? 'Connection cancelled. You can still play as a guest.' : 'Could not connect your wallet. Try again, or play as a guest.';
   }
   lobby.el.connect.disabled = false;
   lobby.el.connect.textContent = 'Connect wallet';

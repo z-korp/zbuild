@@ -485,7 +485,7 @@
         <div class="boot-status" aria-live="polite">
           <span class="pct">0%</span>
           <span class="sep" aria-hidden="true">·</span>
-          <span class="step">Waking the moonlit renderer…</span>
+          <span class="step">Waking the moonlit forest…</span>
         </div>
 
         <div class="boot-error" role="alert">
@@ -511,10 +511,10 @@
             : p >= 0.9
               ? 'Unsealing the clearing…'
               : p >= 0.72
-                ? 'Igniting cauldron shaders…'
+                ? 'Lighting the cauldron…'
                 : p >= 0.08
-                  ? 'Gathering forest assets…'
-                  : 'Waking the moonlit renderer…';
+                  ? 'Gathering forest ingredients…'
+                  : 'Waking the moonlit forest…';
 
         const BOTTOM_Y = 281;
         const TOP_Y = 31;
@@ -605,7 +605,10 @@
           (e) => {
             if (!api.active) return;
             if (e.target instanceof HTMLScriptElement) api.fail('The game could not be downloaded', 'Check your connection, then reload the page.');
-            else if (e.error) api.fail('Something broke while starting the game', String(e.error?.message ?? e.message));
+            else if (e.error) {
+              console.error('[boot] startup failed:', e.error);
+              api.fail('Something broke while starting the game', 'Reload the page to try again.');
+            }
           },
           true
         );
@@ -638,11 +641,11 @@
     <div id="fx-midnight"></div>
     <div id="gameover"></div>
     <div id="reveal"></div>
-    <section id="skin-reward" aria-live="polite" aria-label="Mushroom Skin NFT reward"></section>
+    <section id="skin-reward" aria-live="polite" aria-label="Mushy skin reward"></section>
     <div id="party">
       <header class="brand">
         <h1>Blind Brew</h1>
-        <p>A secret grimoire, sealed with FHE. Brew blind, find the 3 portal stones, get out before midnight.</p>
+        <p>A grimoire full of secret recipes. Brew blind, find the 3 portal stones, get out before midnight.</p>
       </header>
       <section class="panel">
         <label class="field">Your name<input id="name-input" maxlength="20" placeholder="Apprentice" /></label>
@@ -659,7 +662,7 @@
           <div class="code-label">Party code · friends type it in "Join"</div>
           <div class="code-row"><span id="party-code-big" aria-label="Party code"></span><button id="party-copy-code" class="btn small">Copy code</button></div>
           <div class="share-row"><button id="party-invite" class="btn small">Copy link</button><input id="party-share-text" readonly hidden aria-label="Copy this by hand" /></div>
-          <div id="party-local-hint" hidden>This party lives on your local relay: friends on other machines can't join it. To play online, open <a href="https://zbuild-ten.vercel.app/" target="_blank" rel="noopener">zbuild-ten.vercel.app</a>.</div>
+          <div id="party-local-hint" hidden>This party is only on this computer: friends elsewhere can't join it. To play online, open <a href="https://zbuild-ten.vercel.app/" target="_blank" rel="noopener">zbuild-ten.vercel.app</a>.</div>
           <ul id="party-members"></ul>
           <button id="party-ready" class="btn big">Ready!</button>
           <button id="party-launch" class="btn primary big">Launch game</button>
@@ -670,8 +673,8 @@
         <footer class="wallet">
           <div id="party-session"></div>
           <button id="party-connect" class="btn small">Connect wallet</button>
-          <div class="fine">Optional: sign once here, never during play.</div>
-          <a id="party-local" class="offline-link" href="?offline=1">Play offline (no chain)</a>
+          <div class="fine">Optional: connect here to collect your rewards.</div>
+          <a id="party-local" class="offline-link" href="?offline=1">Play offline</a>
         </footer>
         <p class="disclaimer">This project is not audited, endorsed or operated by Zama. Use at your own risk.</p>
       </section>
@@ -690,10 +693,10 @@
         <div class="menu-card">
           <button type="button" class="btn btn-primary" data-action="enter">Enter the Forest</button>
           <div class="menu-meta">
-            <span class="party-status-text">Local solo · no wallet needed</span>
+            <span class="party-status-text">Solo adventure</span>
             <span class="dot-sep">·</span>
             <button type="button" class="btn-link web3-only" data-action="copy-room" title="Copy room invite link">Room <span class="room-code">#lobby</span> · Copy invite</button>
-            <button type="button" class="btn-link local-only" data-action="open-web3-lobby" title="Open online party lobby or opt into Web3 / FHEVM">Multiplayer &amp; Web3 / FHE Lobby</button>
+            <button type="button" class="btn-link local-only" data-action="open-web3-lobby" title="Open the multiplayer lobby">Multiplayer lobby</button>
           </div>
           <form class="join-code local-only" data-action="join-code">
             <input name="code" maxlength="6" placeholder="Party code" autocomplete="off" spellcheck="false" aria-label="Party code" />
@@ -730,7 +733,7 @@
             <div class="key-item"><span class="keys"><kbd class="keycap">G</kbd><kbd class="keycap">Q</kbd></span><span>Throw stone or potion / set down</span></div>
             <div class="key-item"><span class="keys"><kbd class="keycap">N</kbd><kbd class="keycap">K</kbd><kbd class="keycap">Enter</kbd></span><span>Grimoire / clearing / chat</span></div>
             <div class="key-item"><span class="keys"><kbd class="keycap">M</kbd></span><span>Mute sound</span></div>
-            <div class="key-item web3-only"><span class="keys"><kbd class="keycap">I</kbd></span><span>Encrypted state</span></div>
+            <div class="key-item web3-only"><span class="keys"><kbd class="keycap">I</kbd></span><span>Fairness details</span></div>
           </div>
         </div>
         <p class="disclaimer">This project is not audited, endorsed or operated by Zama. Use at your own risk.</p>
@@ -740,12 +743,12 @@
       <section class="menu pause-menu">
         <h2 class="menu-title">Menu</h2>
         <p class="menu-note">The night goes on while this menu is open: midnight does not wait.</p>
-        <div class="menu-meta"><span class="party-status-text">Local solo · no wallet needed</span><span class="web3-only"> · Room <span class="room-code">#lobby</span></span></div>
+        <div class="menu-meta"><span class="party-status-text">Solo adventure</span><span class="web3-only"> · Room <span class="room-code">#lobby</span></span></div>
         <div class="pause-actions">
           <button type="button" class="btn btn-primary" data-action="resume">Resume</button>
           <button type="button" class="btn" data-action="clearing">Return to Clearing <kbd class="keycap">K</kbd></button>
           <button type="button" class="btn web3-only" data-action="copy-room">Copy Invite Link</button>
-          <button type="button" class="btn local-only" data-action="open-web3-lobby">Multiplayer &amp; Web3 / FHE Lobby</button>
+          <button type="button" class="btn local-only" data-action="open-web3-lobby">Multiplayer lobby</button>
           <button type="button" class="btn" data-action="tutorial">How to play</button>
           <button type="button" class="btn-link controls-toggle" data-action="toggle-controls">Controls</button>
         </div>
@@ -758,7 +761,7 @@
             <div class="key-item"><span class="keys"><kbd class="keycap">G</kbd><kbd class="keycap">Q</kbd></span><span>Throw stone or potion / set down</span></div>
             <div class="key-item"><span class="keys"><kbd class="keycap">N</kbd><kbd class="keycap">Enter</kbd></span><span>Grimoire / chat</span></div>
             <div class="key-item"><span class="keys"><kbd class="keycap">M</kbd></span><span>Mute sound</span></div>
-            <div class="key-item web3-only"><span class="keys"><kbd class="keycap">I</kbd></span><span>Encrypted state</span></div>
+            <div class="key-item web3-only"><span class="keys"><kbd class="keycap">I</kbd></span><span>Fairness details</span></div>
           </div>
         </div>
         <fieldset class="sound-settings">

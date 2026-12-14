@@ -224,7 +224,7 @@ await page.waitForSelector('#skin-reward.visible', { timeout: onChain ? 180000 :
 check(await page.isVisible('#skin-reward [data-action="claim"]'), 'the winner is offered a skin');
 check(/Connect wallet/i.test(await page.textContent('#skin-reward')), 'a burner player is asked to connect a real wallet');
 const offerText = await page.textContent('#skin-reward');
-check(onChain ? /NFT on Sepolia/.test(offerText) : !/Sepolia|minted on/.test(offerText) && /Simulated/.test(offerText), 'the offer says what will happen: a Sepolia mint, or a simulation');
+check(onChain ? /mystery Mushy skin to keep/.test(offerText) : /Practice rewards are previews and cannot be kept/.test(offerText), 'the offer distinguishes a collectible skin from a practice preview');
 const clear = await page.evaluate(() => {
   const [a, b] = ['#reveal .reveal-body', '#skin-reward'].map((q) => document.querySelector(q).getBoundingClientRect());
   return b.bottom <= a.top;

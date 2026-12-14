@@ -84,8 +84,8 @@ const PAGES = [
     html: `
       <div class="tut-chapter">Chapter I</div>
       <h2>The sealed grimoire</h2>
-      <p class="tut-drop">The old masters sealed their recipe book so no apprentice could peek. Ours is sealed for real: by <strong>Zama's FHEVM</strong>, fully homomorphic encryption, in a contract on the <strong>Ethereum Sepolia</strong> testnet. Encrypted numbers can be added and compared there without ever being opened.</p>
-      <p>Each game the contract writes a fresh grimoire from <strong>encrypted randomness</strong>: it draws one of 32 fair recipe tables and shuffles which ingredient gets which row, all under the seal.</p>
+      <p class="tut-drop">The old masters sealed their recipe book so no apprentice could peek. Its recipes stay secret: you discover them by brewing and tasting.</p>
+      <p>Each night brings a fresh grimoire. An ingredient that made you giant last night might make you tiny tonight.</p>
       <p>${INGREDIENTS.length} ingredients, four hidden runes each: <em>size</em>, <em>gravity</em>, <em>speed</em> and <em>instability</em>.</p>
       ${plate('sealed-grimoire', 'The leather-bound grimoire sealed with glowing arcane threads beside the steaming cauldron')}`,
   },
@@ -93,17 +93,17 @@ const PAGES = [
     chapter: 'I',
     html: `
       <h2>The oracle only answers for what you drink</h2>
-      <p>No wallet holds a key to the table: not yours, not the game server's, not ours. When you brew, the contract adds the sealed runes of the ingredients without opening them. <strong>What went into the cauldron is public; what it does is not.</strong></p>
-      <p>When a potion is drunk, and only then, the contract lets Zama's key-management network (the <strong>KMS</strong>) decrypt that potion's effect. A stable potion shows its size, gravity and speed; an unstable one shows only <em>backfire</em>. So each drink also tells whether the instability crossed the line, never its value, and never an ingredient's own runes.</p>
-      <p>The KMS signs its answer, and the contract checks those signatures before it records the effect.</p>
+      <p>A brew combines the hidden runes of its ingredients. <strong>Everyone can see what went into the cauldron; its effect stays a mystery.</strong></p>
+      <p>Drink a potion to reveal its effect. A stable potion shows its size, gravity and speed; an unstable one <em>backfires</em>. A drink tells you whether a brew is too unstable, but never reveals an ingredient's own runes.</p>
+      <p>Your grimoire records each result. Compare recipes to work out what the ingredients do.</p>
       ${plate('oracle-brew', 'Bubbling campfire cauldron and a glowing corked potion flask resting on a clearing stone', 'compact')}`,
   },
   {
     chapter: 'I',
     html: `
       <h2>A note for the brewer alone</h2>
-      <p>One secret is yours only. When you brew in a game on Sepolia, the contract checks under the seal whether your potion will backfire, and hands that answer to <strong>your session key alone</strong>. Your satchel shows it as a padlocked <em>private note</em>: <strong>only you can read this</strong>.</p>
-      <p>Your browser decrypts it itself (Zama <em>user decryption</em>, signed by the key this tab made for you, so no wallet pops up). The other players cannot read it, nor can the game server that paid for the brew, and it is never published, even at the end.</p>
+      <p>Some brews come with a secret for their maker: whether the potion will backfire. Look for a padlocked <em>tasting note</em> in your satchel: <strong>only you can read this</strong>.</p>
+      <p>The note stays yours. Other apprentices must trust what you tell them.</p>
       <p class="tut-small">Drink the potion, hand a safe one to a friend, or bluff: what you know about your own brews is your edge.</p>
       ${plate('private-note', 'Mushy inspecting a glowing potion flask alongside a golden padlocked private note')}`,
   },
@@ -111,9 +111,9 @@ const PAGES = [
     chapter: 'I',
     html: `
       <h2>Written in stone</h2>
-      <p>The contract records the first taking of each portal stone, and checks that the drinker's proven effect really opens it. When all three are taken, the contract marks the room <strong>won</strong>.</p>
-      <p>When the game ends, through the portal or at midnight, the seal is lifted: the whole table, every rune of every ingredient, instability included, is decrypted and published on-chain, so anyone can check every effect against it. Your browser then reads the room, each effect you saw and each stone again from Sepolia itself, and flags any lie from the server.</p>
-      <p class="tut-small">A game that does not play on Sepolia keeps its grimoire where the room runs: in your own browser for a solo run, on the relay for a party without a chain. It is sealed by a SHA-256 commitment, published at the start and checked at the end. In a party, the pill at the top of the screen says which seal you play under.</p>
+      <p>Each portal stone needs the right potion effect before you can take it. Bring all three back to the portal, then escape together.</p>
+      <p>When the night ends, the grimoire opens and reveals every ingredient's runes. The results screen lets you check the recipes and the effects you saw.</p>
+      <p class="tut-small">Curious about how the secrets are kept? Open Fairness details with ${kbd('I')} during an online game, or follow the verification links after the round.</p>
       <a class="tut-link" href="${ETHERSCAN}" target="_blank" rel="noopener">BlindBrewGrimoire on Etherscan · ${shortAddr(GRIMOIRE_CONTRACT.address)}</a>
       ${plate('written-in-stone', 'The ancient stone portal arch with three glowing rune sockets behind the clearing cauldron', 'compact')}`,
   },
@@ -145,7 +145,7 @@ const PAGES = [
       <h2>Each of you knows one thing</h2>
       <p>When the night begins, every apprentice is handed <strong>one private clue</strong>: one true rune of one ingredient, such as <em>${ink('marshfrog')} · Size −3: makes a potion smaller</em>. It sits padlocked at the top left of your screen: <strong>only you can read this</strong>.</p>
       <p>No two apprentices get the same clue. So talk: say yours aloud or in the chat (${kbd('Enter')}), and a party of four starts the night with four runes instead of none.</p>
-      <p class="tut-small">On Sepolia the contract picks each clue and grants it to your session key alone; your browser decrypts it (Zama <em>user decryption</em>, no wallet pop-up). The game server never sees it. Without a chain, the server sends you yours and nobody else's.</p>
+      <p class="tut-small">Your clue stays private until you choose to share it. A little teamwork can uncover a powerful recipe.</p>
       ${plate('party-clues', 'Four Mushy apprentices gathered around the glowing clearing cauldron sharing their private clues')}`,
   },
   {
@@ -175,7 +175,7 @@ const PAGES = [
         <dt>${kbd('N')}</dt><dd>Your grimoire of brews</dd>
         <dt>${kbd('K')}</dt><dd>Back to the clearing</dd>
         <dt>${kbd('Enter')}</dt><dd>Chat with the party</dd>
-        <dt>${kbd('I')}</dt><dd>Encrypted state (on-chain games)</dd>
+        <dt>${kbd('I')}</dt><dd>Fairness details (online games)</dd>
         <dt>${kbd('Esc')}</dt><dd>Pause menu</dd>
       </dl>
       ${plate('controls-grimoire', 'Apprentice hands holding the open grimoire before the campfire cauldron and stone portal', 'compact')}`,
@@ -185,9 +185,9 @@ const PAGES = [
     html: `
       <div class="tut-chapter">Chapter III</div>
       <h2>Rewards</h2>
-      <p class="tut-drop">Apprentices who beat the spectre are remembered. Win a night and you will earn a random Mushy skin, minted to your wallet as an NFT.</p>
+      <p class="tut-drop">Apprentices who beat the spectre are remembered. Win an eligible round to collect a mystery Mushy skin.</p>
       <div class="tut-skins">${SHOWN_SKINS.map(mushroom).join('')}</div>
-      <p class="tut-small tut-soon">All ${SKINS.length} painted skins are free to wear from the start; winning on chain mints a random one to your wallet as an NFT badge.</p>`,
+      <p class="tut-small tut-soon">All ${SKINS.length} painted skins are free to wear from the start. Connect a wallet when you claim a reward to keep it. Practice rounds do not award collectible skins.</p>`,
   },
   {
     chapter: 'III',

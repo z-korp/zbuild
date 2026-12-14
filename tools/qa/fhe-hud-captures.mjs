@@ -98,7 +98,7 @@ for (let n = 0; n < 5; n++) {
   if (n === 0) {
     await page.waitForFunction(() => document.getElementById('fhe-status').classList.contains('on'), null, { timeout: 3000 });
     const text = await page.textContent('#fhe-status');
-    check(/Sealing encrypted brew/.test(text), `brew pill: "${text}"`);
+    check(/Brewing secret potion/.test(text), `brew pill: "${text}"`);
     await shot('01-brew-sealing');
   }
   const id = await page.evaluate(() => window.__brewed.at(-1));
@@ -110,7 +110,7 @@ for (let n = 0; n < 5; n++) {
   drunk++;
   if (n === 0) {
     const text = await page.textContent('#fhe-status');
-    check(/Decrypting effect via Zama KMS/.test(text), `drink pill: "${text}"`);
+    check(/Revealing potion effect/.test(text), `drink pill: "${text}"`);
     await shot('02-drink-decrypting');
   }
   await sleep(400);

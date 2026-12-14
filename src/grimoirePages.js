@@ -640,16 +640,16 @@ export class GrimoirePages {
     ctx.textAlign = 'left';
     ctx.font = `700 24px ${FONT_TITLE}`;
     ctx.fillStyle = INK;
-    ctx.fillText('GRIMOIRE CIPHER', x0 + 24, sealY + 34);
+    ctx.fillText('GRIMOIRE SEAL', x0 + 24, sealY + 34);
 
-    const shortSeal = this.commitment ? `${this.commitment.slice(0, 14)}…` : 'sealing…';
+    const shortSeal = this.commitment && this.commitment !== 'pending' ? 'Sealed for this night' : 'Sealing the grimoire…';
     ctx.font = `700 24px ui-monospace, Menlo, monospace`;
     ctx.fillStyle = INK_VIOLET;
     ctx.fillText(shortSeal, x0 + 24, sealY + 72);
 
     ctx.font = `italic 500 23px ${FONT_SERIF}`;
     ctx.fillStyle = INK_MUTED;
-    ctx.fillText('Checked against the reveal at the end', x0 + 24, sealY + 106);
+    ctx.fillText('Its secrets unfold when the night ends', x0 + 24, sealY + 106);
     ctx.restore();
 
     // Embossed crimson-plum Wax Seal on bottom-right

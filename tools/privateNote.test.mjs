@@ -28,7 +28,7 @@ test('a decrypted note shows under the brewer’s own potion only', () => {
 
 test('each decryption state has its line; no note before one arrives', () => {
   for (const [state, text] of [
-    ['reading', /Decrypting your private note/],
+    ['reading', /Unsealing tasting note/],
     ['stable', /Stable: no explosion/],
     ['unreadable', /Private note unreadable/],
   ])
@@ -57,11 +57,11 @@ test('the clue card names the ingredient, says it is private and asks to share i
   assert.match(el.innerHTML, /<b>Bluecap<\/b>/);
   assert.match(el.innerHTML, /Size −3: makes a potion smaller/);
   assert.match(el.innerHTML, /tell your team/);
-  assert.match(el.title, /your session key alone/);
+  assert.match(el.title, /Only you can read this clue/);
   renderPrivateClue(el, { state: 'ready', sealed: false, ingredient: 'pumpkin', property: 'speed', value: 1 }, ingredientNames);
-  assert.match(el.title, /local grimoire/);
+  assert.match(el.title, /Only you can read this clue/);
   renderPrivateClue(el, { state: 'reading' }, ingredientNames);
-  assert.match(el.innerHTML, /Decrypting your private clue/);
+  assert.match(el.innerHTML, /Unsealing secret clue/);
   renderPrivateClue(el, { state: 'unreadable' }, ingredientNames);
   assert.match(el.innerHTML, /Private clue unreadable/);
   renderPrivateClue(el, null, ingredientNames);
@@ -167,27 +167,27 @@ test('a lower-priority off-chain banner queues behind an active or deferred clue
 
   // Active clue banner is not stomped when the off-chain notice fires 1.5 s later
   banners.show('<b>You hold a private clue</b>', 6, { key: 'clue', defer: true, priority: 1 });
-  banners.show('<b>This round plays off chain</b>', 8, { key: 'offchain', defer: true, queue: true, priority: -1 });
+  banners.show('<b>Practice round</b>', 8, { key: 'offchain', defer: true, queue: true, priority: -1 });
   assert.match(el.innerHTML, /You hold a private clue/);
   assert.equal(clock.pending()[0][1].ms, 6000);
 
   // Once the clue banner finishes, the queued off-chain notice displays for its full 8 s
   clock.fireNext();
   assert.equal(el.classList.contains('visible'), true);
-  assert.match(el.innerHTML, /This round plays off chain/);
+  assert.match(el.innerHTML, /Practice round/);
   assert.equal(clock.pending()[0][1].ms, 8000);
   clock.fireNext();
   assert.equal(el.classList.contains('visible'), false);
 
   // Even when both arrive while hidden (in reverse order), priority shows clue first, then off-chain
   visible = false;
-  banners.show('<b>This round plays off chain</b>', 8, { key: 'offchain', defer: true, queue: true, priority: -1 });
+  banners.show('<b>Practice round</b>', 8, { key: 'offchain', defer: true, queue: true, priority: -1 });
   banners.show('<b>You hold a private clue</b>', 6, { key: 'clue', defer: true, priority: 1 });
   visible = true;
   banners.flush();
   assert.match(el.innerHTML, /You hold a private clue/);
   clock.fireNext();
-  assert.match(el.innerHTML, /This round plays off chain/);
+  assert.match(el.innerHTML, /Practice round/);
 
   // Dropping a deferred clue on round reset cancels it before it ever shows
   banners.clear();
