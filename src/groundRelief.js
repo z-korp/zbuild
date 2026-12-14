@@ -17,6 +17,7 @@ import {
 } from 'three/tsl';
 import { TREES } from '../shared/level.js';
 import { canvasSampler, buildExclusions, mulberry32 } from './grass.js';
+import { grassFootprintsFor, ROCK_MARGIN } from './grassFootprints.js';
 import { TOON_GRADIENT } from './materials.js';
 import { groundDetail } from './groundDetail.js';
 import { getDecorTexture } from './decorTextures.js';
@@ -35,7 +36,7 @@ const ROOT_COLORS = [0x684f3c, 0x5c4434, 0x735842];
  * - Crisp flat-shaded beveled side facets that catch moonlight and hearth glow
  * - Gently crowned, smooth-shaded top face (no pyramid pinwheel artifact)
  */
-function slabGeometry(seed, variantIndex) {
+export function slabGeometry(seed, variantIndex) {
   const rand = mulberry32(seed);
   const n = variantIndex % 2 === 0 ? 8 : 9;
   // Slightly different silhouettes across variants (broad flagstones vs subtly elongated slabs)
@@ -459,9 +460,15 @@ export function createGroundRelief(scene, { trailTex, worldSpan, groundElevation
       const a = rand() * Math.PI * 2;
       const lx = Math.cos(a) * s.sx * 0.47;
       const lz = Math.sin(a) * s.sz * 0.47;
-      const tx = s.x + lx * Math.cos(s.yaw) + lz * Math.sin(s.yaw);
-      const tz = s.z - lx * Math.sin(s.yaw) + lz * Math.cos(s.yaw);
+      let tx = s.x + lx * Math.cos(s.yaw) + lz * Math.sin(s.yaw);
+      let tz = s.z - lx * Math.sin(s.yaw) + lz * Math.cos(s.yaw);
       if (excluded(tx, tz)) continue;
+      // Move only the tuft out beyond the irregular rim; keep the original random stream
+      // for moss, pebbles and roots. The complete mask is checked after all rocks load.
+      const dx = Math.cos(a) * (s.sx * 0.06 + 0.24);
+      const dz = Math.sin(a) * (s.sz * 0.06 + 0.24);
+      tx += dx * Math.cos(s.yaw) + dz * Math.sin(s.yaw);
+      tz += -dx * Math.sin(s.yaw) + dz * Math.cos(s.yaw);
       const sc = (0.72 + rand() * 0.48) * (tCenter < 0.65 ? 1.15 : 0.92);
       tufts.push({ x: tx, y: groundElevation(tx, tz) - 0.004, z: tz, yaw: a + rand() * 1.4, scale: [sc, sc, sc] });
     }
@@ -617,7 +624,9 @@ export function createGroundRelief(scene, { trailTex, worldSpan, groundElevation
   const stoneMeshes = slabs.map((list, i) =>
     instances(group, `path_slabs_${i}`, slabGeometry(0xabc0 + i * 17, i), stone, list, true)
   );
-  instances(group, 'path_pebbles', new THREE.IcosahedronGeometry(1, 0), stone, pebbles);
+  const pebbleMesh = instances(group, 'path_pebbles', new THREE.IcosahedronGeometry(1, 0), stone, pebbles);
+  const footprints = grassFootprintsFor(scene);
+  for (const mesh of [...stoneMeshes, pebbleMesh]) if (mesh) footprints.addMesh(mesh);
 
   // Seam grass tufts harmonized with PR #22 grass.js
   const tuftMat = new THREE.MeshToonNodeMaterial({
@@ -626,7 +635,15 @@ export function createGroundRelief(scene, { trailTex, worldSpan, groundElevation
     side: THREE.DoubleSide,
   });
   tuftMat.emissiveNode = color(0xff7d2a).mul(hearthWarmth.mul(0.04));
-  instances(group, 'path_seam_grass', seamTuftGeometry(), tuftMat, tufts);
+  const tuftGeo = seamTuftGeometry();
+  const p = tuftGeo.attributes.position;
+  let tuftRadius = 0;
+  for (let i = 0; i < p.count; i++) tuftRadius = Math.max(tuftRadius, Math.hypot(p.getX(i), p.getZ(i)));
+  const ready = footprints.ready().then(() => {
+    const clear = tufts.filter((t) => !footprints.excludes(t.x, t.z, ROCK_MARGIN + tuftRadius * t.scale[0]));
+    instances(group, 'path_seam_grass', tuftGeo, tuftMat, clear);
+    group.userData.counts.tufts = clear.length;
+  });
 
   // Velvety moss cushions hugging slab corners & seams
   const mossMat = new THREE.MeshToonNodeMaterial({
@@ -662,7 +679,8 @@ export function createGroundRelief(scene, { trailTex, worldSpan, groundElevation
   contactTexture.flipY = false;
   contactTexture.needsUpdate = true;
 
-  /** Fast inner-slab check so tall PR #22 grass hugs stone edges without poking through solid rock. */
+  // Retain the original coarse rejection to keep the seeded field stable; the full mesh
+  // footprints (including rim, tilt and blade reach) are checked before any tuft is spawned.
   const onSlab = (x, z) => {
     const list = slabGrid.get(`${Math.floor(x / hashCell)},${Math.floor(z / hashCell)}`);
     if (!list) return false;
@@ -675,6 +693,7 @@ export function createGroundRelief(scene, { trailTex, worldSpan, groundElevation
 
   return {
     contactTexture,
+    ready,
     contactSpan: CONTACT_SPAN,
     onSlab,
     surfaceHeight: createSurfaceSampler(stoneMeshes, groundElevation, () => group.visible),

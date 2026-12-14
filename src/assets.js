@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { grassFootprintsFor } from './grassFootprints.js';
 import { CAULDRON } from '../shared/level.js';
 import {
   toPeakToon,
@@ -232,7 +233,8 @@ export const dressIngredient = (obj, id) => dress(obj, `ingredient:${id}`);
 
 /** Load the central sanctuary dark forged-iron cauldron.glb + fire_pit.glb at CAULDRON. */
 function loadSanctuaryCauldron(scene, [cx, , cz]) {
-  loader.loadAsync('/models/lab/cauldron.glb').then(
+  const footprints = grassFootprintsFor(scene);
+  footprints.waitFor(loader.loadAsync('/models/lab/cauldron.glb').then(
     ({ scene: cauldron }) => {
       cauldron.name = 'forest_cauldron';
       cauldron.position.set(cx, 0, cz);
@@ -247,12 +249,13 @@ function loadSanctuaryCauldron(scene, [cx, , cz]) {
         o.receiveShadow = false;
       });
       scene.add(cauldron);
+      footprints.addObject(cauldron);
       onAssetAdded?.();
     },
     (err) => console.error('cauldron.glb:', err)
-  );
+  ));
 
-  loader.loadAsync('/models/lab/fire_pit.glb').then(
+  footprints.waitFor(loader.loadAsync('/models/lab/fire_pit.glb').then(
     ({ scene: firePit }) => {
       firePit.name = 'forest_fire_pit';
       firePit.position.set(cx, 0, cz);
@@ -283,10 +286,11 @@ function loadSanctuaryCauldron(scene, [cx, , cz]) {
         }
       });
       scene.add(firePit);
+      footprints.addObject(firePit);
       onAssetAdded?.();
     },
     (err) => console.error('fire_pit.glb:', err)
-  );
+  ));
 }
 
 /**

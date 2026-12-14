@@ -35,6 +35,7 @@ import {
 import { acidPoolDressing } from './acidPool.js';
 import { createSubdividedDiscGeometry } from './liquids.js';
 import { createGrassField } from './grass.js';
+import { grassFootprintsFor, ROCK_MARGIN } from './grassFootprints.js';
 import { createPathLeaves } from './pathLeaves.js';
 import { createGroundRelief } from './groundRelief.js';
 import { onToggle } from './beauty.js';
@@ -463,10 +464,21 @@ async function mountInstancedAsset(parent, file, items, opts = {}) {
     foliageReceiveShadow = false,
     defaultTint = 0x2f755d,
     stoneTint = 0xcad8e8,
+    footprints,
   } = opts;
 
   const { scene: root } = await loadForestGlb(file);
   root.updateMatrixWorld(true);
+  if (file === 'q_grass.glb' || file === 'q_fern.glb') {
+    await footprints.ready();
+    const box = new THREE.Box3().setFromObject(root);
+    // Include the complete model width plus the foliage shader's maximum breeze sway.
+    const radius = Math.hypot(Math.max(Math.abs(box.min.x), Math.abs(box.max.x)), Math.max(Math.abs(box.min.z), Math.abs(box.max.z)));
+    const sway = Math.hypot(1.28, 0.85) * 0.068 * Math.max(0, box.max.y - 0.04);
+    items = items.filter((it) => !footprints.excludes(it.x, it.z,
+      ROCK_MARGIN + (radius + sway) * Math.max(it.sx ?? it.s ?? 1, it.sz ?? it.s ?? 1)));
+    if (!items.length) return;
+  }
 
   const parts = [];
   root.traverse((o) => {
@@ -509,11 +521,12 @@ async function mountInstancedAsset(parent, file, items, opts = {}) {
     inst.instanceMatrix.needsUpdate = true;
     if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
     parent.add(inst);
+    if (/^(q_rock|stone_|statue_)/.test(file)) footprints.addMesh(inst);
   }
 }
 
 /** Populate all Quaternius + Kenney CC0 forest assets via GPU InstancedMesh into `group`. */
-async function populateCc0Forest(group) {
+async function populateCc0Forest(group, footprints) {
   const rand = mulberry32(0x9a4b7e21);
   // Keyed by `${shadowFlag}|${file}` so perimeter trees skip shadow casting for locked 60 FPS!
   const buckets = new Map();
@@ -937,13 +950,14 @@ async function populateCc0Forest(group) {
       file.startsWith('q_birch') ||
       file.startsWith('q_dead') ||
       file.startsWith('q_twisted');
-    tasks.push(
-      mountInstancedAsset(group, file, items, {
-        castShadow,
-        receiveShadow: isSolid,
-        foliageReceiveShadow: false,
-      })
-    );
+    const task = mountInstancedAsset(group, file, items, {
+      castShadow,
+      receiveShadow: isSolid,
+      foliageReceiveShadow: false,
+      footprints,
+    });
+    if (/^(q_rock|stone_|statue_)/.test(file)) footprints.waitFor(task);
+    tasks.push(task);
   }
   await Promise.all(tasks);
   group.userData.ready = true;
@@ -1279,7 +1293,8 @@ export function buildNightForest(scene, { grassQuality = 'high', onGrassQuality 
   cc0Group.userData.ready = false;
   scene.add(cc0Group);
   // The boot screen waits for the woods; a missing tree file is reported by the loading manager
-  const ready = populateCc0Forest(cc0Group).catch((err) => console.error('cc0 forest:', err));
+  const ready = Promise.all([populateCc0Forest(cc0Group, grassFootprintsFor(scene)), grass.ready, relief.ready])
+    .catch((err) => console.error('cc0 forest:', err));
   addWoodlandMist(scene);
   const beams = addVolumetricMoonbeams(scene);
   addMoonbeamMotes(scene, beams);

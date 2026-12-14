@@ -34,6 +34,7 @@ import {
   ZONE_PROPS,
 } from '../shared/level.js';
 import { TOON_GRADIENT } from './materials.js';
+import { grassFootprintsFor, ROCK_MARGIN } from './grassFootprints.js';
 
 // Night-forest grass field: one GPU-instanced blade tuft per jittered grid cell, laid out once
 // and never touched per blade on the CPU again.
@@ -130,6 +131,14 @@ function buildTuftGeometry(segments) {
   };
 }
 
+// Reserve the complete horizontal animation envelope at scatter time. Short seam tufts
+// can hug the stone rim; tall field blades also need room for LOD widening, wind and pushes.
+const tuftRadius = Math.max(...[1, 2, 4].flatMap((segments) => {
+  const p = buildTuftGeometry(segments).position;
+  return Array.from({ length: p.count }, (_, i) => Math.hypot(p.getX(i), p.getZ(i)));
+}));
+export const grassClearance = (scale) => ROCK_MARGIN + tuftRadius * 2.6 + (0.11 * 1.1 + 0.32) * scale;
+
 /** Read an RGBA canvas once so placement uses exactly the masks painted on the ground. */
 export function canvasSampler(tex, worldSpan) {
   const img = tex.image;
@@ -181,7 +190,7 @@ export function buildExclusions() {
 }
 
 /** Lay out every tuft once, bucketed by chunk and shuffled so a prefix is a uniform thinning. */
-function placeTufts({ trailTex, detailTex, worldSpan, groundElevation, onSlab }) {
+export function placeTufts({ trailTex, detailTex, worldSpan, groundElevation, onSlab, rockExclusions = () => false }) {
   const trail = canvasSampler(trailTex, worldSpan);
   const detail = canvasSampler(detailTex, worldSpan);
   const excluded = buildExclusions();
@@ -206,9 +215,13 @@ function placeTufts({ trailTex, detailTex, worldSpan, groundElevation, onSlab })
       if (r > FOREST_RADIUS + 2) density *= 1 - smooth(FOREST_RADIUS + 2, FIELD_RADIUS, r) * 0.6;
       if (keep >= density || excluded(x, z) || onSlab?.(x, z)) continue;
       const scale = (0.62 + 0.38 * density) * (0.8 + rand() * 0.45) * (1 + 0.2 * lush);
+      const hue = rand();
+      // Consume the same random values even when a newly recorded rock rejects this tuft:
+      // grass outside the footprints keeps its original position, density, scale and hue.
+      if (rockExclusions(x, z, grassClearance(scale))) continue;
       const key = `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`;
       if (!chunks.has(key)) chunks.set(key, []);
-      chunks.get(key).push([x, groundElevation(x, z) - 0.01, z, scale, rand()]);
+      chunks.get(key).push([x, groundElevation(x, z) - 0.01, z, scale, hue]);
     }
   }
   for (const list of chunks.values()) {
@@ -320,45 +333,49 @@ export function createGrassField(scene, { trailTex, detailTex, worldSpan, ground
 
   const chunks = [];
   let totalTufts = 0;
-  for (const list of placeTufts({ trailTex, detailTex, worldSpan, groundElevation, onSlab }).values()) {
-    const n = list.length;
-    const blade = new Float32Array(n * 4);
-    const meta = new Float32Array(n * 2);
-    const box = new THREE.Box3();
-    const v = new THREE.Vector3();
-    list.forEach(([x, y, z, scale, hue], i) => {
-      blade.set([x, y, z, scale], i * 4);
-      meta.set([i / n, hue], i * 2);
-      box.expandByPoint(v.set(x, y, z));
-    });
-    box.expandByScalar(0.6);
-    box.max.y += BLADE_HEIGHT * 1.6;
-    const sphere = box.getBoundingSphere(new THREE.Sphere());
-    const bladeAttr = new THREE.InstancedBufferAttribute(blade, 4);
-    const metaAttr = new THREE.InstancedBufferAttribute(meta, 2);
-    const meshes = {};
-    for (const [segments, tuft] of Object.entries(tufts)) {
-      const geo = new THREE.InstancedBufferGeometry();
-      geo.setIndex(tuft.index);
-      geo.setAttribute('position', tuft.position);
-      geo.setAttribute('bladeT', tuft.bladeT);
-      geo.setAttribute('aBlade', bladeAttr);
-      geo.setAttribute('aMeta', metaAttr);
-      geo.instanceCount = n;
-      geo.boundingBox = box;
-      geo.boundingSphere = sphere;
-      const mesh = new THREE.Mesh(geo, material);
-      mesh.name = `grass_chunk_${segments}`;
-      mesh.castShadow = false;
-      mesh.visible = false;
-      mesh.raycast = () => {};
-      group.add(mesh);
-      meshes[segments] = mesh;
+  const footprints = grassFootprintsFor(scene);
+  const ready = footprints.ready().then(() => {
+    for (const list of placeTufts({ trailTex, detailTex, worldSpan, groundElevation, onSlab, rockExclusions: footprints.excludes }).values()) {
+      const n = list.length;
+      const blade = new Float32Array(n * 4);
+      const meta = new Float32Array(n * 2);
+      const box = new THREE.Box3();
+      const v = new THREE.Vector3();
+      list.forEach(([x, y, z, scale, hue], i) => {
+        blade.set([x, y, z, scale], i * 4);
+        meta.set([i / n, hue], i * 2);
+        box.expandByPoint(v.set(x, y, z));
+      });
+      box.expandByScalar(0.6);
+      box.max.y += BLADE_HEIGHT * 1.6;
+      const sphere = box.getBoundingSphere(new THREE.Sphere());
+      const bladeAttr = new THREE.InstancedBufferAttribute(blade, 4);
+      const metaAttr = new THREE.InstancedBufferAttribute(meta, 2);
+      const meshes = {};
+      for (const [segments, tuft] of Object.entries(tufts)) {
+        const geo = new THREE.InstancedBufferGeometry();
+        geo.setIndex(tuft.index);
+        geo.setAttribute('position', tuft.position);
+        geo.setAttribute('bladeT', tuft.bladeT);
+        geo.setAttribute('aBlade', bladeAttr);
+        geo.setAttribute('aMeta', metaAttr);
+        geo.instanceCount = n;
+        geo.boundingBox = box;
+        geo.boundingSphere = sphere;
+        const mesh = new THREE.Mesh(geo, material);
+        mesh.name = `grass_chunk_${segments}`;
+        mesh.castShadow = false;
+        mesh.visible = false;
+        mesh.raycast = () => {};
+        group.add(mesh);
+        meshes[segments] = mesh;
+      }
+      // [segments, mesh] pairs: the per-frame LOD loop walks them without allocating
+      chunks.push({ box, n, meshes, lods: Object.entries(meshes).map(([seg, mesh]) => [Number(seg), mesh]) });
+      totalTufts += n;
     }
-    // [segments, mesh] pairs: the per-frame LOD loop walks them without allocating
-    chunks.push({ box, n, meshes, lods: Object.entries(meshes).map(([seg, mesh]) => [Number(seg), mesh]) });
-    totalTufts += n;
-  }
+    setQuality(level);
+  });
 
   let preset = null;
   let level = 'off';
@@ -424,6 +441,7 @@ export function createGrassField(scene, { trailTex, detailTex, worldSpan, ground
   setQuality(quality);
   return {
     group,
+    ready,
     update,
     setQuality,
     cycle: () => setQuality(QUALITY_ORDER[(QUALITY_ORDER.indexOf(level) + 1) % QUALITY_ORDER.length]),
