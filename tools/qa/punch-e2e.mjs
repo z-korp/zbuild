@@ -113,7 +113,9 @@ try {
   await victim.waitForFunction(() => hits.length === 1, null, { timeout: 15000 });
   const feel = await victim.evaluate(() => hits[0]);
   assert.ok(feel.flash > 0 && feel.recoil > 0, 'victim received camera flash and physical recoil');
-  await victim.waitForFunction(() => window.__zf.player.position.x > 5.7, null, { timeout: 15000 });
+  // Software WebGPU can still be compiling a remote avatar; wait for simulated motion,
+  // not a desktop frame-rate assumption (the game's dt is intentionally capped at 50 ms).
+  await victim.waitForFunction(() => window.__zf.player.position.x > 5.7 && window.__zf.movement().knockback.remaining === 0, null, { timeout: 60000 });
   const result = await victim.evaluate(() => ({ x: window.__zf.player.position.x, moved: moved.length, thuds, peakY }));
   assert.equal(result.moved, 0);
   assert.equal(result.thuds, 1);
