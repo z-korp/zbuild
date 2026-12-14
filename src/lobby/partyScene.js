@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { nameTag } from '../net.js';
+import { LobbyMouseLook } from './mouseLook.js';
 
 // The party lobby in 3D: the party's apprentices line up in front of the cauldron, the local
 // player in the middle, each with a name tag and a ring at their feet that lights up when ready.
@@ -22,6 +23,7 @@ class LobbyAvatar {
     this.body = kit.create(member.hue, member.skin);
     this.root = new THREE.Group();
     this.root.add(this.body.model);
+    this.mouseLook = new LobbyMouseLook(this.body.model);
     this.ring = new THREE.Mesh(
       new THREE.RingGeometry(0.28, 0.36, 40),
       new THREE.MeshBasicNodeMaterial({ color: WAITING, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }),
@@ -58,14 +60,16 @@ class LobbyAvatar {
     this.ring.material.color.copy(member.ready ? READY : host ? HOST : WAITING);
   }
 
-  update(dt, t) {
+  update(dt, t, camera, pointer, viewport) {
+    this.mouseLook.restore();
     this.root.position.lerp(this.target, 1 - Math.exp(-6 * dt));
-    // Face the camera, glancing around a little: they are waiting for the others
+    // A little idle sway under the gaze; keep the full turn when showing a new skin.
     this.turn = Math.max(0, this.turn - dt * 4.5);
-    this.root.rotation.y = Math.sin(t * 0.6 + this.id) * 0.25 + this.turn;
+    this.root.rotation.y = Math.sin(t * 0.6 + this.id) * 0.04 + this.turn;
     const pulse = this.ready ? 0.75 + 0.25 * Math.sin(t * 4) : 0.6;
     this.ring.material.opacity = pulse;
     this.body.update('idle', 0, false, 1, dt, 0);
+    this.mouseLook.update(dt, camera, pointer, viewport, this.turn > 0);
   }
 
   dispose() {
@@ -86,6 +90,30 @@ export class PartyScene {
     this.host = null;
     this.you = null;
     this.t = 0;
+    this.pointer = null;
+    this.pointerPosition = { x: 0, y: 0 };
+    this.viewport = { width: 0, height: 0 };
+    this.pointerEvents = null;
+  }
+
+  /** Listen across the page, including over lobby panels; detach as soon as play starts. */
+  setMouseLookEnabled(enabled) {
+    this.pointerEvents?.abort();
+    this.pointerEvents = null;
+    this.pointer = null;
+    if (!enabled) return;
+    this.pointerEvents = new AbortController();
+    const options = { signal: this.pointerEvents.signal, passive: true };
+    window.addEventListener('pointermove', (event) => {
+      if (event.pointerType === 'touch') return;
+      this.pointerPosition.x = event.clientX;
+      this.pointerPosition.y = event.clientY;
+      this.pointer = this.pointerPosition;
+    }, options);
+    const neutral = () => { this.pointer = null; };
+    document.documentElement.addEventListener('pointerleave', neutral, options);
+    window.addEventListener('pointerleave', neutral, options);
+    window.addEventListener('blur', neutral, options);
   }
 
   /** @param {import('../apprentice.js').ApprenticeKit} kit */
@@ -122,13 +150,17 @@ export class PartyScene {
   /** Per frame while in the lobby: animate the lineup and frame it. */
   update(dt, camera) {
     this.t += dt;
-    for (const a of this.avatars.values()) a.update(dt, this.t);
     camera.position.copy(CAMERA_POS);
     camera.position.x += Math.sin(this.t * 0.15) * 0.25; // slow drift
     camera.lookAt(CAMERA_LOOK);
+    camera.updateMatrixWorld();
+    this.viewport.width = window.innerWidth;
+    this.viewport.height = window.innerHeight;
+    for (const a of this.avatars.values()) a.update(dt, this.t, camera, this.pointer, this.viewport);
   }
 
   clear() {
+    this.setMouseLookEnabled(false);
     for (const a of this.avatars.values()) a.dispose();
     this.avatars.clear();
     this.members = [];

@@ -467,6 +467,7 @@ async function startLocalGame() {
  */
 async function startGame(room) {
   if (lobby.entered && web3Mode && net) return;
+  partyScene.setMouseLookEnabled(false);
   teardownGameSession();
   web3Mode = true;
   lobby.entered = true;
@@ -1858,6 +1859,7 @@ function openWeb3Lobby(joinCode = '') {
   if (urlChanged) history.replaceState(null, '', url);
   document.body.classList.remove('web2-local');
   document.body.classList.add('in-lobby');
+  partyScene.setMouseLookEnabled(true);
   overlay.classList.add('hidden');
   renderSession();
   renderSolo();
