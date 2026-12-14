@@ -24,6 +24,29 @@ export const BASE = {
 /** No potion: every factor at 1. */
 export const NEUTRAL = Object.freeze({ scale: 1, gravity: 1, speed: 1 });
 
+// External horizontal velocity is separate from steering so holding W cannot erase a hit.
+// Its finite exponential tail travels 4.45 m at 10 m/s; gravity handles the small hop.
+export const KNOCKBACK_SECONDS = 1.1;
+export const KNOCKBACK_DRAG = 2;
+export const knockbackDistance = (speed, seconds = KNOCKBACK_SECONDS) => speed * (1 - Math.exp(-KNOCKBACK_DRAG * seconds)) / KNOCKBACK_DRAG;
+export const createKnockback = () => ({ x: 0, z: 0, remaining: 0 });
+export function applyKnockback(state, hit) {
+  state.x = hit.vx;
+  state.z = hit.vz;
+  state.remaining = KNOCKBACK_SECONDS;
+}
+/** Integrate external velocity exactly, independent of render rate, returning displacement. */
+export function stepKnockback(state, dt) {
+  const step = Math.min(Math.max(0, dt), state.remaining);
+  const k = knockbackDistance(1, step);
+  const move = { x: state.x * k, z: state.z * k };
+  state.remaining = Math.max(0, state.remaining - step);
+  const decay = state.remaining > 1e-6 ? Math.exp(-KNOCKBACK_DRAG * step) : 0;
+  state.x *= decay;
+  state.z *= decay;
+  return move;
+}
+
 /**
  * Body of a player under `fx`. A giant has longer legs: it steps higher, jumps higher and
  * runs faster (by sqrt(scale), so a jump's height grows linearly with the body).

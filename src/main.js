@@ -56,16 +56,20 @@ import { createBoot } from './ui/boot.js';
 import { initTutorial } from './ui/tutorial.js';
 import {
   BASE,
+  applyKnockback,
   BURROW_EXIT_SCALE,
   body,
   createBurrowState,
   createJumpState,
+  createKnockback,
   NEUTRAL,
   resetBurrowState,
   stepBurrowBody,
   stepHorizontalVelocity,
   stepJump,
+  stepKnockback,
 } from '../shared/physics.js';
+import { PUNCH_COOLDOWN_MS } from '../shared/punch.js';
 import { HOME, CAULDRON, STONE_SPOTS, PORTAL, inAcid, inBurrow } from '../shared/level.js';
 import { INGREDIENTS } from '../shared/grimoire.js';
 import { NIGHT_MS } from '../shared/lab.js';
@@ -438,7 +442,7 @@ async function startLocalGame() {
   localRoom = new LocalRoom({ dev: import.meta.env.DEV, nightMs: NIGHT_MS / CLOCK_SCALE });
   const socketFactory = () => localRoom.connect();
   const bots = Math.min(Math.max(Number(params.get('bots')) || 0, 0), 2);
-  if (bots) demoBots = new DemoBots('local://solo', bots, socketFactory);
+  if (bots) demoBots = new DemoBots('local://solo', bots, socketFactory, collide);
   net = new Net('local://solo', scene, (hue) => kit.create(hue), (text) => overlayUI.setPartyStatus(text), {
     name: playerName() || 'Apprentice',
     localMode: true,
@@ -482,7 +486,7 @@ async function startGame(room) {
   watchWalletPrompts(() => skinReward.expectingPrompt || fheHud.walletPrompt());
 
   const bots = Math.min(Math.max(Number(params.get('bots')) || 0, 0), 2);
-  if (bots) demoBots = new DemoBots(`${RELAY}/room/${room}`, bots); // ?bots=2: demo players (2 at most)
+  if (bots) demoBots = new DemoBots(`${RELAY}/room/${room}`, bots, undefined, collide); // ?bots=2: demo players (2 at most)
   seat = takeSeat(room);
   // The address bar leads back here, even once the relay forgot the party (?room= wins at startup)
   history.replaceState(null, '', gameHref(location.href, room, lobby.view?.code ?? (PARTY_CODE || null)));
@@ -524,6 +528,24 @@ function refreshHeld() {
 function receive(msg) {
   if (web3Mode) mockChain.observe(msg);
   switch (msg.t) {
+    case 'knockback': {
+      const local = msg.to === lab.myId;
+      const target = local ? localBody : net?.remotes.get(msg.to)?.body;
+      target?.hit(msg.vx, msg.vz, msg.power);
+      const at = new THREE.Vector3(...msg.p);
+      const distance = player.position.distanceTo(at);
+      vfx.punchImpact(at, msg.power);
+      if (local) {
+        applyKnockback(knockback, msg);
+        verticalSpeed = Math.max(verticalSpeed, msg.vy);
+        grounded = false;
+        jumpState.bufferTimer = jumpState.coyoteTimer = 0;
+        stirAlign = null; // a hit frees a player who was leaning over the cauldron
+        vfx.addTrauma(0.48 * Math.sqrt(msg.power), '#ffe0ae', 0.22);
+      }
+      if (local || distance < 20) audio.blip('punch', local ? 1 : Math.max(0, 1 - distance / 20));
+      break;
+    }
     case 'fhe':
       if (web3Mode) fheHud.receive(msg);
       // Optional: the relay's drink progress makes the build-up stronger near the end
@@ -539,7 +561,7 @@ function receive(msg) {
       notebook.setIngredients(msg.ingredients);
       ingredientNames = new Map(msg.ingredients.map((i) => [i.id, i.name]));
       if (privateClue) renderPrivateClue(hud.clue, privateClue, ingredientNames);
-      player.position.fromArray(msg.spawn);
+      placeAt(msg.spawn);
       if (msg.resumed) resumeSeat(msg.you);
       // Reconnected, but the relay no longer knows this round (it restarted): a new round begins
       else if (msg.reconnect) newRound(msg.spawn, '<b>The relay restarted</b><br>A new game begins, with a new grimoire.');
@@ -746,7 +768,8 @@ function newRound(spawn, text) {
   endMidnight();
   debugMidnightArmed = false;
   if (fps.isLocked) armDebugMidnight();
-  player.position.fromArray(spawn);
+  placeAt(spawn);
+  nextPunchAt = 0;
   setEffect(NEUTRAL, 0);
   resetBurrowState(burrowState, spawn);
   bodyFx = NEUTRAL;
@@ -780,6 +803,7 @@ function startMidnight(msg) {
   night.ended = true;
   keys.clear();
   velocity.set(0, 0, 0);
+  Object.assign(knockback, createKnockback());
   fps.enabled = false; // the mouse no longer turns the head: the spectre has it
   midnight = { msg, beat: 'rise', shown: false, blackAt: Infinity };
   document.body.classList.add('midnight-seq');
@@ -1183,8 +1207,18 @@ const verbs = {
       );
     }
   },
-  /** Click with empty hands: a playful punch (no effect on the game). */
-  punch: () => viewmodel?.act('punch'),
+  /** Existing empty-hand click: the room decides what the fist hits at contact time. */
+  punch() {
+    if (!active() || !viewmodel || lab.hand != null || lab.stone != null || lab.belt.length || viewmodel.bookOpen || performance.now() < nextPunchAt) return;
+    nextPunchAt = performance.now() + PUNCH_COOLDOWN_MS;
+    const connection = net;
+    viewmodel.act('punch', { at: () => {
+      if (net !== connection || midnight || lab.hand != null || lab.stone != null || lab.belt.length || viewmodel.bookOpen) return;
+      const dir = camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
+      net?.send({ t: 'state', ...localNetState() });
+      net?.send({ t: 'punch', dir: [dir.x, dir.z] });
+    } });
+  },
   /** Back to the clearing: the relay moves us there too, and keeps a carried stone where we stood. */
   home() {
     net?.send({ t: 'home' });
@@ -1356,6 +1390,8 @@ window.addEventListener(
 window.addEventListener('blur', () => keys.clear());
 
 const velocity = new THREE.Vector3();
+const knockback = createKnockback();
+let nextPunchAt = 0;
 const forward = new THREE.Vector3();
 const right = new THREE.Vector3();
 const wish = new THREE.Vector3();
@@ -1405,9 +1441,6 @@ function updatePlayer(dt) {
   // releasing keys in mid-air preserves natural jump momentum cleanly.
   wish.set(0, 0, 0).addScaledVector(forward, f).addScaledVector(right, r);
   if (wish.lengthSq() > 0) wish.normalize().multiplyScalar(clipSpeed * b.moveFactor);
-  stepHorizontalVelocity(velocity, wish, grounded, dt);
-  player.position.addScaledVector(velocity, dt);
-
   // Strictly edge-triggered jump (~100 ms fresh-press buffer + ~100 ms coyote time; never auto-jumps!)
   const jumpHeld = active() && !stirring && keys.has('Space');
   if (dt > 0 && stepJump(jumpState, jumpHeld, grounded, dt)) {
@@ -1415,26 +1448,36 @@ function updatePlayer(dt) {
     grounded = false;
     vfx.jumpBoost(player.position, bodyFx);
   }
-  const preImpactVy = verticalSpeed;
-  verticalSpeed -= b.gravity * dt;
-  player.position.y += verticalSpeed * dt;
-  const preCollideY = player.position.y;
-  const ground = collide(player.position, stirring ? STIR_RADIUS : b.radius, b.height, b.step);
-  if (player.position.y < preCollideY && verticalSpeed > 0) verticalSpeed = 0; // head bonked an overhead ceiling
-  if (player.position.y <= ground) {
-    if (!wasGrounded && preImpactVy < -2.2) {
-      const impact = THREE.MathUtils.clamp(-preImpactVy / 8, 0.25, 1.35);
-      vfx.landingDust(player.position, bodyFx.scale, impact);
-      camLandVel -= 0.7 * impact * Math.min(bodyFx.scale, 1.6);
-      if (bodyFx.scale > 1.35) vfx.addTrauma(0.18 * impact);
+  // Substeps keep a Giant's shove from tunnelling through thin walls at a low frame rate.
+  const steps = knockback.remaining > 0 ? Math.max(1, Math.ceil(dt * 120)) : 1;
+  for (let i = 0; i < steps; i++) {
+    const step = dt / steps;
+    stepHorizontalVelocity(velocity, wish, grounded, step);
+    player.position.addScaledVector(velocity, step);
+    const shove = stepKnockback(knockback, step);
+    player.position.x += shove.x;
+    player.position.z += shove.z;
+    const preImpactVy = verticalSpeed;
+    verticalSpeed -= b.gravity * step;
+    player.position.y += verticalSpeed * step;
+    const preCollideY = player.position.y;
+    const ground = collide(player.position, stirring ? STIR_RADIUS : b.radius, b.height, b.step);
+    if (player.position.y < preCollideY && verticalSpeed > 0) verticalSpeed = 0; // head bonked an overhead ceiling
+    if (player.position.y <= ground) {
+      if (!wasGrounded && preImpactVy < -2.2) {
+        const impact = THREE.MathUtils.clamp(-preImpactVy / 8, 0.25, 1.35);
+        vfx.landingDust(player.position, bodyFx.scale, impact);
+        camLandVel -= 0.7 * impact * Math.min(bodyFx.scale, 1.6);
+        if (bodyFx.scale > 1.35) vfx.addTrauma(0.18 * impact);
+      }
+      player.position.y = ground;
+      verticalSpeed = 0;
+      grounded = true;
+    } else if (verticalSpeed <= 0 && player.position.y - ground > 0.05) {
+      grounded = false; // walked off an edge
     }
-    player.position.y = ground;
-    verticalSpeed = 0;
-    grounded = true;
-  } else if (verticalSpeed <= 0 && player.position.y - ground > 0.05) {
-    grounded = false; // walked off an edge
+    wasGrounded = grounded;
   }
-  wasGrounded = grounded;
   if (!midnight && inAcid([player.position.x, player.position.y, player.position.z])) fallInAcid();
 
   const speed = Math.hypot(velocity.x, velocity.z);
@@ -1480,6 +1523,7 @@ let airTime = 0;
 function placeAt(p) {
   player.position.fromArray(p);
   velocity.set(0, 0, 0);
+  Object.assign(knockback, createKnockback());
   verticalSpeed = 0;
   resetBurrowState(burrowState, p);
 }
@@ -2275,6 +2319,8 @@ if (import.meta.env.DEV) {
     localBody: () => localBody,
     partyScene,
     localRoom: () => localRoom,
+    demoBots: () => demoBots,
+    movement: () => ({ velocity: velocity.toArray(), knockback: { ...knockback }, verticalSpeed, grounded }),
     mode: () => (web3Mode ? 'web3' : 'local'),
     openWeb3Lobby,
     startLocalGame,
@@ -2294,9 +2340,7 @@ if (import.meta.env.DEV) {
       scripted = v;
     },
     teleport(x, y, z) {
-      player.position.set(x, y, z);
-      velocity.set(0, 0, 0);
-      verticalSpeed = 0;
+      placeAt([x, y, z]);
       jumpState.bufferTimer = 0;
       jumpState.coyoteTimer = 0;
     },

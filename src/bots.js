@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { CAULDRON, FORAGE_SPOTS, SPAWN } from '../shared/level.js';
-import { collide } from './world.js';
+import { applyKnockback, body, createKnockback, NEUTRAL, resolveLevelCollision, stepKnockback } from '../shared/physics.js';
 import { SKINS } from '../shared/skins.js';
 
 // Demo players (?bots=N): each bot is a real connection to the relay, driven from this page.
@@ -17,7 +17,11 @@ const rand = (a, b) => a + Math.random() * (b - a);
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 
 class Bot {
-  constructor(url, index, count, socketFactory = (u) => new WebSocket(u)) {
+  constructor(url, index, count, socketFactory = (u) => new WebSocket(u), collide = (p, r, h, s) => resolveLevelCollision(p, r, h, s).ground) {
+    this.collide = collide;
+    this.knockback = createKnockback();
+    this.verticalSpeed = 0;
+    this.fx = NEUTRAL;
     this.name = `Bot ${NAMES[index % NAMES.length]}`;
     this.hue = ((index + 0.5) / count) * Math.PI * 2;
     this.skin = SKINS[Math.floor(Math.random() * SKINS.length)].id;
@@ -60,6 +64,7 @@ class Bot {
 
   receive(msg) {
     if (msg.t === 'welcome') {
+      this.id = msg.id;
       this.ingredients = msg.ingredients.length;
       this.p.fromArray(msg.spawn);
     } else if (msg.t === 'inventory') {
@@ -68,11 +73,24 @@ class Bot {
     } else if (msg.t === 'lab') {
       this.potions = msg.potions;
       this.picked = new Set(msg.picked ?? []);
+    } else if (msg.t === 'knockback' && msg.to === this.id) {
+      applyKnockback(this.knockback, msg);
+      this.verticalSpeed = Math.max(this.verticalSpeed, msg.vy);
+    } else if (msg.t === 'drank' && msg.target === this.id) {
+      this.fx = msg.effect;
+    } else if (msg.t === 'faded') {
+      this.fx = NEUTRAL;
     } else if (msg.t === 'moved') {
       this.p.fromArray(msg.p);
+      this.knockback = createKnockback();
+      this.verticalSpeed = 0;
     } else if (msg.t === 'restart') {
       this.p.fromArray(msg.spawn);
       this.plan = [];
+      this.target = null;
+      this.knockback = createKnockback();
+      this.verticalSpeed = 0;
+      this.fx = NEUTRAL;
     }
   }
 
@@ -214,7 +232,26 @@ class Bot {
     if (!this.ws) return;
     let moving = false;
     let speed = STROLL_SPEED;
-    if (this.target) {
+    const recoiling = this.knockback.remaining > 0 || this.verticalSpeed !== 0;
+    if (recoiling) {
+      const b = body(this.fx);
+      const steps = Math.max(1, Math.ceil(dt * 120));
+      for (let i = 0; i < steps; i++) {
+        const step = dt / steps;
+        const shove = stepKnockback(this.knockback, step);
+        this.p.x += shove.x;
+        this.p.z += shove.z;
+        this.verticalSpeed -= b.gravity * step;
+        this.p.y += this.verticalSpeed * step;
+        const beforeY = this.p.y;
+        const ground = this.collide(this.p, b.radius, b.height, b.step);
+        if (this.p.y < beforeY && this.verticalSpeed > 0) this.verticalSpeed = 0;
+        if (this.p.y <= ground) {
+          this.p.y = ground;
+          this.verticalSpeed = 0;
+        }
+      }
+    } else if (this.target) {
       const step = this.plan[0];
       speed = step?.do === 'stroll' ? STROLL_SPEED : FORAGE_SPEED;
       const d = new THREE.Vector3(this.target.x - this.p.x, 0, this.target.z - this.p.z);
@@ -236,7 +273,7 @@ class Bot {
         const move = Math.min(speed * dt, dist);
         this.p.x += dir.x * move;
         this.p.z += dir.z * move;
-        collide(this.p, RADIUS, 1.6, 0.35);
+        this.collide(this.p, RADIUS, 1.6, 0.35);
         const moved = Math.hypot(this.p.x - prevX, this.p.z - prevZ);
         if (moved < move * 0.35) {
           this.stuckTime += dt;
@@ -261,7 +298,7 @@ class Bot {
         this.wait = this.actionWait(doneStep?.do);
       }
     }
-    this.anim = moving ? (speed > 2.4 ? 'run' : 'walk') : 'idle';
+    this.anim = recoiling && this.verticalSpeed !== 0 ? 'jump' : moving ? (speed > 2.4 ? 'run' : 'walk') : 'idle';
 
     this.sendTimer -= dt;
     if (this.sendTimer > 0) return;
@@ -282,8 +319,8 @@ class Bot {
 
 export class DemoBots {
   /** @param {string} url relay room URL @param {number} count @param {(url: string) => WebSocket} [socketFactory] */
-  constructor(url, count, socketFactory) {
-    this.bots = Array.from({ length: count }, (_, i) => new Bot(url, i, count, socketFactory));
+  constructor(url, count, socketFactory, collide) {
+    this.bots = Array.from({ length: count }, (_, i) => new Bot(url, i, count, socketFactory, collide));
   }
 
   update(dt) {

@@ -193,7 +193,7 @@ and that every effect is proven when it is drunk.
 | Key | Action |
 | --- | --- |
 | WASD, Shift, Space | Move, sprint, jump |
-| Mouse | Look; click drinks the selected potion |
+| Mouse | Look; click drinks the selected potion, or punches with empty hands |
 | E | Take, pour into the cauldron, pick up or carry a stone, set it in the portal |
 | R / X | Brew / empty the cauldron |
 | 1-3 | Pick a potion |

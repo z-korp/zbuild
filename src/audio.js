@@ -485,6 +485,12 @@ export class GameAudio {
         tone('sine', 125, 45, 0, 0.18, 0.22);
         rustle(0, 0.16, 280, 110, 0.16);
         break;
+      case 'punch':
+        // A short padded thud with a dry contact snap, never a weapon sound.
+        tone('sine', 155, 48, 0, 0.14, 0.32);
+        tone('triangle', 240, 85, 0, 0.09, 0.12);
+        rustle(0, 0.08, 1800, 450, 0.2);
+        break;
       case 'click':
         tone('triangle', 1250, 900, 0, 0.05, 0.06);
         break;
