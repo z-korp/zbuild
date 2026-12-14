@@ -25,6 +25,8 @@ import { GameAudio } from './audio.js';
 import { QuestView } from './portalQuest.js';
 import { burrowHint, TINY_EXPIRED } from './stoneInteraction.js';
 import { Spectre, SPECTRE_BEATS } from './spectre.js';
+import { IntroFlythrough } from './introFlythrough.js';
+import { groundElevation } from './forest.js';
 import { GAME_NAME } from '../shared/game.js';
 import { takeSeat, gameHref } from './seat.js';
 import { parseLaunchMode } from './launchMode.js';
@@ -271,16 +273,69 @@ const WANT_WEB3 = LAUNCH.mode === 'web3';
 const RELAY = import.meta.env.VITE_ROOM_URL ?? `ws://${location.hostname || 'localhost'}:8790`;
 let web3Mode = LAUNCH.mode !== 'offline';
 let localRoom = null;
+let introPending = false;
+const intro = new IntroFlythrough({
+  camera,
+  player,
+  spectre,
+  quest,
+  lab,
+  groundElevation,
+  onStart: () => {
+    keys.clear();
+    velocity.set(0, 0, 0);
+    Object.assign(knockback, createKnockback());
+    verticalSpeed = 0;
+    overlayUI.markEntered();
+    overlay.classList.add('hidden');
+  },
+  onComplete: ({ lockPointer }) => {
+    keys.clear();
+    velocity.set(0, 0, 0);
+    camFov = 75;
+    eye = body(bodyFx).eye;
+    overlayUI.markEntered();
+    overlay.classList.add('hidden');
+    banners.flush();
+    armDebugMidnight();
+    if (lockPointer && !scripted && !navigator.webdriver && document.hasFocus()) {
+      fps.lock();
+    }
+  },
+});
+
+function tryStartIntro() {
+  if (!lobby.entered || midnight || intro.active || !intro.shouldAutoPlay()) {
+    introPending = false;
+    return false;
+  }
+  if (tutorial.isOpen() || window.bootScreen?.active || document.body.classList.contains('booting') || lab.ingredients.length === 0) {
+    introPending = true;
+    return true;
+  }
+  introPending = false;
+  if (net) {
+    net.name = playerName();
+    net.hello();
+  }
+  return intro.start();
+}
+
 const enterGame = () => {
   if (!lobby.entered) return; // the lobby's buttons start the game
-  fps.lock();
   audio.unlock(); // browsers start audio only after a gesture
   if (net) {
     net.name = playerName();
     net.hello();
   }
+  if (!tutorial.isOpen() && intro.shouldAutoPlay() && tryStartIntro()) return;
+  fps.lock();
 };
-const tutorial = initTutorial();
+const tutorial = initTutorial({
+  onClose: () => {
+    if (lobby.entered && !fps.isLocked && !midnight && intro.shouldAutoPlay()) tryStartIntro();
+  },
+});
 const overlayUI = initOverlayUI({
   overlay,
   onTutorial: () => tutorial.open(),
@@ -316,7 +371,7 @@ fps.addEventListener('unlock', () => {
 });
 /** Dev automation (window.__zf) drives the game without pointer lock. */
 let scripted = false;
-const active = () => (fps.isLocked || scripted) && !midnight;
+const active = () => (fps.isLocked || scripted) && !midnight && !intro.active;
 
 let localBody = null; // full-body apprentice, seen only by the sun's shadow camera
 let net = null;
@@ -384,6 +439,8 @@ kitPromise.then((kit) => {
 
 function teardownGameSession() {
   objectiveHint.reset();
+  introPending = false;
+  intro.cancel();
   clearTimeout(offchainNoticeTimer);
   offchainNoticeTimer = null;
   demoBots?.close();
@@ -572,9 +629,14 @@ function receive(msg) {
       ingredientNames = new Map(msg.ingredients.map((i) => [i.id, i.name]));
       if (privateClue) renderPrivateClue(hud.clue, privateClue, ingredientNames);
       placeAt(msg.spawn);
-      if (msg.resumed) resumeSeat(msg.you);
+      if (msg.resumed) {
+        introPending = false;
+        intro.markPlayed();
+        resumeSeat(msg.you);
+      }
       // Reconnected, but the relay no longer knows this round (it restarted): a new round begins
       else if (msg.reconnect) newRound(msg.spawn, '<b>The relay restarted</b><br>A new game begins, with a new grimoire.');
+      else if (intro.shouldAutoPlay()) tryStartIntro();
       break;
     case 'lab':
       lab.sync(msg);
@@ -814,6 +876,8 @@ const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
  * own camera when the room's 'midnight' arrives; the other players simply vanish.
  */
 function startMidnight(msg) {
+  introPending = false;
+  intro.cancel();
   night.ended = true;
   keys.clear();
   velocity.set(0, 0, 0);
@@ -864,7 +928,7 @@ function updateNight(dt) {
   const left = night.deadline - now;
   // The spectre's place follows the night clock alone (the relay's), so a room sees it as one
   const progress = night.ended ? 1 : Math.min(1, Math.max(0, 1 - left / night.ms));
-  spectre.approach(progress, dt, lobby.entered && !!net);
+  if (!intro.posingSpectre) spectre.approach(progress, dt, lobby.entered && !!net);
   // The music's tension layer rises over the last 30% of the night
   audio.setTension(night.ended ? 0 : THREE.MathUtils.smoothstep(progress, 0.7, 1));
   audio.update();
@@ -1387,7 +1451,14 @@ for (const input of soundInputs) {
 }
 syncSoundSettings();
 renderer.domElement.addEventListener('mousedown', (e) => {
-  if (!fps.isLocked || midnight) return;
+  if (intro.active || midnight || chatting) return;
+  if (!fps.isLocked) {
+    if (e.button === 0 && lobby.entered && !scripted && overlay.classList.contains('hidden') && !tutorial.isOpen() && !hud.reveal.classList.contains('visible')) {
+      audio.unlock();
+      fps.lock();
+    }
+    return;
+  }
   if (viewmodel?.bookOpen) {
     if (e.button === 0) verbs.flip(1);
     else if (e.button === 2) verbs.flip(-1);
@@ -1428,6 +1499,13 @@ let camLandVel = 0;
 let shakeRoll = 0;
 
 function updatePlayer(dt) {
+  if (intro.active) {
+    keys.clear();
+    velocity.set(0, 0, 0);
+    verticalSpeed = 0;
+    localBody?.update('idle', 0, false, bodyScale, dt);
+    return;
+  }
   if (effect.until && performance.now() > effect.until + 1500) setEffect(NEUTRAL, 0); // server's 'faded' was lost
   const burrow = stepBurrowBody(burrowState, player.position, effect.fx);
   bodyFx = burrow.fx;
@@ -2025,13 +2103,17 @@ const canSeeHud = () =>
   lobby.entered &&
   !document.body.classList.contains('in-lobby') &&
   !document.body.classList.contains('tutorial-open') &&
+  !intro.active &&
   overlay.classList.contains('hidden') &&
   !hud.reveal.classList.contains('visible') &&
   !midnight;
 
 const banners = createBannerController(hud.banner, { canShow: canSeeHud });
 const objectiveHint = initObjectiveHint({ lab, quest, canShow: canSeeHud, isBookOpen: () => !!viewmodel?.bookOpen });
-window.addEventListener('bootdone', () => banners.flush());
+window.addEventListener('bootdone', () => {
+  banners.flush();
+  if (introPending || (lobby.entered && !fps.isLocked && !midnight && intro.shouldAutoPlay())) tryStartIntro();
+});
 
 // End screens (game over, revealed grimoire): they stay until a player asks to play again; the
 // room (local or relay) then starts the next night for everyone in it, a new on-chain room included.
@@ -2119,6 +2201,9 @@ function updateHud() {
   if (!paused) {
     const notice = burrowHint(player.position.toArray(), effect.until > performance.now() ? effect.fx : null, burrowState.deferred, lab.stone !== null);
     if (notice) parts.unshift(notice);
+  }
+  if (!paused && !intro.active && !fps.isLocked && !scripted && lobby.entered) {
+    parts.unshift('Click anywhere to look & move');
   }
   renderHint(hud.hint, parts);
   renderBookHint(hud.bookHint, !paused && !!viewmodel?.bookOpen);
@@ -2258,6 +2343,7 @@ renderer.setAnimationLoop((t) => {
   quest.update(dt);
   audio.portalHum(quest.hum(player.position));
   updateNight(dt);
+  intro.update(dt);
   demoBots?.update(dt);
   // 3D VFX: local + remote player effect auras, target highlight, and subtle vignette feedback
   vfx.updatePlayerEffect('local', player.position, effect.fx, speed, grounded, true, dt);
@@ -2295,19 +2381,20 @@ renderer.setAnimationLoop((t) => {
 
   updateHud();
   if (!lobby.entered) partyScene.update(dt, camera);
-  if (viewmodel) viewmodel.scene.visible = lobby.entered && !midnight;
+  if (viewmodel) viewmodel.scene.visible = lobby.entered && !midnight && !intro.hideViewmodel;
   fheHud.update();
   if (fheHud.brewing && (sealPulse -= dt) <= 0) {
     sealPulse = 1.1;
     vfx.cauldronSealing(lab.brew.colour.value.getHex());
   }
   net?.update(dt, localNetState);
-  atmosphere.update(timer.getElapsed(), player.position, lab);
+  atmosphere.update(timer.getElapsed(), intro.active ? camera.position : player.position, lab);
   updateMotes(renderer, scene, dt);
   // Ground pick-up tilts the view down for the length of the reach (not kept by the mouse look)
-  const tilt = viewmodel?.cameraPitch ?? 0;
+  const tilt = intro.active ? 0 : viewmodel?.cameraPitch ?? 0;
+  const roll = intro.active ? 0 : shakeRoll;
   camera.rotation.x -= tilt;
-  camera.rotation.z += shakeRoll;
+  camera.rotation.z += roll;
   viewmodel?.update(camera, dt, Math.hypot(velocity.x, velocity.z), grounded, localAnim.running);
 
   grassBenders.length = 1;
@@ -2316,7 +2403,7 @@ renderer.setAnimationLoop((t) => {
   pipeline.render();
   boot.frame();
   camera.rotation.x += tilt;
-  camera.rotation.z -= shakeRoll;
+  camera.rotation.z -= roll;
   stats?.update();
 });
 
@@ -2334,6 +2421,7 @@ if (import.meta.env.DEV) {
     lab,
     quest,
     spectre,
+    intro,
     midnight: () => midnight,
     nightProgress: () => (night.ended ? 1 : Math.min(1, Math.max(0, 1 - (night.deadline - performance.now()) / night.ms))),
     armDebugMidnight,
