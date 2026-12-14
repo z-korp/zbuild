@@ -29,7 +29,6 @@ page.on('pageerror', (e) => say('pageerror', e.message.slice(0, 200)));
 await page.exposeFunction('__out', (s) => appendFileSync(LOG, s + '\n'));
 await page.addInitScript(() => {
   localStorage.setItem('zfusion-name', 'Judge');
-  localStorage.setItem('zfusion-tutorial-done', '1');
   const Native = window.WebSocket;
   window.__t = { room: null, msgs: [], pos: null };
   window.WebSocket = class extends Native {
@@ -62,7 +61,9 @@ await page.addInitScript(() => {
   };
 });
 
-await page.goto(URL_);
+const url = new URL(URL_);
+url.searchParams.set('tutorial', '0');
+await page.goto(url.href);
 await page.locator('#party-create').click({ timeout: 120000 });
 await page.locator('#party-launch').waitFor({ state: 'visible', timeout: 60000 });
 say('lobby:', await page.locator('#party-wait').textContent());

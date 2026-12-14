@@ -40,12 +40,13 @@ async function open(path, skin) {
   await page.addInitScript(
     ([s]) => {
       localStorage.setItem('zfusion-name', 'Ada');
-      localStorage.setItem('blindbrew-tutorial-seen', '1');
       if (s) localStorage.setItem('zfusion-skin', s);
     },
     [skin],
   );
-  await page.goto(`${GAME_URL}${path}`);
+  const url = new URL(path, GAME_URL);
+  url.searchParams.set('tutorial', '0');
+  await page.goto(url.href);
   await page.waitForFunction(() => !!window.__zf?.viewmodel?.() && window.__zf.lobby, null, { timeout: 180000 });
   // SwiftShader may never reach the boot screen's warm-up frame count: lift it by hand
   await page.evaluate(() => window.bootScreen?.done());
