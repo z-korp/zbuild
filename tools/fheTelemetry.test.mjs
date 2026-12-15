@@ -16,6 +16,19 @@ test('normalize refuses malformed telemetry', () => {
   assert.equal(normalize({ t: 'fhe', kind: 'op', id: 'x', op: 'drink', stage: 'verified', handle: 'not-a-hash' }).handle, undefined);
 });
 
+test('reconnecting to an existing Sepolia room initializes empty telemetry', () => {
+  const state = emptyTelemetry();
+  const room = {
+    kind: 'room',
+    mode: 'fhevm',
+    chainId: 11155111,
+    roomId: '9',
+    contract: '0xB86CE16D938CD04c979E38c34630595A034dAC15',
+  };
+  assert.deepEqual(reduce(state, room), { room, ops: [] });
+  assert.deepEqual(state, emptyTelemetry(), 'the input state is not changed');
+});
+
 test('reduce merges stages of one operation, newest first, and a room starts over', () => {
   let s = emptyTelemetry();
   s = reduce(s, normalize({ t: 'fhe', kind: 'room', mode: 'fhevm', chainId: SEPOLIA.chainId, tx: H('1') }), 0);

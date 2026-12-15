@@ -87,7 +87,7 @@ export const emptyTelemetry = () => ({ room: null, ops: [] });
  * handle and tx: same grimoire, so its operations already in flight stay.
  */
 const completes = (prev, ev) =>
-  prev?.roomId === undefined && ev.roomId !== undefined && prev.mode === ev.mode && prev.chainId === ev.chainId && prev.contract === ev.contract;
+  prev != null && prev.roomId === undefined && ev.roomId !== undefined && prev.mode === ev.mode && prev.chainId === ev.chainId && prev.contract === ev.contract;
 
 /**
  * Fold one normalized event into the telemetry state (a new state; the input is not changed).
