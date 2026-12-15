@@ -366,6 +366,26 @@ always plays the local grimoire. The contract address comes from `shared/contrac
 The live demo is the Vite build on Vercel (`.env.production` points it at the relay), and
 `deploy-server.sh` deploys the relay to its server.
 
+**Relay activity:** connections, party/room joins and departures, and round starts/ends appear as
+single-line `[visit]` entries in `journalctl -u zfusion-ws -f`. To keep a structured history, set
+`VISIT_LOG_PATH=/opt/zfusion-ws/visits.jsonl` in `server/.env` and restart the service. Parent
+directories are created automatically; the `zfusion` service user needs write access. File writes
+are asynchronous and best-effort: write failures are ignored and an overloaded queue drops file
+records while stdout continues. Rotate or remove the file as needed; each append reopens it.
+
+```sh
+node /opt/zfusion-ws/server/visit-summary.mjs /opt/zfusion-ws/visits.jsonl
+```
+
+The recap counts WebSocket connections (lobby and game connections separately, including reloads),
+unique reported IPs, parties created, rounds started/won, and the last ten events. Records include
+connection IDs, origin, room/party, player name when known, actual round mode, online socket count,
+and disconnect duration/code. Room joins wait up to one second for the browser's named hello;
+round events identify the connection that started the round, with `win`, `midnight`, or `abandoned`
+as the outcome and the number of socketed stones. IPs use the first `X-Forwarded-For` hop, then
+`X-Real-IP`, then the socket address; these are observational headers, separate from the trusted
+proxy address used by the chain budget. Sessions, seat tokens, signatures, and keys are excluded.
+
 ## Tests
 
 ```sh

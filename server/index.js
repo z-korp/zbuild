@@ -18,6 +18,7 @@ import { normalizeCode, isCode } from '../shared/party.js';
 import { isSkin, freeSkin } from '../shared/skins.js';
 import { normalize } from '../shared/fheTelemetry.js';
 import { createSkinRewards, createMockSkinRewards, victorySkinReward } from './skinRewards.js';
+import { createVisitLog } from './visitLog.js';
 
 // server/.env (see .env.example) also when the relay runs as plain `node index.js` (the VPS's
 // systemd unit); variables already set in the environment win
@@ -86,11 +87,20 @@ const ANIMS = new Set(['idle', 'walk', 'run', 'strafeLeftWalk', 'strafeRightWalk
  * token, connected or away; drunk: each drunk potion's effect this round (a returning brewer's
  * notebook); ended: the round's end message while it shows.
  * @typedef {{ players: Map<number, Player>, seats: Map<string, Player>, drunk: Map<number, object>, lab: Lab,
+ *   name: string, partyCode: string | null, roundVisit: ReturnType<ReturnType<typeof createVisitLog>['connect']>,
  *   ended: object | null, launched: boolean, launcher?: string, empty?: NodeJS.Timeout }} Room
  * @type {Map<string, Room>}
  */
 const rooms = new Map();
+const visits = createVisitLog({ playersOnline: () => wss.clients.size });
+const socketVisits = new WeakMap();
 let nextId = 1;
+
+const roomMode = (room) => room.lab.grimoire.fheRoom().mode;
+const roundLog = (room, event, fields = {}) => room.roundVisit.log(event, {
+  room: room.name, partyCode: room.partyCode, mode: roomMode(room),
+  stoneCount: room.lab.sockets.filter((stone) => stone !== null).length, ...fields,
+});
 
 /**
  * @typedef {import('./lab.js').LabPlayer & { ws: import('ws').WebSocket, hue: number, skin: string, yaw: number, pitch: number,
@@ -206,8 +216,11 @@ function giveClue(room, pl) {
     .catch(() => {});
 }
 
-function restart(room) {
+function restart(room, visit) {
   room.lab.reset();
+  room.roundVisit = visit;
+  for (const pl of room.players.values()) socketVisits.get(pl.ws)?.update({ mode: roomMode(room) });
+  roundLog(room, 'round_start');
   room.ended = null;
   room.drunk.clear();
   // Away players too: they come back to the new round, not with last round's potions
@@ -279,13 +292,17 @@ function sendParty(party) {
   }
 }
 
-function partyConnection(ws, req) {
+function partyConnection(ws, req, visit) {
   const address = clientAddress(req);
   const id = nextId++;
   partySockets.set(id, ws);
   partyAddresses.set(id, address);
   let budget = 20;
   const refill = setInterval(() => (budget = 20), 1000);
+  const partyFields = (party) => ({
+    partyCode: party.code, room: party.room, mode: partyChain(party).mode,
+    playerName: party.members.find((member) => member.id === id)?.name,
+  });
   /** The profile a member shows; the wallet only once its session signature checks out. */
   const profile = async (msg, fallback) => {
     const out = {};
@@ -318,7 +335,11 @@ function partyConnection(ws, req) {
           const prof = await profile(msg, true);
           if (!partySockets.has(id)) return; // disconnected while profile was checked
           const before = parties.of(id);
+          const previous = before && partyFields(before);
           const party = parties.create({ id, ...prof });
+          if (previous) visit.log('party_leave', previous);
+          visit.update(partyFields(party));
+          visit.log('party_create');
           if (before && before !== party) sendParty(before);
           sendParty(party);
           break;
@@ -328,9 +349,15 @@ function partyConnection(ws, req) {
           const prof = isCode(code) ? await profile(msg, true) : null;
           if (!partySockets.has(id)) return;
           const before = parties.of(id);
+          const previous = before && partyFields(before);
           const party = prof ? parties.join(code, { id, ...prof }) : 'unknown';
           if (typeof party === 'string') send(ws, { t: 'partyError', reason: party });
           else {
+            if (before !== party) {
+              if (previous) visit.log('party_leave', previous);
+              visit.update(partyFields(party));
+              visit.log('party_join');
+            }
             if (before && before !== party) sendParty(before);
             sendParty(party);
           }
@@ -342,13 +369,15 @@ function partyConnection(ws, req) {
         case 'profile': {
           const prof = await profile(msg, false);
           if (!partySockets.has(id)) return;
-          sendParty(parties.update(id, prof));
+          const party = parties.update(id, prof);
+          if (party) visit.update(partyFields(party));
+          sendParty(party);
           break;
         }
         case 'start': {
           const party = parties.start(id);
           if (typeof party === 'string') send(ws, { t: 'partyError', reason: party });
-          else {
+          else if (party) {
             if (!party.chain) {
               party.launcher = address;
               party.chain = partyChain(party);
@@ -366,6 +395,11 @@ function partyConnection(ws, req) {
     clearInterval(refill);
     partySockets.delete(id);
     partyAddresses.delete(id);
+    const party = parties.of(id);
+    if (party) {
+      visit.update(partyFields(party));
+      visit.log('party_leave');
+    }
     sendParty(parties.leave(id));
   });
 }
@@ -373,13 +407,22 @@ function partyConnection(ws, req) {
 const wss = new WebSocketServer({ host: HOST, port: PORT, maxPayload: MAX_MESSAGE_BYTES });
 
 wss.on('connection', (ws, req) => {
-  if (new URL(req.url ?? '/', 'http://x').pathname === '/party') return partyConnection(ws, req);
+  const isParty = new URL(req.url ?? '/', 'http://x').pathname === '/party';
   const name = roomName(req.url ?? '/');
-  if (!rooms.has(name)) {
+  const visit = visits.connect(req, { room: isParty ? null : name });
+  socketVisits.set(ws, visit);
+  const trackDisconnect = () => ws.once('close', (code) => visit.disconnect(code));
+  if (isParty) {
+    partyConnection(ws, req, visit);
+    trackDisconnect();
+    return;
+  }
+  const newRound = !rooms.has(name);
+  if (newRound) {
     // Only a room a party launched may spend the wallet; a direct link plays the local grimoire
     const launch = parties.launchOf(name);
     /** @type {Room} */
-    const created = { players: new Map(), seats: new Map(), drunk: new Map(), ended: null, launched: !!launch, launcher: launch?.launcher };
+    const created = { name, partyCode: launch?.code ?? null, roundVisit: visit, players: new Map(), seats: new Map(), drunk: new Map(), ended: null, launched: !!launch, launcher: launch?.launcher };
     /** Whether this round plays on chain: the room's place under the cap and the hourly budget. */
     const onChain = () => {
       if (!makeGrimoire.onChain) return false;
@@ -413,6 +456,7 @@ wss.on('connection', (ws, req) => {
     rooms.set(name, created);
   }
   const room = rooms.get(name);
+  visit.update({ partyCode: room.partyCode, mode: roomMode(room) });
   clearTimeout(room.empty);
   const seat = seatToken(req.url ?? '/');
   /** A seat of this round: the player rejoins it (a reload, a closed tab, a dropped network). */
@@ -421,6 +465,7 @@ wss.on('connection', (ws, req) => {
   if (!room.players.has(pl?.id) && room.players.size >= MAX_PLAYERS_PER_ROOM) {
     send(ws, { t: 'full' });
     ws.close(1013, 'room full');
+    trackDisconnect();
     return;
   }
 
@@ -467,6 +512,17 @@ wss.on('connection', (ws, req) => {
   }
   const me = pl;
   room.players.set(me.id, me);
+  visit.update({ playerName: me.name });
+  // The browser's hello supplies its chosen name. Peers that never say hello still get a join.
+  let joined = false;
+  const logJoin = () => {
+    if (joined) return;
+    joined = true;
+    clearTimeout(joinTimer);
+    visit.log('room_join');
+  };
+  const joinTimer = setTimeout(logJoin, 1000);
+  if (newRound) roundLog(room, 'round_start');
   const now = Date.now();
   send(ws, {
     t: 'welcome',
@@ -744,6 +800,8 @@ wss.on('connection', (ws, req) => {
       }
       case 'hello':
         if (typeof msg.name === 'string') pl.name = cleanName(msg.name) || pl.name;
+        visit.update({ playerName: pl.name });
+        logJoin();
         // Session wallet (shared/session.js): checked here; the FHEVM relayer (issue #4) acts for it
         if (msg.bot === true) pl.bot = true; // demo bot (?bots=N): never needed for the victory
         if (msg.session !== undefined && !pl.sessionChecked) {
@@ -798,12 +856,14 @@ wss.on('connection', (ws, req) => {
       case 'again':
         // Play again: the next night (and, on chain, its createRoom) only when a player asks for
         // it, once the grimoire is revealed; an idle end screen stays and spends nothing
-        if (room.ended && !room.ended.revealing) restart(room);
+        if (room.ended && !room.ended.revealing) restart(room, visit);
         break;
     }
   });
 
   ws.on('close', () => {
+    logJoin();
+    visit.log('room_leave');
     if (me.ws !== ws) return; // its seat moved to a newer connection
     room.players.delete(me.id);
     broadcast(room, { t: 'leave', id: me.id });
@@ -817,11 +877,13 @@ wss.on('connection', (ws, req) => {
     else me.away = setTimeout(vacate, SEAT_GRACE_MS);
     if (room.players.size === 0) room.empty = setTimeout(() => dropRoom(name, room), SEAT_GRACE_MS);
   });
+  trackDisconnect();
 });
 
 /** Nobody came back to an empty room: its round ends here. */
 function dropRoom(name, room) {
   if (rooms.get(name) !== room || room.players.size) return;
+  if (!room.ended) roundLog(room, 'round_end', { outcome: 'abandoned' });
   for (const pl of room.seats.values()) clearTimeout(pl.away);
   // An abandoned round is revealed all the same: dropping a room never hides its grimoire
   // (the contract's reveal timeout is the backstop if this relay dies first)
@@ -857,6 +919,7 @@ setInterval(() => {
     const midnight = victory ? null : room.lab.checkMidnight(now);
     const end = victory ? { t: 'victory', ...victory } : midnight ? { t: 'midnight', ...midnight, grabbed: players.map((pl) => pl.id) } : null;
     if (end) {
+      roundLog(room, 'round_end', { outcome: victory ? 'win' : 'midnight' });
       // Announce the reward immediately, then confirm RoomWon independently of the grimoire reveal.
       const ended = { ...end, team: team.map((pl) => pl.name), skinReward: victory ? victorySkinReward(skinRewards, room.lab.grimoire) : null };
       const winnerIds = victory ? team.map((pl) => pl.id) : null;
