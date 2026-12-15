@@ -33,7 +33,7 @@ offline game in your browser). Built for the Zama Developer Program, season 5,
 Edge, click **Create party**, then **Launch game** ("Share the code, or launch alone": nobody else
 is needed, and no wallet). The relay creates your on-chain room and pays every transaction from its
 own wallet. Forage (E), pour 2 or 3 ingredients into the cauldron (E) and brew (R); pick up the
-potion (E) and drink it (click). The effect lands 20 to 60 s later, once the Zama KMS proved it on chain. Each
+potion (E) and drink it (click). The effect lands ~10 to 25 s later, once the Zama KMS proved it on chain. Each
 stone needs one kind of effect: a long leap (acid island), a high reach (ledge) or a tiny form
 (burrow). Set the 3 stones in the portal arch and walk through; a round lasts at most 11 minutes,
 and at midnight the grimoire is revealed anyway. Press `I` at any time for every ciphertext handle,
@@ -426,6 +426,8 @@ suites, the contract lint and the game build (`.github/workflows/`).
   [`assets/cc0/portal-quest/LICENSES.md`](assets/cc0/portal-quest/LICENSES.md).
 - **Environment decor textures:** 6 seamless 512×512 hand-painted WebP textures generated with
   Gemini / Nano Banana 3 for Blind Brew ([`public/textures/decor/CREDITS.md`](public/textures/decor/CREDITS.md)).
+- **Tutorial illustrations:** 11 WebP illustrations generated with Gemini / Nano Banana 3 from
+  the game's 3D renders ([`public/ui/tutorial/`](public/ui/tutorial/)).
 - **Characters:** Mushy, the first-person hands and grimoire (`apprenti_fp.glb`) and the giant
   spectre are the team's own Blender models, animated on Mixamo rigs.
 - **Fonts:** Cinzel, Cinzel Decorative, EB Garamond, Alegreya Sans, Courier Prime and Kalam, all
