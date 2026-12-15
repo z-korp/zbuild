@@ -52,7 +52,7 @@ test('appends ordered JSONL, creates parent directories, logs safe single-line s
   assert.match(rows[0].connId, /^[0-9a-f]{10}$/);
   assert.equal(rows[3].connId, rows[0].connId);
   assert.notEqual(rows[0].connId, rows[2].connId);
-  assert.equal((await stat(path)).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal((await stat(path)).mode & 0o777, 0o600);
   assert.equal(stdout.length, rows.length);
   assert.ok(stdout.every((line) => !/[\n\r\u001b]/.test(line)));
   assert.doesNotMatch((await readFile(path, 'utf8')) + stdout.join(''), /secret-key|raw-signature|session-signature|secret-seat/);
